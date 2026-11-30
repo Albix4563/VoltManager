@@ -12,7 +12,7 @@
             monitoring: 'hardware',
             'power-plans': 'active',
             automations: 'rules',
-            'system-tools': 'scheduled',
+            'system-tools': 'storage',
             settings: 'general',
             widgets: 'widget'
         },
@@ -29,6 +29,35 @@
         widgets: 'widgets',
         settings: 'settings'
     };
+
+    const routes = {
+        overview: [], monitoring: ['hardware', 'processes', 'battery'],
+        'power-plans': ['active', 'source', 'keep-awake', 'advanced'],
+        automations: ['rules', 'profiles', 'gaming', 'scheduled'],
+        'system-tools': ['storage', 'startup', 'memory'],
+        widgets: ['widget', 'appearance', 'launcher'], 'remote-control': [],
+        settings: ['general', 'appearance', 'maintenance', 'updates']
+    };
+    const aliases = {
+        home: ['power-plans', 'active'], power: ['automations', 'rules'],
+        system: ['automations', 'scheduled'], changelog: ['settings', 'updates', 'vm-changelog-disclosure'],
+        'monitoring/temperatures': ['monitoring', 'hardware'],
+        'monitoring/storage': ['system-tools', 'storage'],
+        'power-plans/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
+        'power/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
+        'power/thermal': ['automations', 'gaming'], 'power/idle': ['automations', 'gaming'],
+        'automations/protections': ['automations', 'gaming'],
+        'system-tools/scheduled': ['automations', 'scheduled'],
+        'settings/info': ['settings', 'updates'], 'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure']
+    };
+
+    function resolveRoute(view, subview) {
+        const key = subview ? view + '/' + subview : view;
+        const alias = Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : null;
+        const result = alias || [view, subview];
+        if (!Object.prototype.hasOwnProperty.call(routes, result[0]) || (result[1] && !routes[result[0]].includes(result[1]))) return null;
+        return result;
+    }
 
     function hidden(node) {
         return !node || node.classList.contains('hidden') ||
@@ -289,6 +318,11 @@
     }
 
     api.activateView = function (name, updateHash) {
+        const route = resolveRoute(name);
+        if (!route) return;
+        name = route[0];
+        if (route[2] && $(route[2])) $(route[2]).open = true;
+        if (route[1]) api.activateSubview(name, route[1]);
         const target = document.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
         if (!target) return;
         if (renderedView === name && !target.classList.contains('hidden')) {
@@ -346,7 +380,7 @@
         document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
 
         // Pull deferred advanced.js without blocking the visual section switch.
-        const needPower = name === 'power-plans' || name === 'system-tools';
+        const needPower = name === 'power-plans' || name === 'system-tools' || name === 'automations';
         if (needPower && !window.__voltPowerScriptsLoaded && typeof window.__voltEnsurePowerScripts === 'function') {
             window.__voltEnsurePowerScripts()
                 .then(() => { if (state.view === name) syncLifecycle(); })
@@ -355,6 +389,12 @@
     };
 
     api.activateSubview = function (group, name) {
+        const route = resolveRoute(group, name);
+        if (!route || !route[1]) return;
+        const previousGroup = group;
+        [group, name] = route;
+        if (group !== previousGroup) api.activateView(group, true);
+        if (route[2] && $(route[2])) $(route[2]).open = true;
         clearViewSwitch();
         applySubviewDom(group, name);
         if (group === 'settings' && name === 'updates') loadChangelog();
@@ -455,7 +495,7 @@
         const nav = $('nav-list');
         nav?.addEventListener('click', event => {
             const link = event.target.closest('a[data-view]');
-            if (!link || link.dataset.view === 'system') return;
+            if (!link) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             api.activateView(link.dataset.view, true);
@@ -522,7 +562,7 @@
 
     function initialView() {
         const hash = location.hash.replace(/^#/, '');
-        return document.querySelector(`.vm-reorg-view[data-vm-view="${hash}"]`) ? hash : 'overview';
+        return resolveRoute(hash) ? hash : 'overview';
     }
 
     function boot() {

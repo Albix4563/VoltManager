@@ -466,7 +466,7 @@
         const descriptor = {
             matches(route) {
                 return (route.view === 'power' && (route.subviews.power === 'thermal' || route.subviews.power === 'idle')) ||
-                    (route.view === 'automations' && route.subviews.automations === 'protections');
+                    (route.view === 'automations' && route.subviews.automations === 'gaming');
             },
             init() { initialized = true; setup(); },
             activate: setup,

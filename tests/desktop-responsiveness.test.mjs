@@ -406,7 +406,7 @@ test('metrics query the active view once and limit monitoring rendering to hardw
   const metrics = source.slice(source.indexOf("Host.on('metrics', (m) => {"), source.indexOf('// ----- Top Processes -----'));
   assert.equal((metrics.match(/querySelector\('\.vm-reorg-view:not\(\.hidden\)'\)/g) || []).length, 1);
   assert.match(metrics, /data-vm-panel="hardware"/);
-  assert.match(metrics, /data-vm-panel="temperatures"/);
+  assert.doesNotMatch(metrics, /data-vm-panel="temperatures"/);
   assert.match(metrics, /if \(full\) \{[\s\S]*renderSensors\(m\)/);
   assert.match(metrics, /setText\(cpuPct, Math\.round\(m\.cpu\)/);
 });

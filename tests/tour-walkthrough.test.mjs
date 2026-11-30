@@ -20,13 +20,15 @@ function createTourHarness({ hasBattery = false, collapsedSidebar = false } = {}
     monitoring: [
       { subview: 'hardware', selector: '#dash-taskmanager' },
       { subview: 'processes', selector: '#processes-section' },
-      { subview: 'temperatures', selector: '#vm-panel-monitoring-temperatures' },
-      { subview: 'storage', selector: '#vm-panel-monitoring-storage' },
+      { subview: 'hardware', selector: '.vm-temperatures-card' },
       ...(hasBattery ? [{ subview: 'battery', selector: '#vm-panel-monitoring-battery' }] : []),
     ],
     'power-plans': [{ subview: 'active', selector: '[data-vm-view="power-plans"] .vm-subnav' }],
     automations: [{ subview: 'rules', selector: '[data-vm-view="automations"] .vm-subnav' }],
-    'system-tools': [{ subview: 'scheduled', selector: '[data-vm-view="system-tools"] .vm-subnav' }],
+    'system-tools': [
+      { subview: 'storage', selector: '#vm-panel-system-tools-storage' },
+      { subview: 'startup', selector: '[data-vm-view="system-tools"] .vm-subnav' },
+    ],
     'remote-control': ['#lan-remote-hero'],
     widgets: [{ subview: 'widget', selector: '#widgets-card' }],
     settings: [{ subview: 'general', selector: '#pref-show-tour' }],
@@ -158,12 +160,12 @@ test('guided tour covers every major section and subview on desktop and laptop',
     assert.deepEqual(h.subviewActivations, [
       ['monitoring', 'hardware'],
       ['monitoring', 'processes'],
-      ['monitoring', 'temperatures'],
-      ['monitoring', 'storage'],
+      ['monitoring', 'hardware'],
+      ['system-tools', 'storage'],
       ...(hasBattery ? [['monitoring', 'battery']] : []),
       ['power-plans', 'active'],
       ['automations', 'rules'],
-      ['system-tools', 'scheduled'],
+      ['system-tools', 'startup'],
       ['widgets', 'widget'],
       ['settings', 'general'],
     ]);
@@ -179,15 +181,14 @@ test('every tour target selector resolves in index.html or ui-reorganization.lay
   const ids = [
     'nav-list', 'vm-top-status', 'btn-energy-tips', 'vm-brightness-card',
     'btn-monitoring-toggle', 'dash-taskmanager', 'processes-section',
-    'vm-panel-monitoring-temperatures', 'vm-panel-monitoring-storage',
-    'vm-panel-monitoring-battery', 'lan-remote-hero', 'widgets-card', 'pref-show-tour',
+    'vm-panel-system-tools-storage', 'vm-panel-monitoring-battery', 'lan-remote-hero', 'widgets-card', 'pref-show-tour',
   ];
   for (const id of ids) {
     assert.ok(
       combined.includes(`id="${id}"`) ||
       combined.includes(`id='${id}'`) ||
       combined.includes(`.id = '${id}'`) ||
-      id.startsWith('vm-panel-monitoring-'),
+      id.startsWith('vm-panel-monitoring-') || id === 'vm-panel-system-tools-storage',
       `missing id ${id}`
     );
   }

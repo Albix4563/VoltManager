@@ -446,7 +446,7 @@
         if (!legacyVisible && reorgActive?.id !== 'view-overview' && reorgActive?.id !== 'view-monitoring') return;
         // Keep the text mirrors current even when the hardware panels are hidden.
         const full = legacyVisible || (reorgActive?.id === 'view-monitoring' &&
-            !!reorgActive.querySelector('.vm-subview.active[data-vm-panel-group="monitoring"]:is([data-vm-panel="hardware"], [data-vm-panel="temperatures"])'));
+            !!reorgActive.querySelector('.vm-subview.active[data-vm-panel-group="monitoring"][data-vm-panel="hardware"]'));
         if (full) {
             setTempBadge(cpuTempBadge, cpuTemp, m.cpuTemp);
             setTempBadge(gpuTempBadge, gpuTemp, m.gpuTemp);
@@ -833,8 +833,11 @@
 
     openPlanHistoryButton?.addEventListener('click', () => {
         if (window.VoltUiReorg?.activateView && window.VoltUiReorg?.activateSubview) {
+            const disclosure = document.getElementById('vm-power-history-disclosure');
+            if (disclosure) disclosure.open = true;
             VoltUiReorg.activateView('power-plans', true);
-            VoltUiReorg.activateSubview('power-plans', 'history');
+            VoltUiReorg.activateSubview('power-plans', 'active');
+            disclosure?.scrollIntoView({ block: 'start' });
             return;
         }
         document.querySelector('#nav-list a[data-view="power"]')?.click();

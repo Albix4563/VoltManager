@@ -15,21 +15,21 @@
         { id: 'monitoring', labelKey: 'monitoring_title', descriptionKey: 'search_desc_monitoring', keywords: ['search_kw_monitor', 'search_kw_hardware'], icon: 'monitoring', category: 'monitoring', view: 'monitoring', subview: 'hardware', targetId: 'vm-monitoring-hardware' },
         { id: 'power-plans', labelKey: 'power_title', descriptionKey: 'search_desc_power', keywords: ['search_kw_power', 'search_kw_energy'], icon: 'bolt', category: 'power', view: 'power-plans', subview: 'active', targetId: 'vm-power-active' },
         { id: 'automations', labelKey: 'automations_title', descriptionKey: 'search_desc_automations', keywords: ['search_kw_automation', 'search_kw_rules'], icon: 'automation', category: 'automations', view: 'automations', subview: 'rules', targetId: 'vm-automation-rules' },
-        { id: 'system-tools', labelKey: 'system_title', descriptionKey: 'search_desc_system', keywords: ['search_kw_system', 'search_kw_tools'], icon: 'construction', category: 'system', view: 'system-tools', subview: 'scheduled', targetId: 'vm-system-scheduled' },
+        { id: 'system-tools', labelKey: 'system_title', descriptionKey: 'search_desc_system', keywords: ['search_kw_system', 'search_kw_tools'], icon: 'construction', category: 'system', view: 'system-tools', subview: 'storage', targetId: 'storage-summary' },
         { id: 'remote-control', labelKey: 'remote_title', descriptionKey: 'search_desc_remote', keywords: ['search_kw_remote', 'search_kw_lan', 'search_kw_system'], icon: 'devices', category: 'system', view: 'remote-control', subview: null, targetId: null },
         { id: 'widgets', labelKey: 'widgets_title', descriptionKey: 'search_desc_widgets', keywords: ['search_kw_widgets', 'search_kw_desktop'], icon: 'widgets', category: 'widgets', view: 'widgets', subview: null, targetId: 'vm-widgets-content' },
         { id: 'settings', labelKey: 'settings_title', descriptionKey: 'search_desc_settings', keywords: ['search_kw_settings', 'search_kw_preferences'], icon: 'settings', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-general' },
 
         { id: 'monitor-hardware', labelKey: 'tab_hardware', descriptionKey: 'search_desc_hardware', keywords: ['search_kw_cpu', 'search_kw_gpu', 'search_kw_ram', 'search_kw_disk'], icon: 'memory', category: 'monitoring', view: 'monitoring', subview: 'hardware', targetId: 'vm-monitoring-hardware' },
         { id: 'monitor-processes', labelKey: 'tab_processes', descriptionKey: 'search_desc_processes', keywords: ['search_kw_processes', 'search_kw_tasks'], icon: 'process_chart', category: 'monitoring', view: 'monitoring', subview: 'processes', targetId: 'vm-monitoring-processes' },
-        { id: 'monitor-temperatures', labelKey: 'tab_temperatures', descriptionKey: 'search_desc_temperatures', keywords: ['search_kw_temperature', 'search_kw_thermal'], icon: 'device_thermostat', category: 'monitoring', view: 'monitoring', subview: 'temperatures', targetId: 'vm-monitoring-temperatures' },
+        { id: 'monitor-temperatures', labelKey: 'tab_temperatures', descriptionKey: 'search_desc_temperatures', keywords: ['search_kw_temperature', 'search_kw_thermal'], icon: 'device_thermostat', category: 'monitoring', view: 'monitoring', subview: 'hardware', targetId: 'vm-monitoring-temperatures' },
         { id: 'monitor-battery', labelKey: 'tab_battery', descriptionKey: 'search_desc_battery', keywords: ['search_kw_battery', 'search_kw_health'], icon: 'battery_horiz_075', category: 'monitoring', view: 'monitoring', subview: 'battery', targetId: 'vm-monitoring-battery', laptopOnly: true },
 
         { id: 'power-active', labelKey: 'tab_active_plan', descriptionKey: 'search_desc_active_plan', keywords: ['search_kw_plan', 'search_kw_power'], icon: 'bolt', category: 'power', view: 'power-plans', subview: 'active', targetId: 'vm-power-active' },
         { id: 'power-source', labelKey: 'tab_power_source', descriptionKey: 'search_desc_power_source', keywords: ['search_kw_ac', 'search_kw_battery', 'search_kw_source'], icon: 'power', category: 'power', view: 'power-plans', subview: 'source', targetId: 'vm-power-source' },
         { id: 'power-timeouts', labelKey: 'power_timeout_title', descriptionKey: 'search_desc_timeouts', keywords: ['search_kw_sleep', 'search_kw_screen', 'search_kw_timeout'], icon: 'bedtime', category: 'power', view: 'power-plans', subview: 'source', targetId: 'power-timeouts-mount' },
         { id: 'power-keep-awake', labelKey: 'tab_keep_awake', descriptionKey: 'search_desc_keep_awake', keywords: ['search_kw_awake', 'search_kw_sleep'], icon: 'bedtime_off', category: 'power', view: 'power-plans', subview: 'keep-awake', targetId: 'vm-keep-awake' },
-        { id: 'power-history', labelKey: 'tab_plan_history', descriptionKey: 'search_desc_history', keywords: ['search_kw_history', 'search_kw_plan'], icon: 'history', category: 'power', view: 'power-plans', subview: 'history', targetId: 'vm-panel-power-plans-history' },
+        { id: 'power-history', labelKey: 'tab_plan_history', descriptionKey: 'search_desc_history', keywords: ['search_kw_history', 'search_kw_plan'], icon: 'history', category: 'power', view: 'power-plans', subview: 'active', targetId: 'vm-power-history', disclosureId: 'vm-power-history-disclosure' },
         { id: 'power-advanced', labelKey: 'tab_advanced', descriptionKey: 'search_desc_advanced', keywords: ['search_kw_advanced', 'search_kw_cpu', 'search_kw_pcie'], icon: 'tune', category: 'power', view: 'power-plans', subview: 'advanced', targetId: 'vm-panel-power-plans-advanced' },
 
         { id: 'automation-rules', labelKey: 'tab_cpu_rules', descriptionKey: 'search_desc_rules', keywords: ['search_kw_cpu', 'search_kw_rules', 'search_kw_threshold'], icon: 'tune', category: 'automations', view: 'automations', subview: 'rules', targetId: 'vm-automation-rules' },
@@ -38,7 +38,12 @@
         { id: 'automation-gaming', labelKey: 'tab_gaming', descriptionKey: 'search_desc_gaming', keywords: ['search_kw_gaming', 'search_kw_heavy'], icon: 'sports_esports', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-automation-gaming' },
         { id: 'automation-gaming-mode', labelKey: 'dash_gaming_title', descriptionKey: 'search_desc_gaming_mode', keywords: ['search_kw_gaming', 'search_kw_performance'], icon: 'sports_esports', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'pref-gaming-mode-home' },
 
-        { id: 'system-scheduled', labelKey: 'tab_scheduled', descriptionKey: 'search_desc_scheduled', keywords: ['search_kw_schedule', 'search_kw_shutdown', 'search_kw_restart'], icon: 'schedule', category: 'system', view: 'system-tools', subview: 'scheduled', targetId: 'vm-system-scheduled' },
+        { id: 'system-scheduled', labelKey: 'tab_scheduled', descriptionKey: 'search_desc_scheduled', keywords: ['search_kw_schedule', 'search_kw_shutdown', 'search_kw_restart'], icon: 'schedule', category: 'automations', view: 'automations', subview: 'scheduled', targetId: 'vm-system-scheduled' },
+        { id: 'storage', labelKey: 'tab_storage', descriptionKey: 'search_desc_storage', keywords: ['search_kw_storage'], icon: 'hard_drive', category: 'system', view: 'system-tools', subview: 'storage', targetId: 'storage-summary' },
+        { id: 'protections', labelKey: 'tab_protections', descriptionKey: 'search_desc_protections', keywords: ['search_kw_protections'], icon: 'health_and_safety', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-automation-protections' },
+        { id: 'widgets-appearance', labelKey: 'tab_widgets_appearance', descriptionKey: 'search_desc_widgets_appearance', keywords: ['search_kw_widgets'], icon: 'palette', category: 'widgets', view: 'widgets', subview: 'appearance', targetId: 'vm-widgets-appearance' },
+        { id: 'widgets-launcher', labelKey: 'tab_widgets_launcher', descriptionKey: 'search_desc_widgets_launcher', keywords: ['search_kw_launcher'], icon: 'apps', category: 'widgets', view: 'widgets', subview: 'launcher', targetId: 'vm-widgets-launcher' },
+        { id: 'settings-changelog', labelKey: 'changelog_panel', descriptionKey: 'search_desc_updates', keywords: ['search_kw_history', 'search_kw_update'], icon: 'history', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-changelog', disclosureId: 'vm-changelog-disclosure' },
         { id: 'system-startup', labelKey: 'tab_startup', descriptionKey: 'search_desc_startup', keywords: ['search_kw_startup', 'search_kw_apps'], icon: 'rocket_launch', category: 'system', view: 'system-tools', subview: 'startup', targetId: 'vm-system-startup' },
         { id: 'system-memory', labelKey: 'tab_memory', descriptionKey: 'search_desc_memory', keywords: ['search_kw_ram', 'search_kw_memory', 'search_kw_cleaner'], icon: 'memory', category: 'system', view: 'system-tools', subview: 'memory', targetId: 'vm-system-memory' },
 
@@ -50,7 +55,7 @@
         { id: 'settings-font', labelKey: 'set_pref_font', descriptionKey: 'search_desc_font', keywords: ['search_kw_font', 'search_kw_text'], icon: 'text_fields', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'pref-font' },
         { id: 'settings-maintenance', labelKey: 'tab_maintenance', descriptionKey: 'search_desc_maintenance', keywords: ['search_kw_backup', 'search_kw_diagnostics'], icon: 'build', category: 'settings', view: 'settings', subview: 'maintenance', targetId: 'vm-settings-maintenance' },
         { id: 'settings-updates', labelKey: 'tab_updates', descriptionKey: 'search_desc_updates', keywords: ['search_kw_update', 'search_kw_channel'], icon: 'system_update', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-updates' },
-        { id: 'settings-info', labelKey: 'tab_info', descriptionKey: 'search_desc_info', keywords: ['search_kw_info', 'search_kw_version'], icon: 'info', category: 'settings', view: 'settings', subview: 'info', targetId: 'vm-settings-info' },
+        { id: 'settings-info', labelKey: 'tab_info', descriptionKey: 'search_desc_info', keywords: ['search_kw_info', 'search_kw_version'], icon: 'info', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-info' },
     ];
 
     let dialog = null;
@@ -122,7 +127,8 @@
     }
 
     function categoryLabel(category) {
-        return translate('search_category_' + category);
+        const groups = { overview: 'nav_main', monitoring: 'nav_main', power: 'nav_energy', automations: 'nav_energy', system: 'nav_tools', widgets: 'nav_tools', settings: 'nav_settings' };
+        return translate(groups[category] || 'nav_tools');
     }
 
     function escapeHtml(value) {
@@ -357,6 +363,10 @@
             router.activateSubview(entry.view, entry.subview);
         }
 
+        if (entry.disclosureId) {
+            const disclosure = document.getElementById(entry.disclosureId);
+            if (disclosure) disclosure.open = true;
+        }
         await waitFrame();
         const target = await waitForTarget(entry.targetId);
         let focused = false;

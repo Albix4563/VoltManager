@@ -80,6 +80,21 @@ test('catalog uses stable navigation fields and covers every reorganized main vi
   }
 });
 
+test('new catalog entries have searchable labels and correct routes', () => {
+  const search = loadSearchModule();
+  for (const [id, view, subview] of [
+    ['storage', 'system-tools', 'storage'], ['protections', 'automations', 'gaming'],
+    ['widgets-appearance', 'widgets', 'appearance'], ['widgets-launcher', 'widgets', 'launcher'],
+  ]) {
+    const entry = search.catalog.find(item => item.id === id);
+    assert.ok(entry, id);
+    assert.equal(entry.view, view);
+    assert.equal(entry.subview, subview);
+    const indexed = { ...entry, label: id, description: '', keywords: [] };
+    assert.equal(search.rankEntries(id, [indexed])[0].id, id);
+  }
+});
+
 test('palette ships its structural accessibility hooks and startup entry point', () => {
   const layout = read('src/VoltManager/wwwroot/js/ui-reorganization.layout.js');
   const bootstrap = read('src/VoltManager/wwwroot/js/bootstrap-loader.js');
@@ -179,6 +194,19 @@ test('navigation waits for a lazy target then scrolls, focuses, and highlights i
   assert.equal(focused, true);
   assert.equal(highlighted, true);
   assert.deepEqual({ navigated: result.navigated, focused: result.focused }, { navigated: true, focused: true });
+});
+
+test('history and changelog search navigation opens the corresponding disclosure', async () => {
+  const disclosures = new Map(['vm-power-history-disclosure', 'vm-changelog-disclosure'].map(id => [id, { open: false }]));
+  const document = { readyState: 'loading', addEventListener() {}, getElementById: id => disclosures.get(id), querySelectorAll: () => [] };
+  const context = vm.createContext({ window: { VoltUiReorg: { activateView() {}, activateSubview() {} } }, document, Date, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: cb => cb() });
+  vm.runInContext(read('src/VoltManager/wwwroot/js/global-search.js'), context);
+  const search = context.window.VoltGlobalSearch;
+  for (const id of ['power-history', 'settings-changelog']) {
+    const entry = search.catalog.find(item => item.id === id);
+    await search.navigate({ ...entry, targetId: undefined });
+    assert.equal(disclosures.get(entry.disclosureId).open, true);
+  }
 });
 
 test('search modal opens and closes through user events without duplicating its trigger listener', () => {

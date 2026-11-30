@@ -9,6 +9,8 @@
     let planHistoryUnsubscribe = null;
     let visibilityWired = false;
     let historyMountNode = null;
+    let legacyActive = false;
+    let disclosure = null;
     const planHistoryState = {
         entries: [],
         revision: -1,
@@ -270,7 +272,7 @@
     }
 
     function planHistoryVisible() {
-        return active && !document.hidden;
+        return active && !document.hidden && (legacyActive || !disclosure || disclosure.open);
     }
 
     async function loadPlanHistory() {
@@ -371,19 +373,24 @@
         renderPlanHistory();
     }
 
-    function activate() {
+    function activate(route) {
         active = true;
+        legacyActive = route?.view === 'power';
+        disclosure = document.getElementById('vm-power-history-disclosure');
+        disclosure?.addEventListener('toggle', onVisibilityChange);
         mountPlanHistoryUi();
         wirePlanHistoryUi();
         if (!visibilityWired) {
             document.addEventListener('visibilitychange', onVisibilityChange);
             visibilityWired = true;
         }
-        loadPlanHistory();
+        if (planHistoryVisible()) loadPlanHistory();
     }
 
     function deactivate() {
         active = false;
+        disclosure?.removeEventListener('toggle', onVisibilityChange);
+        disclosure = null;
         if (visibilityWired) {
             document.removeEventListener('visibilitychange', onVisibilityChange);
             visibilityWired = false;
@@ -403,7 +410,7 @@
     const descriptor = {
         matches(route) {
             return (route.view === 'power' && route.subviews.power === 'history') ||
-                (route.view === 'power-plans' && route.subviews['power-plans'] === 'history');
+                (route.view === 'power-plans' && route.subviews['power-plans'] === 'active');
         },
         init: wirePlanHistoryUi,
         activate,

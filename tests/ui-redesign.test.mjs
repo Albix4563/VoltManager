@@ -31,7 +31,7 @@ const indexHtml = readFileSync(
 );
 
 test('dense views keep compact navigation horizontal at every viewport width', () => {
-  for (const view of ['power-plans', 'automations', 'system-tools', 'settings']) {
+  for (const view of ['monitoring', 'power-plans', 'automations', 'system-tools', 'settings']) {
     assert.match(layout, new RegExp(`denseShell\\('${view}'`));
   }
 
@@ -39,6 +39,22 @@ test('dense views keep compact navigation horizontal at every viewport width', (
   assert.doesNotMatch(css, /\.vm-dense-shell\s*\{[^}]*grid-template-columns\s*:\s*220px\s+minmax\(0,\s*1fr\)/s);
   assert.match(css, /\.vm-dense-shell\s+\.vm-subnav\s*\{[^}]*flex-direction\s*:\s*row[^}]*overflow-x\s*:\s*auto/s);
   assert.doesNotMatch(css, /\.vm-dense-shell\s+\.vm-subnav\s*\{[^}]*flex-direction\s*:\s*column/s);
+});
+
+test('sidebar has three groups and settings footer; views have at most four tabs', () => {
+  const sidebar = layout.slice(layout.indexOf('api.installSidebar ='), layout.indexOf('api.installTopStatus ='));
+  assert.deepEqual([...sidebar.matchAll(/data-vm-i18n="(nav_main|nav_energy|nav_tools)"/g)].map(m => m[1]), ['nav_main', 'nav_energy', 'nav_tools']);
+  assert.match(sidebar, /item\('settings', 'settings', 'nav_settings', true\)/);
+  assert.match(sidebar, /vm-nav-footer-item/);
+  let total = 0;
+  for (const view of ['monitoring', 'power-plans', 'automations', 'system-tools', 'widgets', 'settings']) {
+    const items = layout.match(new RegExp(`denseShell\\('${view}', \\[([\\s\\S]*?)\\]`));
+    assert.ok(items, view);
+    const count = [...items[1].matchAll(/\{ id: '/g)].length;
+    assert.ok(count <= 4, view);
+    total += count;
+  }
+  assert.equal(total, 21);
 });
 
 test('tutte le viste condividono la stessa larghezza fluida e centrata', () => {
@@ -166,6 +182,53 @@ function loadRouterHarness() {
   return { api: window.VoltUiReorg, lifecycle: window.VoltViewLifecycle, document, emitted, location };
 }
 
+test('legacy system link opens scheduled automations from overview and rules', () => {
+  const h = loadRouterHarness();
+  const nav = h.document.registerId(new FakeNode({ id: 'nav-list' }));
+  const overview = new FakeNode({ dataset: { vmView: 'overview' }, classes: ['vm-reorg-view'] });
+  const automations = new FakeNode({ dataset: { vmView: 'automations' }, classes: ['vm-reorg-view', 'hidden'] });
+  h.document.registerSelector('.vm-reorg-view[data-vm-view="overview"]', overview);
+  h.document.registerSelector('.vm-reorg-view[data-vm-view="automations"]', automations);
+  h.document.registerSelector('.vm-reorg-view', [overview, automations]);
+  h.document.dispatchEvent({ type: 'DOMContentLoaded' });
+  const link = new FakeNode({ tagName: 'A', dataset: { view: 'system' } });
+  link.closest = selector => selector === 'a[data-view]' ? link : null;
+
+  for (const start of ['overview', 'automations']) {
+    h.api.activateView(start, true);
+    if (start === 'automations') h.api.activateSubview('automations', 'rules');
+    let prevented = false;
+    nav.dispatchEvent({ type: 'click', target: link, preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
+    assert.equal(prevented, true);
+    assert.equal(h.api.state.view, 'automations');
+    assert.equal(h.api.state.subviews.automations, 'scheduled');
+    assert.equal(automations.classList.contains('hidden'), false);
+  }
+});
+
+test('legacy subview aliases resolve and open their disclosures', () => {
+  const h = loadRouterHarness();
+  const history = h.document.registerId(new FakeNode({ id: 'vm-power-history-disclosure' }));
+  const changelog = h.document.registerId(new FakeNode({ id: 'vm-changelog-disclosure' }));
+  for (const [view, oldTab, targetView, targetTab] of [
+    ['monitoring', 'temperatures', 'monitoring', 'hardware'],
+    ['monitoring', 'storage', 'system-tools', 'storage'],
+    ['power-plans', 'history', 'power-plans', 'active'],
+    ['automations', 'protections', 'automations', 'gaming'],
+    ['system-tools', 'scheduled', 'automations', 'scheduled'],
+    ['settings', 'info', 'settings', 'updates'],
+    ['settings', 'changelog', 'settings', 'updates'],
+  ]) {
+    h.api.activateSubview(view, oldTab);
+    assert.equal(h.api.state.subviews[targetView], targetTab, `${view}/${oldTab}`);
+  }
+  assert.equal(history.open, true);
+  assert.equal(changelog.open, true);
+  const before = JSON.stringify(h.api.state.subviews);
+  h.api.activateSubview('monitoring', 'not-a-tab');
+  assert.equal(JSON.stringify(h.api.state.subviews), before);
+});
+
 test('activating a main view updates visible state, navigation state, hash and emitted events', () => {
   const h = loadRouterHarness();
   const overview = new FakeNode({ dataset: { vmView: 'overview' }, classes: ['vm-reorg-view', 'flex'] });
@@ -290,7 +353,7 @@ test('Aggiornamenti distribuisce testo e comandi su colonne fluide senza vuoti l
 
 test('updates and info prioritize the primary action and compact history', () => {
   assert.match(layout, /panel\('settings', 'updates',[\s\S]*vm-changelog-disclosure/);
-  assert.match(layout, /panel\('settings', 'info',[\s\S]*vm-info-panel/);
+  assert.match(layout, /panel\('settings', 'updates',[\s\S]*vm-settings-info/);
   assert.match(router, /vm-info-card/);
   assert.match(css, /\.vm-disclosure/);
 });

@@ -283,7 +283,7 @@
     refresh.addEventListener('click', loadDrives);
     analyze.addEventListener('click', scan);
     function activate() {
-        if (!loaded && api.state.view === 'monitoring' && api.state.subviews.monitoring === 'storage') void loadDrives();
+        if (!loaded && api.state.view === 'system-tools' && api.state.subviews['system-tools'] === 'storage') void loadDrives();
     }
     document.addEventListener('voltuiviewchanged', activate);
     document.addEventListener('voltuisubviewchanged', activate);

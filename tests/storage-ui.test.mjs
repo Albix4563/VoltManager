@@ -72,7 +72,7 @@ function harness(call, { missingOverlay = false, locale = 'it-IT' } = {}) {
   const elements = new Map();
   const calls = [];
   const api = {
-    state: { view: 'overview', subviews: { monitoring: 'hardware' } },
+    state: { view: 'overview', subviews: { monitoring: 'hardware', 'system-tools': 'startup' } },
     t: (key, values) => key + (values ? JSON.stringify(values) : ''),
   };
   const Host = { available: true, call: async (...args) => { calls.push(args); return call(...args); } };
@@ -82,7 +82,7 @@ function harness(call, { missingOverlay = false, locale = 'it-IT' } = {}) {
   };
   vm.runInNewContext(source, context, { filename: storagePath });
   return {
-    elements, calls, document,
+    elements, calls, document, api,
     events: {
       langchanged(nextLocale) {
         if (nextLocale) locale = nextLocale;
@@ -91,11 +91,21 @@ function harness(call, { missingOverlay = false, locale = 'it-IT' } = {}) {
       voltuisubviewchanged: () => document.emit('voltuisubviewchanged'),
     },
     async activate() {
-      api.state.view = 'monitoring'; api.state.subviews.monitoring = 'storage';
+      api.state.view = 'system-tools'; api.state.subviews['system-tools'] = 'storage';
       document.emit('voltuisubviewchanged'); await flush();
     },
   };
 }
+
+test('monitoring does not load storage; system tools storage loads it on demand', async () => {
+  const h = harness(() => []);
+  h.api.state.view = 'monitoring';
+  h.events.voltuisubviewchanged();
+  await flush();
+  assert.equal(h.calls.length, 0);
+  await h.activate();
+  assert.deepEqual(h.calls.map(call => call[0]), ['getStorageDrives']);
+});
 
 test('pulizia apre conferma integrata predefinita su Annulla, blocca duplicati e invia conferma esplicita', async () => {
   let complete;
@@ -323,10 +333,10 @@ test('unità assenti o errore non bloccano l’interfaccia', async () => {
   assert.equal(failed.elements.get('storage-status').textContent, 'storage_error');
 });
 
-test('sezione integrata in Monitoraggio con tabella semantica e caricamento modulo', () => {
+test('sezione integrata in Strumenti di sistema con tabella semantica e caricamento modulo', () => {
   const layout = read('ui-reorganization.layout.js');
   assert.match(layout, /id: 'storage', icon: 'hard_drive', label: 'tab_storage'/);
-  assert.match(layout, /panel\('monitoring', 'storage'/);
+  assert.match(layout, /panel\('system-tools', 'storage'/);
   assert.match(layout, /<label for="storage-drive"/);
   assert.match(layout, /id="storage-status" role="status" aria-live="polite"/);
   assert.match(layout, /<th scope="col" data-vm-i18n="storage_name"/);

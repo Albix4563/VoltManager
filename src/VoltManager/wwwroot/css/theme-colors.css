@@ -11,6 +11,8 @@
     --vm-text: #f8fafc;
     --vm-muted: #cbd5e1;
     --vm-muted-soft: #cbd5e1;
+    --vm-nav-section-color: var(--vm-muted);
+    --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 18%, transparent);
     --vm-accent: #3b82f6;
     --vm-accent-dim: #60a5fa;
     --vm-accent-hover: #2563eb;
@@ -412,8 +414,7 @@ option {
 }
 
 .processes-card:hover {
-    box-shadow: inset 1px 1px 0 rgba(255,255,255,.08),
-        0 10px 28px -14px rgb(var(--vm-accent-rgb) / .24) !important;
+    box-shadow: inset 1px 1px 0 rgba(255,255,255,.08), 0 10px 28px -14px rgb(var(--vm-accent-rgb) / .24) !important;
 }
 
 .process-row {

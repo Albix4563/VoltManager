@@ -149,17 +149,19 @@
 
     function monitoring() {
         return view('monitoring', 'monitoring_title', 'monitoring_subtitle',
-            subnav('monitoring', [
+            denseShell('monitoring', [
                 { id: 'hardware', icon: 'memory', label: 'tab_hardware' },
                 { id: 'processes', icon: 'process_chart', label: 'tab_processes' },
-                { id: 'temperatures', icon: 'device_thermostat', label: 'tab_temperatures' },
-                { id: 'storage', icon: 'hard_drive', label: 'tab_storage' },
                 { id: 'battery', icon: 'battery_horiz_075', label: 'tab_battery' }
-            ]) + `<div class="vm-subview-stack vm-ui-group">
-                ${panel('monitoring', 'hardware', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-hardware" class="vm-ui-group"></div></section>', true)}
+            ], `
+                ${panel('monitoring', 'hardware', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-hardware" class="vm-ui-group"></div></section><section class="vm-ui-panel vm-section-card vm-temperatures-card"><h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">device_thermostat</span><span data-vm-i18n="tab_temperatures"></span></h3><div id="vm-monitoring-temperatures" class="vm-ui-group"></div><p class="vm-empty-state hidden" id="vm-sensors-empty" role="status" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">device_thermostat</span><span data-vm-i18n="sensors_empty"></span><small data-vm-i18n="sensors_empty_hint"></small></p></section>', true)}
                 ${panel('monitoring', 'processes', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-processes" class="vm-ui-group"></div></section>', false)}
-                ${panel('monitoring', 'temperatures', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-temperatures" class="vm-ui-group"></div><p class="vm-empty-state hidden" id="vm-sensors-empty" role="status" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">device_thermostat</span><span data-vm-i18n="sensors_empty"></span><small data-vm-i18n="sensors_empty_hint"></small></p></section>', false)}
-                ${panel('monitoring', 'storage', `<section class="vm-ui-panel vm-section-card vm-storage">
+                ${panel('monitoring', 'battery', '<section class="vm-ui-panel vm-section-card" data-vm-laptop-only><div id="vm-monitoring-battery" class="vm-stack vm-ui-group"></div></section>', false)}
+            `));
+    }
+
+    function storageCard() {
+        return `<section class="vm-ui-panel vm-section-card vm-storage">
                     <div class="vm-section-title-row">
                         <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">hard_drive</span><span data-vm-i18n="tab_storage"></span></h3>
                         <button type="button" class="btn-ghost vm-ui-control" id="storage-refresh"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span data-vm-i18n="storage_refresh"></span></button>
@@ -187,9 +189,7 @@
                     <div class="vm-storage-table-wrap"><table class="vm-storage-table"><caption class="sr-only" data-vm-i18n="storage_details"></caption>
                         <thead><tr><th scope="col" data-vm-i18n="storage_name"></th><th scope="col" data-vm-i18n="storage_size"></th></tr></thead>
                         <tbody id="storage-entries"></tbody></table></div>
-                </section>`, false)}
-                ${panel('monitoring', 'battery', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-battery" class="vm-stack vm-ui-group"></div></section>', false)}
-            </div>`);
+                </section>`;
     }
 
     function powerPlans() {
@@ -198,12 +198,11 @@
                 { id: 'active', icon: 'bolt', label: 'tab_active_plan' },
                 { id: 'source', icon: 'power', label: 'tab_power_source' },
                 { id: 'keep-awake', icon: 'bedtime_off', label: 'tab_keep_awake' },
-                { id: 'history', icon: 'history', label: 'tab_plan_history' },
                 { id: 'advanced', icon: 'tune', label: 'tab_advanced' }
             ], `
                 ${panel('power-plans', 'active', `<section class="vm-ui-panel vm-section-card">
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="active_plan_hint"></p><div id="vm-power-active" class="vm-power-module"></div>
-                </section>`, true)}
+                </section><section class="vm-ui-panel vm-section-card vm-plan-history-card"><details class="vm-disclosure" id="vm-power-history-disclosure"><summary><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="tab_plan_history"></span></summary><div class="vm-disclosure__body"><div id="vm-power-history"></div></div></details></section>`, true)}
                 ${panel('power-plans', 'source', `<section class="vm-ui-panel vm-section-card">
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="power_source_hint"></p>
                     <div id="power-timeouts-mount"></div><div class="vm-divider"></div>
@@ -213,9 +212,6 @@
                 ${panel('power-plans', 'keep-awake', `<section class="vm-ui-panel vm-section-card">
                     <h3 class="vm-section-title"><span class="material-symbols-outlined">bedtime_off</span><span data-vm-i18n="keep_awake_primary"></span></h3>
                     <div id="vm-keep-awake"></div>
-                </section>`, false)}
-                ${panel('power-plans', 'history', `<section class="vm-ui-panel vm-section-card">
-                    <div id="vm-power-history"></div>
                 </section>`, false)}
                 ${panel('power-plans', 'advanced', `<section class="vm-ui-panel vm-section-card">
                     <div class="vm-advanced-warning"><span class="material-symbols-outlined">info</span><span data-vm-i18n="advanced_hint"></span></div>
@@ -236,7 +232,7 @@
                 { id: 'rules', icon: 'tune', label: 'tab_cpu_rules' },
                 { id: 'profiles', icon: 'app_shortcut', label: 'tab_app_profiles' },
                 { id: 'gaming', icon: 'sports_esports', label: 'tab_gaming' },
-                { id: 'protections', icon: 'health_and_safety', label: 'tab_protections' }
+                { id: 'scheduled', icon: 'schedule', label: 'tab_scheduled' }
             ], `
                 ${panel('automations', 'rules', `<section class="vm-ui-panel vm-section-card">
                     <div id="vm-automation-master" class="vm-automation-master"></div>
@@ -249,19 +245,19 @@
                     </details>
                 </section>`, true)}
                 ${panel('automations', 'profiles', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="profiles_hint"></p><div id="vm-automation-profiles" class="vm-ui-group"></div></section>', false)}
-                ${panel('automations', 'gaming', '<section class="vm-ui-panel vm-section-card"><div id="vm-automation-gaming" class="vm-stack vm-ui-group"></div></section>', false)}
-                ${panel('automations', 'protections', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="protections_hint"></p><div id="vm-automation-protections" class="vm-stack vm-ui-group"></div></section>', false)}
+                ${panel('automations', 'gaming', '<section class="vm-ui-panel vm-section-card"><div id="vm-automation-gaming" class="vm-stack vm-ui-group"></div></section><section class="vm-ui-panel vm-section-card vm-protections-card"><h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">health_and_safety</span><span data-vm-i18n="tab_protections"></span></h3><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="protections_hint"></p><div id="vm-automation-protections" class="vm-stack vm-ui-group"></div></section>', false)}
+                ${panel('automations', 'scheduled', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="scheduled_hint"></p><div id="vm-system-scheduled" class="vm-ui-group"></div></section>', false)}
             `));
     }
 
     function systemTools() {
         return view('system-tools', 'system_title', 'system_subtitle',
             denseShell('system-tools', [
-                { id: 'scheduled', icon: 'schedule', label: 'tab_scheduled' },
+                { id: 'storage', icon: 'hard_drive', label: 'tab_storage' },
                 { id: 'startup', icon: 'rocket_launch', label: 'tab_startup' },
                 { id: 'memory', icon: 'memory', label: 'tab_memory' }
             ], `
-                ${panel('system-tools', 'scheduled', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="scheduled_hint"></p><div id="vm-system-scheduled" class="vm-ui-group"></div></section>', true)}
+                ${panel('system-tools', 'storage', storageCard(), true)}
                 ${panel('system-tools', 'startup', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="startup_hint"></p><div id="vm-system-startup" class="vm-ui-group"></div></section>', false)}
                 ${panel('system-tools', 'memory', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="memory_hint"></p><div id="vm-system-memory" class="vm-stack vm-ui-group"></div></section>', false)}
             `));
@@ -361,8 +357,7 @@
                 { id: 'general', icon: 'settings', label: 'tab_general' },
                 { id: 'appearance', icon: 'palette', label: 'tab_appearance' },
                 { id: 'maintenance', icon: 'build', label: 'tab_maintenance' },
-                { id: 'updates', icon: 'system_update', label: 'tab_updates' },
-                { id: 'info', icon: 'info', label: 'tab_info' }
+                { id: 'updates', icon: 'system_update', label: 'tab_updates' }
             ], `
                 ${panel('settings', 'general', `<section class="vm-ui-panel vm-section-card">
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="settings_general_hint"></p><div id="vm-settings-general" class="vm-settings-list"></div>
@@ -378,8 +373,8 @@
                     <summary><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="changelog_panel"></span></summary>
                     <div class="vm-disclosure__body"><div class="vm-section-title-row">
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="changelog_compact_hint"></p>
-                    <div id="vm-changelog-actions"></div></div><div id="vm-settings-changelog" class="vm-stack"></div></div></details></section>`, false)}
-                ${panel('settings', 'info', '<section class="vm-ui-panel vm-section-card vm-info-panel"><div id="vm-settings-info" class="vm-ui-group"></div></section>', false)}
+                    <div id="vm-changelog-actions"></div></div><div id="vm-settings-changelog" class="vm-stack"></div></div></details></section>
+                    <section class="vm-ui-panel vm-section-card vm-info-panel"><div id="vm-settings-info" class="vm-ui-group"></div></section>`, false)}
             `));
     }
 
@@ -401,17 +396,16 @@
     api.installSidebar = function () {
         const nav = api.el('nav-list');
         if (!nav) return;
-        const item = (id, icon, label) => `<li><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]"
+        const item = (id, icon, label, footer = false) => `<li${footer ? ' class="vm-nav-footer-item"' : ''}><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]"
             data-view="${id}" href="#${id}"><span class="material-symbols-outlined">${icon}</span><span class="text-body-md" data-vm-i18n="${label}"></span></a></li>`;
         nav.innerHTML = `
             <li class="nav-section-label is-first" aria-hidden="true" data-vm-i18n="nav_main"></li>
             ${item('overview', 'dashboard', 'nav_overview')}${item('monitoring', 'monitoring', 'nav_monitoring')}
             <li class="nav-section-label" aria-hidden="true" data-vm-i18n="nav_energy"></li>
             ${item('power-plans', 'bolt', 'nav_power_plans')}${item('automations', 'automation', 'nav_automations')}
-            <li class="nav-section-label" aria-hidden="true" data-vm-i18n="nav_system"></li>
-            ${item('system-tools', 'construction', 'nav_system_tools')}${item('remote-control', 'devices', 'nav_remote_control')}${item('widgets', 'widgets', 'nav_widgets')}
-            <li class="nav-section-label" aria-hidden="true" data-vm-i18n="nav_app"></li>
-            ${item('settings', 'settings', 'nav_settings')}
+            <li class="nav-section-label" aria-hidden="true" data-vm-i18n="nav_tools"></li>
+            ${item('system-tools', 'construction', 'nav_system_tools')}${item('widgets', 'widgets', 'nav_widgets')}${item('remote-control', 'devices', 'nav_remote_control')}
+            ${item('settings', 'settings', 'nav_settings', true)}
             <li class="hidden" aria-hidden="true"><a data-view="system" href="#"></a></li>`;
     };
 

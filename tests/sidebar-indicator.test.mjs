@@ -120,7 +120,7 @@ test('header, toggle 52x48 a x=6 e colonna icone restano geometricamente stabili
     assert.doesNotMatch(navItemCollapsed, /justify-content:\s*center/);
 
     const sectionCollapsed = rule(sidebarCss, 'body.sidebar-collapsed .side-nav .nav-section-label');
-    assert.match(sectionCollapsed, /opacity:\s*0;/);
+    assert.match(sectionCollapsed, /color:\s*transparent;/);
     assert.doesNotMatch(sectionCollapsed, /max-height:\s*0|padding:\s*0/);
 
     const responsive = sidebarCss.slice(sidebarCss.indexOf('@media (max-width: 900px)'));
@@ -196,6 +196,28 @@ test('wireSidebarCollapse preserva la preferenza salvata sotto <=900px e tollera
     assert.equal(noStorage.document.body.classList.contains('sidebar-collapsed'), false);
     noStorage.toggleBtn.dispatchEvent(event('click'));
     assert.equal(noStorage.document.body.classList.contains('sidebar-collapsed'), true);
+});
+
+test('settings footer and rail dividers retain their layout and indicator position', () => {
+    const footer = rule(sidebarCss, '.side-nav .vm-nav-footer-item');
+    assert.match(footer, /margin-top:\s*auto;/);
+    assert.match(footer, /border-top:\s*1px solid var\(--vm-nav-group-divider\);/);
+    assert.match(rule(sidebarCss, '.side-nav .nav-section-label:not(.is-first)'),
+        /background:\s*linear-gradient\(var\(--vm-nav-group-divider\),\s*var\(--vm-nav-group-divider\)\) top \/ 100% 1px no-repeat;/);
+    assert.match(rule(sidebarCss, ':root'), /--side-nav-w-collapsed:\s*64px;/);
+
+    const nav = {};
+    const parent = { getBoundingClientRect: () => ({ top: 100 }) };
+    const indicator = { offsetParent: parent, style: {} };
+    const document = { getElementById: id => ({ 'nav-list': nav, 'nav-indicator': indicator })[id] || null };
+    const window = {};
+    vm.runInNewContext(layoutScript, { document, window });
+    window.VoltUiReorg.installSidebar();
+    assert.match(nav.innerHTML, /<li class="vm-nav-footer-item"><a[^>]*data-view="settings"/);
+    const settingsLink = { getBoundingClientRect: () => ({ top: 620, height: 48 }) };
+    window.VoltUiReorg.positionIndicator(settingsLink);
+    assert.equal(indicator.style.top, '520px');
+    assert.equal(indicator.style.height, '48px');
 });
 
 test('positions the sidebar indicator relative to its offset parent', () => {

@@ -54,11 +54,11 @@ html[data-anim="high"]:not([data-perf="lite"]) .vm-stagger > *{
 
 .nav-section-label{
   padding: 16px 16px 6px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
-  color: rgba(211, 222, 239, .38);
+  color: var(--vm-nav-section-color);
   pointer-events: none;
   user-select: none;
 }
@@ -214,9 +214,22 @@ html[data-perf-tier="balanced"] .vm-scrim{
 .nav-indicator{
   transition: top var(--vm-motion-base) var(--vm-ease-emphasized), height var(--vm-motion-base) var(--vm-ease-emphasized);
 }
-.side-nav #nav-list{
+.vm-nav-wrap{
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.side-nav .vm-nav-wrap #nav-list{
+  flex: 1 1 auto;
+  min-height: 0;
   padding-left: 6px;
   padding-right: 6px;
+}
+.side-nav .vm-nav-footer-item{
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--vm-nav-group-divider);
 }
 /* 6px (#nav-list) + 1px (.nav-item border) + 13px padding = 20px -> 24px icon centered at x=32px. */
 .side-nav .nav-item{
@@ -253,7 +266,10 @@ html[data-perf-tier="balanced"] .vm-scrim{
   opacity: 1;
   overflow: hidden;
   white-space: nowrap;
-  transition: opacity var(--vm-motion-sidebar) var(--vm-ease-standard);
+  transition: color var(--vm-motion-sidebar) var(--vm-ease-standard);
+}
+.side-nav .nav-section-label:not(.is-first){
+  background: linear-gradient(var(--vm-nav-group-divider), var(--vm-nav-group-divider)) top / 100% 1px no-repeat;
 }
 .side-nav .mt-auto{
   padding-left: 6px;
@@ -352,7 +368,7 @@ body.sidebar-collapsed .side-nav .nav-item span:not(.material-symbols-outlined){
   pointer-events: none;
 }
 body.sidebar-collapsed .side-nav .nav-section-label{
-  opacity: 0;
+  color: transparent;
   pointer-events: none;
 }
 body.sidebar-collapsed .side-nav #btn-monitoring-toggle{
