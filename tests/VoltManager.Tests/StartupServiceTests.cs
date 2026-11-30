@@ -41,7 +41,9 @@ public sealed class StartupServiceTests
             Assert.NotEqual(Path.TrimEndingDirectorySeparator(Path.GetTempPath()), Path.GetDirectoryName(xmlPath));
             byte[] xml = File.ReadAllBytes(xmlPath);
             Assert.True(xml.AsSpan().StartsWith(Encoding.Unicode.Preamble));
-            Assert.Contains($"<Command>{exe}</Command>", Encoding.Unicode.GetString(xml));
+            string content = Encoding.Unicode.GetString(xml);
+            Assert.Contains($"<Command>{exe}</Command>", content);
+            Assert.Contains($"<Delay>{StartupService.LogonTriggerDelay}</Delay>", content);
             return exitCode;
         }, () => exe);
 
@@ -126,5 +128,75 @@ public sealed class StartupServiceTests
         var queryTimedOut = new StartupService(args =>
             args.StartsWith("/delete", StringComparison.Ordinal) ? 1 : -1);
         Assert.False(queryTimedOut.SetStartWithWindows(false));
+    }
+
+    [Fact]
+    public void BuildTaskXml_includes_fifteen_second_delay_inside_logon_trigger()
+    {
+        string xml = StartupService.BuildTaskXml(@"C:\Program Files\VoltManager\VoltManager.exe");
+
+        Assert.Equal("PT15S", StartupService.LogonTriggerDelay);
+        Assert.True(StartupService.CurrentTaskSchemaVersion >= 2);
+        Assert.Contains("<Delay>PT15S</Delay>", xml);
+        Assert.False(StartupService.TaskXmlNeedsMigration(xml));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("<not-valid-xml", true)]
+    [InlineData("""<Task><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers></Task>""", true)]
+    [InlineData("""<Task><Triggers><LogonTrigger><Enabled>true</Enabled><Delay>PT0S</Delay></LogonTrigger></Triggers></Task>""", true)]
+    [InlineData("""<Task><Triggers><LogonTrigger><Enabled>true</Enabled><Delay>PT15S</Delay></LogonTrigger></Triggers></Task>""", false)]
+    public void TaskXmlNeedsMigration_detects_missing_or_outdated_logon_delay(string? xml, bool expected)
+    {
+        Assert.Equal(expected, StartupService.TaskXmlNeedsMigration(xml));
+    }
+
+    [Fact]
+    public void NeedsMigration_compares_against_current_schema_version()
+    {
+        Assert.True(StartupService.NeedsMigration(0));
+        Assert.True(StartupService.NeedsMigration(1));
+        Assert.False(StartupService.NeedsMigration(StartupService.CurrentTaskSchemaVersion));
+        Assert.False(StartupService.NeedsMigration(StartupService.CurrentTaskSchemaVersion + 1));
+    }
+
+    [Fact]
+    public void MigrateTaskIfNeeded_reregisters_only_when_stale_and_enabled()
+    {
+        var upToDateCalls = new List<string>();
+        var upToDate = new StartupService(args =>
+        {
+            upToDateCalls.Add(args);
+            return 0;
+        });
+        Assert.True(upToDate.MigrateTaskIfNeeded(StartupService.CurrentTaskSchemaVersion));
+        Assert.Empty(upToDateCalls);
+
+        var disabledCalls = new List<string>();
+        var disabled = new StartupService(args =>
+        {
+            disabledCalls.Add(args);
+            return 1;
+        });
+        Assert.True(disabled.MigrateTaskIfNeeded(1));
+        Assert.Equal(["/query /tn \"VoltManagerAutostart\""], disabledCalls);
+
+        var enabledCalls = new List<string>();
+        var enabled = new StartupService(args =>
+        {
+            enabledCalls.Add(args);
+            return 0;
+        }, () => @"C:\Program Files\VoltManager\VoltManager.exe");
+        Assert.True(enabled.MigrateTaskIfNeeded(1));
+        Assert.Equal(2, enabledCalls.Count);
+        Assert.Equal("/query /tn \"VoltManagerAutostart\"", enabledCalls[0]);
+        Assert.StartsWith("/create /f /tn \"VoltManagerAutostart\" /xml \"", enabledCalls[1]);
+
+        var failing = new StartupService(args =>
+            args.StartsWith("/query", StringComparison.Ordinal) ? 0 : 1,
+            () => @"C:\Program Files\VoltManager\VoltManager.exe");
+        Assert.False(failing.MigrateTaskIfNeeded(1));
     }
 }

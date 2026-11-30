@@ -9,6 +9,9 @@ public readonly record struct HardwareSampleRequest(
     TimeSpan MinimumInterval)
 {
     public static readonly HardwareSampleRequest Full = new(true, true, TimeSpan.FromSeconds(2));
+    public static readonly HardwareSampleRequest Empty = new(false, false, TimeSpan.Zero);
+
+    public bool Any => Temperatures || VisualDetails;
 
     public bool Covers(HardwareSampleRequest requested)
         => (!requested.Temperatures || Temperatures) && (!requested.VisualDetails || VisualDetails);
@@ -26,58 +29,229 @@ public interface IHardwareAccess : IDisposable
     void Invalidate();
 }
 
-/// <summary>Keeps slow hardware discovery off the UI startup path.</summary>
+/// <summary>
+/// Keeps slow hardware discovery off the startup path by deferring initialization until
+/// the first non-empty sensor request and shutting down the underlying session after
+/// sustained inactivity so idle background sessions consume zero hardware-service RAM.
+/// </summary>
 internal sealed class DeferredHardwareAccess : IHardwareAccess
 {
-    private readonly Task<IHardwareAccess> _access;
+    internal static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(120);
+
+    private readonly object _gate = new();
+    private readonly Func<IHardwareAccess> _factory;
+    private readonly TimeSpan _idleTimeout;
+    private readonly Func<DateTime> _utcNow;
+    private Task<IHardwareAccess>? _initTask;
+    private IHardwareAccess? _active;
+    private DateTime _lastActivityUtc;
+    private System.Threading.Timer? _idleTimer;
+    private int _generation;
     private int _disposed;
 
     public DeferredHardwareAccess(Func<IHardwareAccess> factory)
+        : this(factory, DefaultIdleTimeout, static () => DateTime.UtcNow)
     {
-        _access = Task.Run(() =>
-        {
-            try { return factory(); }
-            catch (Exception ex)
-            {
-                Logger.Warn("Deferred hardware initialization failed; using in-process monitoring: " + ex.Message);
-                return new HardwareAccessCoordinator();
-            }
-        });
     }
 
-    public bool Available =>
-        Volatile.Read(ref _disposed) == 0 &&
-        _access.IsCompletedSuccessfully &&
-        _access.Result.Available;
+    internal DeferredHardwareAccess(
+        Func<IHardwareAccess> factory,
+        TimeSpan idleTimeout,
+        Func<DateTime>? utcNow = null)
+    {
+        _factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        _idleTimeout = idleTimeout;
+        _utcNow = utcNow ?? (static () => DateTime.UtcNow);
+    }
+
+    internal bool IsStarted
+    {
+        get
+        {
+            lock (_gate)
+                return _active != null || _initTask != null;
+        }
+    }
+
+    public bool Available
+    {
+        get
+        {
+            if (Volatile.Read(ref _disposed) != 0) return false;
+            IHardwareAccess? active = GetReadyAccess();
+            return active != null && active.Available;
+        }
+    }
 
     public SensorReport Read(bool force = false) =>
         Read(HardwareSampleRequest.Full, force);
 
-    public SensorReport Read(HardwareSampleRequest request, bool force = false) =>
-        Volatile.Read(ref _disposed) == 0 && _access.IsCompletedSuccessfully
-            ? _access.Result.Read(request, force)
-            : SensorReport.Empty;
+    public SensorReport Read(HardwareSampleRequest request, bool force = false)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+            return SensorReport.Empty;
+
+        if (!request.Any)
+        {
+            TryShutdownIfIdle();
+            return SensorReport.Empty;
+        }
+
+        IHardwareAccess? active = EnsureStartedAndGetReady(_utcNow());
+        return active != null ? active.Read(request, force) : SensorReport.Empty;
+    }
 
     public void Invalidate()
     {
-        if (Volatile.Read(ref _disposed) == 0 && _access.IsCompletedSuccessfully)
-            _access.Result.Invalidate();
+        if (Volatile.Read(ref _disposed) != 0) return;
+        GetReadyAccess()?.Invalidate();
+    }
+
+    internal bool TryShutdownIfIdle()
+    {
+        IHardwareAccess? toDispose = null;
+        System.Threading.Timer? timerToDispose = null;
+        lock (_gate)
+        {
+            if (_disposed != 0 || _idleTimeout <= TimeSpan.Zero || _active == null || _initTask != null)
+                return false;
+            if (_utcNow() - _lastActivityUtc < _idleTimeout)
+                return false;
+
+            _generation++;
+            toDispose = _active;
+            _active = null;
+            timerToDispose = _idleTimer;
+            _idleTimer = null;
+        }
+
+        DisposeQuietly(timerToDispose);
+        DisposeAccessQuietly(toDispose);
+        Logger.Info("Hardware access shut down after idle period; will restart on demand.");
+        return true;
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        if (_access.IsCompletedSuccessfully)
+
+        IHardwareAccess? active;
+        Task<IHardwareAccess>? pending;
+        System.Threading.Timer? timer;
+        lock (_gate)
         {
-            _access.Result.Dispose();
+            _generation++;
+            active = _active;
+            pending = _initTask;
+            timer = _idleTimer;
+            _active = null;
+            _initTask = null;
+            _idleTimer = null;
+        }
+
+        DisposeQuietly(timer);
+        if (active != null)
+            DisposeAccessQuietly(active);
+
+        if (pending == null) return;
+
+        if (pending.IsCompletedSuccessfully)
+        {
+            if (!ReferenceEquals(pending.Result, active))
+                DisposeAccessQuietly(pending.Result);
             return;
         }
 
-        _ = _access.ContinueWith(
-            task => { if (task.IsCompletedSuccessfully) task.Result.Dispose(); },
+        _ = pending.ContinueWith(
+            task =>
+            {
+                if (task.IsCompletedSuccessfully)
+                    DisposeAccessQuietly(task.Result);
+            },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    private IHardwareAccess? GetReadyAccess()
+    {
+        lock (_gate)
+            return _disposed == 0 ? _active : null;
+    }
+
+    private IHardwareAccess? EnsureStartedAndGetReady(DateTime nowUtc)
+    {
+        lock (_gate)
+        {
+            if (_disposed != 0) return null;
+            _lastActivityUtc = nowUtc;
+            if (_active != null)
+                return _active;
+
+            if (_initTask == null)
+                StartInitializationLocked();
+
+            return null;
+        }
+    }
+
+    private void StartInitializationLocked()
+    {
+        int generation = ++_generation;
+        _initTask = Task.Run(() =>
+        {
+            IHardwareAccess instance;
+            try { instance = _factory(); }
+            catch (Exception ex)
+            {
+                Logger.Warn("Deferred hardware initialization failed; using in-process monitoring: " + ex.Message);
+                instance = new HardwareAccessCoordinator();
+            }
+
+            bool shouldDispose = false;
+            lock (_gate)
+            {
+                if (_disposed != 0 || generation != _generation)
+                {
+                    shouldDispose = true;
+                }
+                else
+                {
+                    _active = instance;
+                    _initTask = null;
+                    _lastActivityUtc = _utcNow();
+                    EnsureIdleTimerLocked();
+                }
+            }
+
+            if (shouldDispose)
+                DisposeAccessQuietly(instance);
+
+            return instance;
+        });
+    }
+
+    private void EnsureIdleTimerLocked()
+    {
+        if (_idleTimeout <= TimeSpan.Zero || _idleTimer != null || _disposed != 0)
+            return;
+        TimeSpan checkPeriod = TimeSpan.FromMilliseconds(
+            Math.Clamp(_idleTimeout.TotalMilliseconds / 2.0, 250, 30_000));
+        _idleTimer = new System.Threading.Timer(_ => TryShutdownIfIdle(), null, checkPeriod, checkPeriod);
+    }
+
+    private static void DisposeQuietly(IDisposable? disposable)
+    {
+        if (disposable == null) return;
+        try { disposable.Dispose(); }
+        catch { /* best-effort: idle timer cleanup must stay non-fatal. */ }
+    }
+
+    private static void DisposeAccessQuietly(IHardwareAccess? access)
+    {
+        if (access == null) return;
+        try { access.Dispose(); }
+        catch (Exception ex) { Logger.Warn("Hardware access disposal failed: " + ex.Message); }
     }
 }
 

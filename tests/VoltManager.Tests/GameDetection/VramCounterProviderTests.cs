@@ -5,6 +5,18 @@ namespace VoltManager.Tests.GameDetection;
 public sealed class VramCounterProviderTests
 {
     [Fact]
+    public void Constructor_does_not_initialize_counters_eagerly_before_first_read()
+    {
+        using var defaultProvider = new VramCounterProvider();
+        using var disabledProvider = new VramCounterProvider(initialize: false);
+
+        Assert.False(defaultProvider.IsInitStarted);
+        Assert.False(disabledProvider.IsInitStarted);
+        _ = disabledProvider.Read();
+        Assert.False(disabledProvider.IsInitStarted);
+    }
+
+    [Fact]
     public void Failed_discovery_is_throttled_and_can_recover()
     {
         using var provider = new VramCounterProvider(initialize: false);

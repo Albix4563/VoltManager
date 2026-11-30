@@ -9,6 +9,8 @@ namespace VoltManager.HardwareService;
 
 internal static class Program
 {
+    internal static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(180);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -29,7 +31,8 @@ internal static class Program
             await RunServerAsync(
                 options.PipeName,
                 (method, payload) => Dispatch(method, payload, hardware),
-                shutdown.Token);
+                shutdown.Token,
+                options.IdleTimeout);
         }
         catch (OperationCanceledException) { /* expected: service shutdown cancels the worker. */ }
         catch { /* best-effort: hardware-service teardown must stay non-fatal. */ }
@@ -48,14 +51,37 @@ internal static class Program
             return false;
         }
 
-        options = new HardwareServiceOptions(pipeName, parentPid);
+        TimeSpan idleTimeout = DefaultIdleTimeout;
+        string? rawIdleTimeout = ReadArg(args, "--idle-timeout");
+        if (rawIdleTimeout != null)
+        {
+            if (!int.TryParse(rawIdleTimeout, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out int seconds) || seconds < 0)
+            {
+                options = default;
+                return false;
+            }
+
+            idleTimeout = seconds == 0
+                ? Timeout.InfiniteTimeSpan
+                : TimeSpan.FromSeconds(Math.Clamp(seconds, 5, 3600));
+        }
+
+        options = new HardwareServiceOptions(pipeName, parentPid, idleTimeout);
         return true;
     }
+
+    internal static Task RunServerAsync(
+        string pipeName,
+        Func<string, JsonElement, object?> dispatch,
+        CancellationToken cancellationToken)
+        => RunServerAsync(pipeName, dispatch, cancellationToken, idleTimeout: null);
 
     internal static async Task RunServerAsync(
         string pipeName,
         Func<string, JsonElement, object?> dispatch,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? idleTimeout)
     {
         using var server = new NamedPipeServerStream(
             pipeName,
@@ -69,7 +95,26 @@ internal static class Program
 
         while (!cancellationToken.IsCancellationRequested && server.IsConnected)
         {
-            string? line = await reader.ReadLineAsync(cancellationToken);
+            string? line;
+            if (idleTimeout is { } timeout && timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+            {
+                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                readTimeout.CancelAfter(timeout);
+                try
+                {
+                    line = await reader.ReadLineAsync(readTimeout.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Server-side safety idle timeout expired with no pipe activity: exit cleanly.
+                    break;
+                }
+            }
+            else
+            {
+                line = await reader.ReadLineAsync(cancellationToken);
+            }
+
             if (line == null) break;
             if (line.Length > 128 * 1024)
             {
@@ -155,7 +200,7 @@ internal static class Program
     }
 }
 
-internal readonly record struct HardwareServiceOptions(string PipeName, int ParentPid);
+internal readonly record struct HardwareServiceOptions(string PipeName, int ParentPid, TimeSpan IdleTimeout);
 
 internal sealed class HardwareHost : IDisposable
 {
@@ -221,7 +266,6 @@ internal sealed class HardwareHost : IDisposable
                 if (_disposed) { TryClose(computer); return; }
                 _computer = computer;
                 _ready = true;
-                RefreshLocked(HardwareSampleRequestDto.Full, true);
             }
         }
         catch

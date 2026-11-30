@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private IReadOnlyDictionary<string, bool> _lastHotkeyRegistrations =
         new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
     private HwndSource? _hotkeySource;
+    private CoreWebView2MemoryUsageTargetLevel? _lastMemoryUsageTargetLevel;
 
     private static readonly TimeSpan SlowRestoreFeedbackDelay = TimeSpan.FromMilliseconds(150);
 
@@ -298,6 +299,8 @@ public partial class MainWindow : Window
         // Local dashboard: no form autofill state / password store to keep around.
         try { core.Settings.IsGeneralAutofillEnabled = false; } catch { /* older runtime */ }
         try { core.Settings.IsPasswordAutosaveEnabled = false; } catch { /* older runtime */ }
+        _lastMemoryUsageTargetLevel = null;
+        SyncAdaptiveMemoryUsageTarget();
 
         _bridge?.Dispose();
         _bridge = new HostBridge(WebView, _app.Hardware, _app.Power, _app.Settings, _app.Updates, _app.AutoStart, _app.Monitor, _app);
@@ -463,6 +466,7 @@ public partial class MainWindow : Window
     {
         Logger.Info("Re-initializing WebView2 after browser process exit…");
         _webViewReady = false;
+        _lastMemoryUsageTargetLevel = null;
         Task<CoreWebView2Environment> failedEnvironment = _webViewEnvironment ?? _app.WebViewEnvironment;
         // Keep reporting the crashed environment until recovery succeeds, so a retry after a
         // failed attempt reuses the shared replacement instead of creating another one.
@@ -509,6 +513,32 @@ public partial class MainWindow : Window
             WebView = previous;
             throw;
         }
+    }
+
+    internal void ApplyWebViewMemoryUsageTarget(bool lowMemory)
+    {
+        if (_exiting) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(() => ApplyWebViewMemoryUsageTarget(lowMemory));
+            return;
+        }
+
+        CoreWebView2? core = WebView.CoreWebView2;
+        if (core == null) return;
+
+        CoreWebView2MemoryUsageTargetLevel target = lowMemory
+            ? CoreWebView2MemoryUsageTargetLevel.Low
+            : CoreWebView2MemoryUsageTargetLevel.Normal;
+        if (_lastMemoryUsageTargetLevel == target) return;
+
+        try
+        {
+            core.MemoryUsageTargetLevel = target;
+            _lastMemoryUsageTargetLevel = target;
+        }
+        catch (Exception ex) { Logger.Warn("Could not update WebView2 memory target level: " + ex.Message); }
     }
 
     private void UpdateWebViewVisibility()
@@ -1250,8 +1280,11 @@ public partial class MainWindow : Window
                 CoreWebView2? core = _owner.WebView.CoreWebView2;
                 if (core == null || _owner._webViewVisible) return false;
                 _owner.WebView.Visibility = Visibility.Hidden;
+                _owner.ApplyWebViewMemoryUsageTarget(lowMemory: true);
                 bool suspended = await core.TrySuspendAsync();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!_owner._webViewVisible)
+                    _ = Task.Run(() => _owner._app.MemoryTrimmer.TryTrim(compactGc: true));
                 return suspended;
             });
 
@@ -1259,6 +1292,7 @@ public partial class MainWindow : Window
         {
             if (_owner._exiting) return;
             _owner.WebView.CoreWebView2?.Resume();
+            _owner.SyncAdaptiveMemoryUsageTarget();
         });
 
         public void NavigateApp() => Run(() =>

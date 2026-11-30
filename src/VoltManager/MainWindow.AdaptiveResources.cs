@@ -16,6 +16,7 @@ public partial class MainWindow
     private bool _adaptiveResourcesEnabled;
     private bool _adaptiveWindowActive;
     private bool _adaptiveFullscreenCovered;
+    private bool _wasAdaptiveVisible;
     private IntPtr _adaptiveHwnd;
     private CoreWebView2? _adaptiveNavigationCore;
 
@@ -45,6 +46,7 @@ public partial class MainWindow
     {
         if (!e.IsSuccess) return;
         AttachAdaptiveNavigationCore(WebView.CoreWebView2);
+        SyncAdaptiveMemoryUsageTarget();
 
         // WireWebViewCore subscribes the legacy metrics handler immediately after
         // EnsureCoreWebView2Async completes. ApplicationIdle runs after that continuation,
@@ -122,6 +124,7 @@ public partial class MainWindow
         EnsureAdaptiveMetricsHook();
         _adaptiveUiMetricsPublisher.ResetCadence();
         PushAdaptiveResourceProfile(state);
+        SyncAdaptiveMemoryUsageTarget();
         ResumeDeferredUpdateWorkAfterProtectedSession(state);
     }
 
@@ -176,12 +179,25 @@ public partial class MainWindow
         bool windowVisible = IsVisible && WindowState != WindowState.Minimized;
         bool visible = windowVisible && !_adaptiveFullscreenCovered;
         bool active = visible && IsActive;
+        bool hidFromVisible = _wasAdaptiveVisible && !visible;
+        _wasAdaptiveVisible = visible;
         _adaptiveWindowActive = active;
         _webViewTray.SetVisible(visible);
         _app.ResourcePressure.SetUiVisible(visible);
         if (visible) _adaptiveUiMetricsPublisher.ResetCadence();
+        SyncAdaptiveMemoryUsageTarget();
         PushAdaptiveResourceProfile(_app.ResourcePressure.Current);
         _app.RefreshHardwareSamplingDemand();
+        if (hidFromVisible)
+            _ = Task.Run(() => _app.MemoryTrimmer.TryTrim(compactGc: true));
+    }
+
+    internal void SyncAdaptiveMemoryUsageTarget()
+    {
+        if (!_adaptiveResourcesEnabled) return;
+        ResourceProfile profile = _app.ResourcePressure.Current.Profile;
+        bool lowMemory = WebViewResourceController.ShouldUseLowMemoryTarget(profile, HasVisibleResourceSurface);
+        ApplyWebViewMemoryUsageTarget(lowMemory);
     }
 
     private void PublishFreshAdaptiveStateAfterResume()

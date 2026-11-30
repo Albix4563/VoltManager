@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security;
 using System.Security.Principal;
+using System.Xml.Linq;
 
 namespace VoltManager.Services;
 
@@ -15,11 +16,15 @@ public class StartupService
 {
     private const string TaskName = "VoltManagerAutostart";
 
+    /// <summary>ISO-8601 logon trigger delay to avoid cold-boot startup contention.</summary>
+    public const string LogonTriggerDelay = "PT15S";
+
     /// <summary>
     /// Bump when BuildTaskXml settings that must re-register on existing installs change.
     /// Schema 1: Priority 5 (NORMAL) instead of 7 (BELOW_NORMAL).
+    /// Schema 2: 15-second LogonTrigger delay (PT15S) to reduce cold-boot RAM/CPU spikes.
     /// </summary>
-    public const int CurrentTaskSchemaVersion = 1;
+    public const int CurrentTaskSchemaVersion = 2;
 
     private readonly Func<string, int> _runSchtasks;
     private readonly Func<string?> _processPathProvider;
@@ -85,6 +90,44 @@ public class StartupService
         return _runSchtasks($"/query /tn \"{TaskName}\"") == 0;
     }
 
+    public static bool NeedsMigration(int registeredSchemaVersion)
+        => registeredSchemaVersion < CurrentTaskSchemaVersion;
+
+    /// <summary>
+    /// Returns true when an exported Task Scheduler XML definition is missing the
+    /// current LogonTrigger delay (or cannot be parsed).
+    /// </summary>
+    public static bool TaskXmlNeedsMigration(string? taskXml)
+    {
+        if (string.IsNullOrWhiteSpace(taskXml))
+            return true;
+
+        try
+        {
+            var document = XDocument.Parse(taskXml);
+            XElement? logonTrigger = document.Descendants()
+                .FirstOrDefault(element => element.Name.LocalName == "LogonTrigger");
+            if (logonTrigger == null)
+                return true;
+
+            string? delay = logonTrigger.Elements()
+                .FirstOrDefault(element => element.Name.LocalName == "Delay")?.Value?.Trim();
+            return !string.Equals(delay, LogonTriggerDelay, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    public bool MigrateTaskIfNeeded(int registeredSchemaVersion)
+    {
+        if (!NeedsMigration(registeredSchemaVersion))
+            return true;
+
+        return !IsEnabled() || SetStartWithWindows(true);
+    }
+
     /// <summary>Task Scheduler XML for autostart (public for self-check / diagnostics).</summary>
     public static string BuildTaskXml(string exePath)
     {
@@ -98,6 +141,7 @@ public class StartupService
                 <LogonTrigger>
                   <Enabled>true</Enabled>
                   <UserId>{user}</UserId>
+                  <Delay>{LogonTriggerDelay}</Delay>
                 </LogonTrigger>
               </Triggers>
               <Principals>

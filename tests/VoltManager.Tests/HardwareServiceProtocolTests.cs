@@ -77,6 +77,25 @@ public sealed class HardwareServiceProtocolTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
+    [Fact]
+    public async Task Named_pipe_server_exits_cleanly_after_idle_timeout()
+    {
+        string pipeName = "VoltManager.HardwareService.Tests." + Guid.NewGuid().ToString("N");
+        Task server = HardwareProgram.RunServerAsync(
+            pipeName,
+            (_, _) => new { ready = true },
+            CancellationToken.None,
+            idleTimeout: TimeSpan.FromMilliseconds(150));
+
+        using var client = new NamedPipeClientStream(
+            ".",
+            pipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous);
+        await client.ConnectAsync();
+        await server.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     public static readonly TheoryData<string[], bool, string?, int> HardwareServiceArgumentCases = new()
     {
         { ["--pipe", "test-pipe", "--parent", "123"], true, "test-pipe", 123 },
@@ -98,6 +117,22 @@ public sealed class HardwareServiceProtocolTests
         if (!expected) return;
         Assert.Equal(expectedPipe, options.PipeName);
         Assert.Equal(expectedParent, options.ParentPid);
+    }
+
+    [Fact]
+    public void Hardware_service_idle_timeout_argument_is_parsed_and_validated()
+    {
+        Assert.True(HardwareProgram.TryParseArguments(["--pipe", "p", "--parent", "42"], out var defaultOpts));
+        Assert.Equal(HardwareProgram.DefaultIdleTimeout, defaultOpts.IdleTimeout);
+
+        Assert.True(HardwareProgram.TryParseArguments(["--pipe", "p", "--parent", "42", "--idle-timeout", "90"], out var customOpts));
+        Assert.Equal(TimeSpan.FromSeconds(90), customOpts.IdleTimeout);
+
+        Assert.True(HardwareProgram.TryParseArguments(["--pipe", "p", "--parent", "42", "--idle-timeout", "0"], out var infiniteOpts));
+        Assert.Equal(Timeout.InfiniteTimeSpan, infiniteOpts.IdleTimeout);
+
+        Assert.False(HardwareProgram.TryParseArguments(["--pipe", "p", "--parent", "42", "--idle-timeout", "-1"], out _));
+        Assert.False(HardwareProgram.TryParseArguments(["--pipe", "p", "--parent", "42", "--idle-timeout", "abc"], out _));
     }
 
     private static async Task<JsonDocument> ReadResponseAsync(StreamReader reader)

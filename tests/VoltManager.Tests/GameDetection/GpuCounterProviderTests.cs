@@ -5,6 +5,13 @@ namespace VoltManager.Tests.GameDetection;
 public class GpuCounterProviderTests
 {
     [Fact]
+    public void Constructor_does_not_initialize_counters_eagerly_before_first_read()
+    {
+        using var provider = new GpuCounterProvider();
+        Assert.False(provider.IsInitStarted);
+    }
+
+    [Fact]
     public void Counter_refresh_is_slower_without_per_process_detection()
     {
         Assert.Equal(TimeSpan.FromSeconds(10), GpuCounterProvider.CounterRefreshInterval(true));
