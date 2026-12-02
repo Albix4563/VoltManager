@@ -237,6 +237,15 @@ public sealed class PowerRequestCoordinator : IDisposable
         string reasonCode = "manual_override")
     {
         EnsureProduction();
+        if (!Power.SetActivePlan(
+                plan,
+                HistoryContext(
+                    PlanHistoryCategory.Manual,
+                    source,
+                    reasonCode,
+                    ("durationMinutes", duration?.TotalMinutes.ToString(CultureInfo.InvariantCulture)))))
+            return false;
+
         _appProfilePlanSessionActive = false;
         _planBeforeAppProfileSession = null;
         _appProfileHistoryName = "";
@@ -246,15 +255,6 @@ public sealed class PowerRequestCoordinator : IDisposable
         _heavyAppHistoryName = "";
         _heavyAppHistoryKind = "";
         _heavyAppHistoryReason = "";
-
-        if (!Power.SetActivePlan(
-                plan,
-                HistoryContext(
-                    PlanHistoryCategory.Manual,
-                    source,
-                    reasonCode,
-                    ("durationMinutes", duration?.TotalMinutes.ToString(CultureInfo.InvariantCulture)))))
-            return false;
 
         var manualOverride = new ManualOverride
         {
@@ -479,19 +479,22 @@ public sealed class PowerRequestCoordinator : IDisposable
             ? null
             : settings.Rules.FirstOrDefault(r => r.Id == Automation.CandidateRuleId);
 
-        CpuAutomationState = new CpuAutomationState
+        var next = new CpuAutomationState
         {
             Enabled = settings.MasterAutomationEnabled && !manualOverrideActive,
             SampleIntervalSeconds = settings.CpuAutomation.SampleIntervalSeconds,
-            RawCpu = Automation.LastRawCpu,
-            AverageCpu = Automation.LastAverageCpu,
+            RawCpu = Math.Round(Automation.LastRawCpu, 1),
+            AverageCpu = Math.Round(Automation.LastAverageCpu, 1),
             SampledAtUtc = Automation.LastSampledAtUtc,
             CandidateRuleId = Automation.CandidateRuleId,
             CandidateTargetPlan = candidate?.TargetPlan,
             ActivePlan = ActivePlan?.PlanId,
             ManualOverrideActive = manualOverrideActive,
         };
-        CpuAutomationStateChanged?.Invoke(CpuAutomationState);
+        bool changed = next with { SampledAtUtc = null } != CpuAutomationState with { SampledAtUtc = null };
+        CpuAutomationState = next;
+        if (changed)
+            CpuAutomationStateChanged?.Invoke(next);
     }
 
     private bool HandleAppPowerProfiles(DateTime now)
@@ -659,7 +662,7 @@ public sealed class PowerRequestCoordinator : IDisposable
             Settings.Current.MasterAutomationEnabled,
             now);
 
-        if (decision.State.Active)
+        if (decision.State.Active && !userOverrideActive)
             _planGuard.SetExpected(decision.State.TargetPlan, "thermal", decision.State.Message);
         else
             _planGuard.ClearExpected("thermal");
@@ -690,7 +693,7 @@ public sealed class PowerRequestCoordinator : IDisposable
             userOverrideActive,
             Settings.Current.MasterAutomationEnabled);
 
-        if (decision.State.Active)
+        if (decision.State.Active && !userOverrideActive)
             _planGuard.SetExpected(decision.State.TargetPlan, "idle", decision.State.Message);
         else
             _planGuard.ClearExpected("idle");

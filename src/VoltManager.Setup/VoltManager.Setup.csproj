@@ -4,13 +4,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
-    <LangVersion>latest</LangVersion>
-    <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyVersion>1.1.1.0</AssemblyVersion>
-    <FileVersion>1.1.1.0</FileVersion>
-    <Version>1.1.1</Version>
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>VoltManager.Setup</RootNamespace>
     <AssemblyName>VoltManagerSetup</AssemblyName>
@@ -22,6 +17,7 @@
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
     <Compile Include="..\Shared\WebView2UpdateCacheCleaner.cs" Link="Engine\WebView2UpdateCacheCleaner.cs" />
     <Compile Include="..\VoltManager\Services\VoltManagerArtifacts.cs" Link="Engine\VoltManagerArtifacts.cs" />
+    <Compile Include="..\VoltManager\Services\UpdateSessionProtocol.cs" Link="Engine\UpdateSessionProtocol.cs" />
   </ItemGroup>
 
   <!-- Payload files embedded during build (absent at dev time — project still compiles) -->
@@ -35,6 +31,9 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 
   <!-- App logo — always bundled so the sidebar logo shows in dev and release builds -->

@@ -11,6 +11,9 @@ public sealed class HardwareServiceClient : IHardwareAccess
 {
     private static readonly TimeSpan RpcTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan InitializationTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan ShutdownWriteTimeout = TimeSpan.FromMilliseconds(500);
+    internal static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(120);
+    internal static readonly TimeSpan DefaultServerIdleTimeout = TimeSpan.FromSeconds(180);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -80,6 +83,9 @@ public sealed class HardwareServiceClient : IHardwareAccess
             start.ArgumentList.Add(pipeName);
             start.ArgumentList.Add("--parent");
             start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            start.ArgumentList.Add("--idle-timeout");
+            start.ArgumentList.Add(((int)DefaultServerIdleTimeout.TotalSeconds)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
             process = Process.Start(start) ?? throw new InvalidOperationException("Hardware service process did not start.");
 
             pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -111,9 +117,9 @@ public sealed class HardwareServiceClient : IHardwareAccess
         catch (Exception ex)
         {
             Logger.Warn("Hardware service unavailable; using in-process monitoring: " + ex.Message);
-            try { pipe?.Dispose(); } catch { }
-            try { if (process is { HasExited: false }) process.Kill(entireProcessTree: true); } catch { }
-            try { process?.Dispose(); } catch { }
+            try { pipe?.Dispose(); } catch { /* best-effort: hot-path transport cleanup must stay non-fatal. */ }
+            try { if (process is { HasExited: false }) process.Kill(entireProcessTree: true); } catch { /* best-effort: helper may exit concurrently. */ }
+            try { process?.Dispose(); } catch { /* best-effort: hot-path process cleanup must stay non-fatal. */ }
             return null;
         }
     }
@@ -127,6 +133,17 @@ public sealed class HardwareServiceClient : IHardwareAccess
             if (_disposed) return _last;
 
             DateTime nowUtc = DateTime.UtcNow;
+            if (!request.Any)
+            {
+                _last = new SensorReport
+                {
+                    SampledAtUtc = nowUtc,
+                    DetailsAvailable = false,
+                };
+                _lastReadUtc = nowUtc;
+                _lastRequest = request;
+                return _last;
+            }
             if (!force && IsReadFresh(_lastReadUtc, nowUtc, _lastRequest, request)) return _last;
             if (_fallback != null)
             {
@@ -186,6 +203,11 @@ public sealed class HardwareServiceClient : IHardwareAccess
             && lastRequest.Covers(requested)
             && nowUtc - lastReadUtc < requested.MinimumInterval;
 
+    internal static bool IsIdleExpired(DateTime lastActivityUtc, DateTime nowUtc, TimeSpan idleTimeout)
+        => idleTimeout > TimeSpan.Zero
+            && lastActivityUtc != DateTime.MinValue
+            && nowUtc - lastActivityUtc >= idleTimeout;
+
     private T? Call<T>(string method, object? payload)
     {
         lock (_gate)
@@ -204,8 +226,8 @@ public sealed class HardwareServiceClient : IHardwareAccess
                         ? JsonSerializer.SerializeToElement(new { }, JsonOptions)
                         : JsonSerializer.SerializeToElement(payload, JsonOptions),
                 }, JsonOptions);
-                _writer.WriteLine(request);
                 using var timeout = new CancellationTokenSource(RpcTimeout);
+                _writer.WriteLineAsync(request.AsMemory(), timeout.Token).GetAwaiter().GetResult();
                 HardwareServiceResponse? response;
                 while (true)
                 {
@@ -246,12 +268,17 @@ public sealed class HardwareServiceClient : IHardwareAccess
             if (_disposed) return;
             WriteShutdownRequest();
             _disposed = true;
-            try { _writer.Dispose(); } catch { }
-            try { _reader.Dispose(); } catch { }
-            try { _pipe.Dispose(); } catch { }
-            try { if (!_process.HasExited) _process.WaitForExit(1000); } catch { }
-            try { _process.Dispose(); } catch { }
-            try { _fallback?.Dispose(); } catch { }
+            try { _writer.Dispose(); } catch { /* best-effort: hot-path transport cleanup must stay non-fatal. */ }
+            try { _reader.Dispose(); } catch { /* best-effort: hot-path transport cleanup must stay non-fatal. */ }
+            try { _pipe.Dispose(); } catch { /* best-effort: hot-path transport cleanup must stay non-fatal. */ }
+            try
+            {
+                if (!_process.HasExited && !_process.WaitForExit(1000))
+                    _process.Kill(entireProcessTree: true);
+            }
+            catch { /* best-effort: helper shutdown may race with process exit. */ }
+            try { _process.Dispose(); } catch { /* best-effort: hot-path process cleanup must stay non-fatal. */ }
+            try { _fallback?.Dispose(); } catch { /* best-effort: fallback cleanup must stay non-fatal. */ }
         }
     }
 
@@ -269,7 +296,7 @@ public sealed class HardwareServiceClient : IHardwareAccess
             else if (_consecutiveRpcFailures >= MaxConsecutiveRpcFailures)
                 EnableFallback("Hardware service stopped answering; continuing with in-process monitoring.");
         }
-        catch { }
+        catch { /* best-effort: hot-path service probing failure falls back to unavailable. */ }
     }
 
     // True when the service process died or the pipe dropped: pinging it again is pointless.
@@ -313,14 +340,18 @@ public sealed class HardwareServiceClient : IHardwareAccess
         {
             if (!_pipe.IsConnected) return;
             string id = Interlocked.Increment(ref _nextId).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            _writer.WriteLine(JsonSerializer.Serialize(new HardwareServiceRequest
+            string request = JsonSerializer.Serialize(new HardwareServiceRequest
             {
                 Id = id,
                 Method = "shutdown",
                 Payload = JsonSerializer.SerializeToElement(new { }, JsonOptions),
-            }, JsonOptions));
+            }, JsonOptions);
+            using var timeout = new CancellationTokenSource(ShutdownWriteTimeout);
+            _writer.WriteLineAsync(request.AsMemory(), timeout.Token).GetAwaiter().GetResult();
+            // Best-effort wait for the shutdown acknowledgement so the server exits cleanly before EOF.
+            _ = _reader.ReadLineAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         }
-        catch { }
+        catch { /* best-effort: hot-path health probing failure is treated as unavailable. */ }
     }
 
     private sealed class HardwareServiceRequest

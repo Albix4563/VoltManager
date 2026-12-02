@@ -27,11 +27,14 @@ public sealed record WidgetItemState(
     string EffectiveMonitorId,
     string EffectiveAnchor,
     bool UsesFallbackDisplay,
+    WidgetAppearance? Appearance,
+    WidgetAppearance EffectiveAppearance,
     double? X,
     double? Y);
 
 public sealed record WidgetStateSnapshot(
     bool Enabled,
+    WidgetAppearance Appearance,
     IReadOnlyList<WidgetItemState> Items,
     IReadOnlyList<WidgetDisplayState> Monitors);
 
@@ -43,10 +46,18 @@ public sealed class WidgetManager : IDisposable
     private readonly Func<Task<CoreWebView2Environment>> _envFactory;
     private readonly Action<bool> _refreshSamplingDemand;
     private readonly Func<WidgetManager, WidgetItem, Task<CoreWebView2Environment>, Size, WidgetPlacement, WidgetWindow> _windowFactory;
+    private readonly Func<DisplayService> _displayFactory;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+    private readonly Action<Action> _dispatchToUi;
+    private readonly Action<WidgetItem, WidgetPlacement>? _showWidgetOverride;
+    private readonly Action<AppSettings> _settingsChangedHandler;
+    private readonly Action<AppThemeColor> _themeChangedHandler;
     private readonly Dictionary<string, WidgetWindow> _windows = new(StringComparer.OrdinalIgnoreCase);
     private DisplayService? _displays;
     private readonly Dictionary<string, WidgetPlacement> _lastPlacements = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _staggerGate = new();
     private DisplaySnapshot _snapshot;
+    private CancellationTokenSource? _staggerCts;
     private bool _disposing;
     private bool _relayoutQueued;
     private bool _displayInit;
@@ -62,6 +73,21 @@ public sealed class WidgetManager : IDisposable
         Func<Task<CoreWebView2Environment>> environmentFactory,
         Action<bool> refreshSamplingDemand,
         Func<WidgetManager, WidgetItem, Task<CoreWebView2Environment>, Size, WidgetPlacement, WidgetWindow> windowFactory)
+        : this(settings, theme, loc, environmentFactory, refreshSamplingDemand, windowFactory, () => new DisplayService())
+    {
+    }
+
+    internal WidgetManager(
+        SettingsService settings,
+        ThemeService theme,
+        LocalizationService loc,
+        Func<Task<CoreWebView2Environment>> environmentFactory,
+        Action<bool> refreshSamplingDemand,
+        Func<WidgetManager, WidgetItem, Task<CoreWebView2Environment>, Size, WidgetPlacement, WidgetWindow> windowFactory,
+        Func<DisplayService> displayFactory,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+        Action<Action>? dispatchToUi = null,
+        Action<WidgetItem, WidgetPlacement>? showWidgetOverride = null)
     {
         _settings = settings;
         _theme = theme;
@@ -69,26 +95,43 @@ public sealed class WidgetManager : IDisposable
         _envFactory = environmentFactory;
         _refreshSamplingDemand = refreshSamplingDemand;
         _windowFactory = windowFactory;
+        _displayFactory = displayFactory;
+        _delayAsync = delayAsync ?? (static (delay, token) => Task.Delay(delay, token));
+        _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
+        _showWidgetOverride = showWidgetOverride;
         // Defer DisplayService init: display enumeration queries monitor APIs
         // and subscribes SystemEvents — not needed if widgets are disabled.
         _snapshot = DisplaySnapshot.SyntheticPrimary();
 
-        _settings.SettingsChanged += _ => {
-            PushTheme();
-            PushFont();
-            PushAnimationLevel();
-        };
-        _theme.ThemeChanged += _ => PushTheme();
+        _settingsChangedHandler = OnSettingsChanged;
+        _themeChangedHandler = OnThemeChanged;
+        _settings.SettingsChanged += _settingsChangedHandler;
+        _theme.ThemeChanged += _themeChangedHandler;
+    }
+
+    private void OnSettingsChanged(AppSettings _)
+    {
+        if (_disposing) return;
+        PushTheme();
+        PushFont();
+        PushAnimationLevel();
+        PushAppearance();
+    }
+
+    private void OnThemeChanged(AppThemeColor _)
+    {
+        if (_disposing) return;
+        PushTheme();
     }
 
     private Task<CoreWebView2Environment> EnvTask() => _envFactory();
 
     private void EnsureDisplayService()
     {
-        if (_displayInit) return;
+        if (_displayInit || _disposing) return;
         _displayInit = true;
-        _displays = new DisplayService();
-        _snapshot = _displays.GetSnapshot();
+        _displays = _displayFactory();
+        _snapshot = DisplayService.GetSnapshot();
         _displays.DisplaysChanged += OnDisplaysChanged;
     }
 
@@ -107,9 +150,11 @@ public sealed class WidgetManager : IDisposable
 
     public WidgetStateSnapshot SetMasterEnabled(bool enabled)
     {
+        if (_disposing) return GetSnapshot();
         _settings.Update(state => state.Widgets.Enabled = enabled);
         if (!enabled)
         {
+            CancelStaggeredOpen();
             CloseAll();
             var closed = BuildSnapshotFromCurrent();
             StateChanged?.Invoke(closed);
@@ -121,6 +166,7 @@ public sealed class WidgetManager : IDisposable
 
     public WidgetStateSnapshot SetEnabled(string type, bool enabled)
     {
+        if (_disposing) return GetSnapshot();
         if (!WidgetSettings.IsKnownType(type))
             throw new ArgumentException(_loc.T("Error_UnknownWidget", type));
 
@@ -130,8 +176,78 @@ public sealed class WidgetManager : IDisposable
 
     public void ShowEnabled()
     {
+        if (_disposing) return;
+        CancelStaggeredOpen();
         EnsureDisplayService();
         Relayout(save: true);
+    }
+
+    /// <summary>
+    /// Opens enabled widgets with an initial delay and per-widget spacing so Chromium/WPF
+    /// allocations do not burst simultaneously during cold start. Cancellable via
+    /// <see cref="HideAll"/>, <see cref="SetMasterEnabled"/>, or <see cref="Dispose"/>.
+    /// </summary>
+    public void ShowEnabledStaggered(TimeSpan initialDelay, TimeSpan perWidgetDelay)
+        => _ = ShowEnabledStaggeredAsync(initialDelay, perWidgetDelay);
+
+    internal async Task ShowEnabledStaggeredAsync(
+        TimeSpan initialDelay,
+        TimeSpan perWidgetDelay,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposing) return;
+
+        WidgetSettings initialSettings = GetSettings();
+        if (!initialSettings.Enabled || !initialSettings.Items.Any(i => i.Enabled))
+            return;
+
+        CancellationToken token = ResetStaggerCancellation(cancellationToken);
+        try
+        {
+            if (initialDelay > TimeSpan.Zero)
+                await _delayAsync(initialDelay, token).ConfigureAwait(false);
+
+            if (token.IsCancellationRequested || _disposing) return;
+
+            List<string> typesToOpen = new();
+            _dispatchToUi(() =>
+            {
+                if (token.IsCancellationRequested || _disposing) return;
+                EnsureDisplayService();
+                typesToOpen = PrepareStaggeredLayout();
+            });
+
+            for (int i = 0; i < typesToOpen.Count; i++)
+            {
+                if (token.IsCancellationRequested || _disposing) return;
+                if (i > 0 && perWidgetDelay > TimeSpan.Zero)
+                    await _delayAsync(perWidgetDelay, token).ConfigureAwait(false);
+
+                if (token.IsCancellationRequested || _disposing) return;
+                string widgetType = typesToOpen[i];
+                _dispatchToUi(() =>
+                {
+                    if (token.IsCancellationRequested || _disposing) return;
+                    OpenSinglePreparedWidget(widgetType);
+                });
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Expected when HideAll(), SetMasterEnabled(false), or Dispose() cancels staggered startup.
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Staggered widget startup failed", ex);
+        }
+    }
+
+    public void HideAll()
+    {
+        CancelStaggeredOpen();
+        if (_disposing) return;
+        CloseAll();
+        _refreshSamplingDemand(false);
     }
 
     public WidgetStateSnapshot SetPinned(string type, bool pinned)
@@ -178,6 +294,40 @@ public sealed class WidgetManager : IDisposable
             item.Height = null;
         });
         return Relayout(save: false);
+    }
+
+    public WidgetStateSnapshot SetAppearance(WidgetAppearance appearance)
+    {
+        if (_disposing) return GetSnapshot();
+        appearance ??= new WidgetAppearance();
+        appearance.Normalize();
+        _settings.Update(state =>
+        {
+            state.Widgets.Appearance = appearance.CloneNormalized();
+            foreach (var item in state.Widgets.Items.Where(item => item.Appearance != null))
+            {
+                item.Appearance!.Tint = appearance.Tint;
+                item.Appearance.Gradient = appearance.Gradient;
+                item.Appearance.Intensity = appearance.Intensity;
+                item.Appearance.Normalize();
+            }
+        });
+
+        var snapshot = BuildSnapshotFromCurrent();
+        StateChanged?.Invoke(snapshot);
+        return snapshot;
+    }
+
+    public WidgetStateSnapshot SetAppearanceOverride(string type, WidgetAppearance? appearance)
+    {
+        if (_disposing || !WidgetSettings.IsKnownType(type)) return GetSnapshot();
+        appearance?.Normalize();
+        _settings.Update(state =>
+            state.Widgets.GetOrAdd(type).Appearance = appearance?.CloneNormalized());
+
+        var snapshot = BuildSnapshotFromCurrent();
+        StateChanged?.Invoke(snapshot);
+        return snapshot;
     }
 
     public WidgetStateSnapshot ResetPosition(string type)
@@ -326,6 +476,22 @@ public sealed class WidgetManager : IDisposable
             window.PushEvent(BridgeEventNames.AnimationLevelChanged, data);
     }
 
+    internal void PushAppearance()
+    {
+        var widgets = GetSettings();
+        foreach (var pair in _windows.ToList())
+        {
+            var item = widgets.Items.FirstOrDefault(i =>
+                string.Equals(i.Type, pair.Key, StringComparison.OrdinalIgnoreCase));
+            if (item != null)
+            {
+                var appearance = widgets.ResolveAppearance(item);
+                if (!pair.Value.MatchesAppearance(appearance))
+                    pair.Value.ApplyAppearance(appearance);
+            }
+        }
+    }
+
     internal void PushResourceProfile(ResourcePressureState state)
     {
         Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -348,6 +514,9 @@ public sealed class WidgetManager : IDisposable
         ("temps", "mini") => new Size(210, 110),
         ("temps", "medium") => new Size(280, 180),
         ("temps", "large") => new Size(360, 235),
+        ("cpuTemp", "mini") => new Size(180, 96),
+        ("cpuTemp", "medium") => new Size(240, 140),
+        ("cpuTemp", "large") => new Size(320, 180),
         ("power", "mini") => new Size(220, 118),
         ("power", "medium") => new Size(300, 230),
         ("power", "large") => new Size(390, 300),
@@ -414,7 +583,11 @@ public sealed class WidgetManager : IDisposable
 
     public void Dispose()
     {
+        if (_disposing) return;
         _disposing = true;
+        CancelStaggeredOpen();
+        _settings.SettingsChanged -= _settingsChangedHandler;
+        _theme.ThemeChanged -= _themeChangedHandler;
         if (_displays != null)
         {
             _displays.DisplaysChanged -= OnDisplaysChanged;
@@ -437,11 +610,12 @@ public sealed class WidgetManager : IDisposable
         return widgets;
     }
 
-    private WidgetStateSnapshot Relayout(bool save)
+    private IReadOnlyList<WidgetPlacement> ComputeAndStoreLayout(
+        WidgetSettings widgets,
+        out bool changed,
+        out List<WidgetItem> enabledItems)
     {
-        EnsureDisplayService();
-        var widgets = GetSettings();
-        bool changed = false;
+        changed = false;
 
         if (_snapshot.IsReliable)
         {
@@ -449,7 +623,7 @@ public sealed class WidgetManager : IDisposable
                 changed |= EnsurePlacementModel(item, _snapshot);
         }
 
-        var enabledItems = widgets.Enabled
+        enabledItems = widgets.Enabled
             ? widgets.Items.Where(i => i.Enabled).ToList()
             : new List<WidgetItem>();
 
@@ -497,6 +671,15 @@ public sealed class WidgetManager : IDisposable
             changed = true;
         }
 
+        return placements;
+    }
+
+    private WidgetStateSnapshot Relayout(bool save)
+    {
+        EnsureDisplayService();
+        var widgets = GetSettings();
+        IReadOnlyList<WidgetPlacement> placements = ComputeAndStoreLayout(widgets, out bool changed, out List<WidgetItem> enabledItems);
+
         if (!widgets.Enabled)
         {
             CloseAll();
@@ -525,7 +708,46 @@ public sealed class WidgetManager : IDisposable
         return snapshot;
     }
 
-    private bool EnsurePlacementModel(WidgetItem item, DisplaySnapshot displays)
+    private List<string> PrepareStaggeredLayout()
+    {
+        var widgets = GetSettings();
+        IReadOnlyList<WidgetPlacement> placements = ComputeAndStoreLayout(widgets, out bool changed, out List<WidgetItem> enabledItems);
+
+        if (!widgets.Enabled)
+        {
+            CloseAll();
+            if (changed)
+                _settings.Update(state => state.Widgets = widgets);
+            return new List<string>();
+        }
+
+        var enabledTypes = new HashSet<string>(
+            enabledItems.Select(i => i.Type), StringComparer.OrdinalIgnoreCase);
+        foreach (var type in _windows.Keys.Where(t => !enabledTypes.Contains(t)).ToList())
+            CloseWindow(type);
+
+        if (changed)
+            _settings.Update(state => state.Widgets = widgets);
+
+        StateChanged?.Invoke(BuildSnapshot(placements, widgets));
+        return enabledItems.Select(i => i.Type).ToList();
+    }
+
+    private void OpenSinglePreparedWidget(string type)
+    {
+        var widgets = GetSettings();
+        if (!widgets.Enabled) return;
+
+        WidgetItem? item = widgets.Items.FirstOrDefault(i =>
+            string.Equals(i.Type, type, StringComparison.OrdinalIgnoreCase));
+        if (item is not { Enabled: true }) return;
+        if (!_lastPlacements.TryGetValue(item.Type, out var placement)) return;
+
+        ShowWindow(item, placement);
+        _refreshSamplingDemand(false);
+    }
+
+    private static bool EnsurePlacementModel(WidgetItem item, DisplaySnapshot displays)
     {
         if (item.Anchor != null && !string.IsNullOrEmpty(item.MonitorId))
             return false;
@@ -566,15 +788,25 @@ public sealed class WidgetManager : IDisposable
 
     private void ShowWindow(WidgetItem item, WidgetPlacement placement)
     {
+        if (_showWidgetOverride != null)
+        {
+            _showWidgetOverride(item, placement);
+            return;
+        }
+
         if (_windows.TryGetValue(item.Type, out var existing))
         {
             existing.Topmost = item.Pinned;
+            var appearance = GetSettings().ResolveAppearance(item);
+            if (!existing.MatchesAppearance(appearance))
+                existing.ApplyAppearance(appearance);
             existing.ApplyPlacement(placement, item.Size, item.Orientation);
             if (!existing.IsVisible) existing.Show();
             return;
         }
 
         var window = _windowFactory(this, item, EnvTask(), PlacementSizeDip(placement), placement);
+        window.ApplyAppearance(GetSettings().ResolveAppearance(item));
         _windows[item.Type] = window;
         window.Closed += (_, _) => ForgetWindow(item.Type);
         window.Show();
@@ -641,6 +873,8 @@ public sealed class WidgetManager : IDisposable
                 p?.EffectiveDisplay.Id ?? item.MonitorId ?? _snapshot.Primary.Id,
                 p?.EffectiveAnchor ?? item.Anchor ?? "topRight",
                 p?.UsesFallbackDisplay ?? false,
+                item.Appearance?.CloneNormalized(),
+                widgets.ResolveAppearance(item),
                 item.X,
                 item.Y);
         }).ToList();
@@ -649,7 +883,7 @@ public sealed class WidgetManager : IDisposable
             .Select(d => new WidgetDisplayState(d.Id, d.Number, d.Name, d.IsPrimary))
             .ToList();
 
-        return new WidgetStateSnapshot(widgets.Enabled, items, monitors);
+        return new WidgetStateSnapshot(widgets.Enabled, widgets.Appearance.CloneNormalized(), items, monitors);
     }
 
     private Size GetWidgetSizeForDisplay(WidgetItem item)
@@ -669,5 +903,56 @@ public sealed class WidgetManager : IDisposable
         double sx = placement.EffectiveDisplay.DpiScaleX <= 0 ? 1 : placement.EffectiveDisplay.DpiScaleX;
         double sy = placement.EffectiveDisplay.DpiScaleY <= 0 ? 1 : placement.EffectiveDisplay.DpiScaleY;
         return new Size(placement.FinalBounds.Width / sx, placement.FinalBounds.Height / sy);
+    }
+
+    private CancellationToken ResetStaggerCancellation(CancellationToken externalToken)
+    {
+        CancellationTokenSource? previous;
+        CancellationTokenSource next = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+        lock (_staggerGate)
+        {
+            if (_disposing)
+            {
+                next.Cancel();
+                next.Dispose();
+                return new CancellationToken(canceled: true);
+            }
+            previous = _staggerCts;
+            _staggerCts = next;
+        }
+        CancelAndDispose(previous);
+        return next.Token;
+    }
+
+    private void CancelStaggeredOpen()
+    {
+        CancellationTokenSource? previous;
+        lock (_staggerGate)
+        {
+            previous = _staggerCts;
+            _staggerCts = null;
+        }
+        CancelAndDispose(previous);
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource? cts)
+    {
+        if (cts == null) return;
+        try { cts.Cancel(); } catch { /* best-effort: cancellation may race with disposal. */ }
+        try { cts.Dispose(); } catch { /* best-effort: cancellation source disposal is non-fatal. */ }
+    }
+
+    private static void DefaultDispatchToUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+        if (!dispatcher.HasShutdownStarted)
+            dispatcher.Invoke(action);
     }
 }

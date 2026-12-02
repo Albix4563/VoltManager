@@ -1,61 +1,43 @@
 <!DOCTYPE html>
 <html data-theme-color="blue" lang="it">
 <head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"/>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>VOLT MANAGER</title>
-<link href="css/app.css?v=bars1" rel="stylesheet"/>
-<link href="css/motion.css?v=anim1" rel="stylesheet"/>
-<link href="css/redesign.css?v=anim1" rel="stylesheet"/>
-<link href="css/polish.css?v=batteryhistory1" rel="stylesheet"/>
-<link href="css/effects.css?v=motion2" rel="stylesheet"/>
-<link href="css/theme-colors.css?v=color2" rel="stylesheet"/>
-<link href="css/power-features.css?v=brightness1" rel="stylesheet"/>
-<link href="css/lan-remote-control.css?v=1" rel="stylesheet"/>
-<script src="js/theme.js?v=color1"></script>
-<style>
-@keyframes slideInRight{from{transform:translateX(110%);opacity:0}to{transform:translateX(0);opacity:1}}
-.welcome-step{animation:slideInRight .4s var(--vm-ease-emphasized)}
-/* Spacing scale gap-lg (24px) was missing from app.css, leaving welcome
-   preference rows crammed together. Defined here to match the rest of the
-   lg spacing scale (p-lg/mb-lg/mt-lg/px-lg/py-lg = 24px). */
-.gap-lg{gap:24px}
-.welcome-dot{width:8px;height:8px;border-radius:9999px;background:rgba(255,255,255,.18);cursor:pointer;transition:all var(--vm-motion-fast) var(--vm-ease-standard);display:inline-block}
-.welcome-dot[data-active=true]{background:var(--vm-accent);width:24px}
-#welcome-overlay{z-index:120}
-#channel-warn-overlay{z-index:200}
-.welcome-theme-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.welcome-theme-card{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;min-height:58px;padding:10px 12px;border-radius:16px;border:1px solid var(--vm-border);background:rgba(255,255,255,.045);color:var(--vm-text);font-size:14px;font-weight:700;text-align:left;cursor:pointer;transition:transform var(--vm-motion-fast) var(--vm-ease-standard),border-color var(--vm-motion-fast) var(--vm-ease-standard),background var(--vm-motion-fast) var(--vm-ease-standard),box-shadow var(--vm-motion-fast) var(--vm-ease-standard)}
-.welcome-theme-card:hover{transform:translateY(-1px);border-color:var(--theme-swatch);background:rgba(255,255,255,.07)}
-.welcome-theme-card:focus-visible{outline:3px solid var(--theme-swatch);outline-offset:2px}
-.welcome-theme-card[data-selected=true]{border-color:var(--theme-swatch);box-shadow:0 0 0 1px var(--theme-swatch),0 0 22px rgb(var(--vm-accent-rgb) / .2)}
-.welcome-theme-swatch{width:28px;height:28px;border-radius:9999px;background:var(--theme-swatch);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
-.welcome-theme-check{width:24px;min-width:24px;height:24px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:1px solid var(--vm-border);background:rgba(255,255,255,.05);color:transparent;font-size:17px;transition:all var(--vm-motion-fast) var(--vm-ease-standard)}
-.welcome-theme-card[data-selected=true] .welcome-theme-check{background:var(--theme-swatch);border-color:var(--theme-swatch);color:var(--vm-on-accent)}
-@media (max-width:420px){.welcome-theme-grid{grid-template-columns:1fr}}
-.material-symbols-outlined{width:1em;min-width:1em;max-width:1em;overflow:hidden;text-align:center;flex:0 0 auto}
-</style>
+<link href="css/app.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/motion.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/redesign.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/polish.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/effects.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/theme-colors.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/power-features.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/lan-remote-control.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/energy-suggestions.css?v=20261108-1" rel="stylesheet"/>
+<script src="js/asset-version.js?v=20261108-1"></script>
+<script src="js/theme.js?v=20261108-1"></script>
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
 <!-- SideNavBar -->
-<nav id="side-nav" class="side-nav fixed left-0 top-0 h-full w-[280px] border-r border-white/10 backdrop-blur-[30px] bg-surface-container/70 shadow-xl z-50 flex flex-col py-lg gap-md" data-collapsed="false">
+<nav id="side-nav" class="side-nav fixed left-0 top-0 h-full w-[280px] border-r border-white/10 bg-surface-container shadow-xl z-50 flex flex-col py-lg gap-md" data-collapsed="false">
   <!-- Header -->
-  <div class="side-nav__header px-lg mb-8 flex items-center gap-3">
-    <div class="side-nav__logo w-10 h-10 rounded-full overflow-hidden border border-secondary-container/30 transition-transform duration-300 hover:scale-110 theme-accent-hover-shadow flex-shrink-0">
+  <div class="side-nav__header flex items-center">
+    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle rounded-xl text-on-surface-variant hover:text-secondary-container hover:bg-white/5 flex-shrink-0" title="Comprimi barra laterale" aria-label="Comprimi barra laterale" aria-expanded="true" aria-controls="side-nav">
+      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--collapse text-[20px]" aria-hidden="true">left_panel_close</span>
+      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--expand text-[20px]" aria-hidden="true">left_panel_open</span>
+    </button>
+    <div class="side-nav__logo w-10 h-10 rounded-full overflow-hidden border border-secondary-container/30 theme-accent-hover-shadow flex-shrink-0">
       <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-full h-full object-cover" />
     </div>
     <div class="side-nav__brand min-w-0">
-      <h1 class="text-headline-md font-bold text-secondary-container" data-i18n="app_title">VOLT MANAGER</h1>
+      <h1 class="side-nav__title font-bold text-secondary-container" data-i18n="app_title">VOLT MANAGER</h1>
       <p class="text-label-md text-on-surface-variant" data-i18n="app_subtitle">BY ALBIX4563</p>
     </div>
-    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle ml-auto w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container hover:bg-white/5 flex-shrink-0" title="Comprimi barra laterale" aria-label="Comprimi barra laterale" aria-expanded="true" aria-controls="side-nav">
-      <span class="material-symbols-outlined text-[20px]" id="sidebar-toggle-icon">left_panel_close</span>
-    </button>
   </div>
   <!-- Navigation Links -->
-  <div class="relative w-full">
-    <div class="nav-indicator" id="nav-indicator" style="top: 0px; height: 48px;"></div>
+  <div class="relative w-full vm-nav-wrap">
+    <div class="nav-indicator" id="nav-indicator"></div>
     <ul class="flex flex-col gap-1 px-4 w-full relative z-20" id="nav-list">
       <li class="nav-section-label is-first" aria-hidden="true" data-i18n="nav_sec_monitor">Monitor</li>
       <li>
@@ -100,7 +82,7 @@
     </div>
     <p class="text-label-sm text-on-surface-variant opacity-60 mt-3 px-1" id="sidebar-version">VOLT MANAGER v1.0.0</p>
     <div class="mt-sm px-1 flex items-center gap-2 opacity-70 hover:opacity-100 transition-opacity duration-300">
-      <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded" style="max-width: 160px; object-fit: contain;" />
+      <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded sponsor-logo" />
     </div>
   </div>
 </nav>
@@ -111,12 +93,10 @@
 
   <!-- TopNavBar -->
   <header class="flex items-center justify-between h-16 px-lg w-full z-40 bg-transparent shrink-0">
-    <button type="button" id="btn-sidebar-expand" class="side-nav-expand-btn hidden w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" title="Espandi barra laterale" aria-label="Espandi barra laterale">
-      <span class="material-symbols-outlined">left_panel_open</span>
-    </button>
     <div class="flex items-center gap-4 ml-auto">
-      <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-energy-tips" title="Consigli energetici">
+      <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-energy-tips" title="Consigli energetici" aria-label="Consigli energetici">
         <span class="material-symbols-outlined">tips_and_updates</span>
+        <span id="vm-tips-badge" class="vm-tips-badge hidden" aria-hidden="true">0</span>
       </button>
       <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-minimize-tray" title="Riduci nell'area di notifica">
         <span class="material-symbols-outlined">minimize</span>
@@ -138,7 +118,7 @@
       <section class="glass-card rounded-xl p-6 flex flex-col items-center">
         <h4 class="text-label-md text-on-surface-variant mb-3 uppercase tracking-wider" data-i18n="dash_active_plan">Active Power Plan</h4>
         <div class="segmented-control-bg p-1 rounded-xl flex items-center relative w-full max-w-md" id="plan-control">
-          <div class="absolute left-1 top-1 bottom-1 w-[32.5%] segmented-pill rounded-lg z-0" id="plan-pill" style="transform: translateX(102%);"></div>
+          <div class="absolute left-1 top-1 bottom-1 w-[32.5%] segmented-pill rounded-lg z-0" id="plan-pill"></div>
           <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" data-plan="powerSaver" data-i18n="dash_plan_saver">
             Power Efficiency
           </button>
@@ -257,7 +237,7 @@
               <p class="text-label-sm font-mono text-secondary-fixed-dim mb-4 hidden" id="ram-clock">-- MHz</p>
             </div>
             <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
-              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="ram-bar" style="width: 0%"></div>
+              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="ram-bar"></div>
             </div>
           </div>
 
@@ -274,7 +254,7 @@
               <p class="text-label-sm text-on-surface-variant mb-6" data-i18n="dash_disk_sub">Attività disco totale</p>
             </div>
             <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
-              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="disk-bar" style="width: 0%"></div>
+              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="disk-bar"></div>
             </div>
           </div>
         </div>
@@ -320,7 +300,7 @@
           </div>
           <p class="text-label-sm text-on-surface-variant mb-4" id="battery-health-detail">--</p>
           <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
-            <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="battery-health-bar" style="width: 0%"></div>
+            <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="battery-health-bar"></div>
           </div>
         </div>
       </section>
@@ -384,7 +364,7 @@
             </div>
             <span class="text-title-lg font-bold text-on-surface" id="battery-history-current">--%</span>
           </div>
-          <svg class="w-full" viewBox="0 0 100 32" preserveAspectRatio="none" style="height: 8rem;">
+          <svg class="w-full h-32" viewBox="0 0 100 32" preserveAspectRatio="none">
             <defs>
               <linearGradient id="battery-history-fill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.35"></stop>
@@ -437,7 +417,7 @@
           <div class="vm-acc-body"><div class="vm-acc-body-inner">
 
             <!-- Master Toggle (gate for the rules below) -->
-            <div class="flex flex-col sm:flex-row items-center justify-between gap-md bg-surface-container-low/50 p-lg rounded-2xl backdrop-blur-md mb-md">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-md bg-surface-container-low/50 p-lg rounded-2xl mb-md">
               <div>
                 <h3 class="text-headline-md text-on-surface" data-i18n="power_master_title">Attiva Gestione Automatica in Background</h3>
                 <p class="text-body-md text-on-surface-variant mt-1" data-i18n="power_master_sub">Lascia che VOLT MANAGER applichi le regole in modo silenzioso.</p>
@@ -457,7 +437,7 @@
                     <span class="material-symbols-outlined text-secondary-fixed-dim">schedule</span>
                   </div>
                   <div>
-                    <h3 class="text-title-md text-on-surface" data-i18n="power_sample_title">Intervallo campionamento CPU</h3>
+                    <h3 class="text-title-md text-on-surface"><label class="cursor-pointer" for="cpu-sample-interval" data-i18n="power_sample_title">Intervallo campionamento CPU</label></h3>
                     <p class="text-body-sm text-on-surface-variant mt-1" data-i18n="power_sample_sub">Scegli ogni quanti secondi VOLT MANAGER legge l'uso CPU per decidere il piano energetico automatico.</p>
                   </div>
                 </div>
@@ -476,15 +456,15 @@
                 <span class="material-symbols-outlined text-secondary-fixed-dim">battery_saver</span>
               </div>
               <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                <span data-i18n="power_rule_if">Se CPU &lt;</span>
+                <span id="rule-saver-if" data-i18n="power_rule_if">Se CPU &lt;</span>
                 <!-- power.js builds rule-{id}-{threshold,minutes,toggle} IDs when loading and wiring settings. -->
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="thresholdPct" id="rule-saver-threshold" max="99" min="1" type="number" value="10"/>
+                <input aria-labelledby="rule-saver-target rule-saver-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="thresholdPct" id="rule-saver-threshold" max="99" min="1" type="number" value="10"/>
                 <span data-i18n="power_rule_for">% per</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="durationMinutes" id="rule-saver-minutes" max="60" min="1" type="number" value="1"/>
-                <span data-i18n="power_rule_min">minuto</span>
+                <input aria-labelledby="rule-saver-target rule-saver-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="durationMinutes" id="rule-saver-minutes" max="60" min="1" type="number" value="1"/>
+                <span id="rule-saver-min" data-i18n="power_rule_min">minuto</span>
                 <span class="vm-rule-target">
                   <span class="text-on-surface-variant">→</span>
-                  <span class="text-tertiary-fixed font-medium" data-i18n="power_rule_saver">Risparmio Energetico</span>
+                  <span class="text-tertiary-fixed font-medium" id="rule-saver-target" data-i18n="power_rule_saver">Risparmio Energetico</span>
                 </span>
               </div>
             </div>
@@ -505,14 +485,14 @@
                 <span class="material-symbols-outlined text-secondary-fixed-dim">balance</span>
               </div>
               <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                <span data-i18n="power_rule_if_gt">Se CPU &gt;</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="thresholdPct" id="rule-balanced-threshold" max="99" min="1" type="number" value="10"/>
+                <span id="rule-balanced-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
+                <input aria-labelledby="rule-balanced-target rule-balanced-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="thresholdPct" id="rule-balanced-threshold" max="99" min="1" type="number" value="10"/>
                 <span data-i18n="power_rule_for">% per</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="durationMinutes" id="rule-balanced-minutes" max="60" min="1" type="number" value="1"/>
-                <span data-i18n="power_rule_min">minuto</span>
+                <input aria-labelledby="rule-balanced-target rule-balanced-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="durationMinutes" id="rule-balanced-minutes" max="60" min="1" type="number" value="1"/>
+                <span id="rule-balanced-min" data-i18n="power_rule_min">minuto</span>
                 <span class="vm-rule-target">
                   <span class="text-on-surface-variant">→</span>
-                  <span class="text-tertiary-fixed font-medium" data-i18n="power_rule_balanced">Balanced</span>
+                  <span class="text-tertiary-fixed font-medium" id="rule-balanced-target" data-i18n="power_rule_balanced">Balanced</span>
                 </span>
               </div>
             </div>
@@ -533,14 +513,14 @@
                 <span class="material-symbols-outlined text-secondary-fixed-dim">speed</span>
               </div>
               <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                <span data-i18n="power_rule_if_gt">Se CPU &gt;</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="thresholdPct" id="rule-performance-threshold" max="99" min="1" type="number" value="50"/>
+                <span id="rule-performance-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
+                <input aria-labelledby="rule-performance-target rule-performance-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="thresholdPct" id="rule-performance-threshold" max="99" min="1" type="number" value="50"/>
                 <span data-i18n="power_rule_for">% per</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="durationMinutes" id="rule-performance-minutes" max="60" min="1" type="number" value="1"/>
-                <span data-i18n="power_rule_min">minuto</span>
+                <input aria-labelledby="rule-performance-target rule-performance-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="durationMinutes" id="rule-performance-minutes" max="60" min="1" type="number" value="1"/>
+                <span id="rule-performance-min" data-i18n="power_rule_min">minuto</span>
                 <span class="vm-rule-target">
                   <span class="text-on-surface-variant">→</span>
-                  <span class="text-tertiary-fixed font-medium" data-i18n="power_rule_performance">Performance</span>
+                  <span class="text-tertiary-fixed font-medium" id="rule-performance-target" data-i18n="power_rule_performance">Performance</span>
                 </span>
               </div>
             </div>
@@ -665,8 +645,7 @@
         <div class="col-span-12 lg:col-span-8 flex flex-col gap-gutter">
           <!-- Update Card -->
           <div class="glass-panel rounded-xl p-lg relative overflow-hidden group">
-            <div class="absolute top-0 left-0 w-32 h-32 bg-white/5 rounded-full blur-2xl -translate-x-1/2 -translate-y-1/2"></div>
-            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-md relative z-10">
+            <div class="vm-update-layout relative z-10">
               <div>
                 <h3 class="text-headline-md text-on-surface flex items-center gap-xs">
                   <span class="material-symbols-outlined text-secondary-container">update</span>
@@ -679,22 +658,21 @@
                     <span class="text-label-md text-on-surface-variant" id="version-badge">Current Version: v1.0.0</span>
                   </div>
                   <div class="inline-flex items-center gap-xs px-3 py-1 rounded-full bg-surface-container-high border border-white/5" id="update-channel-badge">
-                    <span class="material-symbols-outlined text-secondary-fixed-dim" style="font-size:14px;">hub</span>
+                    <span class="material-symbols-outlined text-secondary-fixed-dim update-channel-badge-icon">hub</span>
                     <span class="text-label-md text-on-surface-variant" id="update-channel-badge-text">Canale: Stabile</span>
                   </div>
                 </div>
                 <p class="text-label-md text-on-surface-variant mt-sm hidden" id="update-status"></p>
               </div>
-              <div class="flex flex-col gap-sm items-stretch">
-                <div style="display:flex;flex-direction:column;gap:4px;">
+              <div class="vm-update-controls flex flex-col gap-sm items-stretch">
+                <div class="update-channel-field">
                   <label class="text-label-sm text-on-surface-variant" for="update-channel-select" data-i18n="set_channel_label">Canale aggiornamenti</label>
-                  <select id="update-channel-select" class="text-label-md text-on-surface"
-                          style="width:100%;background:var(--md-sys-color-surface-container-high,#1b2236);color:inherit;font-weight:600;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);cursor:pointer;outline:none;">
+                  <select id="update-channel-select" class="text-label-md text-on-surface vm-settings-select">
                     <option value="stable" data-i18n="set_channel_stable">Stabile</option>
                     <option value="preview" data-i18n="set_channel_preview">Preview (Beta)</option>
                     <option value="dev" data-i18n="set_channel_dev">Dev (Alpha)</option>
                   </select>
-                  <p class="text-label-sm mt-1 hidden" id="update-channel-risk-note" style="color:#ffc857;line-height:1.35;"></p>
+                  <p class="text-label-sm mt-1 hidden" id="update-channel-risk-note"></p>
                 </div>
                 <button class="btn-glow flex items-center justify-center gap-sm bg-secondary-container text-on-secondary-container text-label-md font-bold px-6 py-3 rounded-lg transition-all duration-200 whitespace-nowrap" id="btn-check-updates">
                   <span class="material-symbols-outlined text-[18px]">download</span>
@@ -721,6 +699,15 @@
                   <div class="mini-toggle-knob"></div>
                 </div>
               </div>
+              <div class="flex items-center justify-between group cursor-pointer" id="pref-start-maximized">
+                <div>
+                  <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_start_maximized">Avvia a tutto schermo</p>
+                  <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_start_maximized_sub">Apri la finestra massimizzata all'avvio</p>
+                </div>
+                <div class="mini-toggle" data-on="false" id="toggle-start-maximized">
+                  <div class="mini-toggle-knob"></div>
+                </div>
+              </div>
               <div class="flex items-center justify-between group cursor-pointer" id="pref-tray">
                 <div>
                   <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_tray">Chiudi nell'area di notifica</p>
@@ -732,11 +719,10 @@
               </div>
               <div class="flex items-start justify-between gap-md group mt-md" id="pref-animation-level">
                 <div class="min-w-0 flex-1">
-                  <p class="text-body-md text-on-surface" data-i18n="set_animation_label">Animations</p>
+                  <label class="text-body-md text-on-surface block cursor-pointer" for="animation-level-select" data-i18n="set_animation_label">Animations</label>
                   <p class="text-label-sm text-on-surface-variant mt-1" id="animation-level-note"></p>
                 </div>
-                <select id="animation-level-select" class="text-label-md text-on-surface shrink-0"
-                        style="min-width:190px;background:var(--md-sys-color-surface-container-high,#1b2236);color:inherit;font-weight:600;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);cursor:pointer;outline:none;">
+                <select id="animation-level-select" class="text-label-md text-on-surface shrink-0 vm-settings-select">
                   <option value="auto">Automatic</option>
                   <option value="low" data-i18n="set_animation_low">Low</option>
                   <option value="medium" data-i18n="set_animation_medium">Medium</option>
@@ -804,25 +790,23 @@
             <div class="space-y-md">
               <div class="flex items-center justify-between group" id="pref-theme">
                 <div>
-                  <label class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" for="theme-select" data-i18n="set_pref_theme">Colore tema</label>
+                  <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_theme">Colore tema</p>
                   <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_theme_sub">Colore principale dell'interfaccia</p>
                 </div>
-                <select id="theme-select" aria-label="Colore tema" data-i18n-aria-label="set_pref_theme" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md">
-                  <option value="blue" data-i18n="set_theme_blue">Blu</option>
-                  <option value="red" data-i18n="set_theme_red">Rosso</option>
-                  <option value="green" data-i18n="set_theme_green">Verde</option>
-                  <option value="orange" data-i18n="set_theme_orange">Arancione</option>
-                  <option value="purple" data-i18n="set_theme_purple">Viola</option>
-                  <option value="pink" data-i18n="set_theme_pink">Rosa</option>
-                  <option value="gray" data-i18n="set_theme_gray">Grigio</option>
-                </select>
+                <button id="theme-chooser-open" type="button" class="theme-picker-trigger"
+                        aria-haspopup="dialog" aria-controls="theme-chooser-overlay"
+                        data-i18n-aria-label="theme_picker_open">
+                  <span id="theme-current-swatch" class="theme-picker-trigger__swatch" aria-hidden="true"></span>
+                  <span id="theme-current-label" class="theme-picker-trigger__label">Blu</span>
+                  <span class="material-symbols-outlined theme-picker-trigger__icon" aria-hidden="true">palette</span>
+                </button>
               </div>
               <div class="flex items-center justify-between group mt-md" id="pref-lang">
                 <div>
-                  <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_lang">Lingua</p>
+                  <label class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors block cursor-pointer" for="lang-select" data-i18n="set_pref_lang">Lingua</label>
                   <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_lang_sub">Lingua dell'interfaccia</p>
                 </div>
-                <select id="lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md" style="-webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2300f1fe%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.2em 1.2em;">
+                <select id="lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
                   <option value="it" class="bg-[#0A1128] text-white">Italiano</option>
                   <option value="en" class="bg-[#0A1128] text-white">English</option>
                   <option value="es" class="bg-[#0A1128] text-white">Español</option>
@@ -834,7 +818,7 @@
                   <label class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors block cursor-pointer" for="font-select" data-i18n="set_pref_font">Carattere</label>
                   <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_font_sub">Tipo di carattere dell'interfaccia</p>
                 </div>
-                <select id="font-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md" style="-webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2300f1fe%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.2em 1.2em;">
+                <select id="font-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
                   <option value="inter" class="bg-[#0A1128] text-white">Inter</option>
                   <option value="segoe-ui" class="bg-[#0A1128] text-white">Segoe UI</option>
                   <option value="arial" class="bg-[#0A1128] text-white">Arial</option>
@@ -903,6 +887,77 @@
       <div class="mb-xl">
         <h2 class="text-headline-lg text-on-surface" data-i18n="widget_settings_title">Widget desktop</h2>
         <p class="text-body-lg text-on-surface-variant mt-xs" data-i18n="widget_settings_sub">Gadget separati sul desktop, con puntina per tenerli sopra.</p>
+      </div>
+      <div class="glass-panel rounded-xl p-lg mb-lg widget-appearance-panel" id="widget-appearance-card">
+        <div class="mb-lg">
+          <h3 class="text-title-lg text-on-surface flex items-center gap-xs">
+            <span class="material-symbols-outlined text-secondary-container">palette</span>
+            <span data-i18n="widget_appearance_title">Stile globale dei widget</span>
+          </h3>
+          <p class="text-body-md text-on-surface-variant mt-1" data-i18n="widget_appearance_sub">Si applica a ogni widget impostato su "Globale". Scegli materiale, tinta, sfumatura e intensità.</p>
+          <div class="widget-appearance-global-status mt-2">
+            <span id="widget-appearance-global-status">Applicato a 0 widget.</span>
+            <button class="widget-appearance-link-button hidden" type="button" data-widget-appearance-reset-all data-i18n="widget_appearance_reset_all">Riporta tutti allo stile globale</button>
+          </div>
+        </div>
+
+        <div class="widget-appearance-layout">
+          <div class="widget-appearance-controls">
+            <div class="widget-appearance-field">
+              <span class="text-label-md text-on-surface" data-i18n="widget_appearance_material">Materiale</span>
+              <div class="widget-material-selector" role="radiogroup" data-i18n-aria-label="widget_appearance_material" aria-label="Materiale">
+                <button class="widget-material-option" type="button" role="radio" aria-checked="true" data-widget-material="solid">
+                  <span class="widget-material-swatch" data-material-preview="solid" aria-hidden="true"></span>
+                  <span data-i18n="widget_material_solid">Monocromatico</span>
+                </button>
+                <button class="widget-material-option" type="button" role="radio" aria-checked="false" data-widget-material="acrylic">
+                  <span class="widget-material-swatch" data-material-preview="acrylic" aria-hidden="true"></span>
+                  <span data-i18n="widget_material_acrylic">Acrilico</span>
+                </button>
+                <button class="widget-material-option" type="button" role="radio" aria-checked="false" data-widget-material="transparent">
+                  <span class="widget-material-swatch" data-material-preview="transparent" aria-hidden="true"></span>
+                  <span data-i18n="widget_material_transparent">Trasparente</span>
+                </button>
+              </div>
+              <p class="text-label-sm text-on-surface-variant" id="widget-material-hint"></p>
+            </div>
+
+            <div class="widget-appearance-field">
+              <span class="text-label-md text-on-surface" data-i18n="widget_appearance_tint">Tinta</span>
+              <div class="widget-tint-selector" role="radiogroup" data-i18n-aria-label="widget_appearance_tint" aria-label="Tinta">
+                <button class="widget-tint-option" type="button" role="radio" aria-checked="true" data-widget-tint="theme" data-i18n-aria-label="widget_tint_theme" aria-label="Tema"><span></span></button>
+                <button class="widget-tint-option" type="button" role="radio" aria-checked="false" data-widget-tint="midnight" data-i18n-aria-label="widget_tint_midnight" aria-label="Midnight"><span></span></button>
+                <button class="widget-tint-option" type="button" role="radio" aria-checked="false" data-widget-tint="graphite" data-i18n-aria-label="widget_tint_graphite" aria-label="Graphite"><span></span></button>
+                <button class="widget-tint-option" type="button" role="radio" aria-checked="false" data-widget-tint="aurora" data-i18n-aria-label="widget_tint_aurora" aria-label="Aurora"><span></span></button>
+                <button class="widget-tint-option" type="button" role="radio" aria-checked="false" data-widget-tint="ember" data-i18n-aria-label="widget_tint_ember" aria-label="Ember"><span></span></button>
+                <button class="widget-tint-option" type="button" role="radio" aria-checked="false" data-widget-tint="neutral" data-i18n-aria-label="widget_tint_neutral" aria-label="Neutral"><span></span></button>
+              </div>
+            </div>
+
+            <div class="widget-appearance-field">
+              <span class="text-label-md text-on-surface" data-i18n="widget_appearance_gradient">Sfumatura</span>
+              <div class="widget-gradient-selector" role="radiogroup" data-i18n-aria-label="widget_appearance_gradient" aria-label="Sfumatura">
+                <button class="widget-gradient-option" type="button" role="radio" aria-checked="true" data-widget-gradient="vertical" data-i18n="widget_gradient_vertical">Verticale</button>
+                <button class="widget-gradient-option" type="button" role="radio" aria-checked="false" data-widget-gradient="diagonal" data-i18n="widget_gradient_diagonal">Diagonale</button>
+                <button class="widget-gradient-option" type="button" role="radio" aria-checked="false" data-widget-gradient="radial" data-i18n="widget_gradient_radial">Radiale</button>
+                <button class="widget-gradient-option" type="button" role="radio" aria-checked="false" data-widget-gradient="flat" data-i18n="widget_gradient_flat">Piatto</button>
+              </div>
+            </div>
+
+            <label class="widget-appearance-field" for="widget-appearance-intensity">
+              <span class="widget-intensity-label"><span class="text-label-md text-on-surface" data-i18n="widget_appearance_intensity">Intensità</span><output id="widget-appearance-intensity-value">60%</output></span>
+              <input id="widget-appearance-intensity" class="widget-appearance-range" type="range" min="0" max="100" step="1" value="60" />
+            </label>
+          </div>
+
+          <div class="widget-appearance-preview-stage" aria-hidden="true">
+            <div class="widget-appearance-preview" id="widget-appearance-preview" data-material="solid" data-tint="theme" data-gradient="vertical">
+              <div class="widget-appearance-preview-head"><span class="material-symbols-outlined">monitor_heart</span><span data-i18n="widget_preview_title">UTILIZZO SISTEMA</span></div>
+              <strong>42%</strong>
+              <span data-i18n="widget_preview_caption">CPU in tempo reale</span>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="glass-panel rounded-xl p-lg widgets-category-card" id="widgets-card">
         <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-lg mb-lg">
@@ -1004,13 +1059,11 @@
 </main>
 
 <!-- ============ CHANNEL RISK WARNING MODAL ============ -->
-<!-- z-index inline: arbitrary Tailwind z-[115] is not in the compiled CSS bundle. -->
-<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="channel-warn-overlay" style="z-index:200;">
+<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="channel-warn-overlay">
   <div class="w-full max-w-md mx-4 glass-modal rounded-2xl overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="channel-warn-title">
     <div class="px-6 py-5 border-b border-white/5 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
-           style="background:color-mix(in srgb,#ffc857 12%,transparent);border:1px solid color-mix(in srgb,#ffc857 30%,transparent);">
-        <span class="material-symbols-outlined text-2xl" style="color:#ffc857;">warning</span>
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 channel-warn-icon-box">
+        <span class="material-symbols-outlined text-2xl channel-warn-icon">warning</span>
       </div>
       <h2 class="text-title-lg text-on-surface font-bold" id="channel-warn-title">Attenzione</h2>
     </div>
@@ -1036,7 +1089,7 @@
         <span class="material-symbols-outlined text-secondary-container text-2xl">system_update_alt</span>
         <h2 class="text-title-lg text-on-surface font-bold" data-i18n="upd_modal_title">Aggiornamento disponibile</h2>
       </div>
-      <button onclick="document.getElementById('update-modal-overlay').classList.add('hidden'),document.getElementById('update-modal-overlay').classList.remove('flex')"
+      <button id="upd-modal-btn-close"
               class="w-8 h-8 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-white/10 transition-colors cursor-pointer text-lg border-0 bg-transparent">✕</button>
     </div>
     <!-- Version badges -->
@@ -1058,7 +1111,7 @@
     <!-- Progress bar (hidden until download starts) -->
     <div class="px-6 pb-2 hidden" id="upd-modal-progress-wrap">
       <div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden mt-2">
-        <div class="h-full bg-secondary-container rounded-full transition-all duration-300" id="upd-modal-bar" style="width:0%"></div>
+        <div class="h-full bg-secondary-container rounded-full transition-all duration-300" id="upd-modal-bar"></div>
       </div>
       <div class="flex justify-between mt-1">
         <span class="text-label-sm text-on-surface-variant" id="upd-modal-prog-label">0%</span>
@@ -1128,25 +1181,25 @@
           <p class="text-body-md text-on-surface-variant max-w-[360px] mx-auto" data-i18n="welcome_theme_intro">Puoi cambiarlo in qualsiasi momento dalle impostazioni.</p>
         </div>
         <div class="welcome-theme-grid" role="group" aria-label="Colore tema" data-i18n-aria-label="set_pref_theme">
-          <button class="welcome-theme-card" data-welcome-theme="blue" type="button" aria-pressed="false" style="--theme-swatch:#3B82F6">
+          <button class="welcome-theme-card" data-welcome-theme="blue" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="red" type="button" aria-pressed="false" style="--theme-swatch:#EF4444">
+          <button class="welcome-theme-card" data-welcome-theme="red" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_red">Rosso</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="green" type="button" aria-pressed="false" style="--theme-swatch:#22C55E">
+          <button class="welcome-theme-card" data-welcome-theme="green" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_green">Verde</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="orange" type="button" aria-pressed="false" style="--theme-swatch:#F97316">
+          <button class="welcome-theme-card" data-welcome-theme="orange" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_orange">Arancione</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="purple" type="button" aria-pressed="false" style="--theme-swatch:#A855F7">
+          <button class="welcome-theme-card" data-welcome-theme="purple" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_purple">Viola</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="pink" type="button" aria-pressed="false" style="--theme-swatch:#EC4899">
+          <button class="welcome-theme-card" data-welcome-theme="pink" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_pink">Rosa</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="gray" type="button" aria-pressed="false" style="--theme-swatch:#94A3B8">
+          <button class="welcome-theme-card" data-welcome-theme="gray" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_gray">Grigio</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
         </div>
@@ -1194,10 +1247,10 @@
         <!-- Language -->
         <div class="flex items-center justify-between gap-md">
           <div>
-            <p class="text-body-md text-on-surface font-medium" data-i18n="set_pref_lang">Lingua</p>
+            <label class="text-body-md text-on-surface font-medium block cursor-pointer" for="welcome-lang-select" data-i18n="set_pref_lang">Lingua</label>
             <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_lang_sub">Lingua dell'interfaccia</p>
           </div>
-          <select id="welcome-lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md" style="-webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2300f1fe%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.2em 1.2em;">
+          <select id="welcome-lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
             <option value="it">Italiano</option>
             <option value="en">English</option>
             <option value="es">Español</option>
@@ -1255,17 +1308,22 @@
           <h2 class="text-headline-sm text-on-surface mt-sm" data-i18n="welcome_remote_title">Controllo remoto LAN</h2>
           <p class="text-body-md text-on-surface-variant mt-sm" data-i18n="welcome_remote_sub">Solo rete locale, nessun cloud. Decidi tu quali azioni consentire.</p>
         </div>
-        <label class="flex items-center justify-between gap-md">
+        <div class="flex items-center justify-between gap-md">
           <span><strong class="text-body-md text-on-surface" data-i18n="welcome_remote_enable">Attiva controllo remoto</strong></span>
-          <input class="toggle-large" id="welcome-remote-enabled" type="checkbox"/>
-        </label>
+          <div class="relative inline-block w-16 h-8 align-middle select-none transition duration-200 ease-in flex-shrink-0">
+            <input class="toggle-large" id="welcome-remote-enabled" type="checkbox"/>
+            <label class="toggle-label-large cursor-pointer" for="welcome-remote-enabled"><span class="sr-only" data-i18n="welcome_remote_enable">Attiva controllo remoto</span></label>
+          </div>
+        </div>
         <div class="flex flex-col gap-md">
           <label class="flex items-center justify-between gap-md"><span data-i18n="welcome_remote_plan">Cambio piano energetico</span><input id="welcome-remote-plan" type="checkbox"/></label>
           <label class="flex items-center justify-between gap-md"><span data-i18n="welcome_remote_shutdown">Spegnimento PC</span><input id="welcome-remote-shutdown" type="checkbox"/></label>
           <label class="flex items-center justify-between gap-md"><span data-i18n="welcome_remote_restart">Riavvio PC</span><input id="welcome-remote-restart" type="checkbox"/></label>
+          <label class="hidden flex items-center justify-between gap-md" id="welcome-remote-sleep-row"><span data-i18n="welcome_remote_sleep">Sospensione PC</span><input id="welcome-remote-sleep" type="checkbox"/></label>
+          <label class="hidden flex items-center justify-between gap-md" id="welcome-remote-hibernate-row"><span data-i18n="welcome_remote_hibernate">Ibernazione PC</span><input id="welcome-remote-hibernate" type="checkbox"/></label>
         </div>
         <div class="glass-card rounded-xl p-md hidden" id="welcome-remote-pin-wrap">
-          <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_remote_pin_once">Salva questo PIN: verrà mostrato solo questa volta.</p>
+          <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_remote_pin_once">Salva questo codice di accesso: verrà mostrato solo questa volta.</p>
           <div class="flex items-center justify-between gap-sm mt-sm"><code class="text-title-lg" id="welcome-remote-pin"></code><button type="button" class="btn-ghost rounded-lg py-2 px-3" id="welcome-remote-copy-pin" data-i18n="welcome_remote_copy">Copia</button></div>
         </div>
       </section>
@@ -1294,69 +1352,95 @@
 
 <!-- ============ SETUP MODAL OVERLAY ============ -->
 <div class="fixed inset-0 z-[100] bg-background hidden items-center justify-center" id="setup-overlay">
-  <div class="ambient-glow"></div>
-  <main class="w-full max-w-md px-lg z-10">
-    <div class="glass-modal rounded-3xl p-xl flex flex-col items-center text-center" id="setup-modal">
-      <div class="w-20 h-20 rounded-full bg-surface-container-high flex items-center justify-center mb-lg border border-white/5 relative overflow-hidden">
-        <div class="absolute inset-0 rounded-full theme-accent-shadow-lg"></div>
-        <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-16 h-16 object-cover rounded-full relative z-10" />
+  <main class="vm-dialog-shell vm-setup-dialog glass-modal" id="setup-modal" role="dialog" aria-modal="true"
+        aria-labelledby="setup-title" aria-describedby="setup-message" tabindex="-1">
+    <header class="vm-dialog-header">
+      <div class="vm-dialog-icon" aria-hidden="true"><span class="material-symbols-outlined">bolt</span></div>
+      <div class="min-w-0">
+        <h1 class="text-headline-md text-on-surface" id="setup-title" data-i18n="setup_req">Setup Richiesto</h1>
+        <p class="text-body-md text-on-surface-variant mt-xs" id="setup-message" data-i18n="setup_req_sub">Alcuni piani energetici richiesti non sono disponibili.</p>
       </div>
-      <h1 class="text-headline-md text-on-surface mb-sm" data-i18n="setup_req">Setup Richiesto</h1>
-      <p class="text-body-md text-on-surface-variant mb-xl max-w-[280px]" id="setup-message" data-i18n="setup_req_sub">
-        Piani energetici di base non rilevati. È necessario installarli per ottimizzare le prestazioni del sistema.
-      </p>
-      <div class="flex flex-col sm:flex-row gap-md w-full">
-        <button class="btn-ghost flex-1 rounded-lg py-3 px-4 text-label-md flex items-center justify-center gap-xs" id="btn-setup-exit">
-          <span class="material-symbols-outlined text-[18px]">close</span>
-          <span data-i18n="setup_btn_exit">No, esci</span>
-        </button>
-        <button class="btn-primary flex-1 rounded-lg py-3 px-4 text-label-md flex items-center justify-center gap-xs" id="btn-setup-install">
-          <span class="material-symbols-outlined text-[18px]">download</span>
-          <span data-i18n="setup_btn_install">Installa piani di base</span>
-        </button>
-      </div>
-      <div class="mt-lg flex items-center gap-2 opacity-60">
-        <span class="material-symbols-outlined text-[14px] text-secondary-container">info</span>
-        <span class="text-label-sm text-on-surface-variant" data-i18n="setup_admin">Questa operazione richiede i privilegi di amministratore.</span>
+    </header>
+    <div class="vm-dialog-body">
+      <p class="hidden vm-dialog-status" id="setup-status" role="status" aria-live="polite"></p>
+      <section class="hidden vm-setup-association" id="setup-association" aria-labelledby="setup-association-title">
+        <h2 class="text-title-lg text-on-surface" id="setup-association-title" data-i18n="setup_existing_title">Usa piani già presenti</h2>
+        <p class="text-body-md text-on-surface-variant" data-i18n="setup_existing_desc">Se riconosci una copia esistente, puoi associarla senza crearne una nuova.</p>
+        <div class="vm-setup-selects" id="setup-association-list"></div>
+        <button class="btn-primary rounded-lg py-3 px-4 text-label-md" id="btn-setup-associate" type="button" data-i18n="setup_use_selected">Usa piani selezionati</button>
+      </section>
+      <div class="vm-dialog-note">
+        <span class="material-symbols-outlined" aria-hidden="true">info</span>
+        <span data-i18n="setup_admin">Questa operazione richiede i privilegi di amministratore.</span>
       </div>
     </div>
+    <footer class="vm-dialog-footer">
+      <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="btn-setup-exit" type="button" data-i18n="setup_btn_exit">Esci</button>
+      <button class="btn-ghost rounded-lg py-3 px-4 text-label-md hidden" id="btn-setup-retry" type="button" data-i18n="setup_retry">Riprova</button>
+      <button class="btn-primary rounded-lg py-3 px-4 text-label-md" id="btn-setup-install" type="button" data-i18n="setup_btn_install">Ripristina piani mancanti</button>
+    </footer>
   </main>
 </div>
 
 <!-- ============ EXTRA POWER PLANS CLEANUP OVERLAY ============ -->
 <div class="fixed inset-0 z-[115] bg-black/60 hidden items-center justify-center" id="extra-plans-overlay">
-  <div class="w-full max-w-lg mx-4 glass-modal rounded-3xl p-xl" id="extra-plans-modal"
-       role="dialog" aria-modal="true" aria-labelledby="extra-plans-title">
-    <div class="flex items-start gap-md mb-md">
-      <div class="w-11 h-11 rounded-xl bg-secondary-container/15 border border-secondary-container/25 flex items-center justify-center shrink-0">
-        <span class="material-symbols-outlined text-secondary-container">delete_sweep</span>
-      </div>
+  <div class="vm-dialog-shell vm-extra-plans-dialog glass-modal" id="extra-plans-modal"
+       role="dialog" aria-modal="true" aria-labelledby="extra-plans-title" aria-describedby="extra-plans-description" tabindex="-1">
+    <header class="vm-dialog-header">
+      <div class="vm-dialog-icon" aria-hidden="true"><span class="material-symbols-outlined">delete_sweep</span></div>
       <div class="min-w-0">
-        <h2 class="text-headline-sm text-on-surface" id="extra-plans-title" data-i18n="extra_plans_title">Piani energetici duplicati</h2>
-        <p class="text-body-md text-on-surface-variant mt-xs" id="extra-plans-description"
-           data-i18n="extra_plans_description">Abbiamo trovato {count} copie ripetute dei piani energetici usati da VoltManager. Puoi eliminarle e tenere un solo Risparmio energia, Bilanciato e Prestazioni elevate. Gli altri piani non vengono toccati.</p>
+        <div class="vm-dialog-title-row">
+          <h2 class="text-headline-sm text-on-surface" id="extra-plans-title" data-i18n="extra_plans_title">Piani energetici duplicati</h2>
+          <span class="vm-count-badge" id="extra-plans-count">0</span>
+        </div>
+        <p class="text-body-md text-on-surface-variant mt-xs" id="extra-plans-description">Seleziona le copie che vuoi rimuovere.</p>
+      </div>
+    </header>
+    <div class="vm-dialog-body">
+      <p class="hidden vm-dialog-status" id="extra-plans-status" aria-live="polite"></p>
+      <div class="vm-extra-plans-list" id="extra-plans-list"></div>
+      <p class="text-label-sm text-on-surface-variant" id="extra-plans-retained"></p>
+      <div class="vm-dialog-note">
+        <span class="material-symbols-outlined" aria-hidden="true">admin_panel_settings</span>
+        <span data-i18n="extra_plans_admin_note">Potrebbero essere richiesti privilegi di amministratore.</span>
       </div>
     </div>
+    <footer class="vm-dialog-footer vm-extra-plans-footer">
+      <span class="text-label-sm text-on-surface-variant" id="extra-plans-selected-count" aria-live="polite"></span>
+      <div class="vm-dialog-actions">
+        <button class="btn-primary rounded-lg py-3 px-4 text-label-md" id="btn-extra-plans-delete" type="button" disabled data-i18n="extra_plans_delete">Rimuovi selezionati</button>
+        <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="btn-extra-plans-later" type="button" data-i18n="extra_plans_not_now">Più tardi</button>
+      </div>
+      <button class="vm-tertiary-action" id="btn-extra-plans-dismiss" type="button" data-i18n="extra_plans_dismiss">Non ricordarmelo per queste copie</button>
+    </footer>
+  </div>
+</div>
 
-    <p class="hidden text-body-sm text-on-surface-variant mb-md" id="extra-plans-status" aria-live="polite"></p>
-    <div class="max-h-64 overflow-y-auto pr-xs space-y-sm mb-md" id="extra-plans-list"></div>
-
-    <div class="flex items-start gap-xs mb-lg opacity-70">
-      <span class="material-symbols-outlined text-[16px] text-secondary-container mt-[1px]">admin_panel_settings</span>
-      <p class="text-label-sm text-on-surface-variant" data-i18n="extra_plans_admin_note">Richiede privilegi di amministratore. Se elimini il piano attivo, prima verrà attivato il piano principale corrispondente.</p>
+<!-- ============ STORAGE TEMP CLEANUP CONFIRMATION OVERLAY ============ -->
+<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="storage-clean-overlay" aria-hidden="true">
+  <div class="vm-dialog-shell vm-storage-clean-dialog glass-modal" id="storage-clean-modal"
+       role="dialog" aria-modal="true" aria-labelledby="storage-clean-title"
+       aria-describedby="storage-clean-description storage-clean-scope storage-clean-warning" tabindex="-1">
+    <header class="vm-dialog-header">
+      <div class="vm-dialog-icon" aria-hidden="true"><span class="material-symbols-outlined">delete_sweep</span></div>
+      <div class="min-w-0">
+        <h2 class="text-title-lg text-on-surface font-bold" id="storage-clean-title" data-vm-i18n="storage_clean_modal_title">Eliminare i file temporanei?</h2>
+        <p class="text-body-md text-on-surface-variant mt-xs" id="storage-clean-description" data-vm-i18n="storage_clean_modal_subtitle">Verranno rimossi solo i file temporanei più vecchi di 7 giorni dalla cartella temporanea utente e da Windows Temp.</p>
+      </div>
+    </header>
+    <div class="vm-dialog-body">
+      <p class="text-body-md text-on-surface leading-relaxed" id="storage-clean-scope" data-vm-i18n="storage_clean_modal_scope">File recenti, collegamenti, file in uso, Documenti, Download e Cestino non saranno toccati.</p>
+      <div class="vm-dialog-note">
+        <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+        <span id="storage-clean-warning" data-vm-i18n="storage_clean_modal_warning">Anche i file vecchi potrebbero servire alle applicazioni: chiudile prima di continuare. L’operazione non è annullabile.</span>
+      </div>
     </div>
-
-    <div class="flex flex-col sm:flex-row gap-sm">
-      <button class="btn-primary flex-1 rounded-lg py-3 px-4 text-label-md flex items-center justify-center gap-xs"
-              id="btn-extra-plans-delete" type="button">
-        <span class="material-symbols-outlined text-[18px]">delete</span>
-        <span data-i18n="extra_plans_delete">Elimina selezionati</span>
-      </button>
-      <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="btn-extra-plans-later" type="button"
-              data-i18n="extra_plans_not_now">Non ora</button>
-    </div>
-    <button class="mt-md text-label-sm text-on-surface-variant underline underline-offset-4 hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-secondary-container rounded"
-            id="btn-extra-plans-dismiss" type="button" data-i18n="extra_plans_dismiss">Non chiedere più per queste copie</button>
+    <footer class="vm-dialog-footer">
+      <div class="vm-dialog-actions">
+        <button class="btn-ghost rounded-lg py-2.5 px-5 text-label-md" id="storage-clean-cancel" type="button" data-vm-i18n="storage_clean_modal_cancel">Annulla</button>
+        <button class="btn-primary rounded-lg py-2.5 px-5 text-label-md" id="storage-clean-confirm" type="button" data-vm-i18n="storage_clean_modal_confirm">Elimina file temporanei</button>
+      </div>
+    </footer>
   </div>
 </div>
 
@@ -1403,34 +1487,112 @@
   </div>
 </div>
 
-<script src="js/bridge.js?v=errlog1"></script>
-<script src="js/font.js?v=font18"></script>
-<script src="js/i18n.catalogs.js?v=bars1"></script>
-<script src="js/i18n.js?v=catalog1"></script>
-<script src="js/view-lifecycle.js?v=mod1"></script>
-<script src="js/app.js?v=fix1"></script>
-<script src="js/effects.js?v=anim1"></script>
-<script src="js/animation-level.js?v=fix1"></script>
-<script src="js/perf-guard.js?v=fix1"></script>
-<script src="js/battery-history-request.js?v=1"></script>
-<script src="js/dashboard.js?v=anim1"></script>
-<script src="js/brightness.js?v=brightness1"></script>
-<script src="js/settings.js?v=bars1"></script>
-<script src="js/settings-preferences-tools.js?v=mod1"></script>
-<script src="js/lan-remote-control.js?v=1"></script>
-<script src="js/welcome.js?v=silentupdate1"></script>
-<script src="js/tour.js?v=brightness1"></script>
-<script src="js/tips.js?v=brightness1"></script>
-<script src="js/changelog.js?v=brightness1"></script>
-<script src="js/setup.js?v=temps1"></script>
-<script src="js/setup-extra-plans.js?v=extra2"></script>
+<div id="theme-chooser-overlay" class="theme-chooser-overlay" hidden>
+  <section class="theme-chooser-dialog" role="dialog" aria-modal="true"
+           aria-labelledby="theme-chooser-title" aria-describedby="theme-chooser-subtitle">
+    <header class="theme-chooser-header">
+      <div>
+        <p class="theme-chooser-eyebrow" data-i18n="set_pref_theme">Colore tema</p>
+        <h2 id="theme-chooser-title" data-i18n="theme_picker_title">Scegli il tuo tema</h2>
+        <p id="theme-chooser-subtitle" data-i18n="theme_picker_subtitle">Anteprima immediata su sfondo, superfici e accento.</p>
+      </div>
+      <button type="button" class="theme-chooser-close" data-theme-cancel
+              data-i18n-aria-label="theme_picker_close" aria-label="Chiudi">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    <div class="theme-chooser-content">
+      <div class="theme-chooser-section">
+        <div class="theme-chooser-section__heading">
+          <h3 data-i18n="theme_picker_presets">Colori predefiniti</h3>
+          <p data-i18n="theme_picker_presets_sub">Scegli una palette ottimizzata per l'interfaccia scura.</p>
+        </div>
+        <div class="theme-choice-grid" role="radiogroup" data-i18n-aria-label="theme_picker_presets">
+          <button type="button" class="theme-choice" data-theme-choice="blue" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="theme-choice" data-theme-choice="red" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_red">Rosso</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="theme-choice" data-theme-choice="green" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_green">Verde</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="theme-choice" data-theme-choice="orange" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_orange">Arancione</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="theme-choice" data-theme-choice="purple" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_purple">Viola</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="theme-choice" data-theme-choice="pink" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_pink">Rosa</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="theme-choice" data-theme-choice="gray" role="radio" aria-checked="false">
+            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_gray">Grigio</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="theme-custom-panel" class="theme-custom-panel" data-selected="false">
+        <div class="theme-custom-panel__copy">
+          <div class="theme-custom-panel__title-row">
+            <span class="material-symbols-outlined" aria-hidden="true">colorize</span>
+            <h3 data-i18n="set_theme_custom">Personalizzato</h3>
+          </div>
+          <p data-i18n="theme_picker_custom_sub">Inserisci un colore CSS esadecimale. I valori con alpha vengono composti sulla base scura del tema.</p>
+        </div>
+        <div class="theme-custom-field">
+          <label for="theme-custom-input" data-i18n="theme_picker_hex_label">Colore esadecimale</label>
+          <div class="theme-custom-input-wrap">
+            <span id="theme-custom-swatch" class="theme-custom-swatch" aria-hidden="true"></span>
+            <input id="theme-custom-input" type="text" autocomplete="off" spellcheck="false"
+                   maxlength="7" placeholder="#3B82F6"
+                   aria-describedby="theme-custom-help theme-custom-status">
+          </div>
+          <p id="theme-custom-help" class="theme-custom-help" data-i18n="theme_picker_hex_help">Formati supportati: #RGB, #RGBA, #RRGGBB.</p>
+          <p id="theme-custom-status" class="theme-custom-status" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="theme-chooser-footer">
+      <button type="button" class="theme-chooser-button theme-chooser-button--ghost" data-theme-cancel data-i18n="theme_picker_cancel">Annulla</button>
+      <button type="button" id="theme-chooser-apply" class="theme-chooser-button theme-chooser-button--primary" data-i18n="theme_picker_apply">Applica</button>
+    </footer>
+  </section>
+</div>
+
+<script src="js/bridge.js?v=20261108-1"></script>
+<script src="js/bootstrap-loader.js?v=20261108-1"></script>
+<script src="js/font.js?v=20261108-1"></script>
+<script src="js/i18n.catalogs.js?v=20261108-1"></script>
+<script src="js/i18n.js?v=20261108-1"></script>
+<script src="js/view-lifecycle.js?v=20261108-1"></script>
+<script src="js/app.js?v=20261108-1"></script>
+<script src="js/effects.js?v=20261108-1"></script>
+<script src="js/animation-level.js?v=20261108-1"></script>
+<script src="js/perf-guard.js?v=20261108-1"></script>
+<script src="js/battery-history-request.js?v=20261108-1"></script>
+<script src="js/dashboard.js?v=20261108-1"></script>
+<script src="js/brightness.js?v=20261108-1"></script>
+<script src="js/widget-appearance-helpers.js?v=20261108-1"></script>
+<script src="js/settings.js?v=20261108-1"></script>
+<script src="js/settings-preferences-tools.js?v=20261108-1"></script>
+<script src="js/lan-remote-control.js?v=20261108-1"></script>
+<script src="js/welcome.js?v=20261108-1"></script>
+<script src="js/tour.js?v=20261108-1"></script>
+<script src="js/tips.js?v=20261108-1"></script>
+<script src="js/changelog.js?v=20261108-1"></script>
+<script src="js/setup.js?v=20261108-1"></script>
+<script src="js/setup-extra-plans.js?v=20261108-1"></script>
 <!-- Settings bootstrap also wires Home, welcome, appearance and widgets. -->
-<script src="js/power-app-profiles.js?v=mod1"></script>
-<script src="js/power-detection.js?v=mod1"></script>
-<script src="js/power-keep-awake.js?v=brightness1"></script>
-<script src="js/power-protections.js?v=brightness1"></script>
-<script src="js/power-history.js?v=mod1"></script>
-<script src="js/power.js?v=brightness1"></script>
+<script src="js/power-app-profiles.js?v=20261108-1"></script>
+<script src="js/power-detection.js?v=20261108-1"></script>
+<script src="js/power-keep-awake.js?v=20261108-1"></script>
+<script src="js/power-protections.js?v=20261108-1"></script>
+<script src="js/power-history.js?v=20261108-1"></script>
+<script src="js/power.js?v=20261108-1"></script>
+<script src="js/energy-suggestions.js?v=20261108-1"></script>
 <!-- advanced.js: lazy-loaded on first open of power/settings (app.js) -->
 </body>
 </html>

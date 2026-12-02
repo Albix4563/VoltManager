@@ -34,9 +34,8 @@ public sealed class AppPowerProfileService : IDisposable
 
     private readonly SettingsService _settings;
     private readonly object _lock = new();
+    private readonly PeriodicScanRunner _runner;
     private Timer? _timer;
-    private int _scanRunning;
-    private bool _scanFaulted; // throttles scan-failure logging to once per streak
     private AppPowerProfileState _current = new();
 
     public event Action<AppPowerProfileState>? ActivityChanged;
@@ -44,6 +43,7 @@ public sealed class AppPowerProfileService : IDisposable
     public AppPowerProfileService(SettingsService settings)
     {
         _settings = settings;
+        _runner = new PeriodicScanRunner(ScanInterval, Scan, "App-profile scan failed");
     }
 
     public AppPowerProfileState Current
@@ -51,57 +51,33 @@ public sealed class AppPowerProfileService : IDisposable
         get { lock (_lock) return _current; }
     }
 
-    public void Start()
-    {
-        lock (_lock)
-            _timer ??= new Timer(_ => ScanSafe(), null, TimeSpan.Zero, ScanInterval);
-    }
+    public void Start() => _runner.Start(_lock, ref _timer, TimeSpan.Zero);
 
     /// <summary>Starts detection after <paramref name="delay"/> to avoid
     /// competing with other startup work for process handles and WMI.</summary>
-    public void StartDelayed(TimeSpan delay)
-    {
-        lock (_lock)
-            _timer ??= new Timer(_ => ScanSafe(), null, delay, ScanInterval);
-    }
+    public void StartDelayed(TimeSpan delay) => _runner.Start(_lock, ref _timer, delay);
 
-    public void Stop()
-    {
-        Timer? timer;
-        lock (_lock)
-        {
-            timer = _timer;
-            _timer = null;
-        }
-        timer?.Dispose();
-    }
+    public void Stop() => PeriodicScanRunner.Stop(_lock, ref _timer);
 
     public AppPowerProfileState Refresh()
     {
-        ScanSafe();
+        _runner.RunOnce();
         return Current;
-    }
-
-    private void ScanSafe()
-    {
-        if (Interlocked.Exchange(ref _scanRunning, 1) != 0) return;
-        try
-        {
-            Scan();
-            _scanFaulted = false;
-        }
-        catch (Exception ex)
-        {
-            // App-profile detection must never crash background automation;
-            // log the first failure of a streak so a real bug isn't hidden.
-            _scanFaulted = Logger.WarnOnce(_scanFaulted, "App-profile scan failed", ex);
-        }
-        finally { Volatile.Write(ref _scanRunning, 0); }
     }
 
     private void Scan()
     {
         var config = _settings.Current.AppPowerProfiles ?? new AppPowerProfileSettings();
+        if (!config.Enabled)
+        {
+            Publish(new AppPowerProfileState
+            {
+                Enabled = false,
+                Active = false,
+                LastScanUtc = DateTime.UtcNow,
+            });
+            return;
+        }
         var enabledRules = config.Rules
             .Where(r => r.Enabled && !string.IsNullOrWhiteSpace(r.Path))
             .ToList();
@@ -117,7 +93,7 @@ public sealed class AppPowerProfileService : IDisposable
             .Where(g => !string.IsNullOrWhiteSpace(g.Key))
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        if (!config.Enabled || rulesByPath.Count == 0)
+        if (rulesByPath.Count == 0)
         {
             Publish(new AppPowerProfileState
             {
@@ -130,6 +106,7 @@ public sealed class AppPowerProfileService : IDisposable
 
         var snapshot = ProcessSnapshotProvider.Get(SnapshotMaxAge);
         var detected = new List<DetectedAppPowerProfile>();
+        var fileExists = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (var process in snapshot.Processes)
         {
             try
@@ -154,7 +131,7 @@ public sealed class AppPowerProfileService : IDisposable
                     Path = path,
                     TargetPlan = rule.TargetPlan,
                     KeepAwake = rule.KeepAwake,
-                    FileExists = File.Exists(rule.Path) || File.Exists(path),
+                    FileExists = FileExistsOnce(rule.Path, fileExists) || FileExistsOnce(path, fileExists),
                 });
             }
             catch
@@ -163,24 +140,42 @@ public sealed class AppPowerProfileService : IDisposable
             }
         }
 
-        var unique = detected
+        Publish(BuildState(config.Enabled, detected, DateTime.UtcNow));
+    }
+
+    private static bool FileExistsOnce(string path, Dictionary<string, bool> cache)
+    {
+        if (!cache.TryGetValue(path, out bool exists))
+        {
+            exists = File.Exists(path);
+            cache[path] = exists;
+        }
+        return exists;
+    }
+
+    internal static AppPowerProfileState BuildState(
+        bool enabled,
+        IEnumerable<DetectedAppPowerProfile> detected,
+        DateTime lastScanUtc)
+    {
+        var detectedList = detected.ToList();
+        var unique = detectedList
             .GroupBy(p => p.Path, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.OrderByDescending(p => PlanPriority(p.TargetPlan)).First())
             .OrderByDescending(p => PlanPriority(p.TargetPlan))
             .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(8)
             .ToList();
 
-        Publish(new AppPowerProfileState
+        return new AppPowerProfileState
         {
-            Enabled = config.Enabled,
+            Enabled = enabled,
             Active = unique.Count > 0,
-            TargetPlan = unique.Count == 0 ? null : unique.OrderByDescending(p => PlanPriority(p.TargetPlan)).First().TargetPlan,
+            TargetPlan = unique.Count == 0 ? null : unique[0].TargetPlan,
             KeepAwakeRequested = unique.Any(p => p.KeepAwake),
-            DetectedCount = detected.Count,
-            ActiveProfiles = unique,
-            LastScanUtc = DateTime.UtcNow,
-        });
+            DetectedCount = detectedList.Count,
+            ActiveProfiles = unique.Take(8).ToList(),
+            LastScanUtc = lastScanUtc,
+        };
     }
 
     public static bool TryMatchRule(

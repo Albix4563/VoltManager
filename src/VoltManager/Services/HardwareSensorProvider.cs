@@ -1,3 +1,4 @@
+using VoltManager.Hardware;
 using LibreHardwareMonitor.Hardware;
 using VoltManager.Models;
 
@@ -18,7 +19,7 @@ public sealed class HardwareSensorProvider : IDisposable
     public HardwareSensorProvider(IHardwareAccess? access = null)
     {
         _ownsAccess = access == null;
-        _access = access ?? new HardwareAccessCoordinator();
+        _access = access ?? new BoundedHardwareAccess(new HardwareAccessCoordinator());
     }
 
     public SensorReport Read() => _access.Read();
@@ -42,6 +43,7 @@ public record SensorReport
     public double? CpuClock { get; init; }
     public double? RamClock { get; init; }
     public List<SensorReading> Readings { get; init; } = new();
+    public List<SensorReading> CpuCoreTemps { get; init; } = new();
     public DateTime? SampledAtUtc { get; init; }
     public bool DetailsAvailable { get; init; }
 }
@@ -175,6 +177,10 @@ public static class SensorAggregation
 
     private static SensorReading? PreferExact(List<SensorReading> list, string name) =>
         list.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    public static List<SensorReading> SelectCpuCoreTemps(IReadOnlyList<SensorReading> readings) =>
+        CpuCoreTemperatureSelector.Select(readings ?? [],
+            static sensor => (sensor.Identifier, sensor.Hardware, sensor.Category, sensor.Type, sensor.Name, sensor.Value));
 
     private static bool ContainsAny(string haystack, params string[] needles)
     {

@@ -30,6 +30,34 @@ public sealed class SettingsServiceContractTests
         }
     }
 
+    [Theory]
+    [InlineData(10d, 20d)]
+    [InlineData(10.0000000001d, 10.0000000001d)]
+    public void Rules_migration_replaces_only_exact_legacy_defaults(double oldThreshold, double expectedThreshold)
+    {
+        var settings = TestSettings.Create(out string path);
+        try
+        {
+            settings.Update(state =>
+            {
+                state.Rules = AppSettings.DefaultRules();
+                state.Rules[0].ThresholdPct = oldThreshold;
+                state.Rules[1].ThresholdPct = 10;
+                state.Rules[2].ThresholdPct = 50;
+                foreach (var rule in state.Rules) rule.DurationMinutes = 1;
+                state.PowerSourcePlan.UnpluggedMode = "unsupported";
+            });
+
+            var saved = new SettingsService(path).Current;
+            Assert.Equal(expectedThreshold, saved.Rules.Single(rule => rule.Id == "saver").ThresholdPct);
+            Assert.Equal("previous", saved.PowerSourcePlan.UnpluggedMode);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
     [Fact]
     public void Current_ReturnsDetachedSnapshot()
     {
@@ -42,6 +70,26 @@ public sealed class SettingsServiceContractTests
 
             Assert.Equal("", settings.Current.Language);
             Assert.False(settings.Current.PlanGuidMap.ContainsKey("PowerSaver"));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CustomThemeColor_IsNormalizedAndPersistsAcrossReload()
+    {
+        var settings = TestSettings.Create(out string path);
+        try
+        {
+            settings.Update(state => state.CustomThemeColor = "#F008");
+
+            Assert.Equal("#8D080F", settings.Current.CustomThemeColor);
+            Assert.Equal("#8D080F", new SettingsService(path).Current.CustomThemeColor);
+
+            settings.Update(state => state.CustomThemeColor = "#invalid");
+            Assert.Null(settings.Current.CustomThemeColor);
         }
         finally
         {
@@ -169,7 +217,7 @@ public sealed class SettingsServiceContractTests
             Assert.False(loaded.MasterAutomationEnabled);
             Assert.Equal("it", loaded.Language);
             Assert.Equal("arial", loaded.Font);
-            Assert.Equal("Albix4563/power_efficency", loaded.UpdateRepo);
+            Assert.Equal("Albix4563/VoltManager", loaded.UpdateRepo);
             Assert.Equal(50, loaded.PowerSourcePlan.LowBatteryThresholdPercent);
             Assert.Equal("stable", loaded.AutoUpdates.UpdateChannel);
             Assert.Equal(30, loaded.AutoUpdates.IntervalMinutes);
@@ -179,6 +227,26 @@ public sealed class SettingsServiceContractTests
             Assert.DoesNotContain("\"theme\":", migratedJson, StringComparison.Ordinal);
             Assert.Contains("\"themeColor\"", migratedJson, StringComparison.Ordinal);
             Assert.Contains("\"closeToTray\": false", migratedJson, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Empty_automation_rules_remain_empty_after_load()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "VoltManager.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "settings.json");
+        try
+        {
+            File.WriteAllText(path, "{\"rules\":[]}");
+
+            var loaded = new SettingsService(path).Current;
+
+            Assert.Empty(loaded.Rules);
         }
         finally
         {

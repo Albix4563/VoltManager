@@ -2,11 +2,20 @@
 # Steps: publish app + supervisor -> WebView2 bootstrapper -> build WPF setup
 param(
     [switch]$SkipInstaller,
-    [string]$Version = "1.1.1"
+    [string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
 $root                 = Split-Path -Parent $MyInvocation.MyCommand.Path
+$propsPath            = Join-Path $root 'Directory.Build.props'
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    [xml]$props = Get-Content $propsPath
+    $versionPrefix = [string]$props.Project.PropertyGroup.VoltManagerVersionPrefix
+    if ([string]::IsNullOrWhiteSpace($versionPrefix)) {
+        throw 'VoltManagerVersionPrefix not found in Directory.Build.props.'
+    }
+    $Version = "$versionPrefix.0"
+}
 $publishDir              = Join-Path $root 'publish'
 $supervisorPublishDir    = Join-Path $root 'publish-supervisor'
 $hardwareServicePublishDir = Join-Path $root 'publish-hardware-service'
@@ -23,6 +32,7 @@ dotnet publish (Join-Path $root 'src\VoltManager\VoltManager.csproj') `
     -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=false `
     -p:PublishReadyToRun=true `
+    -p:VoltManagerValidationHooks=false `
     -p:Version=$Version `
     -p:AssemblyVersion="$Version.0" `
     -p:FileVersion="$Version.0" `
@@ -95,6 +105,15 @@ if (-not (Test-Path $wv2)) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $wv2
 }
+# Il bootstrapper viene aggiornato da Microsoft e il suo hash cambia: si verifica la firma
+# Authenticode (valida e intestata a Microsoft Corporation), anche per la copia già in cache.
+$wv2Signature = Get-AuthenticodeSignature -LiteralPath $wv2
+$wv2Signer = if ($wv2Signature.SignerCertificate) { $wv2Signature.SignerCertificate.Subject } else { '' }
+if ($wv2Signature.Status -ne 'Valid' -or $wv2Signer -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+    Remove-Item -LiteralPath $wv2 -Force -ErrorAction SilentlyContinue
+    throw "WebView2 bootstrapper signature check failed (status: $($wv2Signature.Status), signer: '$wv2Signer')."
+}
+Write-Host ("Bootstrapper signed by: " + $wv2Signer) -ForegroundColor Green
 Write-Host ("Bootstrapper: " + $wv2) -ForegroundColor Green
 
 # Refresh setup project icon from source of truth (Assets is committed; this keeps it in sync)
@@ -106,9 +125,7 @@ if (Test-Path $iconSrc) { Copy-Item $iconSrc $iconDst -Force }
 Write-Host '    Zipping payload…' -ForegroundColor Cyan
 $zipPath = Join-Path $payloadDir 'payload.zip'
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-Add-Type -Assembly 'System.IO.Compression.FileSystem'
-[IO.Compression.ZipFile]::CreateFromDirectory($publishDir, $zipPath,
-    [IO.Compression.CompressionLevel]::Optimal, $false)
+& (Join-Path $root 'scripts\New-PayloadZip.ps1') -Source $publishDir -Destination $zipPath
 Write-Host ("Payload zip: " + $zipPath) -ForegroundColor Green
 
 # 4. Build WPF setup project

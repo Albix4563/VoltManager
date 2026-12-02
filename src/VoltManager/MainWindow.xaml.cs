@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Interop;
 using Drawing = System.Drawing;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using VoltManager.Bridge;
 using VoltManager.Localization;
 using VoltManager.Models;
@@ -17,8 +18,8 @@ namespace VoltManager;
 
 public partial class MainWindow : Window
 {
-    private const double DesiredMinWidth = 900;
-    private const double DesiredMinHeight = 600;
+    private const double DesiredMinWidth = 1100;
+    private const double DesiredMinHeight = 700;
     private const int WmExitSizeMove = 0x0232;
     private const int MdtEffectiveDpi = 0;
     private const uint MonitorDefaultToNearest = 2;
@@ -33,12 +34,15 @@ public partial class MainWindow : Window
     private bool _hostEventsWired;
     private volatile bool _webViewVisible;
     private readonly bool _startMinimized;
+    private bool _hasShownWindow;
+    private WindowState _lastVisibleWindowState = WindowState.Normal;
     private bool _webViewReady;
     private readonly AsyncSingleFlight _webViewInitialization = new();
     private bool _dashboardLoadFailed;
     private readonly DashboardNavigationGuard _dashboardNavigationGuard = new();
     private readonly WebViewTrayCoordinator _webViewTray;
     private readonly WebViewLifecycleBinding<CoreWebView2> _webViewLifecycleBinding;
+    private readonly SlidingFailureWindow _gpuFailureWindow = new(3, TimeSpan.FromMinutes(10));
     private bool _startupToastDone;
     private int _runtimeStopped;
     // Stable document version for HTTP/V8 code cache across tray reopens (not wall-clock).
@@ -49,6 +53,7 @@ public partial class MainWindow : Window
     private IReadOnlyDictionary<string, bool> _lastHotkeyRegistrations =
         new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
     private HwndSource? _hotkeySource;
+    private CoreWebView2MemoryUsageTargetLevel? _lastMemoryUsageTargetLevel;
 
     private static readonly TimeSpan SlowRestoreFeedbackDelay = TimeSpan.FromMilliseconds(150);
 
@@ -74,7 +79,7 @@ public partial class MainWindow : Window
         // DpiChanged also fires mid-drag across monitors: only refresh the minimum there,
         // bounds are clamped once the move ends (WM_EXITSIZEMOVE).
         DpiChanged += (_, _) => UpdateAdaptiveMinimumSize(clampBounds: false);
-        ApplyHostTheme(_app.Theme.CurrentTheme);
+        ApplyHostTheme();
         // Tray-only launch: keep Chromium unborn until the user opens the window.
         Loaded += async (_, _) =>
         {
@@ -84,6 +89,7 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) => UpdateWebViewVisibility();
         StateChanged += (_, _) =>
         {
+            _lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(WindowState, _lastVisibleWindowState);
             UpdateWebViewVisibility();
             if (WindowState == WindowState.Normal) UpdateAdaptiveMinimumSize();
         };
@@ -97,14 +103,14 @@ public partial class MainWindow : Window
             TrayIcon.ToolTipText = "VoltManager – " + PlanDisplayName(p));
         _app.Settings.SettingsChanged += s => Dispatcher.BeginInvoke(() =>
         {
-            _app.Theme.SetTheme(s.ThemeColor);
+            _app.Theme.SetTheme(s.ThemeColor, s.CustomThemeColor);
             // Keep the main WebView font in sync with disk (import/other writers).
             _bridge?.PushEvent(BridgeEventNames.FontChanged, new { font = s.Font });
             BindGlobalHotkeys();
         });
-        _app.Theme.ThemeChanged += themeColor => Dispatcher.Invoke(() =>
+        _app.Theme.ThemeChanged += _ => Dispatcher.Invoke(() =>
         {
-            ApplyHostTheme(themeColor);
+            ApplyHostTheme();
             _bridge?.PushEvent(BridgeEventNames.ThemeChanged, _app.Theme.GetWebTheme());
         });
         _app.Loc.LanguageChanged += (code, culture) => Dispatcher.Invoke(() =>
@@ -119,13 +125,22 @@ public partial class MainWindow : Window
         LocalizeTrayMenu();
         InitializeAutoUpdateLifecycle();
 
+        WindowState initialState = MainWindowStatePolicy.GetInitialState(
+            startMinimized,
+            _app.Settings.Current.StartMaximized);
         if (startMinimized)
         {
             // Window object exists for tray lifetime; WebView stays uncreated.
-            WindowState = WindowState.Minimized;
+            WindowState = initialState;
             ShowInTaskbar = false;
             Show();
             Hide();
+        }
+        else
+        {
+            _hasShownWindow = true;
+            _lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(initialState, _lastVisibleWindowState);
+            WindowState = initialState;
         }
     }
 
@@ -184,8 +199,8 @@ public partial class MainWindow : Window
             if (GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out uint dpiY) == 0 && dpiX > 0 && dpiY > 0)
                 return (dpiX / 96d, dpiY / 96d);
         }
-        catch (DllNotFoundException) { }
-        catch (EntryPointNotFoundException) { }
+        catch (DllNotFoundException) { /* best-effort: optional native DPI API is unavailable. */ }
+        catch (EntryPointNotFoundException) { /* best-effort: optional native DPI API is unavailable. */ }
 
         try
         {
@@ -196,7 +211,7 @@ public partial class MainWindow : Window
                 return (scale, scale);
             }
         }
-        catch (EntryPointNotFoundException) { }
+        catch (EntryPointNotFoundException) { /* best-effort: optional native DPI API is unavailable. */ }
 
         var fallback = Media.VisualTreeHelper.GetDpi(this);
         double fallbackX = fallback.DpiScaleX > 0 ? fallback.DpiScaleX : 1;
@@ -235,8 +250,12 @@ public partial class MainWindow : Window
     {
         try
         {
+            StartupValidationProbe.Mark("webview_environment_requested");
             _webViewEnvironment ??= _app.WebViewEnvironment;
-            await WebView.EnsureCoreWebView2Async(await _webViewEnvironment);
+            CoreWebView2Environment environment = await _webViewEnvironment;
+            StartupValidationProbe.Mark("webview_environment_ready");
+            await WebView.EnsureCoreWebView2Async(environment);
+            StartupValidationProbe.Mark("webview_core_ready");
         }
         catch (Exception ex)
         {
@@ -266,8 +285,13 @@ public partial class MainWindow : Window
             ?? throw new InvalidOperationException("CoreWebView2 not ready");
         string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         core.SetVirtualHostNameToFolderMapping("app.local", wwwroot,
-            CoreWebView2HostResourceAccessKind.Allow);
+            CoreWebView2HostResourceAccessKind.DenyCors);
 
+#if DEBUG
+        core.Settings.AreDevToolsEnabled = true;
+#else
+        core.Settings.AreDevToolsEnabled = false;
+#endif
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -275,23 +299,27 @@ public partial class MainWindow : Window
         // Local dashboard: no form autofill state / password store to keep around.
         try { core.Settings.IsGeneralAutofillEnabled = false; } catch { /* older runtime */ }
         try { core.Settings.IsPasswordAutosaveEnabled = false; } catch { /* older runtime */ }
+        _lastMemoryUsageTargetLevel = null;
+        SyncAdaptiveMemoryUsageTarget();
 
         _bridge?.Dispose();
         _bridge = new HostBridge(WebView, _app.Hardware, _app.Power, _app.Settings, _app.Updates, _app.AutoStart, _app.Monitor, _app);
         _bridge.Attach();
+        _bridge.SetSurfaceVisible(_webViewVisible);
         // Queued, not inline: the requesting RPC must finish and reply before
         // ExitApp disposes the bridge it is still running on.
         _bridge.ExitRequested += () => Dispatcher.BeginInvoke(() => { _exiting = true; _app.ExitApp(); });
         _bridge.MinimizeToTrayRequested += () => Dispatcher.Invoke(HideToTray);
         _bridge.GamingModeRequested += SetGamingModeFromBridgeAsync;
         _bridge.GamingModeStateRequested += GetGamingModeState;
+        _bridge.FreshStateRequested += PublishFreshAdaptiveStateAfterResume;
 
         if (firstBoot)
         {
             _app.Monitor.MetricsUpdated += OnMetricsUpdated;
             _app.ActivePlanChanged += p => _bridge?.PushEvent(BridgeEventNames.ActivePlanChanged, new { plan = p?.PlanId, guid = p?.Guid, name = p?.Name });
             _app.Settings.SettingsChanged += s => _bridge?.PushEvent(BridgeEventNames.AutomationStateChanged, new { masterEnabled = s.MasterAutomationEnabled, @override = s.Override });
-            _app.CpuAutomationStateChanged += s => _bridge?.PushEvent(BridgeEventNames.CpuAutomationStateChanged, s);
+            _app.CpuAutomationStateChanged += s => { if (_webViewVisible) _bridge?.PushEvent(BridgeEventNames.CpuAutomationStateChanged, s); };
             _app.ManualOverrideChanged += o =>
             {
                 _bridge?.PushEvent(BridgeEventNames.ManualOverrideChanged, new { @override = o });
@@ -313,6 +341,7 @@ public partial class MainWindow : Window
         }
 
         _webViewLifecycleBinding.Attach(core);
+        AttachStartupProbe(core);
 
         NavigateToAppDocument(core);
     }
@@ -364,6 +393,7 @@ public partial class MainWindow : Window
         }
 
         _webViewTray.NotifyNavigationSucceeded();
+        NotifyUpdateNavigationCompleted(core, args);
         string src = core.Source ?? "";
         if (!src.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
         {
@@ -374,6 +404,8 @@ public partial class MainWindow : Window
                 Logger.Info($"NavigationCompleted in {_navStopwatch.ElapsedMilliseconds}ms (source={src})");
                 _navStopwatch.Reset();
             }
+            StartupValidationProbe.Mark("navigation_completed");
+            _ = StartStartupProbeAsync(core);
             LoadUpdateSuspensionUi(core);
         }
 
@@ -386,6 +418,7 @@ public partial class MainWindow : Window
     private void NavigateToAppDocument(CoreWebView2 core)
     {
         _dashboardNavigationGuard.BeginAppNavigation();
+        StartupValidationProbe.Mark("navigation_started");
         _navStopwatch.Restart();
         core.Navigate("https://app.local/index.html?v=" + AppDocumentVersion);
     }
@@ -401,22 +434,111 @@ public partial class MainWindow : Window
     private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         Logger.Warn($"WebView2 process failed: {e.ProcessFailedKind} (reason: {e.Reason})");
-        WebViewFailureKind kind = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited
-            ? WebViewFailureKind.BrowserProcessExited
-            : WebViewFailureKind.Renderer;
-        _ = _webViewTray.HandleProcessFailureAsync(kind);
+        WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
+        switch (action)
+        {
+            case WebViewProcessFailureAction.RecoverBrowser:
+                _ = _webViewTray.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
+                break;
+            case WebViewProcessFailureAction.ReloadRenderer:
+                _ = _webViewTray.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
+                break;
+            case WebViewProcessFailureAction.ReloadRendererOnce:
+                _ = _webViewTray.HandleProcessFailureAsync(WebViewFailureKind.RendererUnresponsive);
+                break;
+            case WebViewProcessFailureAction.LogOnly:
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited)
+                {
+                    FailureWindowObservation observation = _gpuFailureWindow.Record();
+                    if (observation.ThresholdReachedNow)
+                    {
+                        WebViewSoftwareRendererFallback.Request();
+                        Logger.Error(
+                            $"WebView2 GPU process exited {observation.Count} times within 10 minutes; " +
+                            "SwiftShader fallback will be used on the next browser environment creation.");
+                    }
+                }
+                break;
+        }
     }
 
     private async Task RecoverWebViewBrowserAsync(CancellationToken cancellationToken)
     {
         Logger.Info("Re-initializing WebView2 after browser process exit…");
         _webViewReady = false;
-        _webViewEnvironment ??= _app.WebViewEnvironment;
+        _lastMemoryUsageTargetLevel = null;
+        Task<CoreWebView2Environment> failedEnvironment = _webViewEnvironment ?? _app.WebViewEnvironment;
+        // Keep reporting the crashed environment until recovery succeeds, so a retry after a
+        // failed attempt reuses the shared replacement instead of creating another one.
+        Task<CoreWebView2Environment> replacementEnvironment = _app.RecoverWebViewEnvironment(failedEnvironment);
         cancellationToken.ThrowIfCancellationRequested();
-        await WebView.EnsureCoreWebView2Async(await _webViewEnvironment);
+        CoreWebView2Environment environment = await replacementEnvironment.WaitAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        WireWebViewCore(firstBoot: false);
-        _webViewReady = true;
+
+        WebView2 previous = WebView;
+        Drawing.Color background = previous.DefaultBackgroundColor;
+        previous.Visibility = Visibility.Hidden;
+        _bridge?.Dispose();
+        _bridge = null;
+
+        var replacement = new WebView2
+        {
+            DefaultBackgroundColor = background,
+            Visibility = Visibility.Hidden,
+        };
+        RootGrid.Children.Insert(0, replacement);
+        WebView = replacement;
+        // Theme bootstrap and adaptive wiring hook the control, not the core: move them over.
+        previous.CoreWebView2InitializationCompleted -= OnThemeBootstrapCoreInitialized;
+        previous.CoreWebView2InitializationCompleted -= OnAdaptiveCoreWebViewInitialized;
+        replacement.CoreWebView2InitializationCompleted += OnThemeBootstrapCoreInitialized;
+        replacement.CoreWebView2InitializationCompleted += OnAdaptiveCoreWebViewInitialized;
+
+        try
+        {
+            await replacement.EnsureCoreWebView2Async(environment);
+            cancellationToken.ThrowIfCancellationRequested();
+            WireWebViewCore(firstBoot: false);
+            _webViewEnvironment = replacementEnvironment;
+            _webViewReady = true;
+            replacement.Visibility = _webViewVisible ? Visibility.Visible : Visibility.Hidden;
+            RootGrid.Children.Remove(previous);
+            try { previous.Dispose(); }
+            catch (Exception ex) { Logger.Warn("Old dashboard WebView disposal failed: " + ex.Message); }
+        }
+        catch
+        {
+            RootGrid.Children.Remove(replacement);
+            try { replacement.Dispose(); } catch { /* best-effort: failed WebView replacement cleanup is non-fatal. */ }
+            WebView = previous;
+            throw;
+        }
+    }
+
+    internal void ApplyWebViewMemoryUsageTarget(bool lowMemory)
+    {
+        if (_exiting) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(() => ApplyWebViewMemoryUsageTarget(lowMemory));
+            return;
+        }
+
+        CoreWebView2? core = WebView.CoreWebView2;
+        if (core == null) return;
+
+        CoreWebView2MemoryUsageTargetLevel target = lowMemory
+            ? CoreWebView2MemoryUsageTargetLevel.Low
+            : CoreWebView2MemoryUsageTargetLevel.Normal;
+        if (_lastMemoryUsageTargetLevel == target) return;
+
+        try
+        {
+            core.MemoryUsageTargetLevel = target;
+            _lastMemoryUsageTargetLevel = target;
+        }
+        catch (Exception ex) { Logger.Warn("Could not update WebView2 memory target level: " + ex.Message); }
     }
 
     private void UpdateWebViewVisibility()
@@ -553,9 +675,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplyHostTheme(AppThemeColor themeColor)
+    private void ApplyHostTheme()
     {
-        var color = ThemeService.GetPalette(themeColor).Background;
+        var color = _app.Theme.CurrentPalette.Background;
         Background = new Media.SolidColorBrush(color);
         WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(color.R, color.G, color.B);
     }
@@ -589,8 +711,8 @@ public partial class MainWindow : Window
                 await ShowBackgroundUpdatePromptAsync(info);
         });
 
-    private void OnCoordinatorInstallRequested(string path)
-        => _ = Dispatcher.InvokeAsync(() => LaunchDownloadedInstaller(path));
+    private void OnCoordinatorInstallRequested(VerifiedUpdateDownload download)
+        => _ = Dispatcher.InvokeAsync(async () => await LaunchDownloadedInstallerAsync(download));
 
     private void OnHeavyAppActivityChangedForUpdates(HeavyAppDetectionState state)
     {
@@ -677,13 +799,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LaunchDownloadedInstaller(string path)
+    private async Task LaunchDownloadedInstallerAsync(VerifiedUpdateDownload download)
     {
         try
         {
-            Process.Start(new ProcessStartInfo(path,
-                $"/update --pid {Environment.ProcessId} --lang {_app.Loc.CurrentLanguage}") { UseShellExecute = true });
-            Logger.Info("Update installer launched; exiting for update.");
+            await _app.UpdateInstallerLauncher.LaunchOrLegacyAsync(
+                download,
+                $"/update --pid {Environment.ProcessId} --lang {_app.Loc.CurrentLanguage}",
+                BridgeHandlerFactory.GetUpdatePalette(_app));
             _exiting = true;
             _app.ExitApp();
         }
@@ -769,9 +892,15 @@ public partial class MainWindow : Window
     private void ShowWindowShell()
     {
         if (_exiting) return;
+        WindowState targetState = MainWindowStatePolicy.GetRestoreFromTrayState(
+            _hasShownWindow,
+            _app.Settings.Current.StartMaximized,
+            _lastVisibleWindowState);
+        _hasShownWindow = true;
+        _lastVisibleWindowState = targetState;
         ShowInTaskbar = true;
         Show();
-        WindowState = WindowState.Normal;
+        WindowState = targetState;
         Activate();
     }
 
@@ -915,7 +1044,7 @@ public partial class MainWindow : Window
     private void TrayPlanDuration_Click(object sender, RoutedEventArgs e)
     {
         _gamingReminder.Stop();
-        if (sender is not System.Windows.Controls.MenuItem { Tag: string tag }) return;
+        if (sender is not System.Windows.Controls.MenuItem { Tag: string tag } item) return;
         var parts = tag.Split('|');
         if (parts.Length != 2 || !int.TryParse(parts[1], out int hours)) return;
 
@@ -927,19 +1056,66 @@ public partial class MainWindow : Window
         };
         TimeSpan? duration = hours == 0 ? null : TimeSpan.FromHours(hours);
         // SetManualOverride shells out to powercfg; keep it off the UI thread.
-        _ = Task.Run(() => _app.SetManualOverride(plan, duration));
+        _ = RunTrayActionAsync(
+            "set manual power-plan override",
+            () => Task.Run(() => _app.SetManualOverride(plan, duration)),
+            item,
+            item.IsChecked);
     }
 
     private void TrayKeepAwake_Click(object sender, RoutedEventArgs e)
     {
         bool enable = TrayKeepAwakeItem.IsChecked;
-        _ = Task.Run(() => _app.SetKeepAwake(enable));
+        _ = RunTrayActionAsync(
+            "set keep-awake state",
+            () => Task.Run(() => _app.SetKeepAwake(enable)),
+            TrayKeepAwakeItem,
+            !enable);
     }
 
     private void TrayClearOverride_Click(object sender, RoutedEventArgs e)
     {
         _gamingReminder.Stop();
-        _ = Task.Run(_app.ClearManualOverride);
+        _ = RunTrayActionAsync("clear manual power-plan override", () => Task.Run(_app.ClearManualOverride));
+    }
+
+    private async Task RunTrayActionAsync(
+        string operation,
+        Func<Task> action,
+        System.Windows.Controls.MenuItem? checkItem = null,
+        bool? restoreChecked = null)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Tray action failed: " + operation, ex);
+            try
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (checkItem != null && restoreChecked.HasValue)
+                        checkItem.IsChecked = restoreChecked.Value;
+
+                    TrayIcon.ShowNotification(
+                        "VoltManager",
+                        _app.Loc.T("Tray_ActionFailed"),
+                        H.NotifyIcon.Core.NotificationIcon.Error,
+                        null,
+                        false,
+                        true,
+                        false,
+                        true,
+                        null);
+                });
+            }
+            catch (Exception notificationEx)
+            {
+                Logger.Warn("Tray action failure notification could not be shown: " + notificationEx.Message);
+            }
+        }
     }
 
     private void TrayAutomation_Click(object sender, RoutedEventArgs e)
@@ -984,7 +1160,9 @@ public partial class MainWindow : Window
         if (!ConfirmScheduleReplacement())
             return;
 
-        _ = Task.Run(() => _app.ScheduledPowerActions.ScheduleAfter(TimeSpan.FromMinutes(minutes), action));
+        _ = RunTrayActionAsync(
+            "schedule power action",
+            () => Task.Run(() => _app.ScheduledPowerActions.ScheduleAfter(TimeSpan.FromMinutes(minutes), action)));
     }
 
     private void TrayScheduleCustom_Click(object sender, RoutedEventArgs e)
@@ -998,12 +1176,14 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true)
             return;
 
-        _ = Task.Run(() => _app.ScheduledPowerActions.ScheduleAfter(dialog.SelectedDelay, dialog.SelectedAction));
+        _ = RunTrayActionAsync(
+            "schedule custom power action",
+            () => Task.Run(() => _app.ScheduledPowerActions.ScheduleAfter(dialog.SelectedDelay, dialog.SelectedAction)));
     }
 
     private void TrayCancelScheduled_Click(object sender, RoutedEventArgs e)
     {
-        _ = Task.Run(() => _app.ScheduledPowerActions.Cancel());
+        _ = RunTrayActionAsync("cancel scheduled power action", () => Task.Run(() => _app.ScheduledPowerActions.Cancel()));
     }
 
     private bool ConfirmScheduleReplacement()
@@ -1069,6 +1249,9 @@ public partial class MainWindow : Window
 
         public void HideWindow() => Run(() =>
         {
+            _owner._lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(
+                _owner.WindowState,
+                _owner._lastVisibleWindowState);
             _owner.Hide();
             _owner.ShowInTaskbar = false;
         });
@@ -1086,6 +1269,7 @@ public partial class MainWindow : Window
         public void SetWebViewVisible(bool visible) => Run(() =>
         {
             _owner._webViewVisible = visible;
+            _owner._bridge?.SetSurfaceVisible(visible);
             _owner.WebView.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
         });
 
@@ -1096,8 +1280,11 @@ public partial class MainWindow : Window
                 CoreWebView2? core = _owner.WebView.CoreWebView2;
                 if (core == null || _owner._webViewVisible) return false;
                 _owner.WebView.Visibility = Visibility.Hidden;
+                _owner.ApplyWebViewMemoryUsageTarget(lowMemory: true);
                 bool suspended = await core.TrySuspendAsync();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!_owner._webViewVisible)
+                    _ = Task.Run(() => _owner._app.MemoryTrimmer.TryTrim(compactGc: true));
                 return suspended;
             });
 
@@ -1105,6 +1292,7 @@ public partial class MainWindow : Window
         {
             if (_owner._exiting) return;
             _owner.WebView.CoreWebView2?.Resume();
+            _owner.SyncAdaptiveMemoryUsageTarget();
         });
 
         public void NavigateApp() => Run(() =>
@@ -1168,17 +1356,18 @@ public partial class MainWindow : Window
         catch { /* WebView may not be ready */ }
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(IntPtr hwnd);
 
-    [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+    [LibraryImport("shcore.dll")]
+    private static partial int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT

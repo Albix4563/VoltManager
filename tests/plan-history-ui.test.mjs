@@ -20,9 +20,30 @@ test('plan history is reachable from the plan reason and both power navigation s
   assert.match(html, /id="open-plan-history"/);
   assert.match(html, /data-pm="history"/);
   assert.match(html, /id="plan-history-mount"/);
-  assert.match(reorgLayout, /id: 'history', icon: 'history', label: 'tab_plan_history'/);
-  assert.match(reorgLayout, /id="vm-power-history"/);
-  assert.match(dashboard, /activateSubview\('power-plans', 'history'\)/);
+  assert.match(reorgLayout, /panel\('power-plans', 'active',[\s\S]*?id="vm-power-history-disclosure"[\s\S]*?id="vm-power-history"/);
+  assert.match(dashboard, /activateSubview\('power-plans', 'active'\)/);
+  assert.match(dashboard, /vm-power-history-disclosure/);
+});
+
+test('clicking plan history opens the disclosure and active power plans', () => {
+  const handler = dashboard.match(/openPlanHistoryButton\?\.addEventListener\('click',[\s\S]*?\n    \}\);/)?.[0];
+  assert.ok(handler);
+  let click;
+  const disclosure = { open: false, scrollIntoView(options) { this.scrolled = options.block; } };
+  const calls = [];
+  const VoltUiReorg = {
+    activateView: (...args) => calls.push(['view', ...args]),
+    activateSubview: (...args) => calls.push(['subview', ...args]),
+  };
+  vm.runInNewContext(handler, {
+    openPlanHistoryButton: { addEventListener: (_type, listener) => { click = listener; } },
+    document: { getElementById: id => id === 'vm-power-history-disclosure' ? disclosure : null },
+    window: { VoltUiReorg }, VoltUiReorg,
+  });
+  click();
+  assert.equal(disclosure.open, true);
+  assert.deepEqual(calls, [['view', 'power-plans', true], ['subview', 'power-plans', 'active']]);
+  assert.equal(disclosure.scrolled, 'start');
 });
 
 test('history filters, 50-row paging and problem semantics are explicit', () => {
@@ -76,7 +97,7 @@ test('bridge event subscription supports lifecycle cleanup', () => {
 });
 
 // Execute the real history functions with a small DOM and deferred bridge replies.
-function historyHarness(language = 'en') {
+function historyHarness(language = 'en', withDisclosure = false) {
   const nodes = new Map();
   const events = new Map();
   const requests = [];
@@ -91,6 +112,7 @@ function historyHarness(language = 'en') {
     closest() { return this; },
   });
   nodes.set('plan-history-mount', node());
+  if (withDisclosure) nodes.set('vm-power-history-disclosure', Object.assign(node(), { open: false }));
   const panel = node();
   const document = {
     hidden: false,
@@ -141,6 +163,25 @@ function historyHarness(language = 'en') {
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('history waits for the disclosure to open and responds to subsequent toggles', async () => {
+  const h = historyHarness('en', true);
+  const disclosure = h.nodes.get('vm-power-history-disclosure');
+  assert.equal(h.requests.length, 0);
+  disclosure.open = true;
+  disclosure.toggle();
+  assert.equal(h.requests[0].method, 'getPlanHistory');
+  h.requests[0].resolve({ revision: 1, entries: [] });
+  await flush();
+  disclosure.open = false;
+  disclosure.toggle();
+  assert.equal(h.requests.length, 1);
+  disclosure.open = true;
+  disclosure.toggle();
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve({ revision: 1, entries: [] });
+  await flush();
+});
 
 test('a notification arriving during a read triggers a fresh snapshot without rendering stale data', async () => {
   const h = historyHarness();

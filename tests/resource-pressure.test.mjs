@@ -78,11 +78,13 @@ test('top-process RPC is elastic while safety RPCs remain ungated', () => {
   assert.match(bridge, /return rawCall\(method, payload(?:, options && options\.timeoutMs)?\)/);
 });
 
-test('WebView lifecycle uses suspend-resume without mixing manual memory target levels', () => {
+test('WebView lifecycle combines suspend-resume with adaptive memory target levels', () => {
   assert.match(mainWindowHost, /private void UpdateWebViewVisibility\(\)[\s\S]*?_webViewTray\.SetVisible\(false\);[\s\S]*?ShowFromTrayWithFeedbackAsync\(activateWindow: false\);/);
   assert.match(webViewTrayCoordinator, /await _surface\.SuspendAsync\(epoch\)/);
   assert.match(webViewTrayCoordinator, /_surface\.Resume\(\)/);
-  assert.doesNotMatch(mainWindowHost + webViewTrayCoordinator, /MemoryUsageTargetLevel/);
+  assert.match(mainWindowHost, /core\.MemoryUsageTargetLevel = target;/);
+  assert.match(mainWindowHost, /CoreWebView2MemoryUsageTargetLevel\.Low[\s\S]*?CoreWebView2MemoryUsageTargetLevel\.Normal/);
+  assert.doesNotMatch(webViewTrayCoordinator, /MemoryUsageTargetLevel/);
   assert.doesNotMatch(mainWindowHost + webViewTrayCoordinator, /SetWebViewMemoryLevel/);
 });
 

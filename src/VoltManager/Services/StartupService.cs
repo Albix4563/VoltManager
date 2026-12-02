@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security;
 using System.Security.Principal;
+using System.Xml.Linq;
 
 namespace VoltManager.Services;
 
@@ -15,38 +16,116 @@ public class StartupService
 {
     private const string TaskName = "VoltManagerAutostart";
 
+    /// <summary>ISO-8601 logon trigger delay to avoid cold-boot startup contention.</summary>
+    public const string LogonTriggerDelay = "PT15S";
+
     /// <summary>
     /// Bump when BuildTaskXml settings that must re-register on existing installs change.
     /// Schema 1: Priority 5 (NORMAL) instead of 7 (BELOW_NORMAL).
+    /// Schema 2: 15-second LogonTrigger delay (PT15S) to reduce cold-boot RAM/CPU spikes.
     /// </summary>
-    public const int CurrentTaskSchemaVersion = 1;
+    public const int CurrentTaskSchemaVersion = 2;
+
+    private readonly Func<string, int> _runSchtasks;
+    private readonly Func<string?> _processPathProvider;
+
+    public StartupService()
+        : this(RunSchtasks, static () => Environment.ProcessPath)
+    {
+    }
+
+    internal StartupService(Func<string, int> runSchtasks, Func<string?>? processPathProvider = null)
+    {
+        _runSchtasks = runSchtasks ?? throw new ArgumentNullException(nameof(runSchtasks));
+        _processPathProvider = processPathProvider ?? (static () => Environment.ProcessPath);
+    }
 
     public bool SetStartWithWindows(bool enable)
     {
         if (enable)
         {
-            string exe = Environment.ProcessPath ?? "";
+            string exe = _processPathProvider() ?? "";
             if (string.IsNullOrEmpty(exe)) return false;
 
-            string xmlPath = Path.GetTempFileName();
+            DirectoryInfo tempDirectory = Directory.CreateTempSubdirectory();
+            string xmlPath = Path.Combine(tempDirectory.FullName, "task.xml");
+            bool created = false;
             try
             {
-                // schtasks expects task XML files in UTF-16.
-                File.WriteAllText(xmlPath, BuildTaskXml(exe), System.Text.Encoding.Unicode);
-                return RunSchtasks($"/create /f /tn \"{TaskName}\" /xml \"{xmlPath}\"") == 0;
+                // schtasks richiede UTF-16; CreateNew impedisce di sovrascrivere un file esistente.
+                using (var stream = File.Open(xmlPath, FileMode.CreateNew, FileAccess.Write))
+                {
+                    created = true;
+                    using var writer = new StreamWriter(stream, System.Text.Encoding.Unicode);
+                    writer.Write(BuildTaskXml(exe));
+                }
+                return _runSchtasks($"/create /f /tn \"{TaskName}\" /xml \"{xmlPath}\"") == 0;
             }
             finally
             {
-                try { File.Delete(xmlPath); } catch { }
+                try
+                {
+                    if (created) File.Delete(xmlPath);
+                    tempDirectory.Delete();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logger.Warn($"Pulizia del task XML non riuscita: {ex.Message}");
+                }
             }
         }
-        RunSchtasks($"/delete /f /tn \"{TaskName}\"");
-        return true;
+
+        int deleteExit = _runSchtasks($"/delete /f /tn \"{TaskName}\"");
+        if (deleteExit == 0)
+            return true;
+        if (deleteExit < 0)
+            return false;
+
+        int queryExit = _runSchtasks($"/query /tn \"{TaskName}\"");
+        return queryExit > 0;
     }
 
     public bool IsEnabled()
     {
-        return RunSchtasks($"/query /tn \"{TaskName}\"") == 0;
+        return _runSchtasks($"/query /tn \"{TaskName}\"") == 0;
+    }
+
+    public static bool NeedsMigration(int registeredSchemaVersion)
+        => registeredSchemaVersion < CurrentTaskSchemaVersion;
+
+    /// <summary>
+    /// Returns true when an exported Task Scheduler XML definition is missing the
+    /// current LogonTrigger delay (or cannot be parsed).
+    /// </summary>
+    public static bool TaskXmlNeedsMigration(string? taskXml)
+    {
+        if (string.IsNullOrWhiteSpace(taskXml))
+            return true;
+
+        try
+        {
+            var document = XDocument.Parse(taskXml);
+            XElement? logonTrigger = document.Descendants()
+                .FirstOrDefault(element => element.Name.LocalName == "LogonTrigger");
+            if (logonTrigger == null)
+                return true;
+
+            string? delay = logonTrigger.Elements()
+                .FirstOrDefault(element => element.Name.LocalName == "Delay")?.Value?.Trim();
+            return !string.Equals(delay, LogonTriggerDelay, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    public bool MigrateTaskIfNeeded(int registeredSchemaVersion)
+    {
+        if (!NeedsMigration(registeredSchemaVersion))
+            return true;
+
+        return !IsEnabled() || SetStartWithWindows(true);
     }
 
     /// <summary>Task Scheduler XML for autostart (public for self-check / diagnostics).</summary>
@@ -62,6 +141,7 @@ public class StartupService
                 <LogonTrigger>
                   <Enabled>true</Enabled>
                   <UserId>{user}</UserId>
+                  <Delay>{LogonTriggerDelay}</Delay>
                 </LogonTrigger>
               </Triggers>
               <Principals>
@@ -102,16 +182,23 @@ public class StartupService
         {
             var psi = new ProcessStartInfo
             {
-                FileName = "schtasks",
+                FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"),
                 Arguments = args,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
-            using var p = Process.Start(psi)!;
-            p.WaitForExit(10000);
-            return p.ExitCode;
+            ExternalProcessResult result = ExternalProcessRunner.Run(psi, TimeSpan.FromSeconds(10));
+            if (!result.Started || result.TimedOut || result.Error != null)
+            {
+                if (result.TimedOut)
+                    Logger.Warn("schtasks timed out after 10s and was terminated.");
+                else if (result.Error != null)
+                    Logger.Warn("schtasks failed: " + result.Error.Message);
+                return -1;
+            }
+            return result.ExitCode ?? -1;
         }
         catch
         {

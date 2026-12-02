@@ -9,11 +9,23 @@ using Microsoft.Win32;
 using VoltManager.Bridge;
 using VoltManager.Localization;
 using VoltManager.Models;
+using VoltManager.Performance;
 using VoltManager.Reliability;
 using VoltManager.Services;
 using VoltManager.Services.LanRemote;
 
 namespace VoltManager;
+
+internal readonly record struct ColdStartSchedule(
+    bool IsColdStart,
+    TimeSpan PowerPlanPollDelay,
+    TimeSpan HeavyAppsDelay,
+    TimeSpan AppProfilesDelay,
+    TimeSpan StandbyCleanerDelay,
+    TimeSpan BatteryHistoryDelay,
+    TimeSpan WidgetInitialDelay,
+    TimeSpan WidgetStaggerDelay,
+    TimeSpan PostStartupTrimDelay);
 
 public partial class App : Application
 {
@@ -25,8 +37,16 @@ public partial class App : Application
     private RegisteredWaitHandle? _showWait;
     private RemoteCommandService? _remoteCommands;
     private ApplicationLifecycleCoordinator? _applicationLifecycle;
+    private ResumeRecoveryCoordinator? _resumeRecovery;
+    private SessionStateCoordinator? _sessionStateCoordinator;
+    private CancellationTokenSource? _startupTasksCts;
+    private readonly object _startupTasksGate = new();
+    private ColdStartSchedule _startupSchedule = ComputeStartupDelays(startMinimized: false, tickCount64Ms: ColdBootUptimeThresholdMs);
+    private volatile bool _deferBackgroundGpuSampling;
     public AppServiceGraph Services { get; private set; } = null!;
+    internal ProcessMemoryTrimmer MemoryTrimmer { get; } = new();
     private static readonly TimeSpan ExitWatchdogTimeout = TimeSpan.FromSeconds(10);
+    internal const long ColdBootUptimeThresholdMs = 180_000;
     private int _exitStarted;
     private int _serviceDisposalStarted;
 
@@ -37,6 +57,7 @@ public partial class App : Application
     public IHardwareAccess HardwareAccess { get; private set; } = null!;
     public MonitorService Monitor { get; private set; } = null!;
     public UpdateService Updates { get; private set; } = null!;
+    internal UpdateInstallerLauncher UpdateInstallerLauncher { get; private set; } = null!;
     public UpdateCoordinator UpdateCoordinator { get; private set; } = null!;
     public StartupService AutoStart { get; private set; } = null!;
     public AutomationEngine Automation { get; private set; } = null!;
@@ -57,10 +78,15 @@ public partial class App : Application
     internal LauncherDiscoveryService Launchers { get; private set; } = null!;
     /// <summary>Raised with the gaming-mode state after every change, so widget bridges can mirror it.</summary>
     public event Action<object>? GamingModeStateChanged;
-    private Task<CoreWebView2Environment>? _webViewEnvironment;
+    private readonly SharedAsyncResourceProvider<CoreWebView2Environment> _webViewEnvironmentProvider =
+        new(CreateWebViewEnvironmentAsync);
     // Lazy: tray-only sessions never spin up Chromium until the UI or a widget needs it.
     public Task<CoreWebView2Environment> WebViewEnvironment
-        => _webViewEnvironment ??= CreateWebViewEnvironmentAsync();
+        => _webViewEnvironmentProvider.GetCurrent();
+
+    internal Task<CoreWebView2Environment> RecoverWebViewEnvironment(
+        Task<CoreWebView2Environment> failedEnvironment)
+        => _webViewEnvironmentProvider.ReplaceAfterFailure(failedEnvironment);
 
     private PowerFlowService _powerFlow = null!;
     private MainWindow? _mainWindow;
@@ -75,6 +101,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartupValidationProbe.Mark("app_start");
         // Init logging + global handlers first so anything below is captured.
         Logger.Init();
         HookGlobalExceptionHandlers();
@@ -91,7 +118,7 @@ public partial class App : Application
             try
             {
                 var fallbackLoc = new LocalizationService();
-                try { fallbackLoc.Initialize(new AppSettings()); } catch { }
+                try { fallbackLoc.Initialize(new AppSettings()); } catch { /* best-effort: startup error reporting must still continue. */ }
                 MessageBox.Show(
                     fallbackLoc.T("Dialog_StartupFailed",
                         Logger.LogFilePath ?? fallbackLoc.T("UpdatePrompt_ND"),
@@ -109,7 +136,11 @@ public partial class App : Application
         // Cumulative marks (one batched log after Show) — cold-path cost of each stage.
         var sw = Stopwatch.StartNew();
         var marks = new List<(string Name, long Ms)>(8);
-        void Mark(string name) => marks.Add((name, sw.ElapsedMilliseconds));
+        void Mark(string name)
+        {
+            marks.Add((name, sw.ElapsedMilliseconds));
+            StartupValidationProbe.Mark("host:" + name);
+        }
 
         string? startupCommand = RemoteCommandProtocol.ParseCommandArg(e.Args);
 
@@ -144,14 +175,26 @@ public partial class App : Application
         Loc = new LocalizationService();
         Loc.Initialize(Settings.Current);
         Theme = new ThemeService();
-        Theme.SetTheme(Settings.Current.ThemeColor);
+        Theme.SetTheme(Settings.Current.ThemeColor, Settings.Current.CustomThemeColor);
         Power = new PowerPlanService(Settings);
         Awake = new PowerAwakeService(Settings);
         HardwareAccess = new DeferredHardwareAccess(() =>
-            (IHardwareAccess?)HardwareServiceClient.TryStart() ?? new HardwareAccessCoordinator());
+            new BoundedHardwareAccess(
+                (IHardwareAccess?)HardwareServiceClient.TryStart() ?? new HardwareAccessCoordinator()));
+        // Launched via jump list while closed: apply the command, stay in tray.
+        bool startMinimized = e.Args.Contains("--minimized") || startupCommand != null;
+        bool justUpdated    = e.Args.Contains("--updated");
+        _startupSchedule = ComputeStartupDelays(startMinimized, Environment.TickCount64);
+        _deferBackgroundGpuSampling = startMinimized;
+
         Monitor = new MonitorService(HardwareAccess);
+        Monitor.SetSamplingDemand(new MonitorSamplingDemand(
+            VisualDetails: !startMinimized,
+            ThermalProtection: Settings.Current.ThermalGuard?.Enabled == true,
+            GpuProcessDetection: !startMinimized && Settings.Current.HeavyAppDetection?.Enabled == true));
         Mark("MonitorService");
         Updates = new UpdateService(Settings);
+        UpdateInstallerLauncher = new UpdateInstallerLauncher();
         AutoStart = new StartupService();
         Automation = new AutomationEngine();
         HeavyApps = new HeavyAppDetectionService(Settings, Monitor.ReadGpu3DByProcess);
@@ -227,20 +270,26 @@ public partial class App : Application
             Automation, HeavyApps, FullscreenCoverage, AppProfiles, PowerSourcePlans,
             ThermalGuard, IdlePowerGuard, StandbyAutoCleaner, _powerFlow, BatteryHistory,
             ScheduledPowerActions, LanRemoteControl, _remoteCommands, PowerRequests, Widgets);
+        _sessionStateCoordinator = new SessionStateCoordinator(
+            new SystemSessionSwitchEventSource(),
+            OnSessionSamplingStateChanged,
+            OnSessionBecameActive);
         _applicationLifecycle = CreateApplicationLifecycleCoordinator();
         _applicationLifecycle.Start();
         Mark("ApplicationLifecycle.Start");
 
-        // Launched via jump list while closed: apply the command, stay in tray.
-        bool startMinimized = e.Args.Contains("--minimized") || startupCommand != null;
-        bool justUpdated    = e.Args.Contains("--updated");
         // Don't force env creation here: MainWindow/Widgets pull it lazily.
         _mainWindow = new MainWindow(this, startMinimized, justUpdated);
         Mark("MainWindow");
         if (!startMinimized) _mainWindow.Show();
         Mark("Show");
+        StartupValidationProbe.Mark("tray_ready");
         // Widgets are best-effort: a broken widget must not abort startup.
-        try { if (Settings.Current.Widgets.Enabled) Widgets.ShowEnabled(); }
+        try
+        {
+            if (Settings.Current.Widgets.Enabled)
+                Widgets.ShowEnabledStaggered(_startupSchedule.WidgetInitialDelay, _startupSchedule.WidgetStaggerDelay);
+        }
         catch (Exception ex) { Logger.Error("Widget startup failed", ex); }
 
         if (startupCommand != null)
@@ -256,10 +305,53 @@ public partial class App : Application
         Logger.Info("Startup complete. Timing: " + timing);
     }
 
+    internal static ColdStartSchedule ComputeStartupDelays(bool startMinimized, long tickCount64Ms)
+    {
+        bool isColdBoot = tickCount64Ms >= 0 && tickCount64Ms < ColdBootUptimeThresholdMs;
+        if (startMinimized)
+        {
+            return new ColdStartSchedule(
+                IsColdStart: true,
+                PowerPlanPollDelay: TimeSpan.FromSeconds(5),
+                HeavyAppsDelay: TimeSpan.FromSeconds(12),
+                AppProfilesDelay: TimeSpan.FromSeconds(15),
+                StandbyCleanerDelay: TimeSpan.FromSeconds(25),
+                BatteryHistoryDelay: TimeSpan.FromSeconds(45),
+                WidgetInitialDelay: TimeSpan.FromSeconds(isColdBoot ? 8 : 5),
+                WidgetStaggerDelay: TimeSpan.FromMilliseconds(350),
+                PostStartupTrimDelay: TimeSpan.FromSeconds(25));
+        }
+
+        if (isColdBoot)
+        {
+            return new ColdStartSchedule(
+                IsColdStart: true,
+                PowerPlanPollDelay: TimeSpan.FromSeconds(4),
+                HeavyAppsDelay: TimeSpan.FromSeconds(10),
+                AppProfilesDelay: TimeSpan.FromSeconds(13),
+                StandbyCleanerDelay: TimeSpan.FromSeconds(22),
+                BatteryHistoryDelay: TimeSpan.FromSeconds(40),
+                WidgetInitialDelay: TimeSpan.FromMilliseconds(2500),
+                WidgetStaggerDelay: TimeSpan.FromMilliseconds(350),
+                PostStartupTrimDelay: TimeSpan.FromSeconds(22));
+        }
+
+        return new ColdStartSchedule(
+            IsColdStart: false,
+            PowerPlanPollDelay: TimeSpan.FromSeconds(2),
+            HeavyAppsDelay: TimeSpan.FromSeconds(4),
+            AppProfilesDelay: TimeSpan.FromSeconds(5),
+            StandbyCleanerDelay: TimeSpan.FromSeconds(8),
+            BatteryHistoryDelay: TimeSpan.FromSeconds(30),
+            WidgetInitialDelay: TimeSpan.FromMilliseconds(1500),
+            WidgetStaggerDelay: TimeSpan.FromMilliseconds(300),
+            PostStartupTrimDelay: TimeSpan.FromSeconds(18));
+    }
+
     private void MaybeMigrateAutostartTask()
     {
         // Cheap gate first: after the one-time migration this costs an int compare.
-        if (Settings.Current.AutostartTaskSchemaVersion >= StartupService.CurrentTaskSchemaVersion)
+        if (!StartupService.NeedsMigration(Settings.Current.AutostartTaskSchemaVersion))
             return;
 
         // Everything below spawns schtasks.exe (IsEnabled included) — never on the UI thread.
@@ -269,7 +361,7 @@ public partial class App : Application
             {
                 // Autostart off: nothing to migrate, and a task registered later is already
                 // built from the current schema — stamp anyway, or this retries every launch.
-                if (AutoStart.IsEnabled() && !AutoStart.SetStartWithWindows(true)) return;
+                if (!AutoStart.MigrateTaskIfNeeded(Settings.Current.AutostartTaskSchemaVersion)) return;
                 Settings.Update(state =>
                     state.AutostartTaskSchemaVersion = StartupService.CurrentTaskSchemaVersion);
                 Logger.Info("Autostart task schema now v" + StartupService.CurrentTaskSchemaVersion);
@@ -289,8 +381,8 @@ public partial class App : Application
         var userDataFolder = Path.Combine(
             ValidationEnvironment.ApplicationDataRoot,
             "VoltManager", "WebView2");
-        // Cap V8 + low-end tiles. SwiftShader keeps a GPU process but with a smaller
-        // driver working set than the full hardware path on this dashboard.
+        // Keep WebView2 on its normal hardware renderer in production; validation runs
+        // may pin SwiftShader for deterministic benchmarks.
         // --disable-gpu / --in-process-gpu either crashed or grew the renderer.
         // Do NOT set --renderer-process-limit: widgets are separate WebView hosts.
         //
@@ -301,14 +393,18 @@ public partial class App : Application
         // The remaining switches turn off browser subsystems this app never uses
         // (component updater, phishing model, telemetry pings): all of them are pure
         // resident cost here because the WebView only ever loads local content.
-        // The GPU tile budget is sized from the largest monitor (see WebViewRuntimeOptions).
-        string arguments = WebViewRuntimeOptions.BrowserArguments(ValidationEnvironment.RendererVariant);
+        WebViewRendererVariant renderer = WebViewSoftwareRendererFallback.IsRequested
+            ? WebViewRendererVariant.SwiftShader
+            : ValidationEnvironment.RendererVariant;
+        string arguments = WebViewRuntimeOptions.BrowserArguments(renderer);
+        if (WebViewSoftwareRendererFallback.IsRequested)
+            Logger.Warn("WebView2 software-rendering fallback is active after repeated GPU process exits.");
         Logger.Info("WebView2 browser arguments: " + arguments);
         var opts = new CoreWebView2EnvironmentOptions(arguments);
         return CoreWebView2Environment.CreateAsync(null, userDataFolder, opts);
     }
 
-    private void HookGlobalExceptionHandlers()
+    private static void HookGlobalExceptionHandlers()
     {
         // UI-thread unhandled exceptions are owned exclusively by App.Reliability
         // (fatal shutdown + crash diagnostic). Do not register a second
@@ -446,6 +542,8 @@ public partial class App : Application
                 Monitor.MetricsUpdated += OnMetricsSampled;
                 Settings.SettingsChanged += OnLifecycleSettingsChanged;
                 SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+                _sessionStateCoordinator?.Start();
+                Activated += OnApplicationWindowActivated;
                 if (_remoteCommands != null)
                     _remoteCommands.CommandReceived += ApplyRemoteCommand;
             },
@@ -454,13 +552,17 @@ public partial class App : Application
                 Monitor.MetricsUpdated -= OnMetricsSampled;
                 Settings.SettingsChanged -= OnLifecycleSettingsChanged;
                 SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
+                _sessionStateCoordinator?.Stop();
+                Activated -= OnApplicationWindowActivated;
                 if (_remoteCommands != null)
                     _remoteCommands.CommandReceived -= ApplyRemoteCommand;
             },
             StartServices: StartRuntimeServices,
             StopServices: StopRuntimeServices,
             CreatePlanPollTimer: CreatePlanPollTimer,
-            CreateBatteryHistoryTimer: CreateBatteryHistoryTimer));
+            CreateBatteryHistoryTimer: CreateBatteryHistoryTimer,
+            CreateResumeRecovery: CreateResumeRecovery,
+            CreateResourceSelfMonitor: CreateResourceSelfMonitor));
 
     private void OnLifecycleSettingsChanged(AppSettings _)
     {
@@ -473,18 +575,34 @@ public partial class App : Application
         PowerRequests.Start();
         Monitor.Start(PowerRequests.CurrentSamplingInterval);
         FullscreenCoverage.Start();
-        HeavyApps.StartDelayed(TimeSpan.FromSeconds(2));
-        AppProfiles.StartDelayed(TimeSpan.FromSeconds(3));
-        StandbyAutoCleaner.StartDelayed(TimeSpan.FromSeconds(5));
+        HeavyApps.StartDelayed(_startupSchedule.HeavyAppsDelay);
+        AppProfiles.StartDelayed(_startupSchedule.AppProfilesDelay);
+        StandbyAutoCleaner.StartDelayed(_startupSchedule.StandbyCleanerDelay);
         ScheduledPowerActions.Start();
         try { LanRemoteControl.Start(); }
         catch (Exception ex) { Logger.Error("LAN remote-control listener failed to start", ex); }
         try { _remoteCommands?.Start(); }
         catch (Exception ex) { Logger.Error("Remote command listener failed to start", ex); }
+
+        CancellationToken startupToken = ResetStartupTasksCancellation();
+        if (_deferBackgroundGpuSampling)
+        {
+            _ = ScheduleStartupTaskAsync(_startupSchedule.HeavyAppsDelay, startupToken, () =>
+            {
+                _deferBackgroundGpuSampling = false;
+                RefreshHardwareSamplingDemand();
+            });
+        }
+
+        _ = ScheduleStartupTaskAsync(_startupSchedule.PostStartupTrimDelay, startupToken, () =>
+        {
+            MemoryTrimmer.TryTrim(compactGc: true);
+        });
     }
 
     private void StopRuntimeServices()
     {
+        SafeCleanup("startup tasks", CancelStartupTasks);
         SafeCleanup("remote commands", () => _remoteCommands?.Stop());
         SafeCleanup("LAN remote control", LanRemoteControl.Stop);
         SafeCleanup("scheduled power action service", ScheduledPowerActions.Stop);
@@ -496,16 +614,68 @@ public partial class App : Application
         SafeCleanup("power requests", () => PowerRequests.Stop());
     }
 
-    private IDisposable CreatePlanPollTimer(CancellationToken epoch)
-        => new System.Threading.Timer(_ =>
+    private CancellationToken ResetStartupTasksCancellation()
+    {
+        CancellationTokenSource? previous;
+        var next = new CancellationTokenSource();
+        lock (_startupTasksGate)
+        {
+            previous = _startupTasksCts;
+            _startupTasksCts = next;
+        }
+        CancelAndDispose(previous);
+        return next.Token;
+    }
+
+    private void CancelStartupTasks()
+    {
+        CancellationTokenSource? previous;
+        lock (_startupTasksGate)
+        {
+            previous = _startupTasksCts;
+            _startupTasksCts = null;
+        }
+        CancelAndDispose(previous);
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource? cts)
+    {
+        if (cts == null) return;
+        try { cts.Cancel(); } catch { /* best-effort: startup cancellation may race with exit. */ }
+        try { cts.Dispose(); } catch { /* best-effort: startup cancellation cleanup is non-fatal. */ }
+    }
+
+    private static async Task ScheduleStartupTaskAsync(
+        TimeSpan delay,
+        CancellationToken cancellationToken,
+        Action action)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            if (!cancellationToken.IsCancellationRequested)
+                action();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { /* expected during stop */ }
+        catch (Exception ex) { Logger.Warn("Deferred startup task failed: " + ex.Message); }
+    }
+
+    private System.Threading.Timer CreatePlanPollTimer(CancellationToken epoch)
+    {
+        var gate = new SingleFlightGate("Active power-plan poll");
+        return new System.Threading.Timer(_ => SingleFlightCallback.Run(gate, () =>
         {
             if (_applicationLifecycle?.IsCurrent(epoch) != true) return;
             try { PowerRequests.RefreshActivePlanFromSystem(DateTime.UtcNow); }
             catch (Exception ex) { Logger.Error("Plan poll failed", ex); }
-        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3));
+        }), null, _startupSchedule.PowerPlanPollDelay, TimeSpan.FromSeconds(3));
+    }
 
-    private IDisposable CreateBatteryHistoryTimer(CancellationToken epoch)
-        => new System.Threading.Timer(_ =>
+    private System.Threading.Timer CreateBatteryHistoryTimer(CancellationToken epoch)
+    {
+        var gate = new SingleFlightGate("Battery history sample");
+        return new System.Threading.Timer(_ => SingleFlightCallback.Run(gate, () =>
         {
             if (_applicationLifecycle?.IsCurrent(epoch) != true) return;
             try
@@ -519,7 +689,80 @@ public partial class App : Application
             {
                 Logger.Error("Battery history sample failed", ex);
             }
-        }, null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(60));
+        }), null, _startupSchedule.BatteryHistoryDelay, TimeSpan.FromSeconds(60));
+    }
+
+    private ResumeRecoveryCoordinator CreateResumeRecovery(CancellationToken epoch)
+    {
+        var coordinator = new ResumeRecoveryCoordinator(
+        [
+            new("stop metric sampling", Monitor.Stop),
+            new("reset metric providers", Monitor.ResetSamplingProviders),
+            new("restart metric sampling", () =>
+            {
+                if (_applicationLifecycle?.IsCurrent(epoch) == true)
+                    Monitor.Start(PowerRequests.CurrentSamplingInterval);
+            }),
+            new("refresh active power plan", () =>
+            {
+                if (_applicationLifecycle?.IsCurrent(epoch) == true)
+                    PowerRequests.RefreshActivePlanFromSystem(DateTime.UtcNow);
+            }),
+        ]);
+        _resumeRecovery = coordinator;
+        return coordinator;
+    }
+
+    private ResourceSelfMonitor CreateResourceSelfMonitor(CancellationToken epoch)
+        => new ResourceSelfMonitor(() =>
+        {
+            if (_applicationLifecycle?.IsCurrent(epoch) != true)
+                throw new OperationCanceledException("Application lifecycle epoch ended.");
+            return ResourceSelfMonitor.CaptureProcessResources(GetWebViewProcessIds);
+        });
+
+    private IReadOnlyList<int> GetWebViewProcessIds()
+    {
+        Task<CoreWebView2Environment>? environmentTask = _webViewEnvironmentProvider.PeekCurrent();
+        if (environmentTask?.IsCompletedSuccessfully != true)
+            return Array.Empty<int>();
+
+        CoreWebView2Environment environment = environmentTask.Result;
+        int[] ReadIds() => environment.GetProcessInfos().Select(info => info.ProcessId).ToArray();
+        if (Dispatcher.CheckAccess()) return ReadIds();
+
+        DispatcherOperation<int[]> operation = Dispatcher.InvokeAsync(ReadIds, DispatcherPriority.Background);
+        try
+        {
+            if (operation.Task.Wait(TimeSpan.FromSeconds(1)))
+                return operation.Task.GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // The sampler treats WebView process data as optional.
+        }
+        operation.Abort();
+        return Array.Empty<int>();
+    }
+
+    private void OnSessionSamplingStateChanged(bool inactive)
+    {
+        void Apply() => RefreshHardwareSamplingDemand(requestFresh: !inactive);
+        if (Dispatcher.CheckAccess()) Apply();
+        else if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke((Action)Apply);
+    }
+
+    private void OnApplicationWindowActivated(object? sender, EventArgs e)
+    {
+        try { _sessionStateCoordinator?.MarkInteractive(); }
+        catch (Exception ex) { Logger.Warn("Session activity update failed: " + ex.Message); }
+    }
+
+    private void OnSessionBecameActive()
+    {
+        try { _resumeRecovery?.SignalResume(); }
+        catch (Exception ex) { Logger.Warn("Session recovery scheduling failed: " + ex.Message); }
+    }
 
     private void OnMetricsSampled(MetricsSnapshot metrics)
         => PowerRequests.ProcessMetrics(metrics, DateTime.UtcNow);
@@ -603,6 +846,8 @@ public partial class App : Application
         {
             Logger.Warn("Hardware resume handling failed: " + ex.Message);
         }
+        try { _resumeRecovery?.SignalResume(); }
+        catch (Exception ex) { Logger.Warn("Resume recovery scheduling failed: " + ex.Message); }
     }
 
     public void ExitApp()
@@ -653,6 +898,7 @@ public partial class App : Application
         SafeCleanup("monitor", Monitor.Dispose);
         SafeCleanup("hardware access", HardwareAccess.Dispose);
         SafeCleanup("keep awake", Awake.Dispose);
+        SafeCleanup("memory optimizer counters", MemoryOptimizerService.DisposeStandbyCounters);
     }
 
     private static void SafeCleanup(string what, Action action)

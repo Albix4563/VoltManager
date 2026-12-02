@@ -10,6 +10,10 @@ namespace VoltManager.Tests;
 
 public class SettingsRpcHandlerTests
 {
+    private static readonly string[] DefaultWebThemeCatalog = ["blue"];
+    private static readonly string[] ExpectedDismissedExtraPlanGuids = ["dismissed-guid"];
+    private static readonly string[] ExpectedHiddenLauncherIds = ["steam"];
+
     private sealed class FakeDialogs : IBridgeFileDialogService
     {
         public string? SavePath { get; set; }
@@ -28,16 +32,17 @@ public class SettingsRpcHandlerTests
         FakeDialogs? dialogs = null,
         Action? refreshProfiles = null,
         Action? refreshHeavy = null,
-        Func<bool, bool>? setStartup = null)
+        Func<bool, bool>? setStartup = null,
+        Func<bool>? isStartupEnabled = null)
     {
         var loc = new LocalizationService();
         var actions = new SettingsRpcActions(
             GetWebTheme: () => new { color = "blue" },
-            GetWebThemeCatalog: () => new[] { "blue" },
+            GetWebThemeCatalog: () => DefaultWebThemeCatalog,
             RefreshAppPowerProfiles: refreshProfiles ?? (() => { }),
             RefreshHeavyAppDetection: refreshHeavy ?? (() => { }),
             RebuildJumpList: () => { },
-            IsStartWithWindowsEnabled: () => false,
+            IsStartWithWindowsEnabled: isStartupEnabled ?? (() => false),
             SetStartWithWindows: setStartup ?? (enabled => enabled),
             UtcNow: () => new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc));
         return new SettingsRpcHandler(settings, loc, actions, dialogs ?? new FakeDialogs());
@@ -49,14 +54,57 @@ public class SettingsRpcHandlerTests
         var handler = CreateHandler(TestSettings.Create());
         string[] expected =
         [
-            "getSettings", "setThemeColor", "saveSettings", "setLanguage",
-            "setStartWithWindows", "setCloseToTray", "setAutoUpdateChecks",
+            "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
+            "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks",
             "setSilentAutoUpdates", "setUpdateChannel", "snoozeUpdate",
             "skipUpdateVersion", "getStandbyAutoCleanSettings",
             "setStandbyAutoCleanSettings", "exportSettings", "importSettings",
         ];
 
         Assert.Equal(expected.OrderBy(x => x), handler.Methods.OrderBy(x => x));
+    }
+
+    [Fact]
+    public async Task CustomTheme_preview_is_non_persistent_and_apply_persists_normalized_color()
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.ThemeColor = AppThemeColor.Red);
+        var handler = CreateHandler(settings);
+
+        object? preview = await handler.HandleAsync(
+            "previewThemeColor",
+            Payload(new { themeColor = "custom", customColor = "#F008" }),
+            CancellationToken.None);
+
+        Assert.Null(settings.Current.CustomThemeColor);
+        using (var previewDoc = JsonDocument.Parse(JsonSerializer.Serialize(preview, BridgeRpc.JsonOpts)))
+        {
+            Assert.Equal("custom", previewDoc.RootElement.GetProperty("themeColor").GetString());
+            Assert.Equal("#8D080F", previewDoc.RootElement.GetProperty("customColor").GetString());
+        }
+
+        object? applied = await handler.HandleAsync(
+            "setThemeColor",
+            Payload(new { themeColor = "custom", customColor = "#F008" }),
+            CancellationToken.None);
+
+        Assert.Equal(AppThemeColor.Red, settings.Current.ThemeColor);
+        Assert.Equal("#8D080F", settings.Current.CustomThemeColor);
+        using var appliedDoc = JsonDocument.Parse(JsonSerializer.Serialize(applied, BridgeRpc.JsonOpts));
+        Assert.Equal("custom", appliedDoc.RootElement.GetProperty("themeColor").GetString());
+        Assert.Equal("#8D080F", appliedDoc.RootElement.GetProperty("customColor").GetString());
+    }
+
+    [Fact]
+    public async Task CustomTheme_rejects_invalid_hex()
+    {
+        var handler = CreateHandler(TestSettings.Create());
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            handler.HandleAsync(
+                "setThemeColor",
+                Payload(new { themeColor = "custom", customColor = "#12" }),
+                CancellationToken.None));
     }
 
     [Fact]
@@ -92,12 +140,12 @@ public class SettingsRpcHandlerTests
 
         Assert.False(settings.Current.CloseToTray);
         Assert.Equal("machine-guid", settings.Current.PlanGuidMap["Balanced"]);
-        Assert.Equal(new[] { "dismissed-guid" }, settings.Current.DismissedExtraPlanGuids);
+        Assert.Equal(ExpectedDismissedExtraPlanGuids, settings.Current.DismissedExtraPlanGuids);
         Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
         Assert.Equal("it", settings.Current.Language);
         Assert.False(settings.Current.Widgets.Enabled);
         Assert.Equal(@"D:\Games\tool.exe", Assert.Single(settings.Current.Launcher.CustomApps).Path);
-        Assert.Equal(new[] { "steam" }, settings.Current.Launcher.HiddenIds);
+        Assert.Equal(ExpectedHiddenLauncherIds, settings.Current.Launcher.HiddenIds);
         Assert.Equal(new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc),
             settings.Current.AutoUpdates.SnoozedUntilUtc);
         Assert.Equal(1, profiles);
@@ -117,10 +165,153 @@ public class SettingsRpcHandlerTests
             return false;
         });
 
-        await handler.HandleAsync("setStartWithWindows", Payload(new { enabled = true }), CancellationToken.None);
+        object? result = await handler.HandleAsync("setStartWithWindows", Payload(new { enabled = true }), CancellationToken.None);
 
         Assert.True(requested);
         Assert.False(settings.Current.StartWithWindows);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
+        Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
+        Assert.False(doc.RootElement.GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SetStartWithWindows_disable_failure_keeps_real_enabled_state_and_returns_it()
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.StartWithWindows = true);
+        var handler = CreateHandler(
+            settings,
+            setStartup: _ => false,
+            isStartupEnabled: () => true);
+
+        object? result = await handler.HandleAsync("setStartWithWindows", Payload(new { enabled = false }), CancellationToken.None);
+
+        Assert.True(settings.Current.StartWithWindows);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
+        Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SetStartWithWindows_disable_success_updates_settings_and_returns_disabled()
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.StartWithWindows = true);
+        var handler = CreateHandler(
+            settings,
+            setStartup: _ => true,
+            isStartupEnabled: () => false);
+
+        object? result = await handler.HandleAsync("setStartWithWindows", Payload(new { enabled = false }), CancellationToken.None);
+
+        Assert.False(settings.Current.StartWithWindows);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
+        Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
+        Assert.False(doc.RootElement.GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SetStartMaximized_updates_settings_and_returns_success()
+    {
+        SettingsService settings = TestSettings.Create();
+        var handler = CreateHandler(settings);
+
+        object? enabledResult = await handler.HandleAsync(
+            "setStartMaximized",
+            Payload(new { enabled = true }),
+            CancellationToken.None);
+        Assert.True(settings.Current.StartMaximized);
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(enabledResult, BridgeRpc.JsonOpts)))
+            Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
+
+        object? disabledResult = await handler.HandleAsync(
+            "setStartMaximized",
+            Payload(new { enabled = false }),
+            CancellationToken.None);
+        Assert.False(settings.Current.StartMaximized);
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(disabledResult, BridgeRpc.JsonOpts)))
+            Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SetStartMaximized_rejects_missing_enabled()
+    {
+        var handler = CreateHandler(TestSettings.Create());
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            handler.HandleAsync("setStartMaximized", Payload(new { }), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetSettings_waits_asynchronously_for_slow_startup_query_and_returns_its_value()
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.AutostartTaskSchemaVersion = 7);
+        var queryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseQuery = new ManualResetEventSlim(false);
+        var invocationReturned = new TaskCompletionSource<Task<object?>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = CreateHandler(settings, isStartupEnabled: () =>
+        {
+            queryStarted.TrySetResult();
+            releaseQuery.Wait();
+            return true;
+        });
+
+        try
+        {
+            _ = Task.Run(() =>
+                invocationReturned.TrySetResult(handler.HandleAsync("getSettings", default, CancellationToken.None)));
+
+            await queryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Task<object?> responseTask = await invocationReturned.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(responseTask.IsCompleted);
+
+            releaseQuery.Set();
+            object? response = await responseTask.WaitAsync(TimeSpan.FromSeconds(5));
+            using var doc = JsonDocument.Parse(JsonSerializer.Serialize(response, BridgeRpc.JsonOpts));
+            Assert.True(doc.RootElement.GetProperty("startWithWindows").GetBoolean());
+            Assert.Equal("blue", doc.RootElement.GetProperty("theme").GetProperty("color").GetString());
+            Assert.False(settings.Current.StartWithWindows);
+            Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
+        }
+        finally
+        {
+            releaseQuery.Set();
+        }
+    }
+
+    [Fact]
+    public async Task GetSettings_propagates_startup_query_error_without_changing_settings()
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.AutostartTaskSchemaVersion = 7);
+        var handler = CreateHandler(settings, isStartupEnabled: () =>
+            throw new InvalidOperationException("Startup query failed"));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.HandleAsync("getSettings", default, CancellationToken.None));
+
+        Assert.Equal("Startup query failed", exception.Message);
+        Assert.False(settings.Current.StartWithWindows);
+        Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
+    }
+
+    [Fact]
+    public async Task GetSettings_pre_cancelled_request_does_not_run_startup_query()
+    {
+        int queryCalls = 0;
+        var handler = CreateHandler(TestSettings.Create(), isStartupEnabled: () =>
+        {
+            Interlocked.Increment(ref queryCalls);
+            return true;
+        });
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            handler.HandleAsync("getSettings", default, cancellation.Token));
+
+        Assert.Equal(0, Volatile.Read(ref queryCalls));
     }
 
     [Fact]

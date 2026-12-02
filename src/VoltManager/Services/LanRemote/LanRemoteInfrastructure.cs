@@ -15,6 +15,8 @@ internal enum LanRemoteAction
     PowerPlan,
     Shutdown,
     Restart,
+    Sleep,
+    Hibernate,
 }
 
 internal static class LanRemotePermissionPolicy
@@ -25,6 +27,8 @@ internal static class LanRemotePermissionPolicy
             LanRemoteAction.PowerPlan => settings.AllowPlanChange,
             LanRemoteAction.Shutdown => settings.AllowShutdown,
             LanRemoteAction.Restart => settings.AllowRestart,
+            LanRemoteAction.Sleep => settings.AllowSleep,
+            LanRemoteAction.Hibernate => settings.AllowHibernate,
             _ => false,
         };
 }
@@ -110,7 +114,7 @@ internal sealed class LanRemoteFirewall : ILanRemoteFirewall
             {
                 rules.GetType().InvokeMember("Remove", BindingFlags.InvokeMethod, null, rules, [LanRemoteFirewallRule.RuleName]);
             }
-            catch (COMException) { }
+            catch (COMException) { /* the rule may not exist yet. */ }
 
             rule = Activator.CreateInstance(ruleType)!;
             Set(ruleType, rule, "Name", definition.Name);
@@ -150,7 +154,7 @@ internal sealed class LanRemoteFirewall : ILanRemoteFirewall
             {
                 rules.GetType().InvokeMember("Remove", BindingFlags.InvokeMethod, null, rules, [LanRemoteFirewallRule.RuleName]);
             }
-            catch (COMException) { }
+            catch (COMException) { /* the rule may not exist yet. */ }
         }
         finally
         {
@@ -165,7 +169,7 @@ internal sealed class LanRemoteFirewall : ILanRemoteFirewall
     private static void Release(object? value)
     {
         if (value is null || !Marshal.IsComObject(value)) return;
-        try { Marshal.FinalReleaseComObject(value); } catch { }
+        try { Marshal.FinalReleaseComObject(value); } catch { /* best-effort: COM release during cleanup is non-fatal. */ }
     }
 }
 
@@ -193,7 +197,15 @@ internal static class LanRemoteCertificateManager
                      .Where(c => string.Equals(c.Subject, SubjectName, StringComparison.OrdinalIgnoreCase))
                      .ToArray())
         {
-            try { store.Remove(old); } catch { }
+            TryDeletePrivateKey(old);
+            try
+            {
+                store.Remove(old);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Could not remove old LAN remote-control certificate: " + ex.Message);
+            }
         }
 
         using RSA rsa = RSA.Create(2048);
@@ -217,9 +229,31 @@ internal static class LanRemoteCertificateManager
             (string?)null,
             X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.UserKeySet);
 #pragma warning restore SYSLIB0057
-        try { persistent.FriendlyName = "VoltManager LAN Remote"; } catch { }
+        try { persistent.FriendlyName = "VoltManager LAN Remote"; } catch { /* best-effort: the friendly name is cosmetic. */ }
         store.Add(persistent);
         return persistent;
+    }
+
+    private static void TryDeletePrivateKey(X509Certificate2 certificate)
+    {
+        try
+        {
+            using RSA? rsa = certificate.GetRSAPrivateKey();
+            switch (rsa)
+            {
+                case RSACng cng:
+                    cng.Key.Delete();
+                    break;
+                case RSACryptoServiceProvider csp:
+                    csp.PersistKeyInCsp = false;
+                    csp.Clear();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn("Could not delete old LAN remote-control certificate private key: " + ex.Message);
+        }
     }
 
     public static string Sha256Fingerprint(X509Certificate2 certificate)

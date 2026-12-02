@@ -38,10 +38,15 @@
     const powerFlowVoltage = document.getElementById('power-flow-voltage');
     const powerFlowDetail = document.getElementById('power-flow-detail');
 
+    function setText(el, value) {
+        if (el && el.textContent !== value) el.textContent = value;
+    }
+
     function setRing(circle, label, pct) {
         if (window.VoltFx) { window.VoltFx.animateRing(circle, label, pct); return; }
-        circle.style.strokeDashoffset = (CIRC * (1 - pct / 100)).toFixed(1);
-        label.textContent = Math.round(pct) + '%';
+        const nextOff = (CIRC * (1 - pct / 100)).toFixed(1);
+        if (circle.style.strokeDashoffset !== nextOff) circle.style.strokeDashoffset = nextOff;
+        setText(label, Math.round(pct) + '%');
     }
 
     let gpuUnavailableShown = false;
@@ -49,15 +54,21 @@
     // ----- Temperatures -----
     const CATEGORY_ORDER = ['cpu', 'gpu', 'storage', 'motherboard'];
 
-    // No reading -> hide the badge entirely instead of showing a useless N/D.
+    // Aggiorna il badge mantenendolo visibile e gestendo valori assenti/non finiti senza forzarli a 0.
     function setTempBadge(badge, label, value) {
-        badge.classList.toggle('hidden', value == null);
-        if (value != null) label.textContent = Math.round(value) + '°C';
+        if (!badge) return;
+        if (badge.classList.contains('hidden')) badge.classList.remove('hidden');
+        if (Number.isFinite(value)) {
+            setText(label, Math.round(value) + '°C');
+        } else {
+            setText(label, window.I18n && I18n.t ? I18n.t('dash_temp_unavailable') : 'N/D');
+        }
     }
 
     function setClockText(element, value) {
-        element.classList.toggle('hidden', value == null);
-        if (value != null) element.textContent = Math.round(value) + ' MHz';
+        const hide = value == null;
+        if (element.classList.contains('hidden') !== hide) element.classList.toggle('hidden', hide);
+        if (!hide) setText(element, Math.round(value) + ' MHz');
     }
 
     function formatSensor(s) {
@@ -110,7 +121,13 @@
     function renderSensors(m) {
         const sensors = m.sensorsAvailable && m.sensors ? m.sensors : [];
         // Nothing live to show -> whole section disappears.
-        tempSection.classList.toggle('hidden', sensors.length === 0);
+        if (tempSection.classList.contains('hidden') !== (sensors.length === 0))
+            tempSection.classList.toggle('hidden', sensors.length === 0);
+        const sensorsEmpty = document.getElementById('vm-sensors-empty');
+        if (sensorsEmpty) {
+            sensorsEmpty.classList.toggle('hidden', sensors.length !== 0);
+            sensorsEmpty.setAttribute('aria-hidden', sensors.length === 0 ? 'false' : 'true');
+        }
         if (sensors.length === 0) {
             sensorKey = '';
             return;
@@ -121,7 +138,7 @@
             sensorKey = key;
             buildSensorList(sorted);
         }
-        sorted.forEach((s, i) => { sensorValueEls[i].textContent = formatSensor(s); });
+        sorted.forEach((s, i) => { setText(sensorValueEls[i], formatSensor(s)); });
     }
 
     document.addEventListener('langchanged', () => {
@@ -185,7 +202,8 @@
     function renderPowerFlow(state) {
         lastPowerFlow = state;
         const ok = state && state.available;
-        powerFlowSection.classList.toggle('hidden', !ok);
+        if (powerFlowSection.classList.contains('hidden') !== !ok)
+            powerFlowSection.classList.toggle('hidden', !ok);
         if (!ok) return;
 
         const status = state.status || 'unknown';
@@ -334,10 +352,12 @@
         batteryHistoryTempLine?.setAttribute('d', tempPath.trim());
 
         if (batteryHistorySourceStrip) {
-            batteryHistorySourceStrip.innerHTML = pts.map(s =>
-                '<span style="flex:1;background:' + (s.ac ? 'var(--vm-accent)' : 'rgba(255,255,255,.16)') + '" title="' +
+            const sourceHtml = pts.map(s =>
+                '<span class="battery-source-seg ' + (s.ac ? 'is-ac' : 'is-dc') + '" title="' +
                 (s.ac ? I18n.t('battery_history_ac') : I18n.t('battery_history_dc')) + '"></span>'
             ).join('');
+            if (batteryHistorySourceStrip.innerHTML !== sourceHtml)
+                batteryHistorySourceStrip.innerHTML = sourceHtml;
         }
 
         const cur = pts[pts.length - 1].pct;
@@ -419,29 +439,14 @@
     });
 
     const viewHome = document.getElementById('view-home');
-    function homeVisible() {
-        // Skip DOM/tween work when neither the legacy home nor reorg shells that
-        // mirror #cpu-pct/#ram-pct (overview status + monitoring hardware) are up.
-        if (document.hidden) return false;
-        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
-        if (reorgActive) {
-            const id = reorgActive.id || '';
-            return id === 'view-overview' || id === 'view-monitoring';
-        }
-        return !!(viewHome && !viewHome.classList.contains('hidden'));
-    }
-
-    function monitoringVisible() {
-        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
-        if (reorgActive) return reorgActive.id === 'view-monitoring';
-        return !!(viewHome && !viewHome.classList.contains('hidden'));
-    }
-
     Host.on('metrics', (m) => {
-        if (!homeVisible()) return;
-        // Overview only needs text mirrors for status.js — skip rings/bars/sensors
-        // (and their rAF chases) until the user opens Monitoring.
-        const full = monitoringVisible();
+        if (document.hidden) return;
+        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
+        const legacyVisible = !reorgActive && viewHome && !viewHome.classList.contains('hidden');
+        if (!legacyVisible && reorgActive?.id !== 'view-overview' && reorgActive?.id !== 'view-monitoring') return;
+        // Keep the text mirrors current even when the hardware panels are hidden.
+        const full = legacyVisible || (reorgActive?.id === 'view-monitoring' &&
+            !!reorgActive.querySelector('.vm-subview.active[data-vm-panel-group="monitoring"][data-vm-panel="hardware"]'));
         if (full) {
             setTempBadge(cpuTempBadge, cpuTemp, m.cpuTemp);
             setTempBadge(gpuTempBadge, gpuTemp, m.gpuTemp);
@@ -452,10 +457,11 @@
             if (m.gpuAvailable) {
                 setRing(gpuRing, gpuPct, m.gpu);
             } else {
-                gpuRing.style.strokeDashoffset = CIRC;
-                gpuPct.textContent = 'N/D';
+                const nextOff = String(CIRC);
+                if (gpuRing.style.strokeDashoffset !== nextOff) gpuRing.style.strokeDashoffset = nextOff;
+                setText(gpuPct, 'N/D');
                 if (!gpuUnavailableShown) {
-                    gpuName.textContent = I18n.t('dash_gpu_unavailable');
+                    setText(gpuName, I18n.t('dash_gpu_unavailable'));
                     gpuUnavailableShown = true;
                 }
             }
@@ -465,26 +471,26 @@
                 window.VoltFx.animateNumber(diskPct, m.disk, { suffix: '%' });
                 window.VoltFx.animateBar(diskBar, m.disk);
             } else {
-                ramPct.textContent = Math.round(m.ramPct) + '%';
+                setText(ramPct, Math.round(m.ramPct) + '%');
                 ramBar.style.width = m.ramPct + '%';
-                diskPct.textContent = Math.round(m.disk) + '%';
+                setText(diskPct, Math.round(m.disk) + '%');
                 diskBar.style.width = m.disk + '%';
             }
-            ramDetail.textContent = m.ramUsedGb.toFixed(1) + ' GB / ' + m.ramTotalGb.toFixed(1) + ' GB In Use';
+            setText(ramDetail, m.ramUsedGb.toFixed(1) + ' GB / ' + m.ramTotalGb.toFixed(1) + ' GB In Use');
             return;
         }
         // Lightweight path for overview KPI mirror.
-        cpuPct.textContent = Math.round(m.cpu) + '%';
-        if (m.gpuAvailable) gpuPct.textContent = Math.round(m.gpu) + '%';
+        setText(cpuPct, Math.round(m.cpu) + '%');
+        if (m.gpuAvailable) setText(gpuPct, Math.round(m.gpu) + '%');
         else {
-            gpuPct.textContent = 'N/D';
+            setText(gpuPct, 'N/D');
             if (!gpuUnavailableShown) {
-                gpuName.textContent = I18n.t('dash_gpu_unavailable');
+                setText(gpuName, I18n.t('dash_gpu_unavailable'));
                 gpuUnavailableShown = true;
             }
         }
-        ramPct.textContent = Math.round(m.ramPct) + '%';
-        diskPct.textContent = Math.round(m.disk) + '%';
+        setText(ramPct, Math.round(m.ramPct) + '%');
+        setText(diskPct, Math.round(m.disk) + '%');
     });
 
     // ----- Top Processes -----
@@ -511,7 +517,8 @@
     }
 
     function setProcessMeter(fill, pct) {
-        fill.style.transform = 'scaleX(' + (clampPercent(pct) / 100).toFixed(3) + ')';
+        var next = 'scaleX(' + (clampPercent(pct) / 100).toFixed(3) + ')';
+        if (fill.style.transform !== next) fill.style.transform = next;
     }
 
     function getProcessLoad(cpu) {
@@ -625,18 +632,19 @@
                 var cpu = Number(p.cpuPercent) || 0;
                 var ram = Number(p.ramMb) || 0;
                 var instances = Number(p.instances) || 1;
+                var load = getProcessLoad(cpu);
 
-                r.row.classList.remove('hidden');
-                r.row.dataset.load = getProcessLoad(cpu);
-                r.rankEl.textContent = '#' + (i + 1);
-                r.nameEl.textContent = p.name || 'Process';
-                r.metaEl.textContent = (instances > 1 ? instances + '× · ' : '') + 'PID ' + p.pid;
-                r.cpuEl.textContent = cpu.toFixed(1) + '%';
-                r.ramEl.textContent = formatRam(ram);
+                if (r.row.classList.contains('hidden')) r.row.classList.remove('hidden');
+                if (r.row.dataset.load !== load) r.row.dataset.load = load;
+                setText(r.rankEl, '#' + (i + 1));
+                setText(r.nameEl, p.name || 'Process');
+                setText(r.metaEl, (instances > 1 ? instances + '× · ' : '') + 'PID ' + p.pid);
+                setText(r.cpuEl, cpu.toFixed(1) + '%');
+                setText(r.ramEl, formatRam(ram));
                 setProcessMeter(r.cpuFill, cpu);
                 setProcessMeter(r.ramFill, (ram / maxRam) * 100);
             } else {
-                r.row.classList.add('hidden');
+                if (!r.row.classList.contains('hidden')) r.row.classList.add('hidden');
                 setProcessMeter(r.cpuFill, 0);
                 setProcessMeter(r.ramFill, 0);
             }
@@ -825,8 +833,11 @@
 
     openPlanHistoryButton?.addEventListener('click', () => {
         if (window.VoltUiReorg?.activateView && window.VoltUiReorg?.activateSubview) {
+            const disclosure = document.getElementById('vm-power-history-disclosure');
+            if (disclosure) disclosure.open = true;
             VoltUiReorg.activateView('power-plans', true);
-            VoltUiReorg.activateSubview('power-plans', 'history');
+            VoltUiReorg.activateSubview('power-plans', 'active');
+            disclosure?.scrollIntoView({ block: 'start' });
             return;
         }
         document.querySelector('#nav-list a[data-view="power"]')?.click();
@@ -1023,6 +1034,7 @@
     powerSourcePlanHome?.addEventListener('click', async () => {
         if (!Host.available) return;
         const enable = powerSourcePlanHomeToggle?.dataset.on !== 'true';
+        powerSourcePlanRevision++;
         setMiniToggle(powerSourcePlanHomeToggle, enable);
         try {
             const state = await Host.call('setPowerSourcePlanSwitch', { enabled: enable });
@@ -1037,6 +1049,7 @@
         const value = Math.max(5, Math.min(50, Math.round(Number(lowBatteryThresholdInput.value) || 20)));
         lowBatteryThresholdInput.value = String(value);
         if (!window.__voltSettings) return;
+        powerSourcePlanRevision++;
         const settings = window.__voltSettings.get ? window.__voltSettings.get() : window.__voltSettings;
         normalizePowerSourcePlan(settings).lowBatteryThresholdPercent = value;
         window.__voltSettings.save?.();
@@ -1068,9 +1081,40 @@
         renderOverrideStatus(data.override);
     });
 
-    Host.on('powerSourcePlanChanged', renderPowerSourcePlanState);
-    Host.on('gamingModeChanged', renderGamingModeState);
+    let powerSourcePlanRevision = 0;
+    let lastPowerSourcePlanEvent = null;
+    let dashboardSettingsReady = false;
+
+    function applyDashboardSettings() {
+        if (dashboardSettingsReady) return;
+        const settings = window.__voltSettings?.get?.();
+        if (!settings) return;
+
+        dashboardSettingsReady = true;
+        renderOverrideStatus(settings.override);
+        renderPowerSourcePlanState(normalizePowerSourcePlan(settings));
+        if (powerSourcePlanRevision > 0 && lastPowerSourcePlanEvent)
+            renderPowerSourcePlanState(lastPowerSourcePlanEvent);
+
+        // The runtime switch is authoritative; query only after settings are ready.
+        if (!Host.available) return;
+        const revision = powerSourcePlanRevision;
+        Host.call('getPowerSourcePlanState').then(state => {
+            if (state && revision === powerSourcePlanRevision) renderPowerSourcePlanState(state);
+        }).catch(() => {});
+    }
+
+    Host.on('powerSourcePlanChanged', state => {
+        powerSourcePlanRevision++;
+        lastPowerSourcePlanEvent = state;
+        renderPowerSourcePlanState(state);
+    });
     document.addEventListener('gamingmodechanged', (event) => renderGamingModeState(event.detail));
+    document.addEventListener('settingsloaded', applyDashboardSettings);
+
+    const gamingMode = window.__voltGamingMode;
+    if (gamingMode?.isActive) renderGamingModeState({ active: gamingMode.isActive() });
+    applyDashboardSettings();
 
     document.addEventListener('langchanged', () => {
         renderOverrideStatus(activeOverride);
@@ -1120,14 +1164,6 @@
             if (p && p.planId) reflectPlan(p.planId);
         }).catch(() => {});
         Host.call('getActivePlanReason').then(renderActivePlanReason).catch(() => renderActivePlanReason(null));
-        Host.call('getSettings').then(res => {
-            if (res && res.settings) {
-                renderOverrideStatus(res.settings.override);
-                renderPowerSourcePlanState(normalizePowerSourcePlan(res.settings));
-            }
-        }).catch(() => {});
-        Host.call('getPowerSourcePlanState').then(renderPowerSourcePlanState).catch(() => {});
-        Host.call('getGamingMode').then(renderGamingModeState).catch(() => {});
         Host.call('getBatteryHealth').then(renderBatteryHealth).catch(() => {});
         syncDashboardVisibility();
     }

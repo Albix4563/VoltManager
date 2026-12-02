@@ -2,12 +2,15 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using VoltManager.Hardware;
 using LibreHardwareMonitor.Hardware;
 
 namespace VoltManager.HardwareService;
 
 internal static class Program
 {
+    internal static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(180);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -16,68 +19,135 @@ internal static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        string? pipeName = ReadArg(args, "--pipe");
-        if (!int.TryParse(ReadArg(args, "--parent"), out int parentPid) || parentPid <= 0 || string.IsNullOrWhiteSpace(pipeName))
+        if (!TryParseArguments(args, out HardwareServiceOptions options))
             return 2;
 
         using var hardware = new HardwareHost();
+        using var shutdown = new CancellationTokenSource();
+        _ = WatchParentAsync(options.ParentPid, shutdown.Token);
+
+        try
+        {
+            await RunServerAsync(
+                options.PipeName,
+                (method, payload) => Dispatch(method, payload, hardware),
+                shutdown.Token,
+                options.IdleTimeout);
+        }
+        catch (OperationCanceledException) { /* expected: service shutdown cancels the worker. */ }
+        catch { /* best-effort: hardware-service teardown must stay non-fatal. */ }
+        finally { await shutdown.CancelAsync(); }
+        return 0;
+    }
+
+    internal static bool TryParseArguments(string[] args, out HardwareServiceOptions options)
+    {
+        string? pipeName = ReadArg(args, "--pipe");
+        if (!int.TryParse(ReadArg(args, "--parent"), out int parentPid) ||
+            parentPid <= 0 ||
+            string.IsNullOrWhiteSpace(pipeName))
+        {
+            options = default;
+            return false;
+        }
+
+        TimeSpan idleTimeout = DefaultIdleTimeout;
+        string? rawIdleTimeout = ReadArg(args, "--idle-timeout");
+        if (rawIdleTimeout != null)
+        {
+            if (!int.TryParse(rawIdleTimeout, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out int seconds) || seconds < 0)
+            {
+                options = default;
+                return false;
+            }
+
+            idleTimeout = seconds == 0
+                ? Timeout.InfiniteTimeSpan
+                : TimeSpan.FromSeconds(Math.Clamp(seconds, 5, 3600));
+        }
+
+        options = new HardwareServiceOptions(pipeName, parentPid, idleTimeout);
+        return true;
+    }
+
+    internal static Task RunServerAsync(
+        string pipeName,
+        Func<string, JsonElement, object?> dispatch,
+        CancellationToken cancellationToken)
+        => RunServerAsync(pipeName, dispatch, cancellationToken, idleTimeout: null);
+
+    internal static async Task RunServerAsync(
+        string pipeName,
+        Func<string, JsonElement, object?> dispatch,
+        CancellationToken cancellationToken,
+        TimeSpan? idleTimeout)
+    {
         using var server = new NamedPipeServerStream(
             pipeName,
             PipeDirection.InOut,
             1,
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        using var shutdown = new CancellationTokenSource();
-        _ = WatchParentAsync(parentPid, shutdown.Token);
+        await server.WaitForConnectionAsync(cancellationToken);
+        using var reader = new StreamReader(server, new UTF8Encoding(false), false, 16 * 1024, leaveOpen: true);
+        using var writer = new StreamWriter(server, new UTF8Encoding(false), 16 * 1024, leaveOpen: true) { AutoFlush = true };
 
-        try
+        while (!cancellationToken.IsCancellationRequested && server.IsConnected)
         {
-            await server.WaitForConnectionAsync(shutdown.Token);
-            using var reader = new StreamReader(server, new UTF8Encoding(false), false, 16 * 1024, leaveOpen: true);
-            using var writer = new StreamWriter(server, new UTF8Encoding(false), 16 * 1024, leaveOpen: true) { AutoFlush = true };
-
-            while (!shutdown.IsCancellationRequested && server.IsConnected)
+            string? line;
+            if (idleTimeout is { } timeout && timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
             {
-                string? line = await reader.ReadLineAsync(shutdown.Token);
-                if (line == null) break;
-                if (line.Length > 128 * 1024)
-                {
-                    await writer.WriteLineAsync(SerializeFailure("", "request_too_large"));
-                    continue;
-                }
-
-                ServiceRequest? request = null;
+                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                readTimeout.CancelAfter(timeout);
                 try
                 {
-                    request = JsonSerializer.Deserialize<ServiceRequest>(line, JsonOptions);
-                    if (request == null || string.IsNullOrWhiteSpace(request.Id) || string.IsNullOrWhiteSpace(request.Method))
-                        throw new InvalidDataException("Invalid request envelope.");
-                    object? result = Dispatch(request, hardware);
-                    await writer.WriteLineAsync(SerializeSuccess(request.Id, result));
-                    if (request.Method == "shutdown") break;
+                    line = await reader.ReadLineAsync(readTimeout.Token);
                 }
-                catch (Exception ex)
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    await writer.WriteLineAsync(SerializeFailure(request?.Id ?? "", ex.Message));
+                    // Server-side safety idle timeout expired with no pipe activity: exit cleanly.
+                    break;
                 }
             }
+            else
+            {
+                line = await reader.ReadLineAsync(cancellationToken);
+            }
+
+            if (line == null) break;
+            if (line.Length > 128 * 1024)
+            {
+                await writer.WriteLineAsync(SerializeFailure("", "request_too_large"));
+                continue;
+            }
+
+            ServiceRequest? request = null;
+            try
+            {
+                request = JsonSerializer.Deserialize<ServiceRequest>(line, JsonOptions);
+                if (request == null || string.IsNullOrWhiteSpace(request.Id) || string.IsNullOrWhiteSpace(request.Method))
+                    throw new InvalidDataException("Invalid request envelope.");
+                object? result = dispatch(request.Method, request.Payload);
+                await writer.WriteLineAsync(SerializeSuccess(request.Id, result));
+                if (request.Method == "shutdown") break;
+            }
+            catch (Exception ex)
+            {
+                await writer.WriteLineAsync(SerializeFailure(request?.Id ?? "", ex.Message));
+            }
         }
-        catch (OperationCanceledException) { }
-        catch { }
-        finally { shutdown.Cancel(); }
-        return 0;
     }
 
-    private static object? Dispatch(ServiceRequest request, HardwareHost hardware)
+    private static object? Dispatch(string method, JsonElement payload, HardwareHost hardware)
     {
-        JsonElement payload = request.Payload;
-        return request.Method switch
+        return method switch
         {
             "ping" => hardware.Ping(),
             "read" => hardware.Read(ReadSampleRequest(payload), payload.TryGetProperty("force", out JsonElement force) && force.ValueKind == JsonValueKind.True),
             "invalidate" => hardware.Invalidate(),
             "shutdown" => new { success = true },
-            _ => throw new InvalidOperationException("Unknown hardware service method: " + request.Method),
+            _ => throw new InvalidOperationException("Unknown hardware service method: " + method),
         };
     }
 
@@ -94,23 +164,21 @@ internal static class Program
 
     private static async Task WatchParentAsync(int parentPid, CancellationToken token)
     {
-        while (!token.IsCancellationRequested)
-        {
-            try { await Task.Delay(1000, token); }
-            catch (OperationCanceledException) { return; }
-            if (ParentAlive(parentPid)) continue;
-            Environment.Exit(0);
-        }
-    }
-
-    private static bool ParentAlive(int pid)
-    {
         try
         {
-            using Process process = Process.GetProcessById(pid);
-            return !process.HasExited;
+            using Process process = Process.GetProcessById(parentPid);
+            await process.WaitForExitAsync(token);
+            Environment.Exit(0);
         }
-        catch { return false; }
+        catch (OperationCanceledException)
+        {
+            // Shutdown requested by the host.
+        }
+        catch (ArgumentException)
+        {
+            // Parent exited before its process handle could be opened.
+            Environment.Exit(0);
+        }
     }
 
     private static string? ReadArg(string[] args, string name)
@@ -131,6 +199,8 @@ internal static class Program
         public JsonElement Payload { get; set; }
     }
 }
+
+internal readonly record struct HardwareServiceOptions(string PipeName, int ParentPid, TimeSpan IdleTimeout);
 
 internal sealed class HardwareHost : IDisposable
 {
@@ -172,26 +242,30 @@ internal sealed class HardwareHost : IDisposable
         return new { success = true };
     }
 
+    internal static Computer CreateComputer() => new()
+    {
+        IsCpuEnabled = true,
+        IsGpuEnabled = true,
+        IsMotherboardEnabled = true,
+        IsStorageEnabled = true,
+        IsControllerEnabled = false,
+        IsMemoryEnabled = true,
+    };
+
+    internal static bool ShouldUpdateAny(HardwareSampleRequestDto request)
+        => request.Temperatures || request.VisualDetails;
+
     private void Initialize()
     {
         try
         {
-            var computer = new Computer
-            {
-                IsCpuEnabled = true,
-                IsGpuEnabled = true,
-                IsMotherboardEnabled = true,
-                IsStorageEnabled = true,
-                IsControllerEnabled = true,
-                IsMemoryEnabled = true,
-            };
+            var computer = CreateComputer();
             computer.Open();
             lock (_gate)
             {
                 if (_disposed) { TryClose(computer); return; }
                 _computer = computer;
                 _ready = true;
-                RefreshLocked(HardwareSampleRequestDto.Full, true);
             }
         }
         catch
@@ -210,6 +284,16 @@ internal sealed class HardwareHost : IDisposable
         DateTime nowUtc = DateTime.UtcNow;
         if (!force && _lastRequest.Covers(request) && nowUtc - _lastUpdateUtc < request.MinimumInterval) return;
         _lastUpdateUtc = nowUtc;
+        if (!ShouldUpdateAny(request))
+        {
+            _last = new SensorReportDto
+            {
+                SampledAtUtc = nowUtc,
+                DetailsAvailable = false,
+            };
+            _lastRequest = request;
+            return;
+        }
         var readings = new List<SensorReadingDto>();
         try
         {
@@ -226,17 +310,18 @@ internal sealed class HardwareHost : IDisposable
             }
             _last = new SensorReportDto
             {
-                CpuTemp = SelectTemperature(readings, "cpu", "Tctl/Tdie", "CPU Package", "Package", "Core Max"),
-                GpuTemp = SelectTemperature(readings, "gpu", "GPU Core", "GPU Hot Spot", "Temperature"),
-                CpuClock = SelectClock(readings, "cpu"),
-                RamClock = SelectMemoryClock(readings),
-                Readings = CapReadingsForUi(readings),
+                CpuTemp = request.Temperatures && readings.Count > 0 ? SelectTemperature(readings, "cpu", "Tctl/Tdie", "CPU Package", "Package", "Core Max") : null,
+                GpuTemp = request.Temperatures && readings.Count > 0 ? SelectTemperature(readings, "gpu", "GPU Core", "GPU Hot Spot", "Temperature") : null,
+                CpuClock = request.VisualDetails && readings.Count > 0 ? SelectClock(readings, "cpu") : null,
+                RamClock = request.VisualDetails && readings.Count > 0 ? SelectMemoryClock(readings) : null,
+                CpuCoreTemps = request.VisualDetails && readings.Count > 0 ? SelectCpuCoreTemps(readings) : new(),
+                Readings = readings.Count > 0 ? CapReadingsForUi(readings) : readings,
                 SampledAtUtc = nowUtc,
                 DetailsAvailable = request.VisualDetails,
             };
             _lastRequest = request;
         }
-        catch { }
+        catch { /* best-effort: hardware probing failure must not stop the service. */ }
     }
 
     private static bool ShouldUpdate(HardwareType type, HardwareSampleRequestDto request)
@@ -339,12 +424,16 @@ internal sealed class HardwareHost : IDisposable
         return preferred;
     }
 
+    internal static List<SensorReadingDto> SelectCpuCoreTemps(List<SensorReadingDto> readings) =>
+        CpuCoreTemperatureSelector.Select(readings ?? [],
+            static sensor => (sensor.Identifier, sensor.Hardware, sensor.Category, sensor.Type, sensor.Name, sensor.Value));
+
     private static bool ContainsAny(string value, params string[] tokens) =>
         tokens.Any(x => value.Contains(x, StringComparison.OrdinalIgnoreCase));
 
     private static void TryClose(Computer computer)
     {
-        try { computer.Close(); } catch { }
+        try { computer.Close(); } catch { /* best-effort: hardware cleanup must not stop shutdown. */ }
     }
 
     public void Dispose()
@@ -370,6 +459,7 @@ internal sealed class SensorReportDto
     public double? CpuClock { get; set; }
     public double? RamClock { get; set; }
     public List<SensorReadingDto> Readings { get; set; } = new();
+    public List<SensorReadingDto> CpuCoreTemps { get; set; } = new();
     public DateTime? SampledAtUtc { get; set; }
     public bool DetailsAvailable { get; set; }
 }

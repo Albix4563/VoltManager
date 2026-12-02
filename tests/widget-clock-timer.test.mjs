@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
-const source = await readFile(
-  new URL('../src/VoltManager/wwwroot/js/widgets.js', import.meta.url),
-  'utf8',
-);
+const widgetsPath = fileURLToPath(new URL('../src/VoltManager/wwwroot/js/widgets.js', import.meta.url));
+const source = await readFile(widgetsPath, 'utf8');
 
 function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 17).getTime()) {
   const handlers = new Map();
@@ -72,7 +71,7 @@ function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 1
       return id;
     },
     clearTimeout(id) { timers.delete(id); },
-  }));
+  }), { filename: widgetsPath });
   return {
     timers,
     elements,
@@ -154,4 +153,48 @@ test('language changes never accumulate power-plan event listeners', () => {
     widget.languageChanged({ language: locale.slice(0, 2), locale });
   assert.equal(widget.handlers.get('activePlanChanged').length, 1);
   assert.equal(widget.timers.size, 0);
+});
+
+test('widget fire-and-forget async calls handle Host.call rejections without unhandled rejections', async () => {
+  const elements = new Map();
+  const calls = [];
+  const document = {
+    hidden: false,
+    documentElement: { dataset: {} },
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, {
+        innerHTML: '', textContent: '', value: '42', dataset: {}, style: { setProperty() {} },
+        addEventListener(name, handler) { (this.listeners ??= new Map()).set(name, handler); },
+        setAttribute() {},
+        classList: { toggle() {} },
+      });
+      return elements.get(id);
+    },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    addEventListener() {},
+  };
+  vm.runInContext(source, vm.createContext({
+    window: {},
+    document,
+    Host: { available: true, call: async name => { calls.push(name); throw new Error('host_down'); }, on() {} },
+    location: { search: '?w=brightness&s=mini' },
+    URLSearchParams,
+    Date,
+    Intl,
+    Promise,
+    console,
+    setInterval() { return 1; },
+    clearInterval() {},
+    setTimeout() { return 1; },
+    clearTimeout() {},
+  }), { filename: widgetsPath });
+  await new Promise(setImmediate);
+  elements.get('brightness-slider').listeners.get('change')();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.filter(name => name === 'setDisplayBrightness' || name === 'getDisplayBrightness'), [
+    'getDisplayBrightness',
+    'setDisplayBrightness',
+    'getDisplayBrightness',
+  ]);
 });

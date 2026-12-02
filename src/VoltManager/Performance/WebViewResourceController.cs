@@ -3,8 +3,6 @@ namespace VoltManager.Performance;
 public sealed record WebViewResourcePlan(
     TimeSpan MetricsInterval,
     bool PublishMetrics,
-    bool LowMemoryTarget,
-    bool SuspendRenderer,
     bool AllowProcessPolling,
     TimeSpan ProcessPollingInterval,
     bool ReducedEffects);
@@ -15,15 +13,20 @@ public sealed record WebViewResourcePlan(
 /// </summary>
 public sealed class WebViewResourceController
 {
-    public WebViewResourcePlan Resolve(ResourceProfile profile, bool visible, bool active = true)
+    /// <summary>
+    /// Returns true when CoreWebView2 should switch to MemoryUsageTargetLevel.Low:
+    /// whenever the surface is hidden/minimized/covered, or under Gaming/Critical pressure.
+    /// </summary>
+    public static bool ShouldUseLowMemoryTarget(ResourceProfile profile, bool visible)
+        => !visible || profile is ResourceProfile.Gaming or ResourceProfile.Critical;
+
+    public static WebViewResourcePlan Resolve(ResourceProfile profile, bool visible, bool active = true)
     {
         if (!visible)
         {
             return new WebViewResourcePlan(
                 TimeSpan.Zero,
                 PublishMetrics: false,
-                LowMemoryTarget: true,
-                SuspendRenderer: true,
                 AllowProcessPolling: false,
                 ProcessPollingInterval: Timeout.InfiniteTimeSpan,
                 ReducedEffects: true);
@@ -31,20 +34,20 @@ public sealed class WebViewResourceController
 
         if (!active && profile != ResourceProfile.Critical)
             return new WebViewResourcePlan(
-                TimeSpan.FromSeconds(3), true, true, false, true, TimeSpan.FromSeconds(10), true);
+                TimeSpan.FromSeconds(3), true, true, TimeSpan.FromSeconds(10), true);
 
         return profile switch
         {
             ResourceProfile.Critical => new WebViewResourcePlan(
-                TimeSpan.FromSeconds(5), true, true, false, false, Timeout.InfiniteTimeSpan, true),
+                TimeSpan.FromSeconds(5), true, false, Timeout.InfiniteTimeSpan, true),
             ResourceProfile.Gaming => new WebViewResourcePlan(
-                TimeSpan.FromSeconds(3), true, true, false, true, TimeSpan.FromSeconds(10), true),
+                TimeSpan.FromSeconds(3), true, true, TimeSpan.FromSeconds(10), true),
             ResourceProfile.Workload => new WebViewResourcePlan(
-                TimeSpan.FromSeconds(3), true, true, false, true, TimeSpan.FromSeconds(10), true),
+                TimeSpan.FromSeconds(3), true, true, TimeSpan.FromSeconds(10), true),
             ResourceProfile.Balanced => new WebViewResourcePlan(
-                TimeSpan.FromSeconds(2), true, true, false, true, TimeSpan.FromSeconds(6), true),
+                TimeSpan.FromSeconds(2), true, true, TimeSpan.FromSeconds(6), true),
             _ => new WebViewResourcePlan(
-                TimeSpan.FromSeconds(1), true, true, false, true, TimeSpan.FromSeconds(3), false),
+                TimeSpan.FromSeconds(1), true, true, TimeSpan.FromSeconds(3), false),
         };
     }
 }

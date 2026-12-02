@@ -4,7 +4,7 @@ using VoltManager.Models;
 
 namespace VoltManager.Services;
 
-public sealed class VramCounterProvider : IDisposable
+public sealed partial class VramCounterProvider : IDisposable
 {
     internal readonly record struct GpuLuid(uint LowPart, int HighPart)
     {
@@ -19,21 +19,33 @@ public sealed class VramCounterProvider : IDisposable
     private const int DxgiErrorNotFound = unchecked((int)0x887A0002);
 
     private readonly object _gate = new();
+    private readonly bool _allowLazyInit;
     private Dictionary<string, PerformanceCounter> _counters = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<GpuLuid, long> _capacities = new Dictionary<GpuLuid, long>();
     private DateTime _lastRefreshUtc = DateTime.MinValue;
     private DateTime _lastSampleUtc = DateTime.MinValue;
     private VramMemorySnapshot _last = new();
     private volatile bool _ready;
-    private bool _disposed;
+    private int _initStarted;
+    private volatile bool _disposed;
     private bool _refreshFaulted;
     private bool _readFaulted;
+
+    internal bool IsInitStarted => Volatile.Read(ref _initStarted) != 0;
 
     public VramCounterProvider() : this(initialize: true) { }
 
     internal VramCounterProvider(bool initialize)
     {
-        if (initialize) Task.Run(Initialize);
+        // Never run PERFLIB discovery in the constructor; defer until first Read().
+        _allowLazyInit = initialize;
+    }
+
+    private void EnsureInitStarted()
+    {
+        if (_disposed || _ready) return;
+        if (Interlocked.CompareExchange(ref _initStarted, 1, 0) != 0) return;
+        _ = Task.Run(Initialize);
     }
 
     private void Initialize()
@@ -48,7 +60,12 @@ public sealed class VramCounterProvider : IDisposable
 
     public VramMemorySnapshot Read(bool force = false)
     {
-        if (!_ready) return new VramMemorySnapshot();
+        if (_disposed) return new VramMemorySnapshot();
+        if (!_ready)
+        {
+            if (_allowLazyInit) EnsureInitStarted();
+            return new VramMemorySnapshot();
+        }
         lock (_gate)
         {
             if (_disposed) return new VramMemorySnapshot();
@@ -176,7 +193,23 @@ public sealed class VramCounterProvider : IDisposable
             System.Globalization.CultureInfo.InvariantCulture, out result);
     }
 
-    private static IReadOnlyDictionary<GpuLuid, long> ReadDxgiCapacities()
+    internal void Reset()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _ready = false;
+            Interlocked.Exchange(ref _initStarted, 0);
+            foreach (var counter in _counters.Values) counter.Dispose();
+            _counters.Clear();
+            _capacities = new Dictionary<GpuLuid, long>();
+            _lastRefreshUtc = DateTime.MinValue;
+            _lastSampleUtc = DateTime.MinValue;
+            _last = new VramMemorySnapshot();
+        }
+    }
+
+    private static Dictionary<GpuLuid, long> ReadDxgiCapacities()
     {
         Guid iid = new("770AAE78-F26F-4DBA-A829-253C83D1B387");
         int hr = CreateDXGIFactory1(ref iid, out IntPtr factory);
@@ -226,8 +259,8 @@ public sealed class VramCounterProvider : IDisposable
         }
     }
 
-    [DllImport("dxgi.dll", ExactSpelling = true)]
-    private static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr ppFactory);
+    [LibraryImport("dxgi.dll")]
+    private static partial int CreateDXGIFactory1(ref Guid riid, out IntPtr ppFactory);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate int EnumAdapters1Delegate(IntPtr self, uint adapter, out IntPtr ppAdapter);

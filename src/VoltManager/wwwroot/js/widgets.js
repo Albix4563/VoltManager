@@ -1,7 +1,11 @@
 (function () {
-    const TYPES = ['clock', 'calendar', 'usage', 'temps', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
+    const TYPES = ['clock', 'calendar', 'usage', 'temps', 'cpuTemp', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
     const SIZES = ['mini', 'medium', 'large'];
+    const APPEARANCE_MATERIALS = ['solid', 'acrylic', 'transparent'];
+    const APPEARANCE_TINTS = ['theme', 'midnight', 'graphite', 'aurora', 'ember', 'neutral'];
+    const APPEARANCE_GRADIENTS = ['vertical', 'diagonal', 'radial', 'flat'];
     const MAX_CUSTOM_PER_CATEGORY = 10;
+    const LAUNCHER_ICON_RETRY_DELAYS = [300, 900, 1800, 4000, 8000, 16000];
     const PLAN_ORDER = ['powerSaver', 'balanced', 'performance'];
     const params = new URLSearchParams(location.search);
     const type = TYPES.includes(params.get('w')) ? params.get('w') : 'clock';
@@ -25,6 +29,8 @@
     let launcherLoaded = false;
     let launcherLoading = false;
     let launcherReloadPending = false;
+    let launcherIconRetryAttempt = 0;
+    let launcherIconRetryTimer = null;
     let gamingActive = false;
     let settingGaming = false;
     let scheduleState = null;
@@ -36,6 +42,7 @@
     let resourceReducedEffects = false;
     let animationSetting = 'auto';
     let animationHardwareTier = null;
+    let widgetAppearance = normalizeAppearance(null);
     let locale = (window.I18n && I18n.getLocale ? I18n.getLocale() : 'it-IT');
     document.documentElement.dataset.size = size;
     if (isLauncherWidget) document.documentElement.dataset.layout = orientation;
@@ -45,6 +52,7 @@
         calendar: ['calendar_month', 'widget_calendar'],
         usage: ['monitor_heart', 'widget_usage'],
         temps: ['device_thermostat', 'widget_temps'],
+        cpuTemp: ['device_thermostat', 'widget_cpu_temp'],
         power: ['bolt', 'widget_power'],
         plans: ['tune', 'widget_plans'],
         launcher: ['apps', 'widget_launcher'],
@@ -59,6 +67,34 @@
         if (!window.I18n || !I18n.t) return fallback || key;
         const value = I18n.t(key);
         return value === key ? (fallback || key) : value;
+    }
+
+    function normalizeAppearance(value) {
+        value = value || {};
+        const intensity = Number(value.intensity);
+        return {
+            material: APPEARANCE_MATERIALS.includes(value.material) ? value.material : 'solid',
+            tint: APPEARANCE_TINTS.includes(value.tint) ? value.tint : 'theme',
+            gradient: APPEARANCE_GRADIENTS.includes(value.gradient) ? value.gradient : 'vertical',
+            intensity: Number.isFinite(intensity) ? Math.max(0, Math.min(100, Math.round(intensity))) : 60,
+        };
+    }
+
+    function applyWidgetAppearance(value) {
+        widgetAppearance = normalizeAppearance(value);
+        const level = widgetAppearance.intensity / 100;
+        const card = root.querySelector ? root.querySelector('.desktop-widget') : null;
+        [document.documentElement, root, card].filter(Boolean).forEach(el => {
+            el.dataset.material = widgetAppearance.material;
+            el.dataset.tint = widgetAppearance.tint;
+            el.dataset.gradient = widgetAppearance.gradient;
+            if (el.style && typeof el.style.setProperty === 'function') {
+                el.style.setProperty('--vm-widget-intensity', String(level));
+                el.style.setProperty('--vm-widget-solid-alpha', String(0.70 + level * 0.25));
+                el.style.setProperty('--vm-widget-acrylic-alpha', String(0.06 + level * 0.40));
+                el.style.setProperty('--vm-widget-transparent-alpha', String(level * 0.20));
+            }
+        });
     }
 
     function shell(bodyHtml) {
@@ -85,6 +121,7 @@
             '</article>';
         if (window.I18n && I18n.apply) I18n.apply();
         wireChrome();
+        applyWidgetAppearance(widgetAppearance);
     }
 
     function wireChrome() {
@@ -160,7 +197,7 @@
     }
 
     function temp(value) {
-        return value == null ? '--' : Math.round(value) + '\u00b0C';
+        return Number.isFinite(value) ? Math.round(value) + '\u00b0C' : t('widget_temp_unavailable', 'N/D');
     }
 
     function planName(plan) {
@@ -205,7 +242,7 @@
             scheduleDateTick();
             return;
         }
-        shell('<div class="widget-muted" id="calendar-title" style="margin-bottom:10px"></div><div class="calendar-head" id="calendar-head"></div><div class="calendar-grid" id="calendar-grid"></div>');
+        shell('<div class="widget-muted" id="calendar-title"></div><div class="calendar-head" id="calendar-head"></div><div class="calendar-grid" id="calendar-grid"></div>');
         dateTick = renderCalendar;
         scheduleDateTick();
     }
@@ -277,13 +314,15 @@
         const bar = document.getElementById(id + '-bar');
         if (!valueEl || !bar) return;
         if (value == null) {
-            valueEl.textContent = 'N/D';
-            bar.style.width = '0%';
+            if (valueEl.textContent !== 'N/D') valueEl.textContent = 'N/D';
+            if (bar.style.width !== '0%') bar.style.width = '0%';
             return;
         }
         const v = pct(value);
-        valueEl.textContent = Math.round(v) + '%';
-        bar.style.width = v + '%';
+        const text = Math.round(v) + '%';
+        const width = v + '%';
+        if (valueEl.textContent !== text) valueEl.textContent = text;
+        if (bar.style.width !== width) bar.style.width = width;
     }
 
     function startTemps() {
@@ -291,8 +330,53 @@
             '<div class="temp-row"><span class="widget-muted">CPU</span><strong id="temp-cpu">--</strong></div>' +
             '<div class="temp-row"><span class="widget-muted">GPU</span><strong id="temp-gpu">--</strong></div>');
         Host.on('metrics', (m) => {
-            document.getElementById('temp-cpu').textContent = temp(m.cpuTemp);
-            document.getElementById('temp-gpu').textContent = temp(m.gpuTemp);
+            const cpu = document.getElementById('temp-cpu');
+            const gpu = document.getElementById('temp-gpu');
+            const cpuValue = temp(m.cpuTemp);
+            const gpuValue = temp(m.gpuTemp);
+            if (cpu && cpu.textContent !== cpuValue) cpu.textContent = cpuValue;
+            if (gpu && gpu.textContent !== gpuValue) gpu.textContent = gpuValue;
+        });
+    }
+
+    function startCpuTemp() {
+        shell('<div class="widget-value" id="temp-cpu">--</div>' +
+            '<dl class="cpu-core-temps" id="cpu-core-temps" tabindex="0" hidden></dl>');
+        const list = document.getElementById('cpu-core-temps');
+        list.setAttribute('aria-label', t('widget_cpu_cores', 'Temperature dei core'));
+        let rows = [];
+        let previousCores = [];
+        Host.on('metrics', (m) => {
+            const el = document.getElementById('temp-cpu');
+            if (!el || !m) return;
+            const val = temp(m.cpuTemp);
+            if (el.textContent !== val) el.textContent = val;
+            el.classList.toggle('widget-value-unavailable', !Number.isFinite(m.cpuTemp));
+            const cores = Array.isArray(m.cpuCoreTemps) ? m.cpuCoreTemps.filter(core =>
+                core && typeof core.name === 'string' && core.name.trim() &&
+                Number.isFinite(core.value) && core.value > 0) : [];
+            if (cores.length !== previousCores.length || cores.some((core, index) =>
+                core.identifier !== previousCores[index].identifier || core.hardware !== previousCores[index].hardware ||
+                core.name !== previousCores[index].name)) {
+                rows = cores.map(core => {
+                    const row = document.createElement('div');
+                    const label = document.createElement('dt');
+                    const value = document.createElement('dd');
+                    label.textContent = core.name;
+                    if (typeof core.hardware === 'string') label.title = core.hardware;
+                    row.append(label, value);
+                    return row;
+                });
+                list.replaceChildren(...rows);
+                previousCores = cores;
+            }
+            cores.forEach((core, index) => {
+                const value = temp(core.value);
+                if (rows[index].lastElementChild.textContent !== value)
+                    rows[index].lastElementChild.textContent = value;
+            });
+            list.hidden = cores.length === 0;
+            el.classList.toggle('has-core-temps', cores.length > 0);
         });
     }
 
@@ -307,8 +391,8 @@
         if (window.I18n && I18n.apply) I18n.apply();
         syncPolling();
         if (size !== 'mini') {
-            pollPlan();
-            pollCpuAutomation();
+            void pollPlan();
+            void pollCpuAutomation();
         }
         Host.on('activePlanChanged', (data) => renderPlan(data && data.plan));
         Host.on('cpuAutomationStateChanged', renderCpuAutomation);
@@ -331,7 +415,7 @@
         if (pollTimer != null) clearInterval(pollTimer);
         pollTimer = null;
         if (!POLLERS[type] || document.hidden) return;
-        runPoll();
+        void runPoll();
         pollTimer = setInterval(runPoll,
             resourceProfile === 'critical' ? 15000 :
             (resourceProfile === 'gaming' || resourceProfile === 'workload') ? 10000 : 5000);
@@ -422,7 +506,7 @@
         if (window.I18n && I18n.apply && !short) I18n.apply();
         document.querySelectorAll('.plan-option').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                selectPlan(btn.dataset.plan);
+                void selectPlan(btn.dataset.plan);
             });
         });
 
@@ -444,13 +528,13 @@
 
                 if (nextIndex !== activeIndex) {
                     const targetBtn = btns[nextIndex];
-                    selectPlan(targetBtn.dataset.plan);
+                    void selectPlan(targetBtn.dataset.plan);
                     targetBtn.focus();
                 }
             });
         }
 
-        pollPlanSelector();
+        void pollPlanSelector();
     }
 
     async function pollPlanSelector() {
@@ -638,7 +722,7 @@
         const launcherGrid = document.getElementById('launcher-grid');
         launcherGrid.addEventListener('click', (e) => {
             const tile = e.target && e.target.closest ? e.target.closest('[data-launch-id]') : null;
-            if (tile) launchTile(tile);
+            if (tile) void launchTile(tile);
         });
         launcherGrid.addEventListener('contextmenu', async (e) => {
             const tile = e.target && e.target.closest ? e.target.closest('[data-launch-id]') : null;
@@ -647,13 +731,10 @@
             if (!item) return;
             e.preventDefault();
             const name = item.name || '';
-            if (item.source === 'custom') {
-                if (!window.confirm(t('widget_launcher_remove_confirm', 'Remove {name}?').replace('{name}', name))) return;
-                await Host.call('removeCustomLauncher', { id: item.id }).catch(() => {});
-            } else {
-                if (!window.confirm(t('widget_launcher_hide_confirm', 'Hide {name} from this widget?').replace('{name}', name))) return;
-                await Host.call('setLauncherHidden', { id: item.id, hidden: true }).catch(() => {});
-            }
+            const message = item.source === 'custom'
+                ? t('widget_launcher_remove_confirm', 'Remove {name}?').replace('{name}', name)
+                : t('widget_launcher_hide_confirm', 'Hide {name} from this widget?').replace('{name}', name);
+            await Host.call('confirmLauncherRemoval', { id: item.id, message }).catch(() => {});
         });
         if (orientation === 'horizontal') {
             launcherGrid.addEventListener('wheel', (e) => {
@@ -666,7 +747,7 @@
             Host.call('showMainWindow').catch(() => {});
         });
         if (launcherLoaded) renderLaunchers();
-        else loadLaunchers();
+        else void loadLaunchers();
     }
 
     async function loadLaunchers() {
@@ -687,15 +768,39 @@
             launcherLoaded = true;
         }
         renderLaunchers();
+        scheduleLauncherIconRetry();
         if (launcherReloadPending) {
             launcherReloadPending = false;
-            loadLaunchers();
+            void loadLaunchers();
         }
     }
 
-    function launcherIcon(item) {
-        const url = typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/png;base64,')
+    function launcherIconDataUrl(item) {
+        return typeof item?.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/png;base64,')
             ? item.iconDataUrl : '';
+    }
+
+    function scheduleLauncherIconRetry() {
+        if (launcherIconRetryTimer != null) {
+            clearTimeout(launcherIconRetryTimer);
+            launcherIconRetryTimer = null;
+        }
+        const missingIcon = launcherItems.some(item => item && item.available !== false && !launcherIconDataUrl(item));
+        if (!missingIcon) {
+            launcherIconRetryAttempt = 0;
+            return;
+        }
+        if (launcherIconRetryAttempt >= LAUNCHER_ICON_RETRY_DELAYS.length) return;
+
+        const delay = LAUNCHER_ICON_RETRY_DELAYS[launcherIconRetryAttempt++];
+        launcherIconRetryTimer = setTimeout(() => {
+            launcherIconRetryTimer = null;
+            void loadLaunchers();
+        }, delay);
+    }
+
+    function launcherIcon(item) {
+        const url = launcherIconDataUrl(item);
         if (url) return '<img src="' + esc(url) + '" alt="" draggable="false">';
         return '<span class="material-symbols-outlined">' + (item.source === 'custom' ? 'apps' : 'sports_esports') + '</span>';
     }
@@ -727,7 +832,7 @@
         try {
             const result = await Host.call('launchApp', { id: tile.dataset.launchId });
             ok = !!(result && result.success);
-            if (!ok && result && (result.error === 'unknown' || result.error === 'missing')) loadLaunchers();
+            if (!ok && result && (result.error === 'unknown' || result.error === 'missing')) void loadLaunchers();
         } catch { }
         flashState(tile, ok);
     }
@@ -761,8 +866,8 @@
         document.getElementById('action-grid').addEventListener('click', (e) => {
             const target = e.target && e.target.closest ? e.target.closest('[data-action],[data-timer]') : null;
             if (!target) return;
-            if (target.dataset.timer) runTimerAction(target.dataset.timer);
-            else runAction(target.dataset.action);
+            if (target.dataset.timer) void runTimerAction(target.dataset.timer);
+            else void runAction(target.dataset.action);
         });
         reflectKeepAwake();
         reflectGaming();
@@ -852,7 +957,7 @@
 
     function scheduleRemainingSeconds() {
         if (!scheduleState || !scheduleState.enabled) return 0;
-        const at = scheduleState.executeAtUtc ? new Date(scheduleState.executeAtUtc).getTime() : NaN;
+        const at = scheduleState.executeAtUtc ? new Date(scheduleState.executeAtUtc).getTime() : Number.NaN;
         if (Number.isFinite(at)) return Math.max(0, Math.floor((at - Date.now()) / 1000));
         return Math.max(0, Math.floor(Number(scheduleState.remainingSeconds) || 0));
     }
@@ -911,7 +1016,7 @@
                 applySchedule(await Host.call('cancelScheduledPowerAction'));
                 return;
             }
-            const minutes = parseInt(value, 10);
+            const minutes = Number.parseInt(value, 10);
             if (!TIMER_PRESETS.includes(minutes)) return;
             applySchedule(await Host.call('schedulePowerAction', { mode: 'relative', action: 'shutdown', delayMinutes: minutes }));
         } catch {
@@ -938,10 +1043,10 @@
         });
         slider.addEventListener('change', () => {
             if (brightnessTimer != null) clearTimeout(brightnessTimer);
-            commitBrightness();
+            void commitBrightness();
         });
         document.getElementById('brightness-control').addEventListener('pointerenter', readBrightness);
-        readBrightness();
+        void readBrightness();
     }
 
     async function readBrightness() {
@@ -959,7 +1064,7 @@
         if (brightnessTimer != null) return;
         brightnessDragging = false;
         if (state) applyBrightness(state);
-        else readBrightness();
+        else await readBrightness();
     }
 
     function applyBrightness(state) {
@@ -1003,16 +1108,21 @@
             if (window.I18n && I18n.apply) I18n.apply();
             return;
         }
-        host.innerHTML = rows.map((p) => {
-            const cpu = pct(p.cpuPercent);
+        const cpus = rows.map((p) => pct(p.cpuPercent));
+        host.innerHTML = rows.map((p, index) => {
+            const cpu = cpus[index];
             const name = (p.name || '?') + (p.instances > 1 ? ' ×' + p.instances : '');
             return '<div class="proc-row" role="listitem">' +
                 '<span class="proc-name" title="' + esc(name) + '">' + esc(name) + '</span>' +
                 (size === 'mini' ? '' : '<span class="proc-ram">' + mb(p.ramMb) + '</span>') +
                 '<strong class="proc-cpu">' + (cpu < 10 ? cpu.toFixed(1) : Math.round(cpu)) + '%</strong>' +
-                '<div class="proc-bar" aria-hidden="true"><span style="width:' + cpu + '%"></span></div>' +
+                '<div class="proc-bar" aria-hidden="true"><span></span></div>' +
                 '</div>';
         }).join('');
+        const bars = host.querySelectorAll('.proc-bar > span');
+        cpus.forEach((cpu, index) => {
+            if (bars[index]) bars[index].style.width = cpu + '%';
+        });
     }
 
     // ---- Memory ---------------------------------------------------------
@@ -1093,6 +1203,8 @@
         const item = res.settings.widgets && Array.isArray(res.settings.widgets.items)
             ? res.settings.widgets.items.find(i => i.type === type)
             : null;
+        const globalAppearance = res.settings.widgets && res.settings.widgets.appearance;
+        applyWidgetAppearance(item && item.appearance ? item.appearance : globalAppearance);
         pinned = !!(item && item.pinned);
         reflectPin();
     }
@@ -1111,6 +1223,7 @@
     Host.on('animationLevelChanged', (data) => {
         applyAnimationLevel(data && data.level);
     });
+    Host.on('widgetAppearanceChanged', applyWidgetAppearance);
     Host.on('widgetTopmostChanged', (data) => {
         pinned = !!(data && data.topmost);
         reflectPin();
@@ -1136,7 +1249,14 @@
 
     if (type === 'plans') Host.on('activePlanChanged', data => reflectPlanSelector(data && data.plan));
     if (isLauncherWidget) {
-        Host.on('launchersChanged', () => loadLaunchers());
+        Host.on('launchersChanged', () => {
+            launcherIconRetryAttempt = 0;
+            if (launcherIconRetryTimer != null) {
+                clearTimeout(launcherIconRetryTimer);
+                launcherIconRetryTimer = null;
+            }
+            void loadLaunchers();
+        });
         Host.on('launcherDropResult', result => showLauncherToast(result));
     }
     if (type === 'actions') {
@@ -1158,11 +1278,11 @@
         scheduleDateTick();
         syncPolling();
         if (type === 'actions') renderSchedule();
-        if (type === 'brightness') readBrightness();
+        if (type === 'brightness') void readBrightness();
     });
 
     ({
-        clock: startClock, calendar: startCalendar, usage: startUsage, temps: startTemps, power: startPower, plans: startPlans,
+        clock: startClock, calendar: startCalendar, usage: startUsage, temps: startTemps, cpuTemp: startCpuTemp, power: startPower, plans: startPlans,
         launcher: startLauncher, apps: startLauncher, actions: startActions, brightness: startBrightness, processes: startProcesses, memory: startMemory,
     }[type] || startClock)();
 

@@ -3,14 +3,11 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\voltmanager.ico</ApplicationIcon>
-    <AssemblyVersion>1.1.1.0</AssemblyVersion>
-    <FileVersion>1.1.1.0</FileVersion>
-    <Version>1.1.1</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en;it;es;zh-Hans</SatelliteResourceLanguages>
@@ -23,9 +20,16 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <VoltManagerValidationHooks Condition="'$(VoltManagerValidationHooks)' == '' and '$(_IsPublishing)' != 'true'">true</VoltManagerValidationHooks>
+    <VoltManagerValidationHooks Condition="'$(VoltManagerValidationHooks)' == '' and '$(_IsPublishing)' == 'true'">false</VoltManagerValidationHooks>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(VoltManagerValidationHooks)' == 'true'">
+    <DefineConstants>$(DefineConstants);VOLTMANAGER_VALIDATION_HOOKS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\CpuCoreTemperatureSelector.cs" Link="Services\CpuCoreTemperatureSelector.cs" />
     <Compile Include="..\Shared\AppThemeColor.cs" Link="Models\AppThemeColor.Enum.cs" />
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
     <Compile Include="..\Shared\WebView2UpdateCacheCleaner.cs" Link="Services\WebView2UpdateCacheCleaner.Shared.cs" />

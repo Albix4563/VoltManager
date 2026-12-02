@@ -11,12 +11,24 @@
     --vm-text: #f8fafc;
     --vm-muted: #cbd5e1;
     --vm-muted-soft: #cbd5e1;
+    --vm-nav-section-color: var(--vm-muted);
+    --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 18%, transparent);
     --vm-accent: #3b82f6;
     --vm-accent-dim: #60a5fa;
     --vm-accent-hover: #2563eb;
     --vm-accent-text: #0f172a;
     --vm-on-accent: #0f172a;
     --vm-accent-rgb: 59 130 246;
+    --vm-control-shell-bg: color-mix(in srgb, var(--vm-surface) 76%, transparent);
+    --vm-control-shell-border: color-mix(in srgb, var(--vm-border) 78%, transparent);
+    --vm-control-text-muted: var(--vm-muted);
+    --vm-control-text: var(--vm-text);
+    --vm-control-active-bg: rgb(var(--vm-accent-rgb) / .12);
+    --vm-control-active-border: rgb(var(--vm-accent-rgb) / .40);
+    --vm-control-active-shadow: 0 0 16px rgb(var(--vm-accent-rgb) / .12), inset 0 0 0 1px rgb(var(--vm-accent-rgb) / .08);
+    --vm-pm-subnav-bg: color-mix(in srgb, var(--vm-surface-high) 92%, transparent);
+    --vm-pm-subnav-border: color-mix(in srgb, var(--vm-border) 72%, transparent);
+    --vm-scrim-bg: color-mix(in srgb, var(--vm-bg) 84%, transparent);
 
     /* Compatibility bridge for the reorganized/legacy UI. These semantic
        aliases must resolve through the active VoltManager palette instead of
@@ -42,54 +54,54 @@ body,
 .bg-primary-container,
 .bg-background,
 .bg-\[\#0A1128\] {
-    background-color: var(--vm-bg) !important;
+    background-color: var(--vm-bg);
     color: var(--vm-text);
 }
 
 .bg-surface-container,
 .bg-\[\#1E2A4A\] {
-    background-color: var(--vm-surface) !important;
+    background-color: var(--vm-surface);
 }
 
 .bg-surface-container-lowest,
 .bg-surface-container-low\/40,
 .bg-surface-container-low\/50 {
-    background-color: color-mix(in srgb, var(--vm-surface) 82%, transparent) !important;
+    background-color: color-mix(in srgb, var(--vm-surface) 82%, transparent);
 }
 
 .bg-surface-container-high,
 .bg-surface-container-high\/50,
 .bg-surface-variant,
 .segmented-pill {
-    background-color: var(--vm-surface-high) !important;
+    background-color: var(--vm-surface-high);
 }
 
 /* Segmented controls are legacy components whose shell still carries the old
    prototype navy in app.css. Keep the shell and its selected pill on the same
    live semantic surface so a theme switch recolors the complete control. */
 .segmented-control-bg {
-    background: color-mix(in srgb, var(--vm-surface-high) 72%, transparent) !important;
-    border-color: color-mix(in srgb, var(--vm-border) 72%, transparent) !important;
+    background: color-mix(in srgb, var(--vm-surface-high) 72%, transparent);
+    border-color: color-mix(in srgb, var(--vm-border) 72%, transparent);
 }
 
 .bg-surface-container\/70,
 .glass-panel,
 .glass-modal {
-    background-color: color-mix(in srgb, var(--vm-panel) 88%, transparent) !important;
+    background-color: color-mix(in srgb, var(--vm-panel) 88%, transparent);
 }
 
 .glass-card {
-    background-color: var(--vm-card) !important;
-    border-color: var(--vm-border) !important;
+    background-color: var(--vm-card);
+    border-color: var(--vm-border);
 }
 
 .text-on-surface,
 .hover\:text-on-surface:hover {
-    color: var(--vm-text) !important;
+    color: var(--vm-text);
 }
 
 .text-on-surface-variant {
-    color: var(--vm-muted) !important;
+    color: var(--vm-muted);
 }
 
 .text-secondary-container,
@@ -99,51 +111,51 @@ body,
 .hover\:text-secondary-fixed:hover,
 .group:hover .group-hover\:text-secondary-container,
 .group:hover .group-hover\:text-secondary-fixed {
-    color: var(--vm-accent-dim) !important;
+    color: var(--vm-accent-dim);
 }
 
 .text-on-secondary-container,
 .selection\:text-on-secondary::selection {
-    color: var(--vm-on-accent) !important;
+    color: var(--vm-on-accent);
 }
 
 .bg-secondary-container {
-    background-color: var(--vm-accent) !important;
-    color: var(--vm-on-accent) !important;
+    background-color: var(--vm-accent);
+    color: var(--vm-on-accent);
 }
 
-.bg-secondary-container\/5 { background-color: rgb(var(--vm-accent-rgb) / .05) !important; }
-.bg-secondary-container\/10 { background-color: rgb(var(--vm-accent-rgb) / .10) !important; }
-.bg-secondary-container\/20 { background-color: rgb(var(--vm-accent-rgb) / .20) !important; }
-.selection\:bg-secondary-container::selection { background-color: var(--vm-accent) !important; }
+.bg-secondary-container\/5 { background-color: rgb(var(--vm-accent-rgb) / .05); }
+.bg-secondary-container\/10 { background-color: rgb(var(--vm-accent-rgb) / .10); }
+.bg-secondary-container\/20 { background-color: rgb(var(--vm-accent-rgb) / .20); }
+.selection\:bg-secondary-container::selection { background-color: var(--vm-accent); }
 
 .border-white\/5,
 .border-white\/10,
 .border-background,
 .border-surface-variant\/50 {
-    border-color: var(--vm-border) !important;
+    border-color: var(--vm-border);
 }
 
 .border-white\/20,
 .hover\:border-white\/20:hover {
-    border-color: var(--vm-border-strong) !important;
+    border-color: var(--vm-border-strong);
 }
 
 .border-secondary-container\/20,
 .border-secondary-container\/30,
 .border-t-secondary-container\/30,
 .focus\:border-secondary-container:focus {
-    border-color: var(--vm-accent) !important;
+    border-color: var(--vm-accent);
 }
 
 nav {
-    background: color-mix(in srgb, var(--vm-surface) 88%, transparent) !important;
-    border-right-color: var(--vm-border) !important;
+    background: color-mix(in srgb, var(--vm-surface) 96%, transparent);
+    border-right-color: var(--vm-border);
 }
 
 .nav-indicator {
-    background: var(--vm-accent) !important;
-    box-shadow: 0 0 18px rgb(var(--vm-accent-rgb) / .28) !important;
+    background: var(--vm-accent);
+    box-shadow: 0 0 18px rgb(var(--vm-accent-rgb) / .28);
 }
 
 input,
@@ -151,9 +163,9 @@ select,
 textarea,
 .adv-select,
 .widget-monitor-select {
-    background-color: var(--vm-surface-high) !important;
-    border-color: var(--vm-border) !important;
-    color: var(--vm-text) !important;
+    background-color: var(--vm-surface-high);
+    border-color: var(--vm-border);
+    color: var(--vm-text);
 }
 
 input:focus,
@@ -161,14 +173,14 @@ select:focus,
 textarea:focus,
 .adv-select:focus,
 .input-glow:focus {
-    border-color: var(--vm-accent) !important;
-    box-shadow: 0 0 0 3px rgb(var(--vm-accent-rgb) / .18) !important;
+    border-color: var(--vm-accent);
+    box-shadow: 0 0 0 3px rgb(var(--vm-accent-rgb) / .18);
     outline: none;
 }
 
 option {
-    background: var(--vm-surface-high) !important;
-    color: var(--vm-text) !important;
+    background: var(--vm-surface-high);
+    color: var(--vm-text);
 }
 
 /* The legacy select arrows are inline cyan SVGs. A two-gradient chevron keeps
@@ -178,133 +190,91 @@ option {
 #welcome-lang-select {
     background-image:
         linear-gradient(45deg, transparent 50%, var(--vm-accent-dim) 50%),
-        linear-gradient(135deg, var(--vm-accent-dim) 50%, transparent 50%) !important;
+        linear-gradient(135deg, var(--vm-accent-dim) 50%, transparent 50%);
     background-position:
         calc(100% - 17px) 50%,
-        calc(100% - 12px) 50% !important;
-    background-size: 5px 5px, 5px 5px !important;
-    background-repeat: no-repeat !important;
+        calc(100% - 12px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
 }
 
 /* Off-state tracks were still fixed to the original navy palette. Keep their
    neutral appearance, but derive it from the current theme surface. */
 .toggle-label {
-    background: color-mix(in srgb, var(--vm-surface-high) 88%, var(--vm-muted) 12%) !important;
-    border-color: var(--vm-border) !important;
+    background: color-mix(in srgb, var(--vm-surface-high) 88%, var(--vm-muted) 12%);
+    border-color: var(--vm-border);
 }
 
 .toggle-label-large {
-    background: color-mix(in srgb, var(--vm-surface-high) 88%, var(--vm-muted) 12%) !important;
-    border-color: var(--vm-border) !important;
+    background: color-mix(in srgb, var(--vm-surface-high) 88%, var(--vm-muted) 12%);
+    border-color: var(--vm-border);
 }
 
 .mini-toggle {
-    background: color-mix(in srgb, var(--vm-surface-high) 88%, var(--vm-muted) 12%) !important;
-    border-color: var(--vm-border) !important;
+    background: color-mix(in srgb, var(--vm-surface-high) 88%, var(--vm-muted) 12%);
+    border-color: var(--vm-border);
 }
 
 .toggle-label::after,
 .toggle-label-large::after,
 .mini-toggle-knob {
-    background: var(--vm-muted) !important;
+    background: var(--vm-muted);
 }
 
 .toggle-checkbox:checked + .toggle-label,
 .toggle-large:checked + .toggle-label-large,
 .mini-toggle[data-on=true] {
-    background: rgb(var(--vm-accent-rgb) / .2) !important;
-    border-color: var(--vm-accent) !important;
-    box-shadow: 0 0 12px rgb(var(--vm-accent-rgb) / .25) !important;
+    background: rgb(var(--vm-accent-rgb) / .2);
+    border-color: var(--vm-accent);
+    box-shadow: 0 0 12px rgb(var(--vm-accent-rgb) / .25);
 }
 
 .toggle-checkbox:checked + .toggle-label::after,
 .toggle-large:checked + .toggle-label-large::after,
 .mini-toggle[data-on=true] .mini-toggle-knob {
-    background: var(--vm-accent) !important;
+    background: var(--vm-accent);
 }
 
 .btn-primary,
 .btn-glow.bg-secondary-container {
-    background: var(--vm-accent) !important;
-    border-color: var(--vm-accent) !important;
-    color: var(--vm-on-accent) !important;
+    background: var(--vm-accent);
+    border-color: var(--vm-accent);
+    color: var(--vm-on-accent);
 }
 
 .btn-primary:hover,
 .btn-glow:hover {
-    background: var(--vm-accent-hover) !important;
-    box-shadow: 0 0 16px rgb(var(--vm-accent-rgb) / .35) !important;
+    background: var(--vm-accent-hover);
+    box-shadow: 0 0 16px rgb(var(--vm-accent-rgb) / .35);
 }
 
 .btn-ghost {
-    background: transparent !important;
-    border-color: var(--vm-accent) !important;
-    color: var(--vm-accent-dim) !important;
+    background: transparent;
+    border-color: var(--vm-accent);
+    color: var(--vm-accent-dim);
 }
 
 .btn-ghost:hover {
-    background: rgb(var(--vm-accent-rgb) / .12) !important;
+    background: rgb(var(--vm-accent-rgb) / .12);
 }
 
 #update-status.ok {
-    color: var(--vm-accent) !important;
+    color: var(--vm-accent);
 }
 
-/* Reorganized navigation and the old power sub-navigation both remain mounted
-   in parts of the application. Their containers must use semantic surfaces,
-   never prototype navy/cyan values. */
-.vm-subnav,
-.schedule-mode-tabs,
-.vm-widget-filters {
-    background: color-mix(in srgb, var(--vm-surface) 76%, transparent) !important;
-    border-color: color-mix(in srgb, var(--vm-border) 78%, transparent) !important;
-}
-
-.pm-subnav {
-    background: color-mix(in srgb, var(--vm-surface-high) 92%, transparent) !important;
-    border-color: color-mix(in srgb, var(--vm-border) 72%, transparent) !important;
-}
-
-.pm-seg {
-    color: var(--vm-muted) !important;
-}
-
-.pm-seg:hover {
-    color: var(--vm-text) !important;
-}
-
-.pm-seg.active {
-    background: rgb(var(--vm-accent-rgb) / .12) !important;
-    border-color: rgb(var(--vm-accent-rgb) / .40) !important;
-    color: var(--vm-accent) !important;
-    box-shadow: 0 0 16px rgb(var(--vm-accent-rgb) / .12), inset 0 0 0 1px rgb(var(--vm-accent-rgb) / .08) !important;
-}
-
-.vm-scrim,
-html[data-perf="lite"] .vm-scrim,
-html[data-perf-tier="lite"] .vm-scrim,
-html[data-perf-tier="balanced"] .vm-scrim {
-    background: color-mix(in srgb, var(--vm-bg) 84%, transparent) !important;
-}
-
-/* Desktop widgets are separate WebView pages but receive the same palette.
-   Their old fixed navy shell otherwise remains blue under every theme. */
+/* Desktop widget material backgrounds live in widgets.css. Keep only the
+   semantic border here so acrylic/transparent cards cannot inherit an opaque shell. */
 .desktop-widget {
-    background:
-        linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 42%),
-        linear-gradient(165deg,
-            color-mix(in srgb, var(--vm-surface-high) 92%, transparent),
-            color-mix(in srgb, var(--vm-bg) 88%, transparent)) !important;
-    border-color: color-mix(in srgb, var(--vm-border) 78%, transparent) !important;
+    border-color: color-mix(in srgb, var(--vm-border) 78%, transparent);
 }
 
 .widget-action {
-    color: var(--vm-muted) !important;
+    color: var(--vm-muted);
 }
 
 .widget-action:hover,
 .widget-action[data-on=true] {
-    color: var(--vm-accent) !important;
+    color: var(--vm-accent);
 }
 
 .widget-muted,
@@ -312,20 +282,20 @@ html[data-perf-tier="balanced"] .vm-scrim {
 .calendar-head span,
 .calendar-day,
 .plan-option {
-    color: var(--vm-muted) !important;
+    color: var(--vm-muted);
 }
 
 .plan-option:hover {
-    color: var(--vm-text) !important;
+    color: var(--vm-text);
 }
 
 .plan-option.is-active {
-    color: var(--vm-accent) !important;
+    color: var(--vm-accent);
 }
 
 .calendar-day.is-today {
-    background: var(--vm-accent) !important;
-    color: var(--vm-on-accent) !important;
+    background: var(--vm-accent);
+    color: var(--vm-on-accent);
 }
 
 /* Runtime-injected feature CSS is appended after this stylesheet. The theme
@@ -407,6 +377,11 @@ html[data-perf-tier="balanced"] .vm-scrim {
     filter: drop-shadow(0 0 6px rgb(var(--vm-accent-rgb) / .55)) !important;
 }
 
+#cpu-ring,
+#gpu-ring {
+    filter: none !important;
+}
+
 .theme-progress-fill {
     background: linear-gradient(90deg, var(--vm-accent-hover), var(--vm-accent)) !important;
 }
@@ -439,8 +414,7 @@ html[data-perf-tier="balanced"] .vm-scrim {
 }
 
 .processes-card:hover {
-    box-shadow: inset 1px 1px 0 rgba(255,255,255,.08),
-        0 10px 28px -14px rgb(var(--vm-accent-rgb) / .24) !important;
+    box-shadow: inset 1px 1px 0 rgba(255,255,255,.08), 0 10px 28px -14px rgb(var(--vm-accent-rgb) / .24) !important;
 }
 
 .process-row {
@@ -469,7 +443,6 @@ html[data-perf-tier="balanced"] .vm-scrim {
 }
 
 .processes-card::before,
-.widgets-category-card::before,
 .app-profile-panel::before {
     background: radial-gradient(circle, rgb(var(--vm-accent-rgb) / .14), transparent 68%) !important;
 }
@@ -507,4 +480,431 @@ html[data-perf-tier="balanced"] .vm-scrim {
 
 :focus-visible {
     outline-color: var(--vm-accent);
+}
+
+/* Settings > Appearance theme chooser. It intentionally reuses the live theme
+   tokens so previewing a color recolors the dialog and the app together. */
+.theme-picker-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--vm-border) 78%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--vm-surface-high) 76%, transparent);
+    color: var(--vm-text);
+    box-shadow: 0 10px 26px -18px rgb(var(--vm-accent-rgb) / .65);
+    cursor: pointer;
+    transition: border-color var(--vm-motion-fast) var(--vm-ease-standard),
+        background var(--vm-motion-fast) var(--vm-ease-standard),
+        transform var(--vm-motion-fast) var(--vm-ease-standard);
+}
+
+.theme-picker-trigger:hover {
+    border-color: var(--vm-accent);
+    background: rgb(var(--vm-accent-rgb) / .10);
+    transform: translateY(-1px);
+}
+
+.theme-picker-trigger__swatch,
+.theme-custom-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--vm-accent);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.32), 0 0 16px rgb(var(--vm-accent-rgb) / .28);
+    flex: 0 0 auto;
+}
+
+.theme-picker-trigger__label {
+    min-width: 72px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.theme-picker-trigger__icon {
+    color: var(--vm-accent);
+    font-size: 20px;
+}
+
+.theme-chooser-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 280;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(2, 6, 23, .78);
+    backdrop-filter: blur(18px) saturate(125%);
+    opacity: 0;
+    transition: opacity 180ms var(--vm-ease-standard);
+}
+
+.theme-chooser-overlay[hidden] {
+    display: none;
+}
+
+.theme-chooser-overlay.is-open {
+    opacity: 1;
+}
+
+.theme-chooser-dialog {
+    width: min(820px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--vm-border) 86%, transparent);
+    border-radius: 24px;
+    background:
+        radial-gradient(circle at 85% 0%, rgb(var(--vm-accent-rgb) / .16), transparent 36%),
+        linear-gradient(150deg, color-mix(in srgb, var(--vm-surface-high) 94%, transparent), var(--vm-surface));
+    color: var(--vm-text);
+    box-shadow: 0 32px 90px -28px rgba(0,0,0,.78), 0 0 44px -28px rgb(var(--vm-accent-rgb) / .7);
+    transform: translateY(10px) scale(.985);
+    transition: transform 200ms var(--vm-ease-emphasized), box-shadow 200ms var(--vm-ease-standard);
+}
+
+.theme-chooser-overlay.is-open .theme-chooser-dialog {
+    transform: translateY(0) scale(1);
+}
+
+.theme-chooser-header,
+.theme-chooser-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 22px 24px;
+}
+
+.theme-chooser-header {
+    border-bottom: 1px solid color-mix(in srgb, var(--vm-border) 58%, transparent);
+}
+
+.theme-chooser-header h2 {
+    margin: 3px 0 4px;
+    font-size: clamp(22px, 3vw, 30px);
+    line-height: 1.15;
+    font-weight: 780;
+    letter-spacing: -.02em;
+}
+
+.theme-chooser-header p,
+.theme-chooser-section__heading p,
+.theme-custom-panel__copy p {
+    margin: 0;
+    color: var(--vm-muted);
+}
+
+.theme-chooser-eyebrow {
+    color: var(--vm-accent) !important;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+.theme-chooser-close {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--vm-border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--vm-surface-high) 82%, transparent);
+    color: var(--vm-muted);
+    cursor: pointer;
+}
+
+.theme-chooser-close:hover {
+    color: var(--vm-text);
+    border-color: var(--vm-accent);
+}
+
+.theme-chooser-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 24px;
+    scrollbar-gutter: stable;
+}
+
+.theme-chooser-section__heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 14px;
+}
+
+.theme-chooser-section__heading h3,
+.theme-custom-panel h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 760;
+}
+
+.theme-chooser-section__heading p {
+    max-width: 420px;
+    text-align: right;
+    font-size: 12px;
+}
+
+.theme-choice-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.theme-choice {
+    position: relative;
+    min-height: 72px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 13px;
+    border: 1px solid color-mix(in srgb, var(--vm-border) 68%, transparent);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--vm-surface-high) 66%, transparent);
+    color: var(--vm-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 720;
+    text-align: left;
+    cursor: pointer;
+    transition: transform var(--vm-motion-fast) var(--vm-ease-standard),
+        border-color var(--vm-motion-fast) var(--vm-ease-standard),
+        background var(--vm-motion-fast) var(--vm-ease-standard);
+}
+
+.theme-choice:hover {
+    transform: translateY(-1px);
+    border-color: var(--theme-choice-color);
+    background: color-mix(in srgb, var(--theme-choice-color) 10%, var(--vm-surface-high));
+}
+
+.theme-choice[aria-checked="true"] {
+    border-color: var(--theme-choice-color);
+    background: color-mix(in srgb, var(--theme-choice-color) 15%, var(--vm-surface-high));
+    box-shadow: inset 0 0 0 1px var(--theme-choice-color), 0 10px 28px -20px var(--theme-choice-color);
+}
+
+.theme-choice__swatch {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: var(--theme-choice-color);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.34);
+}
+
+.theme-choice__check {
+    width: 23px;
+    height: 23px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--theme-choice-color);
+    color: #fff;
+    font-size: 16px;
+    opacity: 0;
+    transform: scale(.7);
+    transition: opacity var(--vm-motion-fast) var(--vm-ease-standard),
+        transform var(--vm-motion-fast) var(--vm-ease-standard);
+}
+
+.theme-choice[aria-checked="true"] .theme-choice__check {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.theme-custom-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, .8fr);
+    gap: 20px;
+    align-items: center;
+    margin-top: 20px;
+    padding: 18px;
+    border: 1px solid color-mix(in srgb, var(--vm-border) 72%, transparent);
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--vm-surface) 78%, transparent);
+}
+
+.theme-custom-panel[data-selected="true"] {
+    border-color: var(--vm-accent);
+    box-shadow: inset 0 0 0 1px rgb(var(--vm-accent-rgb) / .32);
+}
+
+.theme-custom-panel__title-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 6px;
+    color: var(--vm-accent);
+}
+
+.theme-custom-panel__copy p,
+.theme-custom-help,
+.theme-custom-status {
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.theme-custom-field label {
+    display: block;
+    margin-bottom: 7px;
+    color: var(--vm-text);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.theme-custom-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 1px solid var(--vm-border);
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--vm-bg) 72%, transparent);
+}
+
+.theme-custom-input-wrap:focus-within {
+    border-color: var(--vm-accent);
+    box-shadow: 0 0 0 3px rgb(var(--vm-accent-rgb) / .14);
+}
+
+#theme-custom-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--vm-text);
+    font: 700 14px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+#theme-custom-input::placeholder {
+    color: color-mix(in srgb, var(--vm-muted) 68%, transparent);
+}
+
+#theme-custom-input[aria-invalid="true"] {
+    color: #fca5a5;
+}
+
+.theme-custom-help {
+    margin: 7px 0 0;
+    color: var(--vm-muted);
+}
+
+.theme-custom-status {
+    min-height: 18px;
+    margin: 3px 0 0;
+    color: #fca5a5;
+}
+
+.theme-custom-status.is-valid {
+    color: var(--vm-accent-dim);
+}
+
+.theme-chooser-footer {
+    justify-content: flex-end;
+    border-top: 1px solid color-mix(in srgb, var(--vm-border) 58%, transparent);
+    background: color-mix(in srgb, var(--vm-bg) 56%, transparent);
+}
+
+.theme-chooser-button {
+    min-width: 112px;
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 760;
+    cursor: pointer;
+}
+
+.theme-chooser-button--ghost {
+    border: 1px solid var(--vm-border);
+    background: transparent;
+    color: var(--vm-text);
+}
+
+.theme-chooser-button--primary {
+    border: 1px solid var(--vm-accent);
+    background: var(--vm-accent);
+    color: var(--vm-on-accent);
+    box-shadow: 0 10px 24px -14px rgb(var(--vm-accent-rgb) / .72);
+}
+
+.theme-chooser-button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+@media (max-width: 720px) {
+    .theme-chooser-overlay {
+        padding: 12px;
+    }
+
+    .theme-chooser-dialog {
+        width: calc(100vw - 24px);
+        max-height: calc(100vh - 24px);
+        border-radius: 20px;
+    }
+
+    .theme-chooser-header,
+    .theme-chooser-footer,
+    .theme-chooser-content {
+        padding: 18px;
+    }
+
+    .theme-choice-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .theme-chooser-section__heading {
+        display: block;
+    }
+
+    .theme-chooser-section__heading p {
+        margin-top: 4px;
+        text-align: left;
+    }
+
+    .theme-custom-panel {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 420px) {
+    .theme-choice-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .theme-picker-trigger__label {
+        min-width: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .theme-picker-trigger,
+    .theme-chooser-overlay,
+    .theme-chooser-dialog,
+    .theme-choice,
+    .theme-choice__check {
+        transition: none !important;
+    }
+
+    .theme-picker-trigger:hover,
+    .theme-choice:hover {
+        transform: none;
+    }
 }

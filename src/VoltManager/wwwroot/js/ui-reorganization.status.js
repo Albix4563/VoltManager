@@ -17,7 +17,7 @@
     function hidden(node) {
         return !node || node.classList.contains('hidden') ||
             node.getAttribute('aria-hidden') === 'true' ||
-            getComputedStyle(node).display === 'none';
+            node.style?.display === 'none';
     }
 
     function set(id, value) {
@@ -64,7 +64,11 @@
     function metric(source, target, meter) {
         const value = $(source)?.textContent.trim() || '--';
         set(target, value);
-        if ($(meter)) $(meter).style.width = percentage(value) + '%';
+        const meterNode = $(meter);
+        if (meterNode) {
+            const nextTransform = 'scaleX(' + (percentage(value) / 100).toFixed(4) + ')';
+            if (meterNode.style.transform !== nextTransform) meterNode.style.transform = nextTransform;
+        }
     }
 
     function activeRules() {
@@ -113,20 +117,23 @@
     }
 
     function syncQuickButtons(plan) {
-        document.querySelectorAll('[data-vm-action]').forEach(button =>
-            button.classList.remove('active'));
-
         const value = plan.toLowerCase();
-        let action = null;
-        if (/saver|risparm|ahorro|节能/.test(value)) action = 'saver';
-        else if (/balanc|equilibr|平衡/.test(value)) action = 'balanced';
-        else if (/perform|prestaz|rendimiento|高性能/.test(value)) action = 'performance';
-        document.querySelector(`[data-vm-action="${action}"]`)?.classList.add('active');
+        let planAction = null;
+        if (/saver|risparm|ahorro|节能/.test(value)) planAction = 'saver';
+        else if (/balanc|equilibr|平衡/.test(value)) planAction = 'balanced';
+        else if (/perform|prestaz|rendimiento|高性能/.test(value)) planAction = 'performance';
+        const gaming = !!window.__voltGamingMode?.isActive?.();
+        const keepAwake = keepAwakeActive();
 
-        document.querySelector('[data-vm-action="gaming"]')?.classList.toggle(
-            'active', !!window.__voltGamingMode?.isActive?.());
-        document.querySelector('[data-vm-action="keep-awake"]')?.classList.toggle(
-            'active', keepAwakeActive());
+        document.querySelectorAll('[data-vm-action]').forEach(button => {
+            const kind = button.dataset.vmAction;
+            const active = kind === 'gaming' ? gaming
+                : kind === 'keep-awake' ? keepAwake
+                : kind === planAction;
+            if (button.classList.contains('active') !== active) {
+                button.classList.toggle('active', active);
+            }
+        });
     }
 
     function sync() {
@@ -134,39 +141,48 @@
 
         const plan = planName();
         const overrideChip = $('manual-override-chip');
-        const override = overrideChip && !hidden(overrideChip)
-            ? ($('manual-override-label')?.textContent.trim() || api.t('state_active'))
-            : api.t('state_none');
-        const automation = $('master-toggle')?.checked && hidden(overrideChip)
+        const overrideHidden = hidden(overrideChip);
+        const automation = $('master-toggle')?.checked && overrideHidden
             ? api.t('state_active') : api.t('state_inactive');
 
+        set('vm-top-plan', plan);
+        set('vm-top-automation', automation);
+
+        const battery = $('power-flow-percent')?.textContent.trim() || '';
+        const batteryChip = $('vm-top-battery-chip');
+        if (battery && battery !== '--' && battery !== '--%') {
+            set('vm-top-battery', battery);
+            if (batteryChip && batteryChip.classList.contains('hidden')) batteryChip.classList.remove('hidden');
+        } else if (batteryChip && !batteryChip.classList.contains('hidden')) {
+            batteryChip.classList.add('hidden');
+        }
+
+        const currentView = api.state?.view;
+        const onOverview = !currentView || currentView === 'overview';
+        if (onOverview || currentView === 'automations') {
+            const rules = activeRules();
+            const rulesLabel = rules === 1
+                ? api.t('rules_count_one')
+                : api.t('rules_count', { count: rules });
+            set('vm-rules-count', rulesLabel);
+            if (onOverview) set('ov-auto-rules', rulesLabel);
+        }
+        if (!onOverview) return;
+
+        const override = overrideChip && !overrideHidden
+            ? ($('manual-override-label')?.textContent.trim() || api.t('state_active'))
+            : api.t('state_none');
         set('ov-status-plan', plan);
         set('ov-status-power', powerSource());
         set('ov-status-monitoring', monitoring());
         set('ov-status-override', override);
         set('ov-status-automation', automation);
-        set('vm-top-plan', plan);
-        set('vm-top-automation', automation);
-
-        const battery = $('power-flow-percent')?.textContent.trim() || '';
-        if (battery && battery !== '--' && battery !== '--%') {
-            set('vm-top-battery', battery);
-            $('vm-top-battery-chip')?.classList.remove('hidden');
-        } else {
-            $('vm-top-battery-chip')?.classList.add('hidden');
-        }
 
         metric('cpu-pct', 'ov-metric-cpu', 'ov-meter-cpu');
         metric('gpu-pct', 'ov-metric-gpu', 'ov-meter-gpu');
         metric('ram-pct', 'ov-metric-ram', 'ov-meter-ram');
         metric('disk-pct', 'ov-metric-disk', 'ov-meter-disk');
 
-        const rules = activeRules();
-        const rulesLabel = rules === 1
-            ? api.t('rules_count_one')
-            : api.t('rules_count', { count: rules });
-        set('ov-auto-rules', rulesLabel);
-        set('vm-rules-count', rulesLabel);
         set('ov-auto-profile', appProfileActive()
             ? api.t('profile_detected') : api.t('no_profile'));
         set('ov-auto-gaming', window.__voltGamingMode?.isActive?.()
@@ -178,7 +194,7 @@
     }
 
     function queue() {
-        if (queued) return;
+        if (queued || document.hidden) return;
         queued = true;
         requestAnimationFrame(() => {
             queued = false;
@@ -190,7 +206,6 @@
         wireBridgeState();
         const ids = [
             'plan-control', 'manual-override-chip', 'monitoring-label',
-            'cpu-pct', 'gpu-pct', 'ram-pct', 'disk-pct',
             'power-flow-percent', 'power-flow-status', 'schedule-active',
             'master-toggle'
         ];
@@ -201,13 +216,35 @@
             subtree: true,
             characterData: true
         }));
+        // ponytail: metric events replace four high-frequency subtree observers.
+        if (window.Host?.on) Host.on('metrics', queue);
         document.addEventListener('change', queue);
         document.addEventListener('gamingmodechanged', queue);
         document.addEventListener('settingsloaded', queue);
         document.addEventListener('voltuiviewchanged', queue);
         document.addEventListener('voltuisubviewchanged', queue);
         document.addEventListener('voltuistranslated', queue);
-        setInterval(queue, 5000);
+        let statusInterval = null;
+        function startStatusInterval() {
+            if (document.hidden || statusInterval != null) return;
+            statusInterval = setInterval(() => {
+                if (!document.hidden) queue();
+            }, 5000);
+        }
+        function stopStatusInterval() {
+            if (statusInterval == null) return;
+            if (typeof clearInterval === 'function') clearInterval(statusInterval);
+            statusInterval = null;
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                stopStatusInterval();
+            } else {
+                startStatusInterval();
+                queue();
+            }
+        });
+        startStatusInterval();
         queue();
     }
 
@@ -223,17 +260,12 @@
     'use strict';
 
     const api = window.VoltUiReorg = window.VoltUiReorg || {};
-    const routeAliases = {
-        home: { view: 'power-plans', subview: ['power-plans', 'active'] },
-        power: { view: 'automations', subview: ['automations', 'rules'] },
-        system: { view: 'system-tools', subview: ['system-tools', 'scheduled'] },
-        changelog: { view: 'settings', subview: ['settings', 'updates'] }
-    };
+    const legacyViews = ['home', 'power', 'system', 'changelog'];
 
     function addLegacyLinks() {
         const nav = document.getElementById('nav-list');
         if (!nav) return;
-        Object.keys(routeAliases).forEach(name => {
+        legacyViews.forEach(name => {
             if (nav.querySelector(`a[data-view="${name}"]`)) return;
             const item = document.createElement('li');
             item.className = 'hidden';
@@ -250,48 +282,11 @@
         if (current) current.id = 'pm-subnav';
     }
 
-    function adaptTourStep() {
-        const root = document.getElementById('vm-tour-root');
-        if (!root || root.hidden) return;
-        const counter = root.querySelector('.vm-tour-counter')?.textContent || '';
-        const step = Number.parseInt(counter, 10);
-        const targets = {
-            3: ['power-plans', 'power-plans', 'active'],
-            4: ['monitoring', 'monitoring', 'hardware'],
-            6: ['automations', 'automations', 'rules'],
-            7: ['widgets'],
-            8: ['settings', 'settings', 'general']
-        };
-        const target = targets[step];
-        if (!target) return;
-        api.activateView(target[0], false);
-        if (target[1]) api.activateSubview(target[1], target[2]);
-    }
-
-    function observeTour() {
-        const observer = new MutationObserver(adaptTourStep);
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true,
-            characterData: true,
-            attributes: true,
-            attributeFilter: ['hidden']
-        });
-    }
-
     function install() {
         if (api.__legacyRoutesInstalled || !api.activateView) return;
         api.__legacyRoutesInstalled = true;
-        const activateView = api.activateView.bind(api);
-        api.activateView = function (name, updateHash) {
-            const alias = routeAliases[name];
-            const target = alias ? alias.view : name;
-            activateView(target, updateHash);
-            if (alias?.subview) api.activateSubview(alias.subview[0], alias.subview[1]);
-        };
         addLegacyLinks();
         exposeTourSubnav();
-        observeTour();
     }
 
     if (api.ready) install();

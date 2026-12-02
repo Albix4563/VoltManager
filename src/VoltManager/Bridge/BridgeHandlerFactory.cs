@@ -20,6 +20,7 @@ internal static class BridgeHandlerFactory
         App app,
         LocalizationService loc,
         IBridgeFileDialogService dialogs,
+        Func<string, CancellationToken, Task<bool>> confirmLauncherAction,
         Func<object> getGamingMode,
         Func<bool, Task<object?>> setGamingMode,
         Action requestExit,
@@ -27,11 +28,11 @@ internal static class BridgeHandlerFactory
         Action beginWidgetDrag,
         Action beginWidgetResize,
         Action<bool> setWidgetTopmost,
-        Action closeWidget)
+        Action closeWidget,
+        Action requestFreshState)
     {
         var startupApps = new StartupAppsService();
         var planParams = new PowerPlanParameterService(power);
-        var memoryOptimizer = new MemoryOptimizerService();
         var batteryHealth = new BatteryHealthService();
         var powerFlow = new PowerFlowService();
         var batteryPowerSmoother = new BatteryPowerSmoother();
@@ -42,7 +43,7 @@ internal static class BridgeHandlerFactory
             loc,
             new SettingsRpcActions(
                 () => app.Theme.GetWebTheme(),
-                () => app.Theme.GetWebThemeCatalog(),
+                () => ThemeService.GetWebThemeCatalog(),
                 () => { app.RefreshAppPowerProfiles(); },
                 () => { app.RefreshHeavyAppDetection(); },
                 () => app.Dispatcher.Invoke(app.SetupJumpListPublic),
@@ -59,6 +60,8 @@ internal static class BridgeHandlerFactory
             app.Widgets.SetSize,
             app.Widgets.SetOrientation,
             app.Widgets.SetPlacement,
+            app.Widgets.SetAppearance,
+            app.Widgets.SetAppearanceOverride,
             app.Widgets.ResetPosition,
             beginWidgetDrag,
             beginWidgetResize,
@@ -74,7 +77,8 @@ internal static class BridgeHandlerFactory
                 () => app.BatteryHistory.GetHistory(),
                 () => brightness.GetBrightness(),
                 percent => brightness.SetBrightness(percent),
-                power.CheckDefaultPlans,
+                power.GetDefaultPlansState,
+                power.AssociateDefaultPlans,
                 power.RestoreDefaultPlans,
                 power.FindExtraPlans,
                 power.DeleteExtraPlans,
@@ -124,11 +128,11 @@ internal static class BridgeHandlerFactory
                         Multiselect: false),
                     cancellationToken),
                 count => monitor.GetTopProcesses(count, app.ResourcePressure?.Current),
-                () => memoryOptimizer.GetMemoryStatus(),
+                () => MemoryOptimizerService.GetMemoryStatus(),
                 () => app.StandbyAutoCleaner.PurgeManual(),
                 OpenLogFolder,
                 () => BuildDiagnosticsReport(
-                    hardware, power, settings, monitor, app, memoryOptimizer,
+                    hardware, power, settings, monitor, app,
                     batteryHealth, powerFlow, batteryPowerSmoother),
                 () => DateTime.Now),
             dialogs);
@@ -142,11 +146,8 @@ internal static class BridgeHandlerFactory
                 updates.DownloadUpdateAsync,
                 app.IsHeavyAppSessionActive,
                 app.DeferUpdateUntilGameEnds,
-                (path, args) =>
-                {
-                    Process.Start(new ProcessStartInfo(path, args) { UseShellExecute = true });
-                    Logger.Info("Update installer launched; exiting for update.");
-                },
+                (download, arguments, token) => app.UpdateInstallerLauncher.LaunchOrLegacyAsync(
+                    download, arguments, GetUpdatePalette(app), token),
                 requestExit));
 
         var applicationHandler = new ApplicationRpcHandler(
@@ -164,7 +165,7 @@ internal static class BridgeHandlerFactory
                     cancellationToken),
                 startupApps.AddManagedStartupApp,
                 startupApps.SetStartupAppEnabled,
-                startupApps.RemoveManagedStartupApp,
+                StartupAppsService.RemoveManagedStartupApp,
                 Logger.Error,
                 WebViewNavigationPolicy.OpenExternal,
                 requestExit,
@@ -192,7 +193,8 @@ internal static class BridgeHandlerFactory
                 }
             },
             app.Launchers.RemoveCustom,
-            app.Launchers.SetHidden));
+            app.Launchers.SetHidden,
+            confirmLauncherAction));
 
         var lanRemoteHandler = new LanRemoteControlRpcHandler(new LanRemoteControlRpcActions(
             app.LanRemoteControl.GetState,
@@ -203,10 +205,12 @@ internal static class BridgeHandlerFactory
 
         return
         [
+            new BridgeHealthRpcHandler(requestFreshState),
             settingsHandler,
             widgetHandler,
             energyHandler,
             monitoringHandler,
+            new StorageRpcHandler(new StorageService()),
             updateHandler,
             applicationHandler,
             lanRemoteHandler,
@@ -222,8 +226,26 @@ internal static class BridgeHandlerFactory
         BatteryPowerState raw = powerFlow.GetState();
         IReadOnlyList<BatteryHistorySample>? history = null;
         try { history = app.BatteryHistory.GetHistory(); }
-        catch { }
+        catch { /* best-effort: optional shell integration probing is non-fatal. */ }
         return smoother.Apply(raw, history, DateTime.UtcNow);
+    }
+
+    internal static string GetUpdatePalette(App app)
+    {
+        ThemeWebPalette palette = app.Theme.GetWebTheme().Palette;
+        return UpdateSessionProtocol.EncodePalette(
+        [
+            palette.Background,
+            palette.Surface,
+            palette.SurfaceElevated,
+            palette.Primary,
+            palette.Secondary,
+            palette.Hover,
+            palette.Text,
+            palette.MutedText,
+            palette.Border,
+            palette.OnPrimary,
+        ]);
     }
 
     private static (bool success, string? path, string? error) OpenLogFolder()
@@ -238,7 +260,6 @@ internal static class BridgeHandlerFactory
         SettingsService settings,
         MonitorService monitor,
         App app,
-        MemoryOptimizerService memoryOptimizer,
         BatteryHealthService batteryHealth,
         PowerFlowService powerFlow,
         BatteryPowerSmoother batteryPowerSmoother)
@@ -250,7 +271,7 @@ internal static class BridgeHandlerFactory
 
         BatteryPowerState? batteryPower = null;
         try { batteryPower = GetBatteryPower(app, powerFlow, batteryPowerSmoother); }
-        catch { }
+        catch { /* best-effort: optional shell integration probing is non-fatal. */ }
 
         var snapshot = new DiagnosticsSnapshot
         {
@@ -266,7 +287,7 @@ internal static class BridgeHandlerFactory
             CpuAutomation = app.CpuAutomationState,
             BatteryPower = batteryPower,
             BatteryHealth = batteryHealth.GetHealth(),
-            Memory = memoryOptimizer.GetMemoryStatus(),
+            Memory = MemoryOptimizerService.GetMemoryStatus(),
             SettingsJson = DiagnosticsReportService.SanitizeSettingsJson(settings.Current),
         };
 

@@ -7,6 +7,13 @@ body {
   background: transparent;
 }
 
+/* theme-colors.css loads later and gives body the app background; keep the
+   widget document transparent behind acrylic/transparent cards. */
+html,
+html body {
+  background: transparent !important;
+}
+
 body {
   color: var(--vm-text, #d4e4fa);
   font-family: var(--vm-font-family, "Inter", sans-serif);
@@ -22,6 +29,12 @@ body {
 }
 
 .desktop-widget {
+  --vm-widget-intensity: .6;
+  --vm-widget-solid-alpha: .85;
+  --vm-widget-acrylic-alpha: .30;
+  --vm-widget-transparent-alpha: .12;
+  --widget-tint: color-mix(in srgb, var(--vm-accent, #3b82f6) 26%, var(--vm-surface-high, #1e293b));
+  --widget-tint-2: var(--vm-bg, #0b1120);
   position: relative;
   width: 100%;
   height: 100%;
@@ -34,8 +47,118 @@ body {
   border: 1px solid rgba(255,255,255,.12);
   background:
     linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 42%),
-    linear-gradient(165deg, rgba(34,50,86,.92), rgba(14,26,46,.88));
+    linear-gradient(180deg,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-solid-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-solid-alpha)));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.10);
+}
+
+.desktop-widget[data-tint="midnight"] { --widget-tint: #23345b; --widget-tint-2: #0b1425; }
+.desktop-widget[data-tint="graphite"] { --widget-tint: #525762; --widget-tint-2: #1e2127; }
+.desktop-widget[data-tint="aurora"] { --widget-tint: #26a692; --widget-tint-2: #3965b8; }
+.desktop-widget[data-tint="ember"] { --widget-tint: #d3653c; --widget-tint-2: #6f272a; }
+.desktop-widget[data-tint="neutral"] { --widget-tint: #7c8492; --widget-tint-2: #30343c; }
+
+.desktop-widget[data-material="solid"][data-gradient="vertical"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 42%),
+    linear-gradient(180deg,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-solid-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-solid-alpha)));
+}
+
+.desktop-widget[data-material="solid"][data-gradient="diagonal"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 42%),
+    linear-gradient(150deg,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-solid-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-solid-alpha)));
+}
+
+.desktop-widget[data-material="solid"][data-gradient="radial"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0) 42%),
+    radial-gradient(ellipse at top left,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-solid-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-solid-alpha)) 78%);
+}
+
+.desktop-widget[data-material="solid"][data-gradient="flat"] {
+  background: rgb(from var(--widget-tint) r g b / var(--vm-widget-solid-alpha));
+}
+
+.desktop-widget[data-material="acrylic"] {
+  border-color: rgba(255,255,255,.16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+.desktop-widget[data-material="acrylic"][data-gradient="vertical"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 38%),
+    linear-gradient(180deg,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-acrylic-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-acrylic-alpha)));
+}
+
+.desktop-widget[data-material="acrylic"][data-gradient="diagonal"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 38%),
+    linear-gradient(150deg,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-acrylic-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-acrylic-alpha)));
+}
+
+.desktop-widget[data-material="acrylic"][data-gradient="radial"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0) 38%),
+    radial-gradient(ellipse at top left,
+      rgb(from var(--widget-tint) r g b / var(--vm-widget-acrylic-alpha)),
+      rgb(from var(--widget-tint-2) r g b / var(--vm-widget-acrylic-alpha)) 80%);
+}
+
+.desktop-widget[data-material="acrylic"][data-gradient="flat"] {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0) 38%),
+    rgb(from var(--widget-tint) r g b / var(--vm-widget-acrylic-alpha));
+}
+
+.desktop-widget[data-material="transparent"] {
+  border-color: rgba(255,255,255,.16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.09);
+  text-shadow: 0 1px 2px rgba(0,0,0,.55);
+}
+
+.desktop-widget[data-material="transparent"][data-gradient="vertical"] {
+  background: linear-gradient(180deg,
+    rgb(from var(--widget-tint) r g b / var(--vm-widget-transparent-alpha)),
+    transparent 78%);
+}
+
+.desktop-widget[data-material="transparent"][data-gradient="diagonal"] {
+  background: linear-gradient(150deg,
+    rgb(from var(--widget-tint) r g b / var(--vm-widget-transparent-alpha)),
+    transparent 80%);
+}
+
+.desktop-widget[data-material="transparent"][data-gradient="radial"] {
+  background: radial-gradient(ellipse at top left,
+    rgb(from var(--widget-tint) r g b / var(--vm-widget-transparent-alpha)),
+    transparent 82%);
+}
+
+.desktop-widget[data-material="transparent"][data-gradient="flat"] {
+  background: rgb(from var(--widget-tint) r g b / var(--vm-widget-transparent-alpha));
+}
+
+.desktop-widget[data-material="transparent"] .widget-value,
+.desktop-widget[data-material="transparent"] strong {
+  color: #f4f8ff;
+  text-shadow: 0 1px 3px rgba(0,0,0,.7);
+}
+
+.desktop-widget[data-material="transparent"] .widget-title,
+.desktop-widget[data-material="transparent"] .widget-title .material-symbols-outlined {
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.72));
 }
 
 .widget-header {
@@ -268,6 +391,10 @@ html[data-size=large] .widget-stat strong {
   border-radius: inherit;
   background: linear-gradient(90deg, var(--vm-accent), var(--vm-accent-dim));
   transition: width var(--vm-motion-fast) var(--vm-ease-standard);
+}
+
+#calendar-title {
+  margin-bottom: 10px;
 }
 
 .calendar-head,
@@ -529,9 +656,78 @@ html[data-size=large] .plan-option-label {
 }
 
 .desktop-widget[data-widget-type=temps] .widget-body,
+.desktop-widget[data-widget-type=cpuTemp] .widget-body,
 .desktop-widget[data-widget-type=power] .widget-body,
 .desktop-widget[data-widget-type=plans] .widget-body {
   justify-content: center;
+}
+
+.desktop-widget[data-widget-type=cpuTemp] .widget-body {
+  align-items: center;
+  text-align: center;
+}
+
+.desktop-widget[data-widget-type=cpuTemp] .widget-value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-widget[data-widget-type=cpuTemp] .widget-value.widget-value-unavailable {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.desktop-widget[data-widget-type=cpuTemp] .widget-value.has-core-temps {
+  flex-shrink: 0;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.cpu-core-temps {
+  align-self: stretch;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.cpu-core-temps[hidden] {
+  display: none;
+}
+
+.cpu-core-temps > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cpu-core-temps dt {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.cpu-core-temps dd {
+  flex-shrink: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu-core-temps:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+html[data-size=mini] .desktop-widget[data-widget-type=cpuTemp] .widget-value.has-core-temps {
+  font-size: 20px;
+}
+
+html[data-size=mini] .desktop-widget[data-widget-type=cpuTemp] .widget-body {
+  padding: 0 12px 10px;
 }
 
 html[data-size=mini] .desktop-widget[data-widget-type=clock] .widget-value {

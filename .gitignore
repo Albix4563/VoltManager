@@ -26,6 +26,7 @@ coverage/
 # Local agent files
 AGENTS.md
 CLAUDE.md
+MEMORY.md
 .claude/
 .codex/
 .superpowers/
@@ -34,6 +35,7 @@ CLAUDE.md
 mcps/
 pinai/
 .scheduler/
+.aistudio-brain/
 
 # Local agent planning and UI inspection artifacts
 /docs/superpowers/
@@ -41,8 +43,12 @@ pinai/
 
 # Local-only project files
 /tools/
-/scripts/Test-*.ps1
 /VoltManager_logo.png
+
+# SonarQube local artifacts
+.sonarqube/
+.scannerwork/
+SONAR_AUDIT_REPORT.md
 
 # OS files
 .DS_Store

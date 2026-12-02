@@ -28,8 +28,8 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
 
     private static readonly string[] RegisteredMethods =
     [
-        "getSettings", "setThemeColor", "saveSettings", "setLanguage",
-        "setStartWithWindows", "setCloseToTray", "setAutoUpdateChecks",
+        "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
+        "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks",
         "setSilentAutoUpdates", "setUpdateChannel", "snoozeUpdate",
         "skipUpdateVersion", "getStandbyAutoCleanSettings",
         "setStandbyAutoCleanSettings", "exportSettings", "importSettings",
@@ -63,22 +63,29 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                 return new
                 {
                     settings = _settings.Current,
-                    startWithWindows = _actions.IsStartWithWindowsEnabled(),
+                    startWithWindows = await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken),
                     theme = _actions.GetWebTheme(),
                     themeCatalog = _actions.GetWebThemeCatalog(),
                     resolvedLanguage = _loc.CurrentLanguage,
                     resolvedLocale = _loc.CurrentCulture.Name,
                 };
 
+            case "previewThemeColor":
+            {
+                var selection = ReadThemeSelection(payload);
+                return ThemeService.CreateWebTheme(selection.ThemeColor, selection.CustomColor);
+            }
+
             case "setThemeColor":
             {
-                string? requested = payload.ValueKind == JsonValueKind.Object
-                    && payload.TryGetProperty("themeColor", out JsonElement themeColorElement)
-                    ? themeColorElement.GetString()
-                    : null;
-                AppThemeColorExtensions.TryParse(requested, out AppThemeColor themeColor);
-                _settings.Update(state => state.ThemeColor = themeColor);
-                return _actions.GetWebTheme();
+                var selection = ReadThemeSelection(payload);
+                _settings.Update(state =>
+                {
+                    state.ThemeColor = selection.ThemeColor;
+                    state.CustomThemeColor = selection.CustomColor;
+                });
+                AppSettings saved = _settings.Current;
+                return ThemeService.CreateWebTheme(saved.ThemeColor, saved.CustomThemeColor);
             }
 
             case "saveSettings":
@@ -101,7 +108,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                 string normalized = LanguageResolver.Normalize(lang);
                 _settings.Update(state => state.Language = normalized);
                 _loc.SetLanguage(normalized);
-                try { _actions.RebuildJumpList(); } catch { }
+                try { _actions.RebuildJumpList(); } catch { /* best-effort: Jump List refresh is optional after settings save. */ }
                 return new { success = true, language = normalized, locale = _loc.CurrentCulture.Name };
             }
 
@@ -109,8 +116,18 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             {
                 bool enable = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
                 bool okStart = await Task.Run(() => _actions.SetStartWithWindows(enable), cancellationToken);
-                _settings.Update(state => state.StartWithWindows = enable && okStart);
-                return new { success = okStart };
+                bool actualEnabled = okStart
+                    ? enable
+                    : await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken);
+                _settings.Update(state => state.StartWithWindows = actualEnabled);
+                return new { success = okStart, enabled = actualEnabled };
+            }
+
+            case "setStartMaximized":
+            {
+                bool enabled = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
+                _settings.Update(state => state.StartMaximized = enabled);
+                return new { success = true };
             }
 
             case "setCloseToTray":
@@ -190,6 +207,32 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             default:
                 throw new ArgumentException($"Handler cannot process RPC method '{method}'.");
         }
+    }
+
+    private (AppThemeColor ThemeColor, string? CustomColor) ReadThemeSelection(JsonElement payload)
+    {
+        string? requested = payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty("themeColor", out JsonElement themeColorElement)
+            && themeColorElement.ValueKind == JsonValueKind.String
+                ? themeColorElement.GetString()
+                : null;
+
+        if (string.Equals(requested, "custom", StringComparison.OrdinalIgnoreCase))
+        {
+            string? customColor = payload.ValueKind == JsonValueKind.Object
+                && payload.TryGetProperty("customColor", out JsonElement customColorElement)
+                && customColorElement.ValueKind == JsonValueKind.String
+                    ? customColorElement.GetString()
+                    : null;
+            if (!ThemeService.TryNormalizeCustomColor(customColor, out string normalizedCustom))
+                throw new ArgumentException("Invalid custom theme color");
+
+            return (_settings.Current.ThemeColor, normalizedCustom);
+        }
+
+        return AppThemeColorExtensions.TryParse(requested, out AppThemeColor themeColor)
+            ? (themeColor, null)
+            : (AppThemeColor.Blue, null);
     }
 
     private async Task<object> ExportSettingsAsync(CancellationToken cancellationToken)

@@ -27,6 +27,7 @@ public class HostBridge : IDisposable
     private readonly UiMetricsPublisher _metricsPublisher = new();
     private volatile bool _disposed;
     private bool _pushEventFaulted;
+    private int _surfaceVisible = 1;
 
     public event Action? ExitRequested;
     public event Action? MinimizeToTrayRequested;
@@ -36,6 +37,7 @@ public class HostBridge : IDisposable
     public event Action? WidgetResizeRequested;
     public event Action<bool>? WidgetTopmostRequested;
     public event Action? WidgetCloseRequested;
+    public event Action? FreshStateRequested;
 
     public HostBridge(
         WebView2 webView,
@@ -69,6 +71,10 @@ public class HostBridge : IDisposable
                 app,
                 _loc,
                 dialogs,
+                (message, cancellationToken) => dialogs.ConfirmAsync(
+                    message,
+                    _loc.T("Dialog_VoltManagerTitle"),
+                    cancellationToken),
                 () => GamingModeStateRequested?.Invoke() ?? _app.GetGamingModeState(),
                 HandleGamingModeRequestedAsync,
                 () => ExitRequested?.Invoke(),
@@ -76,7 +82,8 @@ public class HostBridge : IDisposable
                 () => WidgetDragRequested?.Invoke(),
                 () => WidgetResizeRequested?.Invoke(),
                 topmost => WidgetTopmostRequested?.Invoke(topmost),
-                () => WidgetCloseRequested?.Invoke()),
+                () => WidgetCloseRequested?.Invoke(),
+                () => FreshStateRequested?.Invoke()),
             method => _loc.T("Error_UnknownMethod", method));
     }
 
@@ -93,7 +100,7 @@ public class HostBridge : IDisposable
         _lifetime.RegisterDetach(() =>
         {
             try { core.WebMessageReceived -= OnWebMessageReceived; }
-            catch { }
+            catch { /* best-effort: bridge initialization cleanup is non-fatal. */ }
         });
 
         _app.Launchers.Changed += OnLaunchersChanged;
@@ -152,6 +159,12 @@ public class HostBridge : IDisposable
             Logger.Error("Could not read web message", ex);
             return;
         }
+
+#if VOLTMANAGER_VALIDATION_HOOKS
+        // The private startup probe uses WebMessageReceived, but is never an RPC.
+        if (ValidationEnvironment.IsActive && json.Contains("\"__voltStartupProbe\"", StringComparison.Ordinal))
+            return;
+#endif
 
         if (TryHandleLauncherDropMessage(json, e))
             return;
@@ -215,6 +228,14 @@ public class HostBridge : IDisposable
                     continue;
                 }
 
+                string? persistedPath = _app.Launchers.ShortcutStore.PersistDropped(path);
+                if (persistedPath == null)
+                {
+                    rejected++;
+                    continue;
+                }
+                path = persistedPath;
+
                 var current = _app.Settings.Current.Launcher.CustomApps;
                 string id = LauncherSettings.CustomIdFor(path);
                 if (current.Any(app => string.Equals(app.Id, id, StringComparison.OrdinalIgnoreCase)))
@@ -274,11 +295,21 @@ public class HostBridge : IDisposable
 
         _disposed = true;
         _lifetime.Dispose();
+        GC.SuppressFinalize(this);
     }
+
+    public void SetSurfaceVisible(bool visible)
+        => Volatile.Write(ref _surfaceVisible, visible ? 1 : 0);
+
+    internal bool IsSurfaceVisible
+        => Volatile.Read(ref _surfaceVisible) != 0;
+
+    internal static bool ShouldDispatchEvent(string eventName, bool surfaceVisible)
+        => surfaceVisible && !string.IsNullOrWhiteSpace(eventName);
 
     public void PushEvent(string name, object data)
     {
-        if (IsStopped)
+        if (IsStopped || !ShouldDispatchEvent(name, IsSurfaceVisible))
             return;
 
         if (!string.Equals(name, BridgeEventNames.Metrics, StringComparison.Ordinal))
@@ -304,7 +335,7 @@ public class HostBridge : IDisposable
 
     private void PostEvent(string name, object data)
     {
-        if (IsStopped)
+        if (IsStopped || !ShouldDispatchEvent(name, IsSurfaceVisible))
             return;
 
         try
@@ -315,10 +346,10 @@ public class HostBridge : IDisposable
             string payload = BridgeRpc.FormatEvent(name, data);
             void Post()
             {
-                if (IsStopped)
+                if (IsStopped || !ShouldDispatchEvent(name, IsSurfaceVisible))
                     return;
                 try { _webView.CoreWebView2?.PostWebMessageAsJson(payload); }
-                catch { }
+                catch { /* best-effort: malformed bridge payload probing is ignored here. */ }
             }
 
             // Events are raised from service threads that may hold their own locks; a
@@ -350,13 +381,30 @@ public class HostBridge : IDisposable
         if (IsStopped)
             return;
 
-        _webView.Dispatcher.Invoke(() =>
+        void Post()
         {
             if (IsStopped)
                 return;
             try { _webView.CoreWebView2?.PostWebMessageAsJson(message); }
-            catch { }
-        });
+            catch { /* best-effort: bridge callback cleanup must not mask the primary result. */ }
+        }
+
+        try
+        {
+            DispatchReply(
+                _webView.Dispatcher.CheckAccess(),
+                Post,
+                action => _webView.Dispatcher.BeginInvoke(action));
+        }
+        catch { /* best-effort: bridge teardown may race with WebView disposal. */ }
+    }
+
+    internal static void DispatchReply(bool hasDispatcherAccess, Action post, Action<Action> enqueue)
+    {
+        if (hasDispatcherAccess)
+            post();
+        else
+            enqueue(post);
     }
 
     private async Task<object?> HandleGamingModeRequestedAsync(bool enabled)

@@ -8,7 +8,7 @@ using VoltManager.Services;
 
 namespace VoltManager.WindowsHarness;
 
-internal static class AppBenchmarkRunner
+internal static partial class AppBenchmarkRunner
 {
     private const uint Th32csSnapProcess = 0x00000002;
     private const int SwRestore = 9;
@@ -94,8 +94,7 @@ internal static class AppBenchmarkRunner
             {
                 int logOffset = ReadTextLength(appLogPath);
                 var sw = Stopwatch.StartNew();
-                using var show = EventWaitHandle.OpenExisting(ValidationEnvironment.NamedObject("VoltManager_ShowWindow_Event"));
-                show.Set();
+                SignalShowWindow();
                 IntPtr restored = WaitForMainWindow(app, TimeSpan.FromSeconds(10));
                 WaitForResponsive(restored, TimeSpan.FromSeconds(10));
                 restoreMs = sw.Elapsed.TotalMilliseconds;
@@ -149,7 +148,7 @@ internal static class AppBenchmarkRunner
         }
     }
 
-    private static void WriteBenchmarkSettings(string validationRoot, HarnessOptions options, string harnessExe)
+    internal static void WriteBenchmarkSettings(string validationRoot, HarnessOptions options, string harnessExe)
     {
         var settings = new AppSettings
         {
@@ -178,7 +177,7 @@ internal static class AppBenchmarkRunner
         File.WriteAllText(Path.Combine(directory, "settings.json"), JsonSerializer.Serialize(settings, JsonOptions));
     }
 
-    private static Process StartVoltManager(
+    internal static Process StartVoltManager(
         string appPath,
         string appDir,
         string root,
@@ -218,7 +217,7 @@ internal static class AppBenchmarkRunner
         return Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch VoltManager benchmark process.");
     }
 
-    private static string ResolveSupervisorPath(string appDir, HarnessOptions options, string harnessExe)
+    internal static string ResolveSupervisorPath(string appDir, HarnessOptions options, string harnessExe)
     {
         string requested = !string.IsNullOrWhiteSpace(options.SupervisorPath)
             ? Path.GetFullPath(options.SupervisorPath)
@@ -226,7 +225,7 @@ internal static class AppBenchmarkRunner
         return File.Exists(requested) ? requested : harnessExe;
     }
 
-    private static Process WaitForAppProcess(string proxyState, Process root, TimeSpan timeout)
+    internal static Process WaitForAppProcess(string proxyState, Process root, TimeSpan timeout)
     {
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < timeout)
@@ -252,7 +251,7 @@ internal static class AppBenchmarkRunner
         throw new TimeoutException("VoltManager proxy did not publish a live app process.");
     }
 
-    private static IntPtr WaitForMainWindow(Process process, TimeSpan timeout)
+    internal static IntPtr WaitForMainWindow(Process process, TimeSpan timeout)
     {
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < timeout)
@@ -268,7 +267,7 @@ internal static class AppBenchmarkRunner
         throw new TimeoutException("Expected benchmark window did not become available.");
     }
 
-    private static void WaitForResponsive(IntPtr hwnd, TimeSpan timeout)
+    internal static void WaitForResponsive(IntPtr hwnd, TimeSpan timeout)
     {
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < timeout)
@@ -287,8 +286,15 @@ internal static class AppBenchmarkRunner
     }
 
     private static Process StartFocusHelper()
+        => StartFocusHelper(Process.Start);
+
+    internal static Process StartFocusHelper(Func<ProcessStartInfo, Process?> startProcess)
     {
-        Process process = Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = true })
+        // Percorso assoluto in System32 per evitare risoluzioni tramite PATH (S4036).
+        string notepadPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "notepad.exe");
+        Process process = startProcess(new ProcessStartInfo(notepadPath) { UseShellExecute = true })
             ?? throw new InvalidOperationException("Could not start focus helper.");
         process.WaitForInputIdle(5000);
         return process;
@@ -428,7 +434,7 @@ internal static class AppBenchmarkRunner
         if (snapshot == new IntPtr(-1)) return result;
         try
         {
-            var entry = new ProcessEntry32 { dwSize = (uint)Marshal.SizeOf<ProcessEntry32>() };
+            var entry = new ProcessEntry32 { dwSize = (uint)System.Runtime.CompilerServices.Unsafe.SizeOf<ProcessEntry32>() };
             if (!Process32First(snapshot, ref entry)) return result;
             do { result[(int)entry.th32ProcessID] = (int)entry.th32ParentProcessID; }
             while (Process32Next(snapshot, ref entry));
@@ -545,7 +551,28 @@ internal static class AppBenchmarkRunner
     private static string Provider(BenchmarkRun run, string name)
         => run.ProviderActivity.TryGetValue(name, out long value) ? value.ToString() : "0";
 
-    private static void TrySignalShutdown()
+    internal static void SignalShowWindow(TimeSpan? timeout = null)
+    {
+        TimeSpan wait = timeout ?? TimeSpan.FromSeconds(10);
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < wait)
+        {
+            try
+            {
+                using EventWaitHandle show = EventWaitHandle.OpenExisting(
+                    ValidationEnvironment.NamedObject("VoltManager_ShowWindow_Event"));
+                show.Set();
+                return;
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                Thread.Sleep(50);
+            }
+        }
+        throw new TimeoutException("VoltManager show-window event did not become available.");
+    }
+
+    internal static void TrySignalShutdown()
     {
         try
         {
@@ -555,22 +582,50 @@ internal static class AppBenchmarkRunner
         catch { }
     }
 
-    private static void TryKill(Process process)
+    internal static void TryKill(Process process)
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool Process32First(IntPtr hSnapshot, ref ProcessEntry32 lppe);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool Process32Next(IntPtr hSnapshot, ref ProcessEntry32 lppe);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr hObject);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
-    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hWnd);
-    [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    [LibraryImport("kernel32.dll", EntryPoint = "Process32FirstW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool Process32First(IntPtr hSnapshot, ref ProcessEntry32 lppe);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "Process32NextW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool Process32Next(IntPtr hSnapshot, ref ProcessEntry32 lppe);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr hObject);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsHungAppWindow(IntPtr hWnd);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.CompilerServices.InlineArray(260)]
+    private struct FixedUtf16_260 { private ushort _e0; }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct ProcessEntry32
     {
         public uint dwSize, cntUsage, th32ProcessID;
@@ -578,7 +633,7 @@ internal static class AppBenchmarkRunner
         public uint th32ModuleID, cntThreads, th32ParentProcessID;
         public int pcPriClassBase;
         public uint dwFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        public FixedUtf16_260 szExeFile;
     }
 }
 
@@ -615,7 +670,7 @@ internal sealed class PrivateWorkingSetSampler : IDisposable
         }
     }
 
-    private static Dictionary<int, string> FindInstances(IReadOnlySet<int> pids)
+    private static Dictionary<int, string> FindInstances(HashSet<int> pids)
     {
         var result = new Dictionary<int, string>();
         try

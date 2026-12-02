@@ -1,10 +1,10 @@
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Pages;
@@ -23,6 +23,9 @@ namespace VoltManager.Setup.Windows
         private enum Step { Welcome, Options, Progress, Done }
         private Step _current;
         private bool _isUninstall;
+        private UninstallConfirmPage? _uninstallConfirm;
+        // Closing mid-operation would leave a half-removed install with no uninstaller.
+        private bool _operationRunning;
         private string[] _stepLabels = Array.Empty<string>();
 
         public SetupWindow(SetupArgs args)
@@ -30,6 +33,10 @@ namespace VoltManager.Setup.Windows
             _args = args;
             _isUninstall = args.Mode == SetupMode.Uninstall;
             InitializeComponent();
+            Closing += (_, e) => e.Cancel = _operationRunning;
+            AutomationProperties.SetName(BtnMin, I18n.T("btn_minimize"));
+            AutomationProperties.SetName(BtnClose, I18n.T("btn_close"));
+            SetOperationRunning(false);
             LoadLogo();
             VersionText.Text = "v" + App.GetVersion();
             BuildSteps();
@@ -125,7 +132,6 @@ namespace VoltManager.Setup.Windows
 
         private void HighlightStep(int stepIdx)
         {
-            var accent = (Color)FindResource("C.Accent");
             for (int i = 0; i < StepPanel.Children.Count; i++)
             {
                 var row = (Grid)StepPanel.Children[i];
@@ -141,7 +147,6 @@ namespace VoltManager.Setup.Windows
                     badge.Background = (Brush)FindResource("AccentBrush");
                     badge.BorderBrush = (Brush)FindResource("AccentBrush");
                     badge.BorderThickness = new Thickness(1);
-                    badge.Effect = new DropShadowEffect { Color = accent, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.45 };
                     num.Text = (i + 1).ToString();
                     num.Foreground = new SolidColorBrush(Color.FromRgb(0x03, 0x10, 0x18));
                     lbl.Foreground = (Brush)FindResource("TextPrimaryBrush");
@@ -153,7 +158,6 @@ namespace VoltManager.Setup.Windows
                     badge.Background = (Brush)FindResource("AccentSelectionBrush");
                     badge.BorderBrush = (Brush)FindResource("AccentBrush");
                     badge.BorderThickness = new Thickness(1);
-                    badge.Effect = null;
                     num.Text = "✓";
                     num.Foreground = (Brush)FindResource("AccentBrush");
                     lbl.Foreground = (Brush)FindResource("TextSecondaryBrush");
@@ -165,7 +169,6 @@ namespace VoltManager.Setup.Windows
                     badge.Background = (Brush)FindResource("SurfaceBrush");
                     badge.BorderBrush = (Brush)FindResource("BorderBrush");
                     badge.BorderThickness = new Thickness(1);
-                    badge.Effect = null;
                     num.Text = (i + 1).ToString();
                     num.Foreground = (Brush)FindResource("TextMutedBrush");
                     lbl.Foreground = (Brush)FindResource("TextMutedBrush");
@@ -218,7 +221,7 @@ namespace VoltManager.Setup.Windows
                     BtnCancel.Visibility = Visibility.Collapsed;
                     BtnNext.IsEnabled = false;
                     BtnNext.Content = I18n.T("btn_install");
-                    StartInstall();
+                    _ = StartInstall();
                     break;
                 case Step.Done:
                     _done = new DonePage(_opts);
@@ -236,7 +239,8 @@ namespace VoltManager.Setup.Windows
             switch (step)
             {
                 case Step.Welcome:
-                    PageHost.Content = new UninstallConfirmPage();
+                    _uninstallConfirm = new UninstallConfirmPage();
+                    PageHost.Content = _uninstallConfirm;
                     HighlightStep(0);
                     BtnCancel.Content = I18n.T("btn_cancel");
                     BtnCancel.Visibility = Visibility.Visible;
@@ -250,7 +254,7 @@ namespace VoltManager.Setup.Windows
                     BtnCancel.Visibility = Visibility.Collapsed;
                     BtnNext.IsEnabled = false;
                     BtnNext.Content = I18n.T("btn_uninstall");
-                    StartUninstall();
+                    _ = StartUninstall();
                     break;
                 case Step.Done:
                     _done = new DonePage(null);
@@ -263,54 +267,104 @@ namespace VoltManager.Setup.Windows
             }
         }
 
-        private async void StartInstall()
+        private async System.Threading.Tasks.Task StartInstall()
         {
-            _engine.Progress += (msg, pct) =>
-                Dispatcher.Invoke(() => _progress?.SetStatus(msg, pct));
-            bool ok = true;
-            string? errMsg = null;
             try
             {
-                _opts.InstallDir = InstallOptions.NormalizeInstallDir(_options?.GetInstallDir() ?? _opts.InstallDir);
-                _opts.CreateDesktopShortcut = _options?.DesktopShortcut ?? true;
-                _opts.StartWithWindows = _options?.StartWithWindows ?? false;
-                _opts.EnableWidgets = _options?.EnableWidgets ?? false;
-                _opts.EnabledWidgetTypes = _options?.GetEnabledWidgetTypes()
-                    ?? new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (_opts.EnableWidgets && _opts.EnabledWidgetTypes.Count == 0)
-                    _opts.EnableWidgets = false;
-                _opts.LaunchAfterInstall = _options?.LaunchAfterInstall ?? true;
-                _opts.UpdateChannel = _options?.SelectedChannel ?? _opts.UpdateChannel;
-                await _engine.InstallAsync(_opts, App.GetVersion());
+                _engine.Progress += (msg, pct) =>
+                    Dispatcher.Invoke(() => _progress?.SetStatus(msg, pct));
+                bool ok = true;
+                string? errMsg = null;
+                SetOperationRunning(true);
+                try
+                {
+                    _opts.InstallDir = InstallOptions.NormalizeInstallDir(_options?.GetInstallDir() ?? _opts.InstallDir);
+                    _opts.CreateDesktopShortcut = _options?.DesktopShortcut ?? true;
+                    _opts.StartWithWindows = _options?.StartWithWindows ?? false;
+                    _opts.EnableWidgets = _options?.EnableWidgets ?? false;
+                    _opts.EnabledWidgetTypes = _options?.GetEnabledWidgetTypes()
+                        ?? new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (_opts.EnableWidgets && _opts.EnabledWidgetTypes.Count == 0)
+                        _opts.EnableWidgets = false;
+                    _opts.LaunchAfterInstall = _options?.LaunchAfterInstall ?? true;
+                    _opts.UpdateChannel = _options?.SelectedChannel ?? _opts.UpdateChannel;
+                    await _engine.InstallAsync(_opts, App.GetVersion());
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    errMsg = ex.Message;
+                    SetupUpdateLog.Error("Interactive install failed: " + ex);
+                }
+                finally
+                {
+                    SetOperationRunning(false);
+                }
+                string? warningMsg = ok && _engine.LastOperationResult?.HasWarnings == true
+                    ? _engine.LastOperationResult.WarningSummary
+                    : null;
+                _done = new DonePage(_opts, ok, errMsg, warningMsg: warningMsg);
+                BtnNext.IsEnabled = true;
+                BtnNext.Content = I18n.T("btn_finish");
+                _current = Step.Done;
+                HighlightStep(3);
+                PageHost.Content = _done;
+                BtnCancel.Visibility = Visibility.Collapsed;
             }
-            catch (Exception ex) { ok = false; errMsg = ex.Message; }
-            _done = new DonePage(_opts, ok, errMsg);
-            BtnNext.IsEnabled = true;
-            BtnNext.Content = I18n.T("btn_finish");
-            _current = Step.Done;
-            HighlightStep(3);
-            PageHost.Content = _done;
-            BtnCancel.Visibility = Visibility.Collapsed;
+            catch (Exception ex)
+            {
+                SetupUpdateLog.Error("Interactive install UI completion failed: " + ex);
+            }
         }
 
-        private async void StartUninstall()
+        private async System.Threading.Tasks.Task StartUninstall()
         {
-            _engine.Progress += (msg, pct) =>
-                Dispatcher.Invoke(() => _progress?.SetStatus(msg, pct));
-            bool ok = true; string? err = null;
             try
             {
-                var result = await _engine.UninstallAsync(_args.TargetDir);
-                ok = result.Success;
-                if (!ok) err = result.Summary;
+                _engine.Progress += (msg, pct) =>
+                    Dispatcher.Invoke(() => _progress?.SetStatus(msg, pct));
+                bool ok = true;
+                string? err = null;
+                string? notes = null;
+                SetOperationRunning(true);
+                try
+                {
+                    _engine.PurgeUserData = _args.PurgeUserData || _uninstallConfirm?.PurgeUserData == true;
+                    var result = await _engine.UninstallAsync(_args.TargetDir);
+                    ok = result.Success;
+                    if (!ok) err = result.Summary;
+                    if (result.Warnings.Count > 0) notes = string.Join("\n", result.Warnings);
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    err = ex.Message;
+                    SetupUpdateLog.Error("Interactive uninstall failed: " + ex);
+                }
+                finally
+                {
+                    SetOperationRunning(false);
+                }
+                _done = new DonePage(null, ok, err, uninstall: true, warningMsg: notes);
+                BtnNext.IsEnabled = true;
+                BtnNext.Content = I18n.T("btn_close");
+                _current = Step.Done;
+                HighlightStep(2);
+                PageHost.Content = _done;
             }
-            catch (Exception ex) { ok = false; err = ex.Message; }
-            _done = new DonePage(null, ok, err, uninstall: true);
-            BtnNext.IsEnabled = true;
-            BtnNext.Content = I18n.T("btn_close");
-            _current = Step.Done;
-            HighlightStep(2);
-            PageHost.Content = _done;
+            catch (Exception ex)
+            {
+                SetupUpdateLog.Error("Interactive uninstall UI completion failed: " + ex);
+            }
+        }
+
+        private void SetOperationRunning(bool running)
+        {
+            _operationRunning = running;
+            // The managed Closing guard would refuse the exit anyway: the visible
+            // control must not offer an action the window cannot honour.
+            BtnClose.IsEnabled = !running;
+            BtnClose.ToolTip = running ? I18n.T("progress_wait") : I18n.T("btn_close");
         }
 
         private void BtnNext_Click(object sender, RoutedEventArgs e)
@@ -327,9 +381,42 @@ namespace VoltManager.Setup.Windows
             switch (_current)
             {
                 case Step.Welcome: NavigateTo(Step.Options); break;
-                case Step.Options: NavigateTo(Step.Progress); break;
+                case Step.Options:
+                    if (ValidateSelectedInstallTarget())
+                        NavigateTo(Step.Progress);
+                    break;
                 case Step.Done: _done?.LaunchIfRequested(); Close(); break;
             }
+        }
+
+        private bool ValidateSelectedInstallTarget()
+        {
+            if (_options == null) return false;
+            string path = _options.GetInstallDir();
+            InstallTargetValidationResult validation = InstallTargetValidator.ValidateInstallTarget(path);
+            if (validation.Ok) return true;
+
+            if (!string.IsNullOrWhiteSpace(validation.SuggestedPath))
+            {
+                MessageBoxResult choice = MessageBox.Show(
+                    string.Format(I18n.T("install_target_suggest"), validation.Reason, validation.SuggestedPath),
+                    I18n.T("install_target_title"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (choice == MessageBoxResult.Yes)
+                {
+                    _options.SetInstallDir(validation.SuggestedPath!);
+                    return true;
+                }
+                return false;
+            }
+
+            MessageBox.Show(
+                string.Format(I18n.T("install_target_invalid"), validation.Reason),
+                I18n.T("install_target_title"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return false;
         }
 
         private void BtnBack_Click(object sender, RoutedEventArgs e)

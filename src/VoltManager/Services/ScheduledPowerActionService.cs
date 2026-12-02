@@ -1,5 +1,6 @@
 using System.Globalization;
 using VoltManager.Models;
+using VoltManager.Reliability;
 
 namespace VoltManager.Services;
 
@@ -15,6 +16,7 @@ public sealed class ScheduledPowerActionService : IDisposable
 
     private System.Threading.Timer? _relativeTimer;
     private System.Threading.Timer? _dailyTimer;
+    private readonly SingleFlightGate _dailyTimerGate = new("Daily scheduled power-action check");
     private bool _started;
     private long _generation;
 
@@ -36,6 +38,9 @@ public sealed class ScheduledPowerActionService : IDisposable
     }
 
     public void ExecuteNow(ScheduledPowerActionType action) => _executor.Execute(action);
+
+    public void ExecuteNow(ScheduledPowerActionType action, int shutdownDelaySeconds)
+        => _executor.Execute(action, shutdownDelaySeconds);
 
     public ScheduledPowerActionState ScheduleAfter(TimeSpan delay, ScheduledPowerActionType action)
     {
@@ -189,10 +194,12 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         TimeSpan remaining = executeAt - _clock.UtcNow;
 
-        if (remaining <= TimeSpan.Zero)
+        if (remaining <= TimeSpan.Zero || remaining > MaxDelay)
         {
             DisableInvalidScheduleUnsafe();
-            Logger.Warn($"Expired scheduled action discarded: executeAtUtc={executeAt:O}");
+            Logger.Warn(remaining <= TimeSpan.Zero
+                ? $"Expired scheduled action discarded: executeAtUtc={executeAt:O}"
+                : $"Out-of-range scheduled action discarded: executeAtUtc={executeAt:O}, remaining={remaining}");
             return;
         }
 
@@ -224,6 +231,7 @@ public sealed class ScheduledPowerActionService : IDisposable
     private void ExecuteRelativeCallback(long generation)
     {
         ScheduledPowerActionType action;
+        long dispatchGeneration;
 
         lock (_sync)
         {
@@ -249,12 +257,20 @@ public sealed class ScheduledPowerActionService : IDisposable
             _relativeTimer?.Dispose();
             _relativeTimer = null;
 
-            ++_generation;
+            dispatchGeneration = ++_generation;
         }
 
         Logger.Info($"Executing scheduled action: action={action}");
 
         PublishState(GetState());
+
+        // A subscriber may cancel or replace the schedule while receiving StateChanged.
+        // Do not dispatch an action invalidated before this callback resumes.
+        lock (_sync)
+        {
+            if (!_started || dispatchGeneration != _generation)
+                return;
+        }
 
         // Execute outside _sync: sleep blocks inside SetSuspendState until resume,
         // and GetState/Stop callers on the UI thread must not wait on it.
@@ -273,7 +289,7 @@ public sealed class ScheduledPowerActionService : IDisposable
         _dailyTimer?.Dispose();
         long generation = ++_generation;
         _dailyTimer = new System.Threading.Timer(
-            _ => DailyCheckCallback(generation),
+            _ => SingleFlightCallback.Run(_dailyTimerGate, () => DailyCheckCallback(generation)),
             null,
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(15));
@@ -291,7 +307,7 @@ public sealed class ScheduledPowerActionService : IDisposable
             if (scheduled.Mode != ScheduledPowerMode.Daily) return;
             if (!TimeOnly.TryParseExact(scheduled.Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var scheduledTime)) return;
 
-            var now = DateTime.Now;
+            var now = _clock.UtcNow.ToLocalTime();
             if (now.Hour != scheduledTime.Hour || now.Minute != scheduledTime.Minute) return;
 
             string today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -308,6 +324,12 @@ public sealed class ScheduledPowerActionService : IDisposable
         // Publish outside _sync: a subscriber that marshals synchronously to the UI thread
         // would deadlock against a UI-thread Cancel/Schedule waiting for the same lock.
         PublishState(state);
+
+        lock (_sync)
+        {
+            if (!_started || generation != _generation)
+                return;
+        }
 
         // Same as the relative path: never hold _sync while sleep blocks until resume.
         try

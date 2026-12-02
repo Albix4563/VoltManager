@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using VoltManager.Models;
 
@@ -23,6 +24,7 @@ internal interface ILauncherEnvironment
     bool FileExists(string path);
     string? ReadAllText(string path);
     string GetFolderPath(Environment.SpecialFolder folder);
+    IEnumerable<string> FindFiles(string directory, string fileName, bool recursive);
 }
 
 internal sealed record UninstallEntry(string DisplayName, string? InstallLocation, string? DisplayIcon);
@@ -46,11 +48,13 @@ internal sealed class LauncherDiscoveryService
     private readonly Func<string, string?> _iconLoader;
     private readonly Action<string, string?> _launcher;
     private readonly IReadOnlyList<LauncherDefinition> _catalog;
-    private readonly ConcurrentDictionary<string, string?> _icons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _icons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _unrepairablePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _detectGate = new(1, 1);
     private IReadOnlyList<(LauncherDefinition Definition, string Path)>? _detected;
 
     public event Action? Changed;
+    internal LauncherShortcutStore ShortcutStore { get; }
 
     public LauncherDiscoveryService(SettingsService settings)
         : this(settings, new SystemLauncherEnvironment(), ShellIconLoader.TryGetPngDataUrl, StartProcess, DefaultCatalog)
@@ -69,12 +73,16 @@ internal sealed class LauncherDiscoveryService
         _iconLoader = iconLoader;
         _launcher = launcher;
         _catalog = catalog;
+        ShortcutStore = new LauncherShortcutStore();
     }
 
     public async Task<IReadOnlyList<LauncherEntry>> GetLaunchersAsync(bool refresh, CancellationToken ct = default)
     {
         var detected = await EnsureDetectedAsync(refresh, ct).ConfigureAwait(false);
-        return await Task.Run(() => BuildEntries(detected), ct).ConfigureAwait(false);
+        if (refresh)
+            _unrepairablePaths.Clear();
+        RepairTransientCustomApps();
+        return await BuildEntriesAsync(detected, ct).ConfigureAwait(false);
     }
 
     public async Task<LaunchResult> LaunchAsync(string id, CancellationToken ct = default)
@@ -85,6 +93,7 @@ internal sealed class LauncherDiscoveryService
         var detected = await EnsureDetectedAsync(false, ct).ConfigureAwait(false);
         string? path = null;
         string? args = null;
+        bool isCustom = false;
 
         var match = detected.FirstOrDefault(d => string.Equals(d.Definition.Id, id, StringComparison.OrdinalIgnoreCase));
         if (match.Definition != null)
@@ -96,13 +105,30 @@ internal sealed class LauncherDiscoveryService
             var custom = _settings.Current.Launcher.CustomApps
                 .FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
             if (custom != null)
+            {
                 path = custom.Path;
+                isCustom = true;
+            }
         }
 
         if (path == null)
             return new LaunchResult(false, "unknown");
+
+        if (isCustom)
+        {
+            string? validatedPath = ValidateCustomLaunchPath(path, _environment.FileExists, out string? validationError);
+            if (validatedPath == null)
+            {
+                Logger.Warn("Launcher custom path " + validationError + " at launch: " + id);
+                return new LaunchResult(false, validationError);
+            }
+            path = validatedPath;
+        }
+
         if (!_environment.FileExists(path))
+        {
             return new LaunchResult(false, "missing");
+        }
 
         try
         {
@@ -127,11 +153,11 @@ internal sealed class LauncherDiscoveryService
     private LauncherEntry AddCustomCore(string path, string? name, string? category, bool notify)
     {
         if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("path");
+            throw new ArgumentException("Path cannot be empty.", nameof(path));
 
         string fullPath = Path.GetFullPath(path.Trim());
         if (!LauncherSettings.IsAllowedCustomPath(fullPath))
-            throw new ArgumentException("extension");
+            throw new ArgumentException("Unsupported executable extension.", nameof(path));
         if (!_environment.FileExists(fullPath))
             throw new FileNotFoundException(fullPath);
 
@@ -245,18 +271,21 @@ internal sealed class LauncherDiscoveryService
         return found;
     }
 
-    private IReadOnlyList<LauncherEntry> BuildEntries(IReadOnlyList<(LauncherDefinition Definition, string Path)> detected)
+    private async Task<IReadOnlyList<LauncherEntry>> BuildEntriesAsync(
+        IReadOnlyList<(LauncherDefinition Definition, string Path)> detected,
+        CancellationToken ct)
     {
         var launcher = _settings.Current.Launcher;
         var entries = new List<LauncherEntry>();
         foreach (var (definition, path) in detected)
         {
+            ct.ThrowIfCancellationRequested();
             entries.Add(new LauncherEntry(
                 definition.Id,
                 definition.Name,
                 path,
                 null,
-                GetIcon(path),
+                await GetIconAsync(path, ct).ConfigureAwait(false),
                 "detected",
                 true,
                 IsHidden(launcher.HiddenIds, definition.Id),
@@ -264,9 +293,105 @@ internal sealed class LauncherDiscoveryService
         }
 
         foreach (var app in launcher.CustomApps)
-            entries.Add(ToEntry(app, launcher.HiddenIds));
+        {
+            ct.ThrowIfCancellationRequested();
+            bool available = _environment.FileExists(app.Path);
+            entries.Add(new LauncherEntry(
+                app.Id,
+                app.Name,
+                app.Path,
+                null,
+                available ? await GetIconAsync(app.Path, ct).ConfigureAwait(false) : null,
+                "custom",
+                available,
+                IsHidden(launcher.HiddenIds, app.Id),
+                LauncherSettings.NormalizeCategory(app.Category)));
+        }
 
         return entries;
+    }
+
+    private void RepairTransientCustomApps()
+    {
+        // Unrecoverable paths are remembered so widget refreshes don't rescan the Start menu.
+        var broken = _settings.Current.Launcher.CustomApps
+            .Where(app => IsShortcutPath(app.Path) &&
+                          LauncherShortcutStore.IsTransientPath(app.Path) &&
+                          !_unrepairablePaths.ContainsKey(app.Path) &&
+                          !_environment.FileExists(app.Path))
+            .ToList();
+        if (broken.Count == 0)
+            return;
+
+        var repairs = new List<(string OldPath, string NewPath)>();
+        foreach (var app in broken)
+        {
+            string fileName = Path.GetFileName(app.Path);
+            if (string.IsNullOrWhiteSpace(fileName))
+                continue;
+
+            string? replacement = FindShortcut(fileName);
+            if (replacement != null)
+                repairs.Add((app.Path, replacement));
+            else
+                _unrepairablePaths.TryAdd(app.Path, 0);
+        }
+        if (repairs.Count == 0)
+            return;
+
+        bool changed = false;
+        _settings.Update(settings =>
+        {
+            foreach (var (oldPath, newPath) in repairs)
+            {
+                var apps = settings.Launcher.CustomApps;
+                var current = apps.FirstOrDefault(app =>
+                    string.Equals(app.Path, oldPath, StringComparison.OrdinalIgnoreCase));
+                if (current == null)
+                    continue;
+
+                string newId = LauncherSettings.CustomIdFor(newPath);
+                bool duplicate = apps.Any(app =>
+                    !ReferenceEquals(app, current) &&
+                    string.Equals(LauncherSettings.CustomIdFor(app.Path), newId, StringComparison.OrdinalIgnoreCase));
+                if (duplicate)
+                    apps.Remove(current);
+                else
+                    current.Path = newPath;
+                changed = true;
+            }
+        });
+
+        if (changed)
+            RaiseChanged();
+    }
+
+    private string? FindShortcut(string fileName)
+    {
+        var locations = new[]
+        {
+            (Environment.SpecialFolder.Programs, true),
+            (Environment.SpecialFolder.CommonPrograms, true),
+            (Environment.SpecialFolder.DesktopDirectory, false),
+            (Environment.SpecialFolder.CommonDesktopDirectory, false),
+        };
+        foreach (var (folder, recursive) in locations)
+        {
+            string directory = _environment.GetFolderPath(folder);
+            if (string.IsNullOrWhiteSpace(directory))
+                continue;
+            string? match = _environment.FindFiles(directory, fileName, recursive).FirstOrDefault();
+            if (match != null)
+                return match;
+        }
+        return null;
+    }
+
+    private static bool IsShortcutPath(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return string.Equals(extension, ".lnk", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(extension, ".url", StringComparison.OrdinalIgnoreCase);
     }
 
     private LauncherEntry ToEntry(CustomLauncherApp app, List<string> hiddenIds)
@@ -288,11 +413,29 @@ internal sealed class LauncherDiscoveryService
         => hiddenIds.Any(h => string.Equals(h, id, StringComparison.OrdinalIgnoreCase));
 
     private string? GetIcon(string path)
-        => _icons.GetOrAdd(path, p =>
-        {
-            try { return _iconLoader(p); }
-            catch { return null; }
-        });
+    {
+        if (_icons.TryGetValue(path, out string? cached))
+            return cached;
+
+        string? icon;
+        try { icon = _iconLoader(path); }
+        catch { return null; }
+
+        // Shell icon extraction can fail transiently during Windows/app startup.
+        // Never cache that failure: a later widget refresh must be able to retry.
+        if (string.IsNullOrWhiteSpace(icon))
+            return null;
+
+        return _icons.GetOrAdd(path, icon);
+    }
+
+    private async Task<string?> GetIconAsync(string path, CancellationToken ct)
+    {
+        if (_icons.TryGetValue(path, out string? cached))
+            return cached;
+
+        return await LauncherIconStaDispatcher.InvokeAsync(() => GetIcon(path), ct).ConfigureAwait(false);
+    }
 
     private void RaiseChanged()
     {
@@ -320,6 +463,43 @@ internal sealed class LauncherDiscoveryService
         {
             return null;
         }
+    }
+
+    internal static string? NormalizeCustomLaunchPath(string? path)
+    {
+        if (!LauncherSettings.IsAllowedCustomPath(path))
+            return null;
+        try
+        {
+            string fullPath = Path.GetFullPath(path!.Trim());
+            return LauncherSettings.IsAllowedCustomPath(fullPath) ? fullPath : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static string? ValidateCustomLaunchPath(
+        string? path,
+        Func<string, bool> fileExists,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(fileExists);
+        string? fullPath = NormalizeCustomLaunchPath(path);
+        if (fullPath == null)
+        {
+            error = "invalid";
+            return null;
+        }
+        if (!fileExists(fullPath))
+        {
+            error = "missing";
+            return null;
+        }
+
+        error = null;
+        return fullPath;
     }
 
     private static void StartProcess(string path, string? args)
@@ -431,7 +611,7 @@ internal sealed class LauncherDiscoveryService
         }
     }
 
-    private static IEnumerable<string?> FromRiotInstalls(ILauncherEnvironment env)
+    private static List<string?> FromRiotInstalls(ILauncherEnvironment env)
     {
         string programData = env.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         if (string.IsNullOrWhiteSpace(programData))
@@ -459,6 +639,43 @@ internal sealed class LauncherDiscoveryService
     }
 }
 
+/// <summary>
+/// Shell icon handlers and WPF bitmap creation are run on one background STA dispatcher.
+/// This keeps launcher discovery off the UI thread while preserving the apartment/message-pump
+/// environment used by the working interactive add path.
+/// </summary>
+internal static class LauncherIconStaDispatcher
+{
+    private static readonly Lazy<Dispatcher> StaDispatcher = new(CreateDispatcher, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public static async Task<T> InvokeAsync<T>(Func<T> action, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        DispatcherOperation<T> operation = StaDispatcher.Value.InvokeAsync(action, DispatcherPriority.Background, ct);
+        T result = await operation.Task.ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    private static Dispatcher CreateDispatcher()
+    {
+        var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            ready.TrySetResult(dispatcher);
+            Dispatcher.Run();
+        })
+        {
+            IsBackground = true,
+            Name = "VoltManager.LauncherIcons.STA",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return ready.Task.GetAwaiter().GetResult();
+    }
+}
+
 /// <summary>Reads the Uninstall registry tree once per detection pass instead of once per launcher.</summary>
 internal sealed class UninstallSnapshotEnvironment(ILauncherEnvironment inner) : ILauncherEnvironment
 {
@@ -473,6 +690,8 @@ internal sealed class UninstallSnapshotEnvironment(ILauncherEnvironment inner) :
     public bool FileExists(string path) => inner.FileExists(path);
     public string? ReadAllText(string path) => inner.ReadAllText(path);
     public string GetFolderPath(Environment.SpecialFolder folder) => inner.GetFolderPath(folder);
+    public IEnumerable<string> FindFiles(string directory, string fileName, bool recursive)
+        => inner.FindFiles(directory, fileName, recursive);
 }
 
 internal sealed class SystemLauncherEnvironment : ILauncherEnvironment
@@ -530,11 +749,13 @@ internal sealed class SystemLauncherEnvironment : ILauncherEnvironment
                     }
                     catch
                     {
+                        // best-effort: inaccessible uninstall entries are skipped during discovery.
                     }
                 }
             }
             catch
             {
+                // best-effort: registry discovery may be unavailable or denied on this machine.
             }
         }
         return entries;
@@ -549,34 +770,69 @@ internal sealed class SystemLauncherEnvironment : ILauncherEnvironment
     }
 
     public string GetFolderPath(Environment.SpecialFolder folder) => Environment.GetFolderPath(folder);
+
+    public IEnumerable<string> FindFiles(string directory, string fileName, bool recursive)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(fileName) || !Directory.Exists(directory))
+            yield break;
+
+        var pending = new Stack<string>();
+        pending.Push(directory);
+        while (pending.Count > 0)
+        {
+            string current = pending.Pop();
+            string[] files;
+            try { files = Directory.GetFiles(current, fileName, SearchOption.TopDirectoryOnly); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (string file in files)
+                yield return file;
+
+            if (!recursive)
+                continue;
+
+            string[] subdirectories;
+            try { subdirectories = Directory.GetDirectories(current); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (string subdirectory in subdirectories)
+                pending.Push(subdirectory);
+        }
+    }
 }
 
 /// <summary>Extracts a file's shell icon as a small PNG data URL without System.Drawing.</summary>
-internal static class ShellIconLoader
+internal static partial class ShellIconLoader
 {
     private const uint SHGFI_ICON = 0x100;
     private const uint SHGFI_LARGEICON = 0x0;
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    [System.Runtime.CompilerServices.InlineArray(260)]
+    private struct FixedUtf16_260 { private ushort _e0; }
+
+    [System.Runtime.CompilerServices.InlineArray(80)]
+    private struct FixedUtf16_80 { private ushort _e0; }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct SHFILEINFO
     {
         public IntPtr hIcon;
         public int iIcon;
         public uint dwAttributes;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+        public FixedUtf16_260 szDisplayName;
+        public FixedUtf16_80 szTypeName;
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
+    [LibraryImport("shell32.dll", EntryPoint = "SHGetFileInfoW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool DestroyIcon(IntPtr hIcon);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DestroyIcon(IntPtr hIcon);
 
     public static string? TryGetPngDataUrl(string path)
     {
         var info = new SHFILEINFO();
-        IntPtr result = SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_ICON | SHGFI_LARGEICON);
+        uint cbFileInfo = (uint)System.Runtime.CompilerServices.Unsafe.SizeOf<SHFILEINFO>();
+        IntPtr result = SHGetFileInfo(path, 0, ref info, cbFileInfo, SHGFI_ICON | SHGFI_LARGEICON);
         if (result == IntPtr.Zero || info.hIcon == IntPtr.Zero)
             return null;
 

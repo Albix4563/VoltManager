@@ -55,9 +55,8 @@ public sealed class HeavyAppDetectionService : IDisposable
     private readonly HeavyAppEvidenceCollector _evidenceCollector;
     private readonly HeavyAppTracker _tracker = new();
     private readonly object _lock = new();
+    private readonly PeriodicScanRunner _runner;
     private Timer? _timer;
-    private int _scanRunning;
-    private bool _scanFaulted; // throttles scan-failure logging to once per streak
     private HeavyAppDetectionState _current = new();
 
     public event Action<HeavyAppDetectionState>? ActivityChanged;
@@ -77,6 +76,7 @@ public sealed class HeavyAppDetectionService : IDisposable
             gpu3DByProcess: gpu3DByProcess,
             gpuPreferenceReader: ReadWindowsHighPerformanceGpuPreferences,
             launcherAncestor: IsLauncherAncestor);
+        _runner = new PeriodicScanRunner(ScanInterval, Scan, "Heavy-app scan failed");
     }
 
     public HeavyAppDetectionState Current
@@ -84,52 +84,18 @@ public sealed class HeavyAppDetectionService : IDisposable
         get { lock (_lock) return _current; }
     }
 
-    public void Start()
-    {
-        lock (_lock)
-            _timer ??= new Timer(_ => ScanSafe(), null, TimeSpan.Zero, ScanInterval);
-    }
+    public void Start() => _runner.Start(_lock, ref _timer, TimeSpan.Zero);
 
     /// <summary>Starts detection after <paramref name="delay"/> to avoid
     /// competing with other startup work for process handles and WMI.</summary>
-    public void StartDelayed(TimeSpan delay)
-    {
-        lock (_lock)
-            _timer ??= new Timer(_ => ScanSafe(), null, delay, ScanInterval);
-    }
+    public void StartDelayed(TimeSpan delay) => _runner.Start(_lock, ref _timer, delay);
 
-    public void Stop()
-    {
-        Timer? timer;
-        lock (_lock)
-        {
-            timer = _timer;
-            _timer = null;
-        }
-        timer?.Dispose();
-    }
+    public void Stop() => PeriodicScanRunner.Stop(_lock, ref _timer);
 
     public HeavyAppDetectionState Refresh()
     {
-        ScanSafe();
+        _runner.RunOnce();
         return Current;
-    }
-
-    private void ScanSafe()
-    {
-        if (Interlocked.Exchange(ref _scanRunning, 1) != 0) return;
-        try
-        {
-            Scan();
-            _scanFaulted = false;
-        }
-        catch (Exception ex)
-        {
-            // Detection must never crash the background automation loop;
-            // log the first failure of a streak so a real bug isn't hidden.
-            _scanFaulted = Logger.WarnOnce(_scanFaulted, "Heavy-app scan failed", ex);
-        }
-        finally { Volatile.Write(ref _scanRunning, 0); }
     }
 
     private void Scan()
@@ -156,7 +122,8 @@ public sealed class HeavyAppDetectionService : IDisposable
         List<DetectedHeavyApp> detected = _tracker.Merge(
             classification.Detected,
             classification.Observed,
-            config.MinWorkingSetMb);
+            config.MinWorkingSetMb,
+            path => MatchesUserPath(path, config.NeverGamePaths));
 
         var unique = detected
             .GroupBy(p => p.Path, StringComparer.OrdinalIgnoreCase)
@@ -302,9 +269,13 @@ public sealed class HeavyAppDetectionService : IDisposable
 
     public static List<DetectedHeavyApp> MergeStickyDetections(IDictionary<int, DetectedHeavyApp> sticky,
         IEnumerable<DetectedHeavyApp> detected, IEnumerable<ObservedHeavyProcess> observed,
-        int minWorkingSetMb = 1536)
+        int minWorkingSetMb = 1536, Func<string, bool>? isExcluded = null)
     {
-        var detectedList = detected.ToList();
+        bool Excluded(string path) => isExcluded?.Invoke(NormalizePath(path)) == true;
+
+        var detectedList = detected
+            .Where(app => !Excluded(app.Path))
+            .ToList();
         var observedByPid = observed
             .GroupBy(p => p.ProcessId)
             .ToDictionary(g => g.Key, g => g.First());
@@ -317,6 +288,12 @@ public sealed class HeavyAppDetectionService : IDisposable
         var detectedPids = detectedList.Select(a => a.ProcessId).ToHashSet();
         foreach (var pid in sticky.Keys.ToList())
         {
+            if (Excluded(sticky[pid].Path))
+            {
+                sticky.Remove(pid);
+                continue;
+            }
+
             if (!observedByPid.TryGetValue(pid, out var live) || !SameObservedProcess(sticky[pid], live))
             {
                 // Bootstrap/launcher PID often exits after spawning the real game binary under
@@ -326,7 +303,7 @@ public sealed class HeavyAppDetectionService : IDisposable
                 sticky.Remove(pid);
                 if (IsGame(exiting) &&
                     TryHandoffStickyToInstallRootPeer(
-                        sticky, exiting, observedByPid, detectedList, detectedPids, minWorkingSetMb))
+                        sticky, exiting, observedByPid, detectedList, detectedPids, minWorkingSetMb, isExcluded))
                 {
                     // Successor may have been appended to detectedList; keep set current.
                     detectedPids = detectedList.Select(a => a.ProcessId).ToHashSet();
@@ -339,6 +316,12 @@ public sealed class HeavyAppDetectionService : IDisposable
 
             string livePath = NormalizePath(live.Path);
             string liveName = string.IsNullOrWhiteSpace(live.Name) ? sticky[pid].Name : live.Name;
+
+            if (Excluded(livePath))
+            {
+                sticky.Remove(pid);
+                continue;
+            }
 
             // Anything that never reached the game gate is deliberately non-sticky: once it
             // stops qualifying it stops forcing the high-performance plan.
@@ -388,7 +371,8 @@ public sealed class HeavyAppDetectionService : IDisposable
         IReadOnlyDictionary<int, ObservedHeavyProcess> observedByPid,
         List<DetectedHeavyApp> detectedList,
         HashSet<int> detectedPids,
-        int minWorkingSetMb)
+        int minWorkingSetMb,
+        Func<string, bool>? isExcluded)
     {
         string? root = TryGetGameInstallRoot(NormalizePath(exiting.Path));
         if (string.IsNullOrEmpty(root))
@@ -409,6 +393,8 @@ public sealed class HeavyAppDetectionService : IDisposable
                 continue;
 
             string livePath = NormalizePath(live.Path);
+            if (isExcluded?.Invoke(livePath) == true)
+                continue;
             if (!IsPathUnderInstallRoot(livePath, root))
                 continue;
 
@@ -511,7 +497,7 @@ public sealed class HeavyAppDetectionService : IDisposable
             return false;
         if (normalizedPath.Equals(installRoot, StringComparison.OrdinalIgnoreCase))
             return true;
-        string prefix = installRoot.EndsWith("\\", StringComparison.Ordinal) ? installRoot : installRoot + "\\";
+        string prefix = installRoot.EndsWith('\\') ? installRoot : installRoot + "\\";
         return normalizedPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -690,7 +676,7 @@ public sealed class HeavyAppDetectionService : IDisposable
             string normalizedEntry = NormalizePath(entry);
             if (normalizedPath.Equals(normalizedEntry, StringComparison.OrdinalIgnoreCase))
                 return true;
-            string prefix = normalizedEntry.EndsWith("\\", StringComparison.Ordinal)
+            string prefix = normalizedEntry.EndsWith('\\')
                 ? normalizedEntry
                 : normalizedEntry + "\\";
             if (normalizedPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -872,10 +858,19 @@ public sealed class HeavyAppDetectionService : IDisposable
             return true;
 
         // Token match: split on non-alnum so "client" does not hit "FortniteClient".
-        var tokens = System.Text.RegularExpressions.Regex
-            .Split(combined, @"[^a-z0-9]+")
-            .Where(t => t.Length > 0)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> tokens;
+        try
+        {
+            // Timeout esplicito per proteggere la scansione dei processi (S6444).
+            tokens = System.Text.RegularExpressions.Regex
+                .Split(combined, @"[^a-z0-9]+", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))
+                .Where(t => t.Length > 0)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
 
         // Pure companion processes: always exclude regardless of working set so a fat
         // Chromium-based launcher (EA Desktop, Epic, …) cannot pin the performance plan.

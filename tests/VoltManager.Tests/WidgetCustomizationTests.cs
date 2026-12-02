@@ -8,6 +8,53 @@ namespace VoltManager.Tests;
 public sealed class WidgetCustomizationTests
 {
     [Fact]
+    public void WidgetAppearance_normalizes_unknown_values_and_clamps_intensity()
+    {
+        var appearance = new WidgetAppearance
+        {
+            Material = "glass",
+            Tint = "invalid",
+            Gradient = "sideways",
+            Intensity = 240,
+        };
+
+        appearance.Normalize();
+
+        Assert.Equal("solid", appearance.Material);
+        Assert.Equal("theme", appearance.Tint);
+        Assert.Equal("vertical", appearance.Gradient);
+        Assert.Equal(100, appearance.Intensity);
+    }
+
+    [Fact]
+    public void WidgetAppearance_value_equality_compares_normalized_values()
+    {
+        var left = new WidgetAppearance { Material = "ACRYLIC", Tint = "Graphite", Gradient = "RADIAL", Intensity = 42 };
+        var right = new WidgetAppearance { Material = "acrylic", Tint = "graphite", Gradient = "radial", Intensity = 42 };
+        var different = right.CloneNormalized();
+        different.Intensity = 43;
+
+        Assert.True(left.ValueEquals(right));
+        Assert.False(left.ValueEquals(different));
+        Assert.False(left.ValueEquals(null));
+    }
+
+    [Fact]
+    public void Legacy_widget_json_without_appearance_keeps_classic_defaults()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(
+            """{"widgets":{"enabled":true,"items":[{"type":"clock","enabled":true,"size":"medium"}]}}""")!;
+
+        settings.Widgets.Normalize();
+
+        Assert.Equal("solid", settings.Widgets.Appearance.Material);
+        Assert.Equal("theme", settings.Widgets.Appearance.Tint);
+        Assert.Equal("vertical", settings.Widgets.Appearance.Gradient);
+        Assert.Equal(60, settings.Widgets.Appearance.Intensity);
+        Assert.Null(settings.Widgets.Items.Single(x => x.Type == "clock").Appearance);
+    }
+
+    [Fact]
     public void WidgetSettings_adds_apps_after_launcher_and_uses_shared_size_presets()
     {
         int launcher = Array.IndexOf(WidgetSettings.Types, "launcher");
@@ -247,5 +294,30 @@ public sealed class WidgetCustomizationTests
         Assert.Equal("vertical", item.Orientation);
         Assert.Null(item.Width);
         Assert.Null(item.Height);
+    }
+
+    [Fact]
+    public void CpuTemp_widget_is_registered_with_correct_presets_and_payload()
+    {
+        // Verifica registrazione tipo e persistenza
+        Assert.Contains("cpuTemp", WidgetSettings.Types);
+        Assert.True(WidgetSettings.IsKnownType("cpuTemp"));
+        Assert.Contains(WidgetSettings.DefaultItems(), item => item.Type == "cpuTemp");
+
+        // Verifica dimensioni standard per presets
+        Assert.Equal(new Size(180, 96), WidgetManager.GetWidgetSize("cpuTemp", "mini"));
+        Assert.Equal(new Size(240, 140), WidgetManager.GetWidgetSize("cpuTemp", "medium"));
+        Assert.Equal(new Size(320, 180), WidgetManager.GetWidgetSize("cpuTemp", "large"));
+
+        // Normalizzazione preserva widget cpuTemp
+        var settings = new WidgetSettings
+        {
+            Items = [new WidgetItem { Type = "cpuTemp", Size = "medium", Pinned = true }]
+        };
+        settings.Normalize();
+        var cpuItem = settings.Items.Single(x => x.Type == "cpuTemp");
+        Assert.Equal("cpuTemp", cpuItem.Type);
+        Assert.True(cpuItem.Pinned);
+        Assert.Equal(WidgetSettings.Types.Length, settings.Items.Count);
     }
 }

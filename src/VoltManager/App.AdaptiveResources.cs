@@ -47,9 +47,10 @@ public partial class App
 
         bool mainVisible = _mainWindow?.HasVisibleResourceSurface == true;
         bool widgetsVisible = Widgets?.HasVisibleResourceConsumers == true;
-        bool visualDetails = mainVisible || widgetsVisible;
+        bool sessionActive = _sessionStateCoordinator?.IsInactive != true;
+        bool visualDetails = sessionActive && (mainVisible || widgetsVisible);
         bool thermalProtection = Settings.Current.ThermalGuard?.Enabled == true;
-        bool gpuProcessDetection = Settings.Current.HeavyAppDetection?.Enabled == true;
+        bool gpuProcessDetection = Settings.Current.HeavyAppDetection?.Enabled == true && !_deferBackgroundGpuSampling;
 
         Monitor.SetSamplingDemand(new MonitorSamplingDemand(
             visualDetails,
@@ -99,9 +100,9 @@ public partial class App
     private void OnAdaptiveResourceExit(object? sender, ExitEventArgs e)
     {
         if (!_adaptiveResourcesInitialized) return;
-        try { Monitor.MetricsUpdated -= OnAdaptiveResourceMetrics; } catch { }
-        try { HeavyApps.ActivityChanged -= OnAdaptiveHeavyAppActivityChanged; } catch { }
-        try { ResourcePressure.StateChanged -= OnResourcePressureStateChanged; } catch { }
+        try { Monitor.MetricsUpdated -= OnAdaptiveResourceMetrics; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { HeavyApps.ActivityChanged -= OnAdaptiveHeavyAppActivityChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { ResourcePressure.StateChanged -= OnResourcePressureStateChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
         _adaptiveResourcesInitialized = false;
     }
 }

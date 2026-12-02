@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
 
-const read = name => readFileSync(new URL(`../src/VoltManager/wwwroot/js/${name}`, import.meta.url), 'utf8');
-const run = (name, context) => vm.runInContext(read(name), context);
+const assetPath = name => fileURLToPath(new URL(`../src/VoltManager/wwwroot/js/${name}`, import.meta.url));
+const read = name => readFileSync(assetPath(name), 'utf8');
+const run = (name, context) => vm.runInContext(read(name), context, { filename: assetPath(name) });
 
 function contextFor(document) {
   const window = { document, addEventListener() {}, removeEventListener() {}, innerWidth: 1200, innerHeight: 800 };
@@ -91,7 +93,7 @@ test('tour navigation skips hidden brightness step in both directions', () => {
   document.head = new FakeNode();
   document.documentElement.dataset.vmHasBattery = 'true';
   const hiddenBrightness = new FakeNode({ classes: ['hidden'] });
-  for (const selector of ['#nav-list', '#plan-control', '#dash-taskmanager', '#btn-monitoring-toggle']) {
+  for (const selector of ['#nav-list', '#vm-top-status', '#btn-energy-tips', '.vm-overview-grid', '#btn-monitoring-toggle']) {
     document.registerSelector(selector, new FakeNode());
   }
   document.registerSelector('#vm-brightness-card', hiddenBrightness);
@@ -109,13 +111,13 @@ test('tour navigation skips hidden brightness step in both directions', () => {
   const pop = document.body.children.at(-1).children.at(-1);
   const next = pop.querySelector('[data-act="next"]');
   const back = pop.querySelector('[data-act="back"]');
-  for (let index = 0; index < 3; index++) next.dispatchEvent(event('click'));
-  assert.equal(pop.querySelector('.vm-tour-pop__title-text').textContent, 'tour_metrics_title');
+  for (let index = 0; index < 4; index++) next.dispatchEvent(event('click'));
+  assert.equal(pop.querySelector('.vm-tour-pop__title-text').textContent, 'tour_overview_title');
   next.dispatchEvent(event('click'));
   assert.equal(pop.querySelector('.vm-tour-pop__title-text').textContent, 'tour_monitor_title');
-  assert.equal(pop.querySelector('.vm-tour-counter').textContent, '5 / 6');
+  assert.equal(pop.querySelector('.vm-tour-counter').textContent, '6 / 7');
   back.dispatchEvent(event('click'));
-  assert.equal(pop.querySelector('.vm-tour-pop__title-text').textContent, 'tour_metrics_title');
+  assert.equal(pop.querySelector('.vm-tour-pop__title-text').textContent, 'tour_overview_title');
 });
 
 test('brightness buttons step by ten and show the real host value', async () => {
@@ -216,4 +218,30 @@ test('brightness refresh does not override a pending or in-flight set', async ()
   resolveSet({ supported: true, percent: 68 });
   await setPromise;
   assert.equal(output.textContent, '68%');
+});
+
+test('brightness handles rejected setDisplayBrightness and fallback refresh without unhandled rejections', async () => {
+  const document = createDocumentHarness();
+  const slider = document.registerId(new FakeNode({ id: 'vm-brightness-range' }));
+  document.registerId(new FakeNode({ id: 'vm-brightness-value' }));
+  document.registerId(new FakeNode({ id: 'vm-brightness-increase' }));
+  document.registerId(new FakeNode({ id: 'vm-brightness-decrease' }));
+  const context = contextFor(document);
+  const errors = [];
+  let timer;
+  context.console = { error: (...args) => errors.push(args[0]) };
+  context.setTimeout = callback => { timer = callback; return 1; };
+  context.Host.call = async () => { throw new Error('rpc_failed'); };
+
+  run('brightness.js', context);
+  document.dispatchEvent(event('voltuiready'));
+  await new Promise(resolve => setImmediate(resolve));
+  slider.value = '55';
+  slider.dispatchEvent(event('input'));
+  await timer();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(document.documentElement.dataset.vmBrightness, 'unknown');
+  assert.ok(errors.includes('getDisplayBrightness failed'));
+  assert.ok(errors.includes('setDisplayBrightness failed'));
 });

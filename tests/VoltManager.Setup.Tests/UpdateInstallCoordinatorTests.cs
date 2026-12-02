@@ -8,6 +8,62 @@ namespace VoltManager.Setup.Tests
 {
     public sealed class UpdateInstallCoordinatorTests
     {
+        private static readonly string[] ExpectedWaitingStageOnly = { "waiting-for-exit:False" };
+        [Fact]
+        public async Task Interactive_handoff_aborted_after_pid_exit_prevents_cache_and_install()
+        {
+            var engine = new FakeEngine();
+            var processes = new FakeProcessOperations { WaitResult = true };
+            int cacheCalls = 0;
+            int abortChecks = 0;
+            var coordinator = new UpdateInstallCoordinator(engine, processes, () => { cacheCalls++; return null; });
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => coordinator.UpdateAsync(
+                42, "2.0.0", requireProcessExit: true,
+                isHandoffAborted: () => ++abortChecks > 1));
+
+            Assert.Equal(1, engine.PreflightCalls);
+            Assert.Equal(1, processes.WaitCalls);
+            Assert.Equal(0, cacheCalls);
+            Assert.Equal(0, engine.Calls);
+        }
+
+        [Fact]
+        public async Task Strict_process_exit_timeout_rejects_update_before_cache_clear()
+        {
+            var engine = new FakeEngine();
+            var processes = new FakeProcessOperations { WaitResult = false };
+            int cacheCalls = 0;
+            var stages = new List<string>();
+            var coordinator = new UpdateInstallCoordinator(engine, processes, () => { cacheCalls++; return null; });
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.UpdateAsync(
+                42, "2.0.0", requireProcessExit: true,
+                onStage: (name, complete) => stages.Add(name + ":" + complete)));
+
+            Assert.Equal(0, cacheCalls);
+            Assert.Equal(0, engine.Calls);
+            Assert.Equal(1, engine.PreflightCalls);
+            Assert.Equal(ExpectedWaitingStageOnly, stages);
+        }
+
+        [Fact]
+        public async Task Rejected_install_ownership_must_not_clear_webview_cache_or_wait_for_a_process()
+        {
+            var engine = new FakeEngine { PreflightFailure = new InvalidDataException("Synthetic forged install marker") };
+            var processes = new FakeProcessOperations { WaitResult = true };
+            int cacheCalls = 0;
+            var coordinator = new UpdateInstallCoordinator(engine, processes, () => { cacheCalls++; return null; });
+
+            InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(
+                () => coordinator.UpdateAsync(42, "test-version"));
+
+            Assert.Contains("forged", failure.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, cacheCalls);
+            Assert.Equal(0, processes.WaitCalls);
+            Assert.Equal(0, engine.Calls);
+        }
+
         [Fact]
         public async Task Timeout_is_logged_and_update_continues_so_installer_can_stop_the_app()
         {
@@ -64,6 +120,7 @@ namespace VoltManager.Setup.Tests
             await coordinator.UpdateAsync(42, "1.2.3");
 
             Assert.Equal(1, processes.WaitCalls);
+            Assert.Equal(1, engine.PreflightCalls);
             Assert.Equal(1, engine.Calls);
             Assert.Equal(0, engine.LastWaitPid);
             Assert.Equal("1.2.3", engine.LastVersion);
@@ -73,9 +130,18 @@ namespace VoltManager.Setup.Tests
         private sealed class FakeEngine : IInstallUpdateEngine
         {
             public int Calls { get; private set; }
+            public int PreflightCalls { get; private set; }
             public int LastWaitPid { get; private set; }
             public string LastVersion { get; private set; } = "";
             public Exception? Failure { get; set; }
+            public Exception? PreflightFailure { get; set; }
+
+            public void ValidateUpdateTargetBeforeSideEffects()
+            {
+                PreflightCalls++;
+                if (PreflightFailure != null)
+                    throw PreflightFailure;
+            }
 
             public Task UpdateAsync(int waitPid, string version, CancellationToken ct = default)
             {

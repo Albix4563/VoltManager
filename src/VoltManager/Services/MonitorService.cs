@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Management;
 using System.Runtime.InteropServices;
 using VoltManager.Models;
 using VoltManager.Performance;
@@ -12,18 +11,19 @@ public readonly record struct MonitorSamplingDemand(
     bool GpuProcessDetection);
 
 /// <summary>Configurable metrics loop on a background timer. Degrades per-metric on counter failure.</summary>
-public class MonitorService : IDisposable
+public partial class MonitorService : IDisposable
 {
-    private PerformanceCounter? _cpuCounter;
+    internal readonly record struct SystemCpuTimes(ulong Idle, ulong Kernel, ulong User);
+
     private PerformanceCounter? _diskCounter;
     private PerformanceCounter? _cpuFreqCounter;
     private PerformanceCounter? _cpuPerfCounter;
+    private readonly DateTime _createdUtc = DateTime.UtcNow;
     private readonly GpuCounterProvider _gpu;
     private readonly VramCounterProvider _vram;
     private readonly HardwareSensorProvider _sensors;
     private readonly double _ramTotalGb;
     private readonly TimeSpan _processPollingInterval;
-    private readonly WebViewResourceController _resourceController = new();
     private readonly ProcessMetricsSampler _processMetrics = new(
         () => ProcessSnapshotProvider.Get(ProcessSnapshotMaxAge), Environment.ProcessorCount);
     private System.Threading.Timer? _timer;
@@ -38,12 +38,17 @@ public class MonitorService : IDisposable
     private DateTime _nextRamClockRefreshUtc;
     private DateTime? _lastDiskSampleUtc;
     private volatile bool _cpuInfoReady;
+    private bool _diskInitQueued;
+    private bool _cpuInfoInitQueued;
+    private SystemCpuTimes _lastCpuTimes;
+    private bool _hasLastCpuTimes;
     private int _visualDetailsRequested = 1;
     private int _thermalProtectionRequested;
     private int _gpuProcessDetectionRequested = 1;
     private int _foregroundRefreshRequested;
     private bool _disposed;
     private readonly object _cpuInfoGate = new();
+    private int _counterGeneration;
 
     private static readonly TimeSpan CpuClockRefreshInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RamClockRefreshInterval = TimeSpan.FromMinutes(5);
@@ -56,6 +61,7 @@ public class MonitorService : IDisposable
     // scanner cadence so the heavy-app and app-profile loops ride along on the same
     // capture instead of enumerating the system again.
     private static readonly TimeSpan ProcessSnapshotMaxAge = TimeSpan.FromMilliseconds(2500);
+    private static readonly List<SensorReading> EmptySensorReadings = new(0);
 
     private TimeSpan _interval = TimeSpan.FromSeconds(1);
 
@@ -65,6 +71,15 @@ public class MonitorService : IDisposable
         Volatile.Read(ref _visualDetailsRequested) != 0,
         Volatile.Read(ref _thermalProtectionRequested) != 0,
         Volatile.Read(ref _gpuProcessDetectionRequested) != 0);
+
+    internal bool HasAnyPerformanceCountersAllocated
+    {
+        get
+        {
+            lock (_cpuInfoGate)
+                return _diskCounter != null || _cpuFreqCounter != null || _cpuPerfCounter != null;
+        }
+    }
 
     // The monitor tick is user-configurable and can run slower than the 5s heavy-app scan.
     // Past this age the per-process GPU map is dropped rather than reused stale.
@@ -93,32 +108,51 @@ public class MonitorService : IDisposable
         _gpu = new GpuCounterProvider();
         _vram = new VramCounterProvider();
         _sensors = new HardwareSensorProvider(hardwareAccess);
-        // PERFLIB can block for seconds on a cold Windows boot. Metrics degrade to zero
-        // until the counters are ready, just like the existing GPU/clock providers.
-        Task.Run(InitBaseCounters);
-        Task.Run(InitCpuInfoCounters);
+        // Prime lightweight Win32 GetSystemTimes snapshot (zero PERFLIB overhead).
+        // PhysicalDisk and Processor Information counters are initialized lazily on first demand.
+        _hasLastCpuTimes = TryReadSystemCpuTimes(out _lastCpuTimes);
     }
 
-    private void InitBaseCounters()
+    private void EnsureDiskCounterInitialized()
     {
-        var cpu = TryCreate("Processor", "% Processor Time", "_Total");
+        int generation;
+        lock (_cpuInfoGate)
+        {
+            if (_disposed || _diskCounter != null || _diskInitQueued) return;
+            _diskInitQueued = true;
+            generation = _counterGeneration;
+        }
+        _ = Task.Run(() => InitDiskCounter(generation));
+    }
+
+    private void InitDiskCounter(int generation)
+    {
         var disk = TryCreate("PhysicalDisk", "% Disk Time", "_Total");
-        cpu?.NextValue();
         disk?.NextValue();
         lock (_cpuInfoGate)
         {
-            if (_disposed)
+            if (_disposed || generation != _counterGeneration)
             {
-                cpu?.Dispose();
                 disk?.Dispose();
                 return;
             }
-            _cpuCounter = cpu;
             _diskCounter = disk;
         }
     }
 
-    private void InitCpuInfoCounters()
+    private void EnsureCpuInfoCountersInitialized()
+    {
+        int generation;
+        lock (_cpuInfoGate)
+        {
+            if (_disposed || _cpuInfoReady || _cpuInfoInitQueued) return;
+            _cpuInfoInitQueued = true;
+            generation = _counterGeneration;
+        }
+        _ = Task.Run(() => InitCpuInfoCounters(generation));
+    }
+
+    private void InitCpuInfoCounters(int generation)
     {
         try
         {
@@ -132,7 +166,7 @@ public class MonitorService : IDisposable
             perf?.NextValue();
             lock (_cpuInfoGate)
             {
-                if (_disposed)
+                if (_disposed || generation != _counterGeneration)
                 {
                     freq?.Dispose();
                     perf?.Dispose();
@@ -163,6 +197,7 @@ public class MonitorService : IDisposable
     /// </summary>
     private static PerformanceCounter? TryCreateCpuInfoCounter(string counterName)
     {
+        PerformanceCounter? counter = null;
         try
         {
             var category = new PerformanceCounterCategory("Processor Information");
@@ -175,12 +210,13 @@ public class MonitorService : IDisposable
                 ?? instances.FirstOrDefault(i => i.Contains("_Total", StringComparison.OrdinalIgnoreCase))
                 ?? instances[0];
 
-            var c = new PerformanceCounter("Processor Information", counterName, pick, readOnly: true);
-            c.NextValue();
-            return c;
+            counter = new PerformanceCounter("Processor Information", counterName, pick, readOnly: true);
+            counter.NextValue();
+            return counter;
         }
         catch (Exception ex)
         {
+            counter?.Dispose();
             Logger.Warn($"CPU info counter '{counterName}' unavailable: " + ex.Message);
             return null;
         }
@@ -190,8 +226,7 @@ public class MonitorService : IDisposable
     {
         lock (_cpuInfoGate)
         {
-            if (_disposed)
-                throw new ObjectDisposedException(nameof(MonitorService));
+            ObjectDisposedException.ThrowIf(_disposed, this);
             _interval = NormalizeInterval(interval ?? _interval);
             _timer ??= new System.Threading.Timer(_ => Tick(), null, _interval, _interval);
         }
@@ -206,6 +241,32 @@ public class MonitorService : IDisposable
             _timer = null;
         }
         timer?.Dispose();
+    }
+
+    internal void ResetSamplingProviders()
+    {
+        lock (_cpuInfoGate)
+        {
+            if (_disposed) return;
+            _counterGeneration++;
+            _cpuInfoReady = false;
+            _diskInitQueued = false;
+            _cpuInfoInitQueued = false;
+            _diskCounter?.Dispose();
+            _cpuFreqCounter?.Dispose();
+            _cpuPerfCounter?.Dispose();
+            _diskCounter = null;
+            _cpuFreqCounter = null;
+            _cpuPerfCounter = null;
+            _cachedCpuClock = null;
+            _cachedRamClock = null;
+            _nextCpuClockRefreshUtc = DateTime.MinValue;
+            _nextRamClockRefreshUtc = DateTime.MinValue;
+            _lastDiskSampleUtc = null;
+            _hasLastCpuTimes = TryReadSystemCpuTimes(out _lastCpuTimes);
+        }
+        _gpu.Reset();
+        _vram.Reset();
     }
 
     public void SetInterval(TimeSpan interval)
@@ -226,13 +287,48 @@ public class MonitorService : IDisposable
     public void RequestForegroundRefresh()
         => Interlocked.Exchange(ref _foregroundRefreshRequested, 1);
 
+    internal static bool ShouldSampleVram(MonitorSamplingDemand demand)
+        => demand.VisualDetails || demand.GpuProcessDetection;
+
+    internal static TimeSpan ResolveGpuSampleInterval(MonitorSamplingDemand demand)
+        => demand.GpuProcessDetection
+            ? TimeSpan.FromSeconds(2)
+            : demand.VisualDetails
+                ? TimeSpan.FromSeconds(5)
+                : TimeSpan.FromSeconds(15);
+
+    internal static bool ShouldSampleGpu(MonitorSamplingDemand demand, DateTime createdUtc, DateTime nowUtc)
+        => demand.VisualDetails
+           || demand.GpuProcessDetection
+           || nowUtc - createdUtc >= ResolveGpuSampleInterval(demand);
+
     internal static HardwareSampleRequest ResolveHardwareSampleRequest(MonitorSamplingDemand demand)
     {
         if (demand.VisualDetails)
             return new HardwareSampleRequest(true, true, TimeSpan.FromSeconds(2));
         if (demand.ThermalProtection)
             return new HardwareSampleRequest(true, false, TimeSpan.FromSeconds(2));
-        return new HardwareSampleRequest(true, true, TimeSpan.FromSeconds(10));
+        return HardwareSampleRequest.Empty;
+    }
+
+    /// <summary>
+    /// Computes total CPU utilization percentage in [0, 100] from two GetSystemTimes snapshots.
+    /// Win32 kernel time includes idle time, so total = (kernelDelta + userDelta) and busy = total - idleDelta.
+    /// </summary>
+    internal static double ComputeCpuUsagePercent(SystemCpuTimes previous, SystemCpuTimes current)
+    {
+        if (current.Kernel < previous.Kernel || current.User < previous.User || current.Idle < previous.Idle)
+            return 0;
+
+        ulong idleDelta = current.Idle - previous.Idle;
+        ulong kernelDelta = current.Kernel - previous.Kernel;
+        ulong userDelta = current.User - previous.User;
+        ulong total = kernelDelta + userDelta;
+        if (total == 0 || idleDelta >= total)
+            return 0;
+
+        double busy = total - idleDelta;
+        return Math.Clamp(busy / total * 100.0, 0.0, 100.0);
     }
 
     private static TimeSpan NormalizeInterval(TimeSpan interval)
@@ -257,18 +353,27 @@ public class MonitorService : IDisposable
             MonitorSamplingDemand demand = SamplingDemand;
             bool forceAccessoryRefresh = demand.VisualDetails
                 && Interlocked.Exchange(ref _foregroundRefreshRequested, 0) != 0;
-            double cpu = SafeRead(_cpuCounter);
+            double cpu = ReadCpuUsage();
             double disk = Latest.Disk;
+            bool diskAvailable;
             if (demand.VisualDetails)
+                EnsureDiskCounterInitialized();
+            lock (_cpuInfoGate)
             {
-                disk = Math.Min(100, SafeRead(_diskCounter));
-                _lastDiskSampleUtc = nowUtc;
+                diskAvailable = demand.VisualDetails && _diskCounter != null;
+                if (diskAvailable)
+                {
+                    disk = Math.Min(100, SafeRead(_diskCounter));
+                    _lastDiskSampleUtc = nowUtc;
+                }
             }
-            TimeSpan gpuInterval = demand.GpuProcessDetection
-                ? TimeSpan.FromSeconds(2)
-                : TimeSpan.FromSeconds(5);
-            double gpu = _gpu.Read(gpuInterval, demand.GpuProcessDetection, forceAccessoryRefresh);
-            var vram = _vram.Read(forceAccessoryRefresh);
+            TimeSpan gpuInterval = ResolveGpuSampleInterval(demand);
+            double gpu = ShouldSampleGpu(demand, _createdUtc, nowUtc)
+                ? _gpu.Read(gpuInterval, demand.GpuProcessDetection, forceAccessoryRefresh)
+                : Latest.Gpu;
+            VramMemorySnapshot? vram = ShouldSampleVram(demand)
+                ? _vram.Read(forceAccessoryRefresh)
+                : null;
             var (usedGb, pct) = ReadRam();
             var sensors = _sensors.Read(ResolveHardwareSampleRequest(demand), forceAccessoryRefresh);
 
@@ -290,7 +395,7 @@ public class MonitorService : IDisposable
                 RamUsedGb = Math.Round(usedGb, 1),
                 RamTotalGb = _ramTotalGb,
                 Disk = Math.Round(disk, 1),
-                DiskAvailable = demand.VisualDetails && _diskCounter != null,
+                DiskAvailable = diskAvailable,
                 DiskSampledAtUtc = _lastDiskSampleUtc,
                 CpuTemp = sensors.CpuTemp,
                 GpuTemp = sensors.GpuTemp,
@@ -299,7 +404,8 @@ public class MonitorService : IDisposable
                 SensorsAvailable = _sensors.Available,
                 SensorSampledAtUtc = sensors.SampledAtUtc,
                 SensorDetailsAvailable = demand.VisualDetails && sensors.DetailsAvailable,
-                Sensors = demand.VisualDetails ? sensors.Readings : new List<SensorReading>(),
+                Sensors = demand.VisualDetails ? sensors.Readings : EmptySensorReadings,
+                CpuCoreTemps = demand.VisualDetails ? (sensors.CpuCoreTemps ?? EmptySensorReadings) : EmptySensorReadings,
                 Vram = vram,
             };
             MetricsUpdated?.Invoke(Latest);
@@ -330,6 +436,38 @@ public class MonitorService : IDisposable
     {
         try { return c?.NextValue() ?? 0; }
         catch { return 0; }
+    }
+
+    private double ReadCpuUsage()
+    {
+        if (!TryReadSystemCpuTimes(out SystemCpuTimes current))
+            return Latest.Cpu;
+
+        lock (_cpuInfoGate)
+        {
+            if (!_hasLastCpuTimes)
+            {
+                _lastCpuTimes = current;
+                _hasLastCpuTimes = true;
+                return 0;
+            }
+
+            double usage = ComputeCpuUsagePercent(_lastCpuTimes, current);
+            _lastCpuTimes = current;
+            return usage;
+        }
+    }
+
+    private static bool TryReadSystemCpuTimes(out SystemCpuTimes times)
+    {
+        if (!GetSystemTimes(out FileTime idle, out FileTime kernel, out FileTime user))
+        {
+            times = default;
+            return false;
+        }
+
+        times = new SystemCpuTimes(idle.ToUInt64(), kernel.ToUInt64(), user.ToUInt64());
+        return true;
     }
 
     private (double usedGb, double pct) ReadRam()
@@ -369,21 +507,19 @@ public class MonitorService : IDisposable
                 return _cachedCpuClock;
             }
 
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT CurrentClockSpeed, MaxClockSpeed FROM Win32_Processor");
-            using var results = searcher.Get();
-            foreach (ManagementObject mo in results)
+            IReadOnlyList<(double Current, double Max)> values = WmiQuery.Read(
+                @"root\cimv2",
+                "SELECT CurrentClockSpeed, MaxClockSpeed FROM Win32_Processor",
+                mo => (
+                    mo["CurrentClockSpeed"] != null ? Convert.ToDouble(mo["CurrentClockSpeed"]) : 0,
+                    mo["MaxClockSpeed"] != null ? Convert.ToDouble(mo["MaxClockSpeed"]) : 0));
+            foreach ((double current, double max) in values)
             {
-                using (mo)
-                {
-                    double current = mo["CurrentClockSpeed"] != null ? Convert.ToDouble(mo["CurrentClockSpeed"]) : 0;
-                    double max = mo["MaxClockSpeed"] != null ? Convert.ToDouble(mo["MaxClockSpeed"]) : 0;
-                    double pick = current > 0 ? current : max;
-                    if (pick <= 0) continue;
-                    _clockFaulted = false;
-                    _cachedCpuClock = pick;
-                    return _cachedCpuClock;
-                }
+                double pick = current > 0 ? current : max;
+                if (pick <= 0) continue;
+                _clockFaulted = false;
+                _cachedCpuClock = pick;
+                return _cachedCpuClock;
             }
         }
         catch (Exception ex) { _clockFaulted = Logger.WarnOnce(_clockFaulted, "CPU-clock fallback failed", ex); }
@@ -392,20 +528,28 @@ public class MonitorService : IDisposable
 
     private double? ReadCpuClockFromPerf()
     {
-        if (!_cpuInfoReady) return null;
-        var freq = _cpuFreqCounter;
-        var perf = _cpuPerfCounter;
-        if (freq == null || perf == null) return null;
-        try
+        if (!_cpuInfoReady)
         {
-            double baseMhz = freq.NextValue();
-            double perfPct = perf.NextValue();
-            return SensorAggregation.EffectiveCpuMhz(baseMhz, perfPct);
-        }
-        catch (Exception ex)
-        {
-            _clockFaulted = Logger.WarnOnce(_clockFaulted, "CPU-clock perf counter read failed", ex);
+            EnsureCpuInfoCountersInitialized();
             return null;
+        }
+
+        lock (_cpuInfoGate)
+        {
+            var freq = _cpuFreqCounter;
+            var perf = _cpuPerfCounter;
+            if (freq == null || perf == null) return null;
+            try
+            {
+                double baseMhz = freq.NextValue();
+                double perfPct = perf.NextValue();
+                return SensorAggregation.EffectiveCpuMhz(baseMhz, perfPct);
+            }
+            catch (Exception ex)
+            {
+                _clockFaulted = Logger.WarnOnce(_clockFaulted, "CPU-clock perf counter read failed", ex);
+                return null;
+            }
         }
     }
 
@@ -418,20 +562,17 @@ public class MonitorService : IDisposable
         try
         {
             // ConfiguredClockSpeed = running MT/s; Speed = rated. Prefer configured.
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory");
-            using var results = searcher.Get();
+            IReadOnlyList<(double Configured, double Rated)> values = WmiQuery.Read(
+                @"root\cimv2",
+                "SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory",
+                mo => (
+                    mo["ConfiguredClockSpeed"] != null ? Convert.ToDouble(mo["ConfiguredClockSpeed"]) : 0,
+                    mo["Speed"] != null ? Convert.ToDouble(mo["Speed"]) : 0));
             double best = 0;
-            foreach (ManagementObject mo in results)
+            foreach ((double configured, double rated) in values)
             {
-                using (mo)
-                {
-                    double configured = mo["ConfiguredClockSpeed"] != null
-                        ? Convert.ToDouble(mo["ConfiguredClockSpeed"]) : 0;
-                    double rated = mo["Speed"] != null ? Convert.ToDouble(mo["Speed"]) : 0;
-                    double pick = configured > 0 ? configured : rated;
-                    if (pick > best) best = pick;
-                }
+                double pick = configured > 0 ? configured : rated;
+                if (pick > best) best = pick;
             }
             if (best > 0)
             {
@@ -444,9 +585,25 @@ public class MonitorService : IDisposable
         return _cachedRamClock;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
+    private static partial bool GetSystemTimes(
+        out FileTime idleTime,
+        out FileTime kernelTime,
+        out FileTime userTime);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileTime
+    {
+        public uint LowDateTime;
+        public uint HighDateTime;
+
+        public readonly ulong ToUInt64() => ((ulong)HighDateTime << 32) | LowDateTime;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryStatusEx
@@ -465,7 +622,7 @@ public class MonitorService : IDisposable
     // Display-only sampling belongs to its consumer, never to the safety timer.
     public List<ProcessInfo> GetTopProcesses(int count = 8, ResourcePressureState? resources = null)
     {
-        var plan = _resourceController.Resolve(resources?.Profile ?? ResourceProfile.Full,
+        var plan = WebViewResourceController.Resolve(resources?.Profile ?? ResourceProfile.Full,
             resources?.UiVisible ?? true);
         var interval = !plan.AllowProcessPolling || Latest.RamPct >= ProcessScanRamCutoffPct
             ? Timeout.InfiniteTimeSpan
@@ -489,12 +646,13 @@ public class MonitorService : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _counterGeneration++;
             _cpuInfoReady = false;
-            _cpuCounter?.Dispose();
+            _diskInitQueued = false;
+            _cpuInfoInitQueued = false;
             _diskCounter?.Dispose();
             _cpuFreqCounter?.Dispose();
             _cpuPerfCounter?.Dispose();
-            _cpuCounter = null;
             _diskCounter = null;
             _cpuFreqCounter = null;
             _cpuPerfCounter = null;
@@ -502,5 +660,6 @@ public class MonitorService : IDisposable
         _gpu.Dispose();
         _vram.Dispose();
         _sensors.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

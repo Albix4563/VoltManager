@@ -1,14 +1,17 @@
+/* Interaction budget: short enough that hover/press feedback reads as
+   instant, and a view swap settles well under a quarter second. Longer
+   durations are perceived as a low frame rate even when rendering is fast. */
 :root {
-  --vm-motion-fast: 280ms;
-  --vm-motion-base: 420ms;
-  --vm-motion-sidebar: 520ms;
-  --vm-motion-slow: 600ms;
-  --vm-motion-enter: 560ms;
-  --vm-motion-exit: 360ms;
-  --vm-motion-stagger: 80ms;
-  --vm-ease-standard: cubic-bezier(.2,.8,.2,1);
-  --vm-ease-emphasized: cubic-bezier(.16,1,.3,1);
-  --vm-ease-exit: cubic-bezier(.4,0,.2,1);
+  --vm-motion-fast: 120ms;
+  --vm-motion-base: 180ms;
+  --vm-motion-sidebar: 240ms;
+  --vm-motion-slow: 220ms;
+  --vm-motion-enter: 200ms;
+  --vm-motion-exit: 140ms;
+  --vm-motion-stagger: 30ms;
+  --vm-ease-standard: cubic-bezier(.25,.9,.3,1);
+  --vm-ease-emphasized: cubic-bezier(.22,1,.36,1);
+  --vm-ease-exit: cubic-bezier(.35,0,.25,1);
 }
 
 html[data-anim="low"] {

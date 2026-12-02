@@ -4,6 +4,20 @@ namespace VoltManager.Tests.GameDetection;
 
 public class GpuCounterProviderTests
 {
+    [Fact]
+    public void Constructor_does_not_initialize_counters_eagerly_before_first_read()
+    {
+        using var provider = new GpuCounterProvider();
+        Assert.False(provider.IsInitStarted);
+    }
+
+    [Fact]
+    public void Counter_refresh_is_slower_without_per_process_detection()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(10), GpuCounterProvider.CounterRefreshInterval(true));
+        Assert.Equal(TimeSpan.FromSeconds(60), GpuCounterProvider.CounterRefreshInterval(false));
+    }
+
     [Theory]
     [InlineData("pid_9184_luid_0x00000000_0x0000C1DA_phys_0_eng_0_engtype_3D", 9184)]
     [InlineData("pid_4_luid_0x00000000_0x00009C4A_phys_0_eng_3_engtype_High Priority 3D", 4)]
@@ -78,5 +92,47 @@ public class GpuCounterProviderTests
 
         Assert.True(GpuCounterProvider.IsSampleFresh(t0, t0.AddMilliseconds(4999), interval));
         Assert.False(GpuCounterProvider.IsSampleFresh(t0, t0.AddSeconds(5), interval));
+    }
+
+    [Fact]
+    public void Dispose_does_not_wait_for_a_gate_held_by_a_slow_enumeration()
+    {
+        var provider = new GpuCounterProvider();
+        object gate = typeof(GpuCounterProvider)
+            .GetField("_gate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(provider)!;
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            lock (gate)
+            {
+                held.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+        }) { IsBackground = true };
+        holder.Start();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        provider.Dispose();
+        watch.Stop();
+        release.Set();
+        Assert.True(holder.Join(TimeSpan.FromSeconds(5)));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Dispose blocked for {watch.Elapsed}");
+        Assert.Equal(0, provider.Read(TimeSpan.Zero, collectPerProcess: false, force: true));
+    }
+
+    [Fact]
+    public void Dispose_is_idempotent_and_read_after_dispose_returns_zero()
+    {
+        var provider = new GpuCounterProvider();
+
+        provider.Dispose();
+        provider.Dispose();
+        provider.Reset();
+
+        Assert.Equal(0, provider.Read(TimeSpan.Zero, collectPerProcess: true, force: true));
     }
 }

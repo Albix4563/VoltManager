@@ -26,8 +26,8 @@ public class StandbyAutoCleanerService : IDisposable
         Func<bool>? protectedWorkloadActive = null)
     {
         _settings = settings;
-        _memoryStatusReader = memoryStatusReader ?? (() => new MemoryOptimizerService().GetMemoryStatus());
-        _standbyPurger = standbyPurger ?? (() => new MemoryOptimizerService().PurgeStandbyList());
+        _memoryStatusReader = memoryStatusReader ?? MemoryOptimizerService.GetMemoryStatus;
+        _standbyPurger = standbyPurger ?? MemoryOptimizerService.PurgeStandbyList;
         _protectedWorkloadActive = protectedWorkloadActive ?? (() => false);
     }
 
@@ -138,7 +138,10 @@ public class StandbyAutoCleanerService : IDisposable
     }
 
     public void Dispose()
-        => Stop();
+    {
+        Stop();
+        GC.SuppressFinalize(this);
+    }
 
     public void Stop()
     {

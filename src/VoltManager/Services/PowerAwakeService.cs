@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Threading;
 using VoltManager.Models;
+using VoltManager.Reliability;
 
 namespace VoltManager.Services;
 
@@ -10,7 +11,7 @@ namespace VoltManager.Services;
 /// Optional safety: auto-disable on battery and/or after a max duration so the
 /// feature cannot silently drain a laptop overnight.
 /// </summary>
-public sealed class PowerAwakeService : IDisposable
+public sealed partial class PowerAwakeService : IDisposable
 {
     private const uint PowerRequestContextVersion = 0;
     private const uint PowerRequestContextSimpleString = 1;
@@ -20,6 +21,7 @@ public sealed class PowerAwakeService : IDisposable
     private readonly Func<DateTime> _utcNow;
     private readonly object _lock = new();
     private readonly Timer _guardTimer;
+    private readonly SingleFlightGate _guardGate = new("Keep-awake guard");
     private IntPtr _requestHandle = IntPtr.Zero;
     private bool _systemRequestApplied;
     private bool _executionRequestApplied;
@@ -40,7 +42,7 @@ public sealed class PowerAwakeService : IDisposable
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _settings.SettingsChanged += OnSettingsChanged;
         // Guard tick every 20s — cheap, covers unplug and duration expiry while trayed.
-        _guardTimer = new Timer(_ => SafeGuardTick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20));
+        _guardTimer = new Timer(_ => SingleFlightCallback.Run(_guardGate, SafeGuardTick), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20));
         ApplyFromSettings();
     }
 
@@ -85,7 +87,11 @@ public sealed class PowerAwakeService : IDisposable
     public KeepAwakeState SetAutomationRequest(bool enabled)
     {
         lock (_lock)
+        {
+            if (_automationRequested == enabled)
+                return BuildStateLocked();
             _automationRequested = enabled;
+        }
         EvaluateSafetyAndApply(forceNotify: true);
         return GetState();
     }
@@ -137,13 +143,21 @@ public sealed class PowerAwakeService : IDisposable
 
         var cfg = _settings.Current.KeepAwake ?? new KeepAwakeSettings();
         cfg.Normalize();
+        bool automationRequested;
+        lock (_lock) automationRequested = _automationRequested;
+        if (!cfg.Enabled && !automationRequested)
+        {
+            bool cleared;
+            lock (_lock) cleared = ClearRequestLocked();
+            if (cleared || forceNotify)
+                StateChanged?.Invoke(GetState());
+            return;
+        }
+
         var now = _utcNow();
         bool? onBattery = null;
         try { onBattery = _onBatteryReader(); }
         catch { /* unknown power source: skip battery guard this tick */ }
-
-        bool automationRequested;
-        lock (_lock) automationRequested = _automationRequested;
         string? reason = SafetyBlockReason(cfg, automationRequested, onBattery, now);
         bool changed = false;
 
@@ -262,13 +276,21 @@ public sealed class PowerAwakeService : IDisposable
 
         if (_requestHandle == IntPtr.Zero)
         {
-            var context = new PowerRequestContext
+            GCHandle reasonPin = GCHandle.Alloc("VoltManager keep-awake mode", GCHandleType.Pinned);
+            try
             {
-                Version = PowerRequestContextVersion,
-                Flags = PowerRequestContextSimpleString,
-                SimpleReasonString = "VoltManager keep-awake mode",
-            };
-            _requestHandle = PowerCreateRequest(ref context);
+                var context = new PowerRequestContext
+                {
+                    Version = PowerRequestContextVersion,
+                    Flags = PowerRequestContextSimpleString,
+                    SimpleReasonString = reasonPin.AddrOfPinnedObject(),
+                };
+                _requestHandle = PowerCreateRequest(ref context);
+            }
+            finally
+            {
+                reasonPin.Free();
+            }
             if (_requestHandle == IntPtr.Zero || _requestHandle == new IntPtr(-1))
             {
                 _requestHandle = IntPtr.Zero;
@@ -309,14 +331,13 @@ public sealed class PowerAwakeService : IDisposable
 
     private void ThrowIfDisposed()
     {
-        if (_disposed)
-            throw new ObjectDisposedException(nameof(PowerAwakeService));
+        ObjectDisposedException.ThrowIf(_disposed, this);
     }
 
     public void Dispose()
     {
         _settings.SettingsChanged -= OnSettingsChanged;
-        try { _guardTimer.Dispose(); } catch { }
+        try { _guardTimer.Dispose(); } catch { /* best-effort: timer cleanup must not block service disposal. */ }
         lock (_lock)
         {
             ClearRequestLocked();
@@ -356,8 +377,9 @@ public sealed class PowerAwakeService : IDisposable
         public int BatteryFullLifeTime;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetSystemPowerStatus(out SystemPowerStatus sps);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetSystemPowerStatus(out SystemPowerStatus sps);
 
     private enum PowerRequestType
     {
@@ -367,23 +389,26 @@ public sealed class PowerAwakeService : IDisposable
         PowerRequestExecutionRequired = 3,
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    [StructLayout(LayoutKind.Sequential)]
     private struct PowerRequestContext
     {
         public uint Version;
         public uint Flags;
-        [MarshalAs(UnmanagedType.LPWStr)] public string SimpleReasonString;
+        public IntPtr SimpleReasonString;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr PowerCreateRequest(ref PowerRequestContext context);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr PowerCreateRequest(ref PowerRequestContext context);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool PowerSetRequest(IntPtr powerRequestHandle, PowerRequestType requestType);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PowerSetRequest(IntPtr powerRequestHandle, PowerRequestType requestType);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool PowerClearRequest(IntPtr powerRequestHandle, PowerRequestType requestType);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PowerClearRequest(IntPtr powerRequestHandle, PowerRequestType requestType);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr handle);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
 }

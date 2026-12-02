@@ -13,10 +13,10 @@ namespace VoltManager;
 public partial class MainWindow
 {
     private readonly UiMetricsPublisher _adaptiveUiMetricsPublisher = new();
-    private readonly WebViewResourceController _webViewResourceController = new();
     private bool _adaptiveResourcesEnabled;
     private bool _adaptiveWindowActive;
     private bool _adaptiveFullscreenCovered;
+    private bool _wasAdaptiveVisible;
     private IntPtr _adaptiveHwnd;
     private CoreWebView2? _adaptiveNavigationCore;
 
@@ -46,6 +46,7 @@ public partial class MainWindow
     {
         if (!e.IsSuccess) return;
         AttachAdaptiveNavigationCore(WebView.CoreWebView2);
+        SyncAdaptiveMemoryUsageTarget();
 
         // WireWebViewCore subscribes the legacy metrics handler immediately after
         // EnsureCoreWebView2Async completes. ApplicationIdle runs after that continuation,
@@ -58,7 +59,7 @@ public partial class MainWindow
         if (core == null || ReferenceEquals(core, _adaptiveNavigationCore)) return;
         if (_adaptiveNavigationCore != null)
         {
-            try { _adaptiveNavigationCore.NavigationCompleted -= OnAdaptiveNavigationCompleted; } catch { }
+            try { _adaptiveNavigationCore.NavigationCompleted -= OnAdaptiveNavigationCompleted; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
         }
         _adaptiveNavigationCore = core;
         core.NavigationCompleted += OnAdaptiveNavigationCompleted;
@@ -99,7 +100,7 @@ public partial class MainWindow
     private void OnAdaptiveMetricsUpdated(MetricsSnapshot metrics)
     {
         var state = _app.ResourcePressure.Current;
-        var plan = _webViewResourceController.Resolve(state.Profile, _webViewVisible, _adaptiveWindowActive);
+        var plan = WebViewResourceController.Resolve(state.Profile, _webViewVisible, _adaptiveWindowActive);
         if (_adaptiveUiMetricsPublisher.TryTake(metrics, plan, DateTime.UtcNow, out var snapshot) && snapshot != null)
             _bridge?.PushEvent(BridgeEventNames.Metrics, snapshot);
 
@@ -123,12 +124,13 @@ public partial class MainWindow
         EnsureAdaptiveMetricsHook();
         _adaptiveUiMetricsPublisher.ResetCadence();
         PushAdaptiveResourceProfile(state);
+        SyncAdaptiveMemoryUsageTarget();
         ResumeDeferredUpdateWorkAfterProtectedSession(state);
     }
 
     private void PushAdaptiveResourceProfile(ResourcePressureState state)
     {
-        var plan = _webViewResourceController.Resolve(state.Profile, state.UiVisible, _adaptiveWindowActive);
+        var plan = WebViewResourceController.Resolve(state.Profile, state.UiVisible, _adaptiveWindowActive);
         _bridge?.PushEvent(BridgeEventNames.ResourceProfileChanged, new
         {
             profile = state.Profile.ToString().ToLowerInvariant(),
@@ -177,12 +179,25 @@ public partial class MainWindow
         bool windowVisible = IsVisible && WindowState != WindowState.Minimized;
         bool visible = windowVisible && !_adaptiveFullscreenCovered;
         bool active = visible && IsActive;
+        bool hidFromVisible = _wasAdaptiveVisible && !visible;
+        _wasAdaptiveVisible = visible;
         _adaptiveWindowActive = active;
         _webViewTray.SetVisible(visible);
         _app.ResourcePressure.SetUiVisible(visible);
         if (visible) _adaptiveUiMetricsPublisher.ResetCadence();
+        SyncAdaptiveMemoryUsageTarget();
         PushAdaptiveResourceProfile(_app.ResourcePressure.Current);
         _app.RefreshHardwareSamplingDemand();
+        if (hidFromVisible)
+            _ = Task.Run(() => _app.MemoryTrimmer.TryTrim(compactGc: true));
+    }
+
+    internal void SyncAdaptiveMemoryUsageTarget()
+    {
+        if (!_adaptiveResourcesEnabled) return;
+        ResourceProfile profile = _app.ResourcePressure.Current.Profile;
+        bool lowMemory = WebViewResourceController.ShouldUseLowMemoryTarget(profile, HasVisibleResourceSurface);
+        ApplyWebViewMemoryUsageTarget(lowMemory);
     }
 
     private void PublishFreshAdaptiveStateAfterResume()
@@ -233,21 +248,21 @@ public partial class MainWindow
     {
         if (!_adaptiveResourcesEnabled) return;
         _adaptiveResourcesEnabled = false;
-        try { _app.ResourcePressure.StateChanged -= OnAdaptiveResourceStateChanged; } catch { }
-        try { _app.Monitor.MetricsUpdated -= OnAdaptiveMetricsUpdated; } catch { }
-        try { IsVisibleChanged -= OnAdaptiveWindowVisibilityChanged; } catch { }
-        try { StateChanged -= OnAdaptiveWindowStateChanged; } catch { }
-        try { Activated -= OnAdaptiveWindowActivationChanged; } catch { }
-        try { Deactivated -= OnAdaptiveWindowActivationChanged; } catch { }
-        try { WebView.CoreWebView2InitializationCompleted -= OnAdaptiveCoreWebViewInitialized; } catch { }
-        try { _app.FullscreenCoverage.CoverageChanged -= OnAdaptiveCoverageChanged; } catch { }
-        try { _app.FullscreenCoverage.UnregisterSurface(_adaptiveHwnd); } catch { }
+        try { _app.ResourcePressure.StateChanged -= OnAdaptiveResourceStateChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { _app.Monitor.MetricsUpdated -= OnAdaptiveMetricsUpdated; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { IsVisibleChanged -= OnAdaptiveWindowVisibilityChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { StateChanged -= OnAdaptiveWindowStateChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { Activated -= OnAdaptiveWindowActivationChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { Deactivated -= OnAdaptiveWindowActivationChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { WebView.CoreWebView2InitializationCompleted -= OnAdaptiveCoreWebViewInitialized; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { _app.FullscreenCoverage.CoverageChanged -= OnAdaptiveCoverageChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
+        try { _app.FullscreenCoverage.UnregisterSurface(_adaptiveHwnd); } catch { /* best-effort: hot-path surface cleanup must stay non-fatal. */ }
         try
         {
             if (_adaptiveNavigationCore != null)
                 _adaptiveNavigationCore.NavigationCompleted -= OnAdaptiveNavigationCompleted;
         }
-        catch { }
+        catch { /* best-effort: adaptive-resource probing must stay non-fatal. */ }
         _adaptiveNavigationCore = null;
     }
 }

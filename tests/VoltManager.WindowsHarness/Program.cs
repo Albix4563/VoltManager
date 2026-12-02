@@ -11,7 +11,7 @@ using VoltManager.Services;
 
 namespace VoltManager.WindowsHarness;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
@@ -27,6 +27,10 @@ internal static class Program
             return RunGraphicsBenchmark(options);
         if (options.Mode == "app-benchmark")
             return AppBenchmarkRunner.Run(options);
+        if (options.Mode == "startup-benchmark")
+            return StartupBenchmarkRunner.Run(options);
+        if (options.Mode == "soak")
+            return SoakRunner.Run(options);
 
         var results = new HarnessReport
         {
@@ -69,6 +73,11 @@ internal static class Program
             && !PowerPlanService.IsMutatingPowercfg("/getactivescheme"),
             "mutating powercfg calls are classified while read-only calls remain allowed");
 
+        SoakAnalyzerChecks.Add(report);
+        AddCheck(report, "startup_monotonic_marker_validation", () =>
+            StartupBenchmarkRunner.VerifyMarkerCalculation(options.OutputDirectory),
+            "session PID and monotonic launch correlation, incomplete/out-of-order readiness rejected");
+
         string swift = WebViewRuntimeOptions.BrowserArguments(WebViewRendererVariant.SwiftShader);
         string hardware = WebViewRuntimeOptions.BrowserArguments(WebViewRendererVariant.HardwareDefault);
         AddCheck(report, "renderer_variants_are_benchmark_only_and_isolated", () =>
@@ -83,8 +92,8 @@ internal static class Program
         AddCheck(report, "adaptive_hardware_demand", () =>
             full.VisualDetails && full.MinimumInterval == TimeSpan.FromSeconds(2)
             && thermal.Temperatures && !thermal.VisualDetails && thermal.MinimumInterval == TimeSpan.FromSeconds(2)
-            && parked.VisualDetails && parked.MinimumInterval == TimeSpan.FromSeconds(10),
-            "2s visible, 2s thermal-only, 10s parked accessory sample policy");
+            && parked.Temperatures && !parked.VisualDetails && parked.MinimumInterval == TimeSpan.FromSeconds(10),
+            "2s visible, 2s thermal-only, 10s parked temperature-only sample policy");
 
         using var release = new ManualResetEventSlim(false);
         var fake = new HarnessHardwareAccess();
@@ -159,6 +168,51 @@ internal static class Program
         {
             report.Checks.Add(new HarnessCheck("vram_real_counters", "not_verified", ex.Message));
         }
+
+        AddCheck(report, "harness_trusted_executable_paths", () =>
+        {
+            ProcessStartInfo? notepadPsi = null;
+            try
+            {
+                _ = AppBenchmarkRunner.StartFocusHelper(psi =>
+                {
+                    notepadPsi = psi;
+                    return null;
+                });
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                // Atteso quando il launcher sintetico restituisce null senza avviare notepad.exe reale.
+            }
+
+            string expectedNotepad = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "notepad.exe");
+            bool notepadOk = notepadPsi != null
+                && string.Equals(notepadPsi.FileName, expectedNotepad, StringComparison.OrdinalIgnoreCase)
+                && notepadPsi.UseShellExecute;
+
+            string dotnetResolved = ResolveDotnetExecutablePath(
+                processPath: @"C:\Custom\VoltManager.WindowsHarness.exe",
+                runtimeDirectory: @"C:\TrustedDotnet\shared\Microsoft.NETCore.App\8.0.11\",
+                programFiles: @"C:\Program Files",
+                fileExists: path => string.Equals(path, @"C:\TrustedDotnet\dotnet.exe", StringComparison.OrdinalIgnoreCase));
+            bool dotnetOk = string.Equals(dotnetResolved, @"C:\TrustedDotnet\dotnet.exe", StringComparison.OrdinalIgnoreCase);
+
+            string? gitMissing = ResolveTrustedGitExecutablePath(
+                programFiles: @"C:\Program Files",
+                programFilesX86: @"C:\Program Files (x86)",
+                fileExists: _ => false);
+            string? gitFound = ResolveTrustedGitExecutablePath(
+                programFiles: @"C:\Program Files",
+                programFilesX86: @"C:\Program Files (x86)",
+                fileExists: path => string.Equals(path, @"C:\Program Files\Git\cmd\git.exe", StringComparison.OrdinalIgnoreCase));
+            bool gitOk = gitMissing == null
+                && string.Equals(gitFound, @"C:\Program Files\Git\cmd\git.exe", StringComparison.OrdinalIgnoreCase);
+
+            return notepadOk && dotnetOk && gitOk;
+        }, "harness notepad, dotnet, and git executable resolution uses trusted absolute paths without PATH");
     }
 
     private static void RunWebViewChecks(HarnessReport report, HarnessOptions options)
@@ -275,8 +329,7 @@ internal static class Program
             })()
             """;
         string json = await surface.ExecuteAsync(probeScript).WaitAsync(TimeSpan.FromSeconds(10));
-        var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json, CaseInsensitiveJsonOptions);
         bool passed = probe is not null
             && probe.Opened && probe.Closed && probe.Accessible
             && probe.Applied == "red" && probe.Theme == "red" && probe.Accent == "#ff0000"
@@ -286,6 +339,85 @@ internal static class Program
                 ? "WebView2 returned no probe result"
                 : $"search={probe.Opened}/{probe.Closed}; accessible={probe.Accessible}; " +
                   $"theme={probe.Theme}; accent={probe.Accent}; errors={probe.Errors.Length}"));
+
+        string wwwroot = Path.Combine(Directory.GetCurrentDirectory(), "src", "VoltManager", "wwwroot");
+        if (!Directory.Exists(wwwroot))
+            throw new DirectoryNotFoundException("Required UI smoke wwwroot was not found: " + wwwroot);
+
+        const string cspListenerScript = """
+            document.addEventListener('securitypolicyviolation', e => (window.__vmCspViolations ||= []).push(e.violatedDirective + ' ' + e.blockedURI));
+            """;
+        await surface.ConfigureVirtualHostAsync("app.local", wwwroot, cspListenerScript);
+
+        var cspViolations = new List<string>();
+        var cspMetaMissing = new List<string>();
+        foreach (string page in new[] { "index.html", "widgets.html" })
+        {
+            await surface.NavigateAsync("https://app.local/" + page);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            const string cspProbeScript = """
+                (() => ({
+                  metaPresent: !!document.querySelector('meta[http-equiv="Content-Security-Policy"]'),
+                  violations: (window.__vmCspViolations || []).slice()
+                }))()
+                """;
+            string cspJson = await surface.ExecuteAsync(cspProbeScript).WaitAsync(TimeSpan.FromSeconds(10));
+            var cspProbe = JsonSerializer.Deserialize<UiSmokeCspProbe>(cspJson, CaseInsensitiveJsonOptions);
+            if (cspProbe is null || !cspProbe.MetaPresent)
+                cspMetaMissing.Add(page);
+            if (cspProbe is not null)
+                cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
+            if (page == "index.html")
+            {
+                try { await CheckSidebarResizeAsync(surface, report); }
+                finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            }
+        }
+
+        bool cspPassed = cspMetaMissing.Count == 0 && cspViolations.Count == 0;
+        string firstViolations = cspViolations.Count == 0
+            ? "none"
+            : string.Join(" | ", cspViolations.Take(4));
+        report.Checks.Add(new HarnessCheck("ui_smoke_csp", cspPassed ? "passed" : "failed",
+            $"violations={cspViolations.Count}; metaMissing={(cspMetaMissing.Count == 0 ? "none" : string.Join(",", cspMetaMissing))}; " +
+            $"first={firstViolations}"));
+    }
+
+    private static async Task CheckSidebarResizeAsync(WebViewSurface surface, HarnessReport report)
+    {
+        const string probe = """
+            (() => {
+              const nav = document.getElementById('side-nav');
+              const footer = nav.querySelector(':scope > .mt-auto');
+              const links = [...nav.querySelectorAll('#nav-list > li')]
+                .filter(row => row.getClientRects().length > 0)
+                .map(row => (row.querySelector('a') || row).getBoundingClientRect());
+              const nonOverlapping = links.every((rect, i) =>
+                rect.height > 0 && (i === 0 || rect.top >= links[i - 1].bottom - 1));
+              const footerBelowLinks = links.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
+              const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
+              nav.scrollTop = nav.scrollHeight;
+              const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
+              nav.scrollTop = 0;
+              return { width: innerWidth, height: innerHeight, links: links.length,
+                nonOverlapping, footerBelowLinks, scrolls, footerReachable };
+            })()
+            """;
+        foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
+        {
+            await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
+            string json = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
+            using var result = JsonDocument.Parse(json);
+            var layout = result.RootElement;
+            bool passed = layout.GetProperty("width").GetInt32() == width
+                && layout.GetProperty("height").GetInt32() == height
+                && layout.GetProperty("links").GetInt32() >= 8
+                && layout.GetProperty("nonOverlapping").GetBoolean()
+                && layout.GetProperty("footerBelowLinks").GetBoolean()
+                && layout.GetProperty("footerReachable").GetBoolean()
+                && (height == 700 || layout.GetProperty("scrolls").GetBoolean() == (height < 700));
+            report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", json));
+        }
     }
 
     private static string ReadRepositoryText(params string[] segments)
@@ -368,6 +500,8 @@ internal static class Program
         _ = await second.ExecuteAsync("'still-alive'");
         report.Checks.Add(new HarnessCheck("suspended_surface_isolation", "passed",
             "second WebView in the shared environment remained script-responsive"));
+
+        await WebViewRecoveryChecks.RunAsync(report, options, variant);
     }
 
     private static void RunSyntheticFullscreenCoverageCheck(
@@ -464,6 +598,7 @@ internal static class Program
         return result;
     }
 
+    [return: MarshalAs(UnmanagedType.Bool)]
     private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -478,17 +613,20 @@ internal static class Program
         public uint Flags;
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
 
-    [DllImport("user32.dll")]
-    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
     private static int RunSyntheticCpu(HarnessOptions options)
     {
@@ -533,7 +671,8 @@ internal static class Program
 
         string appDll = Path.GetFullPath(options.AppPath);
         string appDir = Path.GetDirectoryName(appDll)!;
-        var start = new ProcessStartInfo("dotnet")
+        string dotnetPath = ResolveDotnetExecutablePath();
+        var start = new ProcessStartInfo(dotnetPath)
         {
             WorkingDirectory = appDir,
             UseShellExecute = false,
@@ -772,7 +911,7 @@ internal static class Program
         return result;
     }
 
-    private static IReadOnlyList<Process> AssociatedWebViewProcesses()
+    private static List<Process> AssociatedWebViewProcesses()
     {
         var ownedPids = AppBenchmarkRunner.DescendantsAndSelf(Environment.ProcessId);
         return Process.GetProcessesByName("msedgewebview2")
@@ -833,7 +972,7 @@ internal static class Program
         catch (Exception ex) { report.Checks.Add(new HarnessCheck(name, "failed", ex.Message)); }
     }
 
-    private static void WriteReport(HarnessReport report, string output)
+    internal static void WriteReport(HarnessReport report, string output)
     {
         File.WriteAllText(Path.Combine(output, "windows-harness.json"), JsonSerializer.Serialize(report, JsonOptions));
         var markdown = new List<string>
@@ -852,11 +991,81 @@ internal static class Program
         File.WriteAllLines(Path.Combine(output, "windows-harness.md"), markdown);
     }
 
-    private static string TryGitCommit()
+    internal static string ResolveDotnetExecutablePath(
+        string? processPath = null,
+        string? runtimeDirectory = null,
+        string? programFiles = null,
+        Func<string, bool>? fileExists = null)
+    {
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        // Risoluzione diretta da host attivo, runtime CLR o Program Files senza dipendere da PATH (S4036).
+        string? currentProcess = processPath ?? Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(currentProcess)
+            && string.Equals(Path.GetFileName(currentProcess), "dotnet.exe", StringComparison.OrdinalIgnoreCase)
+            && Path.IsPathRooted(currentProcess)
+            && exists(currentProcess))
+        {
+            return currentProcess;
+        }
+
+        string runtimeDir = runtimeDirectory ?? RuntimeEnvironment.GetRuntimeDirectory();
+        if (!string.IsNullOrWhiteSpace(runtimeDir))
+        {
+            string? sharedDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(runtimeDir));
+            string? frameworkDir = sharedDir == null ? null : Path.GetDirectoryName(sharedDir);
+            string? hostRoot = frameworkDir == null ? null : Path.GetDirectoryName(frameworkDir);
+            if (!string.IsNullOrWhiteSpace(hostRoot))
+            {
+                string runtimeHost = Path.Combine(hostRoot, "dotnet.exe");
+                if (Path.IsPathRooted(runtimeHost) && exists(runtimeHost))
+                    return runtimeHost;
+            }
+        }
+
+        string pf = programFiles ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(pf))
+        {
+            string standardHost = Path.Combine(pf, "dotnet", "dotnet.exe");
+            if (Path.IsPathRooted(standardHost) && exists(standardHost))
+                return standardHost;
+        }
+
+        throw new FileNotFoundException("Could not locate dotnet.exe in trusted runtime or Program Files paths.");
+    }
+
+    internal static string? ResolveTrustedGitExecutablePath(
+        string? programFiles = null,
+        string? programFilesX86 = null,
+        Func<string, bool>? fileExists = null)
+    {
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        string pf = programFiles ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pf86 = programFilesX86 ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        string[] candidates =
+        [
+            string.IsNullOrWhiteSpace(pf) ? "" : Path.Combine(pf, "Git", "cmd", "git.exe"),
+            string.IsNullOrWhiteSpace(pf) ? "" : Path.Combine(pf, "Git", "bin", "git.exe"),
+            string.IsNullOrWhiteSpace(pf86) ? "" : Path.Combine(pf86, "Git", "cmd", "git.exe"),
+        ];
+
+        foreach (string candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && Path.IsPathRooted(candidate) && exists(candidate))
+                return candidate;
+        }
+        return null;
+    }
+
+    internal static string TryGitCommit()
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("git", "rev-parse HEAD")
+            // Percorso assoluto da installazioni note di Git per evitare risoluzioni tramite PATH (S4036).
+            string? gitPath = ResolveTrustedGitExecutablePath();
+            if (gitPath == null) return "unknown";
+
+            using var process = Process.Start(new ProcessStartInfo(gitPath, "rev-parse HEAD")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -865,12 +1074,13 @@ internal static class Program
             if (process == null) return "unknown";
             string result = process.StandardOutput.ReadToEnd().Trim();
             process.WaitForExit(2000);
-            return result;
+            return string.IsNullOrEmpty(result) ? "unknown" : result;
         }
         catch { return "unknown"; }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new() { PropertyNameCaseInsensitive = true };
 }
 
 internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
@@ -914,6 +1124,28 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
         if (!ok) throw new InvalidOperationException("WebView navigation failed: " + _name);
     }
 
+    public async Task ConfigureVirtualHostAsync(string hostName, string folder, string documentCreatedScript)
+    {
+        _window.Show();
+        await _webView.EnsureCoreWebView2Async(_environment);
+        _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(hostName, folder,
+            CoreWebView2HostResourceAccessKind.DenyCors);
+        await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(documentCreatedScript);
+    }
+
+    public async Task NavigateAsync(string uri)
+    {
+        _window.Show();
+        await _webView.EnsureCoreWebView2Async(_environment);
+        var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs args) => navigation.TrySetResult(args.IsSuccess);
+        _webView.CoreWebView2.NavigationCompleted += Completed;
+        _webView.CoreWebView2.Navigate(uri);
+        bool ok = await navigation.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        _webView.CoreWebView2.NavigationCompleted -= Completed;
+        if (!ok) throw new InvalidOperationException("WebView navigation failed: " + _name + " -> " + uri);
+    }
+
     public async Task SuspendAsync()
     {
         _webView.Visibility = Visibility.Hidden;
@@ -936,6 +1168,13 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
 
     public Task<string> ExecuteAsync(string script)
         => _webView.CoreWebView2.ExecuteScriptAsync(script);
+
+    public Task<string> SetViewportAsync(int width, int height)
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+            JsonSerializer.Serialize(new { width, height, deviceScaleFactor = 1, mobile = false }));
+
+    public Task<string> ClearViewportAsync()
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
 
     public async Task<string> ReadRendererAsync()
     {
@@ -978,6 +1217,12 @@ internal sealed class UiSmokeProbe
     public string Theme { get; set; } = "";
     public string Accent { get; set; } = "";
     public string[] Errors { get; set; } = Array.Empty<string>();
+}
+
+internal sealed class UiSmokeCspProbe
+{
+    public bool MetaPresent { get; set; }
+    public string[] Violations { get; set; } = Array.Empty<string>();
 }
 
 internal sealed class HarnessReport
@@ -1033,6 +1278,13 @@ internal sealed record HarnessOptions(
     TimeSpan MeasureDuration,
     string? SupervisorPath)
 {
+    public TimeSpan SoakDuration { get; init; } = TimeSpan.FromMinutes(10);
+    public TimeSpan SoakSampleInterval { get; init; } = TimeSpan.FromSeconds(15);
+    public TimeSpan SoakWarmup { get; init; } = TimeSpan.FromMinutes(2);
+    public SoakThresholds SoakThresholds { get; init; } = SoakThresholds.Default;
+    public string ProfileMode { get; init; } = "fresh";
+    public string? ProfileRoot { get; init; }
+
     public static HarnessOptions Parse(string[] args)
     {
         string mode = Value(args, "--mode") ?? "deterministic";
@@ -1046,6 +1298,19 @@ internal sealed record HarnessOptions(
         double measureSeconds = double.TryParse(Value(args, "--measure-seconds"), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out double parsedMeasure) ? Math.Max(1, parsedMeasure) : 120;
         int iteration = int.TryParse(Value(args, "--iteration"), out int parsedIteration) ? Math.Max(1, parsedIteration) : 1;
+        double soakMinutes = NumberValue(args, "--duration-minutes", 10, 0.01);
+        double soakSampleSeconds = NumberValue(args, "--sample-seconds", 15, 1);
+        double soakWarmupMinutes = NumberValue(args, "--warmup-minutes", 2, 0);
+        var soakThresholds = new SoakThresholds(
+            NumberValue(args, "--host-private-mib-per-hour", 30, 0) * 1024 * 1024,
+            NumberValue(args, "--group-private-mib-per-hour", 60, 0) * 1024 * 1024,
+            NumberValue(args, "--handles-per-hour", 200, 0),
+            NumberValue(args, "--gui-objects-per-hour", 100, 0),
+            NumberValue(args, "--threads-per-hour", 20, 0),
+            (int)NumberValue(args, "--process-count-growth", 2, 0),
+            (int)NumberValue(args, "--gui-object-limit", 8000, 1),
+            (int)NumberValue(args, "--max-consecutive-hung-samples", 2, 0),
+            (int)NumberValue(args, "--minimum-samples", 4, 2));
         return new HarnessOptions(
             mode,
             output,
@@ -1058,12 +1323,32 @@ internal sealed record HarnessOptions(
             iteration,
             TimeSpan.FromSeconds(settleSeconds),
             TimeSpan.FromSeconds(measureSeconds),
-            Value(args, "--supervisor"));
+            Value(args, "--supervisor"))
+        {
+            SoakDuration = TimeSpan.FromMinutes(soakMinutes),
+            SoakSampleInterval = TimeSpan.FromSeconds(soakSampleSeconds),
+            SoakWarmup = TimeSpan.FromMinutes(soakWarmupMinutes),
+            SoakThresholds = soakThresholds,
+            ProfileMode = Value(args, "--profile-mode") ?? "fresh",
+            ProfileRoot = Value(args, "--profile-root"),
+        };
     }
 
     private static string? Value(string[] args, string key)
     {
         int index = Array.FindIndex(args, arg => string.Equals(arg, key, StringComparison.OrdinalIgnoreCase));
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    private static double NumberValue(string[] args, string key, double fallback, double minimum)
+    {
+        string? value = Value(args, key);
+        return double.TryParse(
+            value,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out double parsed)
+            ? Math.Max(minimum, parsed)
+            : fallback;
     }
 }

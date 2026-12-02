@@ -10,6 +10,11 @@ namespace VoltManager.Tests;
 
 public sealed class LauncherDiscoveryServiceTests : IDisposable
 {
+    private static readonly string[] ExpectedSteamAndEpicIds = ["steam", "epic"];
+    private static readonly string[] ExpectedBattlenetAndRiotIds = ["battlenet", "riot"];
+    private static readonly string[] ExpectedNormalizedHiddenIds = ["steam"];
+    private static readonly string[] ExpectedNormalizedCategories = ["games", "games", "apps"];
+
     private readonly string _settingsPath = Path.Combine(Path.GetTempPath(), $"voltmanager-launcher-{Guid.NewGuid():N}.json");
     private readonly FakeLauncherEnvironment _env = new();
     private readonly List<(string Path, string? Args)> _launched = new();
@@ -36,10 +41,56 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
 
         var launchers = await Create().GetLaunchersAsync(refresh: false);
 
-        Assert.Equal(new[] { "steam", "epic" }, launchers.Select(l => l.Id));
+        Assert.Equal(ExpectedSteamAndEpicIds, launchers.Select(l => l.Id));
         Assert.All(launchers, l => Assert.Equal("detected", l.Source));
         Assert.Equal(@"c:\program files (x86)\steam\steam.exe", launchers[0].Path, ignoreCase: true);
         Assert.NotNull(launchers[0].IconDataUrl);
+    }
+
+    [Fact]
+    public async Task Transient_icon_failure_is_retried_on_next_load()
+    {
+        const string steam = @"C:\Steam\steam.exe";
+        _env.Registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamExe")] = steam;
+        _env.Files.Add(steam);
+        int attempts = 0;
+        var service = new LauncherDiscoveryService(
+            new SettingsService(_settingsPath),
+            _env,
+            _ => ++attempts == 1 ? null : "data:image/png;base64,AA==",
+            (path, args) => _launched.Add((path, args)),
+            LauncherDiscoveryService.DefaultCatalog);
+
+        var first = Assert.Single(await service.GetLaunchersAsync(refresh: false));
+        var second = Assert.Single(await service.GetLaunchersAsync(refresh: false));
+
+        Assert.Null(first.IconDataUrl);
+        Assert.Equal("data:image/png;base64,AA==", second.IconDataUrl);
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task Initial_icon_extraction_runs_on_sta_dispatcher()
+    {
+        const string steam = @"C:\Steam\steam.exe";
+        _env.Registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamExe")] = steam;
+        _env.Files.Add(steam);
+        ApartmentState apartment = ApartmentState.Unknown;
+        var service = new LauncherDiscoveryService(
+            new SettingsService(_settingsPath),
+            _env,
+            _ =>
+            {
+                apartment = Thread.CurrentThread.GetApartmentState();
+                return "data:image/png;base64,AA==";
+            },
+            (path, args) => _launched.Add((path, args)),
+            LauncherDiscoveryService.DefaultCatalog);
+
+        var entry = Assert.Single(await service.GetLaunchersAsync(refresh: false));
+
+        Assert.Equal(ApartmentState.STA, apartment);
+        Assert.NotNull(entry.IconDataUrl);
     }
 
     [Fact]
@@ -62,7 +113,7 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
 
         var launchers = await Create().GetLaunchersAsync(refresh: false);
 
-        Assert.Equal(new[] { "battlenet", "riot" }, launchers.Select(l => l.Id));
+        Assert.Equal(ExpectedBattlenetAndRiotIds, launchers.Select(l => l.Id));
         Assert.Equal(@"E:\Riot Games\Riot Client\RiotClientServices.exe", launchers[1].Path);
     }
 
@@ -155,6 +206,73 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
         Assert.Empty(_launched);
     }
 
+    [Theory]
+    [InlineData(@"D:\Tools\payload.txt")]
+    [InlineData(@"\\server\share\payload.exe")]
+    [InlineData("relative.exe")]
+    public void Custom_launch_refuses_disallowed_stored_paths(string path)
+    {
+        string? validated = LauncherDiscoveryService.ValidateCustomLaunchPath(path, _ => true, out string? error);
+
+        Assert.Null(validated);
+        Assert.Equal("invalid", error);
+    }
+
+    [Fact]
+    public void Custom_launch_refuses_missing_stored_path()
+    {
+        string? validated = LauncherDiscoveryService.ValidateCustomLaunchPath(
+            @"D:\Tools\missing.exe", _ => false, out string? error);
+
+        Assert.Null(validated);
+        Assert.Equal("missing", error);
+    }
+
+    [Fact]
+    public async Task Missing_transient_shortcut_is_repaired_from_start_menu()
+    {
+        const string oldPath = @"C:\Temp\chrome_drag1_2\Epic Games Launcher.lnk";
+        const string newPath = @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Epic Games Launcher.lnk";
+        var settings = new SettingsService(_settingsPath);
+        settings.Update(state => state.Launcher.CustomApps.Add(new CustomLauncherApp
+        {
+            Path = oldPath,
+            Name = "Epic Games Launcher",
+            Category = "apps",
+        }));
+        _env.Files.Add(newPath);
+
+        var entry = Assert.Single(await Create(settings).GetLaunchersAsync(false));
+
+        Assert.Equal(newPath, entry.Path);
+        Assert.True(entry.Available);
+        var stored = Assert.Single(settings.Current.Launcher.CustomApps);
+        Assert.Equal(newPath, stored.Path);
+        Assert.Equal(LauncherSettings.CustomIdFor(newPath), stored.Id);
+        Assert.Equal("Epic Games Launcher", stored.Name);
+        Assert.Equal("apps", stored.Category);
+    }
+
+    [Fact]
+    public async Task Missing_non_transient_shortcut_is_not_repaired()
+    {
+        const string path = @"D:\Tools\Gone.lnk";
+        var settings = new SettingsService(_settingsPath);
+        settings.Update(state => state.Launcher.CustomApps.Add(new CustomLauncherApp
+        {
+            Path = path,
+            Name = "Gone",
+            Category = "apps",
+        }));
+
+        var entry = Assert.Single(await Create(settings).GetLaunchersAsync(false));
+
+        Assert.Equal(path, entry.Path);
+        Assert.False(entry.Available);
+        Assert.Equal(0, _env.FindFilesCalls);
+        Assert.Equal(path, Assert.Single(settings.Current.Launcher.CustomApps).Path);
+    }
+
     [Fact]
     public void LauncherSettings_Normalize_dedupes_and_recomputes_ids()
     {
@@ -178,7 +296,7 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
         Assert.Equal(LauncherSettings.CustomIdFor(@"D:\A\app.exe"), app.Id);
         Assert.Equal("app", app.Name);
         Assert.Equal("games", app.Category);
-        Assert.Equal(new[] { "steam" }, settings.HiddenIds);
+        Assert.Equal(ExpectedNormalizedHiddenIds, settings.HiddenIds);
     }
 
     [Fact]
@@ -196,7 +314,7 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
 
         settings.Normalize();
 
-        Assert.Equal(new[] { "games", "games", "apps" }, settings.CustomApps.Select(x => x.Category));
+        Assert.Equal(ExpectedNormalizedCategories, settings.CustomApps.Select(x => x.Category));
     }
 
     [Fact]
@@ -244,7 +362,8 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
             _ => Task.FromResult<string?>(null),
             (path, category) => new LauncherEntry("custom:1", "x", path, null, null, "custom", true, false, category),
             _ => true,
-            (_, _) => true));
+            (_, _) => true,
+            (_, _) => Task.FromResult(true)));
 
         var result = await handler.HandleAsync("launchApp", Payload(new { id = "steam" }), CancellationToken.None);
         await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -265,7 +384,8 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
             _ => Task.FromResult(pickedPath),
             (path, category) => { addedPath = path; return new LauncherEntry("custom:1", "Tool", path, null, null, "custom", true, false, category); },
             _ => true,
-            (_, _) => true));
+            (_, _) => true,
+            (_, _) => Task.FromResult(true)));
 
         string cancelled = JsonSerializer.Serialize(await handler.HandleAsync(
             "addCustomLauncher", Payload(new { path = @"\\evil\share\x.exe", category = "apps" }), CancellationToken.None), BridgeRpc.JsonOpts);
@@ -280,6 +400,47 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
         Assert.Contains("\"category\":\"apps\"", added);
     }
 
+    [Fact]
+    public async Task RpcHandler_native_confirmation_cancels_and_routes_custom_remove_or_detected_hide()
+    {
+        var entries = new LauncherEntry[]
+        {
+            new("custom:1", "Tool", @"D:\Tools\tool.exe", null, null, "custom", true, false, "apps"),
+            new("steam", "Steam", @"C:\Steam\steam.exe", null, null, "detected", true, false, "games"),
+        };
+        bool allow = false;
+        string? removed = null;
+        (string Id, bool Hidden)? hidden = null;
+        string? prompt = null;
+        var handler = new LauncherRpcHandler(new LauncherRpcActions(
+            (_, _) => Task.FromResult<IReadOnlyList<LauncherEntry>>(entries),
+            (_, _) => Task.FromResult(new LaunchResult(true, null)),
+            _ => Task.FromResult<string?>(null),
+            (path, category) => entries[0],
+            id => { removed = id; return true; },
+            (id, value) => { hidden = (id, value); return true; },
+            (message, _) => { prompt = message; return Task.FromResult(allow); }));
+
+        string cancelled = JsonSerializer.Serialize(await handler.HandleAsync(
+            "confirmLauncherRemoval", Payload(new { id = "custom:1", message = "Remove Tool?" }), CancellationToken.None), BridgeRpc.JsonOpts);
+        Assert.Contains("\"confirmed\":false", cancelled);
+        Assert.Null(removed);
+        Assert.Null(hidden);
+        Assert.Equal("Remove Tool?", prompt);
+
+        allow = true;
+        await handler.HandleAsync(
+            "confirmLauncherRemoval", Payload(new { id = "custom:1", message = "Remove Tool?" }), CancellationToken.None);
+        Assert.Equal("custom:1", removed);
+        Assert.Null(hidden);
+
+        removed = null;
+        await handler.HandleAsync(
+            "confirmLauncherRemoval", Payload(new { id = "steam", message = "Hide Steam?" }), CancellationToken.None);
+        Assert.Null(removed);
+        Assert.Equal(("steam", true), hidden);
+    }
+
     private static JsonElement Payload(object value)
         => JsonSerializer.SerializeToElement(value, BridgeRpc.JsonOpts);
 
@@ -289,6 +450,7 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
         public List<UninstallEntry> Uninstall { get; } = new();
         public HashSet<string> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> Texts { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public int FindFilesCalls { get; private set; }
 
         public string? ReadRegistryString(RegistryHive hive, string keyPath, string valueName)
             => Registry.TryGetValue((hive, keyPath, valueName), out var value) ? value : null;
@@ -303,7 +465,28 @@ public sealed class LauncherDiscoveryServiceTests : IDisposable
             Environment.SpecialFolder.ProgramFiles => @"C:\Program Files",
             Environment.SpecialFolder.LocalApplicationData => @"C:\Users\test\AppData\Local",
             Environment.SpecialFolder.CommonApplicationData => @"C:\ProgramData",
+            Environment.SpecialFolder.Programs => @"C:\Users\test\AppData\Roaming\Microsoft\Windows\Start Menu\Programs",
+            Environment.SpecialFolder.CommonPrograms => @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs",
+            Environment.SpecialFolder.DesktopDirectory => @"C:\Users\test\Desktop",
+            Environment.SpecialFolder.CommonDesktopDirectory => @"C:\Users\Public\Desktop",
             _ => "",
         };
+
+        public IEnumerable<string> FindFiles(string directory, string fileName, bool recursive)
+        {
+            FindFilesCalls++;
+            string normalizedDirectory = directory.TrimEnd('\\', '/');
+            foreach (string file in Files)
+            {
+                if (!string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string? parent = Path.GetDirectoryName(file)?.TrimEnd('\\', '/');
+                if (parent == null)
+                    continue;
+                if (string.Equals(parent, normalizedDirectory, StringComparison.OrdinalIgnoreCase) ||
+                    (recursive && parent.StartsWith(normalizedDirectory + "\\", StringComparison.OrdinalIgnoreCase)))
+                    yield return file;
+            }
+        }
     }
 }

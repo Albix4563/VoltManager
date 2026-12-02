@@ -233,6 +233,44 @@ public sealed class ResourcePressureTests
         Assert.Equal(ResourceProfile.Critical, hidden.Profile);
     }
 
+    [Fact]
+    public async Task Concurrent_observations_publish_the_final_current_state_last()
+    {
+        var coordinator = new ResourcePressureCoordinator(8);
+        var firstEventEntered = new ManualResetEventSlim(false);
+        var releaseFirstEvent = new ManualResetEventSlim(false);
+        ResourcePressureState? lastEvent = null;
+        int eventCount = 0;
+
+        coordinator.StateChanged += state =>
+        {
+            if (Interlocked.Increment(ref eventCount) == 1)
+            {
+                firstEventEntered.Set();
+                releaseFirstEvent.Wait();
+            }
+            Volatile.Write(ref lastEvent, state);
+        };
+
+        DateTime t0 = DateTime.UnixEpoch;
+        Task first = Task.Run(() => coordinator.Observe(Metrics(cpu: 10), gameActive: true, t0));
+        Assert.True(firstEventEntered.Wait(TimeSpan.FromSeconds(2)));
+
+        Task[] remaining = Enumerable.Range(0, 64)
+            .Select(index => Task.Run(() => coordinator.Observe(
+                Metrics(cpu: 20, gpuAvailable: index % 2 == 0),
+                gameActive: false,
+                t0.AddSeconds(20))))
+            .ToArray();
+
+        Task allRemaining = Task.WhenAll(remaining);
+        await Task.WhenAny(allRemaining, Task.Delay(250));
+        releaseFirstEvent.Set();
+        await Task.WhenAll(first, allRemaining);
+
+        Assert.Equal(coordinator.Current, Volatile.Read(ref lastEvent));
+    }
+
     [Theory]
     [InlineData(ResourceProfile.Full, 1, true, true)]
     [InlineData(ResourceProfile.Balanced, 2, true, true)]
@@ -245,28 +283,27 @@ public sealed class ResourcePressureTests
         bool publish,
         bool allowProcessPolling)
     {
-        var plan = new WebViewResourceController().Resolve(profile, visible: true);
+        var plan = WebViewResourceController.Resolve(profile, visible: true);
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), plan.MetricsInterval);
         Assert.Equal(publish, plan.PublishMetrics);
         Assert.Equal(allowProcessPolling, plan.AllowProcessPolling);
-        Assert.True(plan.LowMemoryTarget);
-        Assert.False(plan.SuspendRenderer);
+        Assert.Equal(profile != ResourceProfile.Full, plan.ReducedEffects);
     }
 
     [Fact]
-    public void HiddenWebView_PublishesNothingAndRequestsSuspend()
+    public void HiddenWebView_PublishesNothingAndStopsPolling()
     {
-        var plan = new WebViewResourceController().Resolve(ResourceProfile.Full, visible: false);
+        var plan = WebViewResourceController.Resolve(ResourceProfile.Full, visible: false);
         Assert.False(plan.PublishMetrics);
         Assert.False(plan.AllowProcessPolling);
-        Assert.True(plan.SuspendRenderer);
-        Assert.True(plan.LowMemoryTarget);
+        Assert.Equal(TimeSpan.Zero, plan.MetricsInterval);
+        Assert.Equal(Timeout.InfiniteTimeSpan, plan.ProcessPollingInterval);
     }
 
     [Fact]
     public void InactiveVisibleWebView_UsesLightThreeAndTenSecondCadence()
     {
-        var plan = new WebViewResourceController().Resolve(
+        var plan = WebViewResourceController.Resolve(
             ResourceProfile.Full,
             visible: true,
             active: false);
@@ -276,14 +313,13 @@ public sealed class ResourcePressureTests
         Assert.True(plan.AllowProcessPolling);
         Assert.Equal(TimeSpan.FromSeconds(10), plan.ProcessPollingInterval);
         Assert.True(plan.ReducedEffects);
-        Assert.False(plan.SuspendRenderer);
     }
 
     [Fact]
     public void UiPublisher_CoalescesToLatestValueAtConfiguredCadence()
     {
         var publisher = new UiMetricsPublisher();
-        var plan = new WebViewResourceController().Resolve(ResourceProfile.Gaming, visible: true);
+        var plan = WebViewResourceController.Resolve(ResourceProfile.Gaming, visible: true);
         var t0 = DateTime.UnixEpoch;
 
         Assert.True(publisher.TryTake(Metrics(cpu: 10), plan, t0, out var first));
@@ -298,14 +334,13 @@ public sealed class ResourcePressureTests
     public void UiPublisher_HiddenPlanNeverPublishes_ThenResetPublishesImmediately()
     {
         var publisher = new UiMetricsPublisher();
-        var controller = new WebViewResourceController();
         var t0 = DateTime.UnixEpoch;
 
         Assert.False(publisher.TryTake(Metrics(cpu: 10),
-            controller.Resolve(ResourceProfile.Full, false), t0, out _));
+            WebViewResourceController.Resolve(ResourceProfile.Full, false), t0, out _));
         publisher.ResetCadence();
         Assert.True(publisher.TryTake(Metrics(cpu: 20),
-            controller.Resolve(ResourceProfile.Full, true), t0.AddSeconds(1), out var visible));
+            WebViewResourceController.Resolve(ResourceProfile.Full, true), t0.AddSeconds(1), out var visible));
         Assert.Equal(20, visible!.Cpu);
     }
 }

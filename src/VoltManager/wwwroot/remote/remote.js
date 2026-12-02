@@ -16,7 +16,8 @@
 
   let csrfToken = '';
   let eventSource = null;
-  let currentState = null;
+  let loadStateSequence = 0;
+  let appliedStateRevision = 0;
 
   function setConnection(online) {
     connectionPill.dataset.state = online ? 'online' : 'offline';
@@ -34,7 +35,9 @@
       eventSource = null;
     }
     csrfToken = '';
-    currentState = null;
+    appliedStateRevision++;
+    actionsGrid.replaceChildren();
+    actionsEmpty.classList.remove('hidden');
     appView.classList.add('hidden');
     loginView.classList.remove('hidden');
     loginError.textContent = message;
@@ -50,13 +53,15 @@
     setConnection(true);
   }
 
-  async function api(path, options = {}) {
+  async function api(path, options = {}, shouldHandleUnauthorized = () => true) {
+    const sessionTokenAtStart = csrfToken;
     const request = { ...options, credentials: 'same-origin', headers: { ...(options.headers || {}) } };
     if (request.body && !request.headers['Content-Type']) request.headers['Content-Type'] = 'application/json';
     if (request.method === 'POST' && csrfToken) request.headers['X-CSRF-Token'] = csrfToken;
     const response = await fetch(path, request);
     if (response.status === 401) {
-      showLogin('Session expired. Enter the PIN again.');
+      if (csrfToken === sessionTokenAtStart && shouldHandleUnauthorized())
+        showLogin('Session expired. Enter the PIN again.');
       throw new Error('unauthorized');
     }
     if (!response.ok) {
@@ -114,7 +119,12 @@
       setFeedback(successMessage);
       await loadState();
     } catch (error) {
-      if (error.message !== 'unauthorized') setFeedback('The command could not be completed.', true);
+      if (error.message === 'capability_unavailable') {
+        await loadState();
+        setFeedback('This command is not available on this PC.', true);
+      } else if (error.message !== 'unauthorized') {
+        setFeedback('The command could not be completed.', true);
+      }
     }
   }
 
@@ -137,38 +147,58 @@
   }
 
   function renderState(state) {
-    currentState = state;
+    appliedStateRevision++;
     $('device-name').textContent = state.device || 'PC';
     $('device-version').textContent = state.version || '—';
     $('active-plan').textContent = planLabel(state.plan);
     actionsGrid.replaceChildren();
 
     const permissions = state.permissions || {};
+    const capabilities = state.capabilities || {};
     if (permissions.planChange) actionsGrid.append(renderPlanCard(state));
     if (permissions.shutdown) {
       const card = makeCard('Shut down', 'power_settings_new');
       card.append(makeButton('Shut down computer', 'power_settings_new', () => {
-        if (window.confirm('Shut down this computer now?')) runAction('/api/actions/shutdown', null, 'Shutdown requested.');
+        if (window.confirm('Shut down this computer now?')) void runAction('/api/actions/shutdown', null, 'Shutdown requested.');
       }, 'action-button danger'));
       actionsGrid.append(card);
     }
     if (permissions.restart) {
       const card = makeCard('Restart', 'restart_alt');
       card.append(makeButton('Restart computer', 'restart_alt', () => {
-        if (window.confirm('Restart this computer now?')) runAction('/api/actions/restart', null, 'Restart requested.');
+        if (window.confirm('Restart this computer now?')) void runAction('/api/actions/restart', null, 'Restart requested.');
       }, 'action-button danger'));
+      actionsGrid.append(card);
+    }
+    if (permissions.sleep && capabilities.sleep) {
+      const card = makeCard('Sleep', 'bedtime');
+      card.append(makeButton('Put computer to sleep', 'bedtime', () => {
+        if (window.confirm('Put this computer to sleep now?')) void runAction('/api/actions/sleep', null, 'Sleep requested.');
+      }));
+      actionsGrid.append(card);
+    }
+    if (permissions.hibernate && capabilities.hibernate) {
+      const card = makeCard('Hibernate', 'mode_standby');
+      card.append(makeButton('Hibernate computer', 'mode_standby', () => {
+        if (window.confirm('Hibernate this computer now?')) void runAction('/api/actions/hibernate', null, 'Hibernate requested.');
+      }));
       actionsGrid.append(card);
     }
     actionsEmpty.classList.toggle('hidden', actionsGrid.children.length > 0);
   }
 
   async function loadState() {
+    const requestSequence = ++loadStateSequence;
+    const stateRevisionAtStart = appliedStateRevision;
     try {
-      const state = await api('/api/state');
+      const state = await api('/api/state', {}, () =>
+        requestSequence === loadStateSequence && stateRevisionAtStart === appliedStateRevision);
+      if (requestSequence !== loadStateSequence || stateRevisionAtStart !== appliedStateRevision) return null;
       renderState(state);
       setConnection(true);
       return state;
     } catch (error) {
+      if (requestSequence !== loadStateSequence || stateRevisionAtStart !== appliedStateRevision) return null;
       if (error.message !== 'unauthorized') {
         setConnection(false);
         setFeedback('Connection lost. Check the local network.', true);
@@ -178,21 +208,29 @@
   }
 
   function connectEvents() {
-    if (eventSource) eventSource.close();
-    eventSource = new EventSource('/api/events');
-    eventSource.addEventListener('ready', () => setConnection(true));
-    eventSource.addEventListener('state', () => { loadState(); });
-    eventSource.onerror = () => {
+    if (eventSource || !csrfToken) return;
+    const source = new EventSource('/api/events');
+    eventSource = source;
+    source.addEventListener('ready', () => {
+      if (eventSource !== source || !csrfToken) return;
+      setConnection(true);
+      void loadState();
+    });
+    source.addEventListener('state', () => {
+      if (eventSource === source && csrfToken) void loadState();
+    });
+    source.onerror = () => {
+      if (eventSource !== source || !csrfToken) return;
       setConnection(false);
-      window.setTimeout(() => { if (csrfToken) loadState(); }, 800);
+      window.setTimeout(() => { if (eventSource === source && csrfToken) void loadState(); }, 800);
     };
   }
 
   loginForm.addEventListener('submit', async event => {
     event.preventDefault();
     const pin = pinInput.value.trim();
-    if (!/^[0-9]{4}$/.test(pin)) {
-      loginError.textContent = 'Enter exactly 4 digits.';
+    if (!/^[A-Za-z0-9]{8,64}$/.test(pin)) {
+      loginError.textContent = 'Enter the secret using 8–64 letters or numbers.';
       return;
     }
     loginButton.disabled = true;
@@ -205,11 +243,14 @@
         body: JSON.stringify({ pin })
       });
       if (response.status === 401) {
-        loginError.textContent = 'Incorrect PIN.';
+        loginError.textContent = 'Incorrect secret.';
         return;
       }
       if (response.status === 429) {
-        loginError.textContent = 'Too many attempts. Try again in a minute.';
+        const retryAfter = Number.parseInt(response.headers.get('Retry-After') || '', 10);
+        loginError.textContent = Number.isFinite(retryAfter) && retryAfter > 0
+          ? `Too many attempts. Try again in ${retryAfter} seconds.`
+          : 'Too many attempts. Try again shortly.';
         return;
       }
       if (!response.ok) {
@@ -220,8 +261,8 @@
       csrfToken = data.csrfToken || '';
       if (!csrfToken) throw new Error('missing_csrf');
       showApp();
+      connectEvents();
       await loadState();
-      if (currentState) connectEvents();
     } catch {
       loginError.textContent = 'Could not connect to VoltManager.';
       setConnection(false);
@@ -231,7 +272,7 @@
   });
 
   pinInput.addEventListener('input', event => {
-    event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 4);
+    event.target.value = event.target.value.slice(0, 64);
   });
 
   $('logout-button').addEventListener('click', async () => {

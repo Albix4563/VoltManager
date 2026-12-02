@@ -2,8 +2,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Drawing = System.Drawing;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using VoltManager.Bridge;
 using VoltManager.Models;
 using VoltManager.Performance;
@@ -26,21 +28,32 @@ public partial class WidgetWindow : Window
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpNoZOrder = 0x0004;
     private const int NativeBoundsTolerancePx = 2;
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int WcaAccentPolicy = 19;
+    private const int AccentDisabled = 0;
+    private const int AccentEnableBlurBehind = 3;
+    private const int AccentEnableAcrylicBlurBehind = 4;
 
     private readonly WidgetRuntimeContext _context;
     private readonly WidgetManager _manager;
-    private readonly Task<CoreWebView2Environment> _envTask;
+    private Task<CoreWebView2Environment> _envTask;
     private readonly string _type;
     private HostBridge? _bridge;
     private string _size;
     private string _orientation;
+    private WidgetAppearance _appearance = new();
+    private WidgetAppearance _requestedAppearance = new();
+    private IntPtr _requestedAppearanceHwnd;
+    private WidgetAppearance? _nativeAppearance;
+    private IntPtr _nativeAppearanceHwnd;
     private HwndSource? _hwndSource;
     private bool _applyingPlacement;
     private bool _nativeResizeInProgress;
     private bool _relayoutPendingDuringNativeResize;
-    private int _rendererReloadCount;
-    private long _lastRendererFailureTicks = long.MinValue / 2;
-    private const long RendererFailureWindowMs = 2 * 60 * 1000;
+    private readonly WebViewFailureBudget _failureBudget = new();
+    private readonly CancellationTokenSource _webViewLifetime = new();
+    private Task? _browserRecoveryTask;
+    private bool _hostEventsWired;
     private bool _initializing;
     private volatile bool _closed;
     private volatile bool _visible;
@@ -49,7 +62,6 @@ public partial class WidgetWindow : Window
     private int _suspendRunning;
     private int _suspendGeneration;
     private readonly UiMetricsPublisher _metricsPublisher = new();
-    private readonly WebViewResourceController _resourceController = new();
     private static readonly string DocumentVersion = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     internal WidgetWindow(WidgetRuntimeContext context, WidgetManager manager, WidgetItem item,
@@ -78,6 +90,7 @@ public partial class WidgetWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             _visible = IsVisible;
+            if (_visible) ApplyNativeAppearanceSafe();
             ApplyEffectiveWebViewVisibility();
             if (HasVisibleResourceSurface) _metricsPublisher.ResetCadence();
             _context.RefreshSamplingDemand(false);
@@ -88,6 +101,7 @@ public partial class WidgetWindow : Window
             HookWndProc();
             ApplyPlacement(placement, item.Size, item.Orientation);
             ApplyRoundedRegion();
+            ApplyNativeAppearanceSafe();
             _coverageHwnd = new WindowInteropHelper(this).Handle;
             _context.FullscreenCoverage.RegisterSurface(_coverageHwnd);
         };
@@ -112,72 +126,107 @@ public partial class WidgetWindow : Window
         _initializing = true;
         try
         {
-            WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(255, 14, 26, 46);
-            await WebView.EnsureCoreWebView2Async(await _envTask);
-            if (_closed) return;
+            await InitializeWebViewControlAsync(WebView, _envTask, CancellationToken.None);
         }
         catch (Exception ex)
         {
             Logger.Error("Widget WebView2 initialization failed", ex);
             if (!_closed) Close();
-            return;
         }
+    }
 
-        try
+    private async Task InitializeWebViewControlAsync(
+        WebView2 webView,
+        Task<CoreWebView2Environment> environmentTask,
+        CancellationToken cancellationToken)
+    {
+        SetWebViewBackgroundForAppearance();
+        CoreWebView2Environment environment = await environmentTask.WaitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        await webView.EnsureCoreWebView2Async(environment);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_closed) return;
+
+        var core = webView.CoreWebView2
+            ?? throw new InvalidOperationException("Widget CoreWebView2 not ready.");
+        string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        core.SetVirtualHostNameToFolderMapping("app.local", wwwroot,
+            CoreWebView2HostResourceAccessKind.DenyCors);
+
+#if DEBUG
+        core.Settings.AreDevToolsEnabled = true;
+#else
+        core.Settings.AreDevToolsEnabled = false;
+#endif
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        webView.AllowExternalDrop = true;
+        // Widgets are tiny surfaces — keep the renderer on a low memory target.
+        try { core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { /* best-effort: older WebView runtimes may not support this hint. */ }
+
+        _bridge?.Dispose();
+        _bridge = _context.CreateBridge(webView, false, _type);
+        _bridge.Attach();
+        _bridge.SetSurfaceVisible(HasVisibleResourceSurface);
+        _bridge.WidgetDragRequested += BeginNativeDrag;
+        _bridge.WidgetResizeRequested += BeginNativeResize;
+        _bridge.WidgetTopmostRequested += SetTopmostFromWidget;
+        _bridge.WidgetCloseRequested += () => _manager.SetEnabled(_type, false);
+        _bridge.FreshStateRequested += PublishWidgetFreshState;
+
+        if (!_hostEventsWired)
         {
-            var core = WebView.CoreWebView2;
-            string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-            core.SetVirtualHostNameToFolderMapping("app.local", wwwroot,
-                CoreWebView2HostResourceAccessKind.Allow);
-
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.IsZoomControlEnabled = false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.Settings.IsStatusBarEnabled = false;
-            WebView.AllowExternalDrop = true;
-            // Widgets are tiny surfaces — keep the renderer on a low memory target.
-            try { core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { }
-
-            _bridge = _context.CreateBridge(WebView, false, _type);
-            _bridge.Attach();
-            _bridge.WidgetDragRequested += BeginNativeDrag;
-            _bridge.WidgetResizeRequested += BeginNativeResize;
-            _bridge.WidgetTopmostRequested += SetTopmostFromWidget;
-            _bridge.WidgetCloseRequested += () => _manager.SetEnabled(_type, false);
-
-            if (_type is "usage" or "temps") _context.Monitor.MetricsUpdated += OnMetricsUpdated;
+            if (_type is "usage" or "temps" or "cpuTemp") _context.Monitor.MetricsUpdated += OnMetricsUpdated;
             if (_type is "power" or "plans") _context.PowerRequests.ActivePlanChanged += OnActivePlanChanged;
             if (_type == "power") _context.PowerRequests.CpuAutomationStateChanged += OnCpuAutomationStateChanged;
             if (_type is "plans" or "actions") _context.Awake.StateChanged += OnKeepAwakeStateChanged;
-
-            core.ProcessFailed += OnWidgetProcessFailed;
-            core.NavigationStarting += OnWidgetNavigationStarting;
-            core.NewWindowRequested += OnWidgetNewWindowRequested;
-
-            core.NavigationCompleted += (_, args) =>
-            {
-                if (!args.IsSuccess) return;
-                _metricsPublisher.ResetCadence();
-                OnMetricsUpdated(_context.Monitor.Latest);
-                if (_type is "power" or "plans") OnActivePlanChanged(_context.PowerRequests.ActivePlan);
-                if (_type == "power") OnCpuAutomationStateChanged(_context.PowerRequests.CpuAutomationState);
-                if (_type is "plans" or "actions") OnKeepAwakeStateChanged(_context.Awake.GetState());
-                // Initialize this document only: broadcasting on every widget load was O(n²).
-                _bridge?.PushEvent(BridgeEventNames.ThemeChanged, _context.Theme.GetWebTheme());
-                _bridge?.PushEvent(BridgeEventNames.LanguageChanged, new { language = _context.Loc.CurrentLanguage, locale = _context.Loc.CurrentCulture.Name });
-                _bridge?.PushEvent(BridgeEventNames.FontChanged, new { font = _context.Settings.Current.Font });
-                PushResourceProfile(_context.ResourcePressureState());
-                // Navigation resumes WebView2 even when coverage was detected before initialization.
-                if (!HasVisibleResourceSurface) TrySuspendWebView();
-            };
-
-            core.Navigate(WidgetUrl());
+            _hostEventsWired = true;
         }
-        catch (Exception ex)
-        {
-            Logger.Error("Widget WebView setup failed", ex);
-            if (!_closed) Close();
-        }
+
+        AttachWidgetCore(core);
+        core.Navigate(WidgetUrl());
+    }
+
+    private void AttachWidgetCore(CoreWebView2 core)
+    {
+        core.ProcessFailed += OnWidgetProcessFailed;
+        core.NavigationStarting += OnWidgetNavigationStarting;
+        core.NewWindowRequested += OnWidgetNewWindowRequested;
+        core.NavigationCompleted += OnWidgetNavigationCompleted;
+    }
+
+    private void DetachWidgetCore(CoreWebView2? core)
+    {
+        if (core == null) return;
+        try { core.ProcessFailed -= OnWidgetProcessFailed; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
+        try { core.NavigationStarting -= OnWidgetNavigationStarting; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
+        try { core.NewWindowRequested -= OnWidgetNewWindowRequested; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
+        try { core.NavigationCompleted -= OnWidgetNavigationCompleted; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
+    }
+
+    private void OnWidgetNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        if (!args.IsSuccess) return;
+        _metricsPublisher.ResetCadence();
+        PublishWidgetFreshState();
+        // Navigation resumes WebView2 even when coverage was detected before initialization.
+        if (!HasVisibleResourceSurface) _ = TrySuspendWebViewAsync();
+    }
+
+    private void PublishWidgetFreshState()
+    {
+        OnMetricsUpdated(_context.Monitor.Latest);
+        if (_type is "power" or "plans") OnActivePlanChanged(_context.PowerRequests.ActivePlan);
+        if (_type == "power") OnCpuAutomationStateChanged(_context.PowerRequests.CpuAutomationState);
+        if (_type is "plans" or "actions") OnKeepAwakeStateChanged(_context.Awake.GetState());
+        // Initialize this document only: broadcasting on every widget load was O(n²).
+        _bridge?.PushEvent(BridgeEventNames.ThemeChanged, _context.Theme.GetWebTheme());
+        _bridge?.PushEvent(BridgeEventNames.LanguageChanged, new { language = _context.Loc.CurrentLanguage, locale = _context.Loc.CurrentCulture.Name });
+        _bridge?.PushEvent(BridgeEventNames.FontChanged, new { font = _context.Settings.Current.Font });
+        PushAppearanceEvent();
+        PushResourceProfile(_context.ResourcePressureState());
     }
 
     /// <summary>
@@ -188,22 +237,109 @@ public partial class WidgetWindow : Window
     private void OnWidgetProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         Logger.Warn($"Widget '{_type}' WebView2 process failed: {e.ProcessFailedKind} (reason: {e.Reason})");
-        // Count failures inside a time window: a renderer that crashes right after every
-        // reload must still hit the cap, while an occasional crash hours apart must not.
-        long now = Environment.TickCount64;
-        if (now - Interlocked.Exchange(ref _lastRendererFailureTicks, now) > RendererFailureWindowMs)
-            Interlocked.Exchange(ref _rendererReloadCount, 0);
-        if (Interlocked.Increment(ref _rendererReloadCount) > 5)
+        WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
+        switch (action)
+        {
+            case WebViewProcessFailureAction.RecoverBrowser:
+                StartWidgetBrowserRecovery();
+                break;
+            case WebViewProcessFailureAction.ReloadRenderer:
+                ReloadWidgetAfterRendererFailure(requireUnresponsiveBudget: false);
+                break;
+            case WebViewProcessFailureAction.ReloadRendererOnce:
+                ReloadWidgetAfterRendererFailure(requireUnresponsiveBudget: true);
+                break;
+            case WebViewProcessFailureAction.LogOnly:
+                break;
+        }
+    }
+
+    private void ReloadWidgetAfterRendererFailure(bool requireUnresponsiveBudget)
+    {
+        if (requireUnresponsiveBudget && !_failureBudget.TryTakeUnresponsiveReload())
+            return;
+        if (!_failureBudget.TryTakeRendererReload())
         {
             Logger.Error($"Widget '{_type}' renderer kept failing; giving up auto-reload.");
             return;
         }
-
         _ = Dispatcher.InvokeAsync(() =>
         {
             try { WebView.CoreWebView2?.Navigate(WidgetUrl()); }
             catch (Exception ex) { Logger.Warn("Widget reload after process failure failed: " + ex.Message); }
         });
+    }
+
+    private void StartWidgetBrowserRecovery()
+    {
+        if (_closed || _browserRecoveryTask is { IsCompleted: false }) return;
+        _browserRecoveryTask = RecoverWidgetBrowserAsync(_webViewLifetime.Token);
+    }
+
+    private async Task RecoverWidgetBrowserAsync(CancellationToken cancellationToken)
+    {
+        TimeSpan[] delays = [TimeSpan.Zero, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1)];
+        Exception? lastFailure = null;
+        for (int attempt = 0; attempt < delays.Length; attempt++)
+        {
+            try
+            {
+                if (delays[attempt] > TimeSpan.Zero)
+                    await Task.Delay(delays[attempt], cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!Dispatcher.CheckAccess())
+                {
+                    await Dispatcher.InvokeAsync(() => ReplaceWidgetWebViewAsync(cancellationToken)).Task.Unwrap();
+                }
+                else
+                {
+                    await ReplaceWidgetWebViewAsync(cancellationToken);
+                }
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                lastFailure = ex;
+                if (attempt + 1 < delays.Length)
+                    Logger.Warn($"Widget '{_type}' browser recovery attempt {attempt + 1} failed: {ex.Message}");
+            }
+        }
+
+        if (lastFailure != null)
+            Logger.Error($"Widget '{_type}' browser recovery retry limit reached.", lastFailure);
+    }
+
+    private async Task ReplaceWidgetWebViewAsync(CancellationToken cancellationToken)
+    {
+        if (_closed) return;
+        App app = Application.Current as App
+            ?? throw new InvalidOperationException("VoltManager application is unavailable.");
+        // _envTask keeps the crashed environment until recovery succeeds: retries reuse the
+        // shared replacement instead of creating one environment per attempt.
+        Task<CoreWebView2Environment> replacementEnvironment = app.RecoverWebViewEnvironment(_envTask);
+        await replacementEnvironment.WaitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        WebView2 previous = WebView;
+        DetachWidgetCore(previous.CoreWebView2);
+        _bridge?.Dispose();
+        _bridge = null;
+        RootGrid.Children.Remove(previous);
+        try { previous.Dispose(); }
+        catch (Exception ex) { Logger.Warn($"Widget '{_type}' old WebView disposal failed: {ex.Message}"); }
+
+        var replacement = new WebView2
+        {
+            Visibility = HasVisibleResourceSurface ? Visibility.Visible : Visibility.Hidden,
+        };
+        RootGrid.Children.Add(replacement);
+        WebView = replacement;
+        await InitializeWebViewControlAsync(replacement, replacementEnvironment, cancellationToken);
+        _envTask = replacementEnvironment;
     }
 
     private void OnWidgetNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
@@ -223,6 +359,210 @@ public partial class WidgetWindow : Window
     }
 
     public void PushEvent(string name, object data) => _bridge?.PushEvent(name, data);
+
+    internal bool MatchesAppearance(WidgetAppearance appearance)
+        => _requestedAppearance.ValueEquals(appearance);
+
+    internal void ApplyAppearance(WidgetAppearance appearance)
+    {
+        if (_closed) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.InvokeAsync(() => ApplyAppearance(appearance));
+            return;
+        }
+
+        var normalized = (appearance ?? new WidgetAppearance()).CloneNormalized();
+        var hwnd = (PresentationSource.FromVisual(this) as HwndSource)?.Handle ?? IntPtr.Zero;
+        if (_requestedAppearanceHwnd == hwnd && _requestedAppearance.ValueEquals(normalized)) return;
+        _requestedAppearance = normalized.CloneNormalized();
+        _requestedAppearanceHwnd = IntPtr.Zero;
+        _appearance = EffectiveAppearance(normalized, _context.ResourcePressureState().Profile);
+        SetPresentationBackgrounds();
+        ApplyNativeAppearanceSafe(pushFallbackToWeb: false);
+        PushAppearanceEvent();
+    }
+
+    internal static string ResolveEffectiveAppearanceMaterial(string requestedMaterial, ResourceProfile profile)
+    {
+        string normalized = WidgetAppearance.NormalizeMaterial(requestedMaterial);
+        return profile is ResourceProfile.Gaming or ResourceProfile.Critical
+            ? "solid"
+            : normalized;
+    }
+
+    internal static WidgetAppearance EffectiveAppearance(WidgetAppearance requested, ResourceProfile profile)
+    {
+        var copy = requested.CloneNormalized();
+        copy.Material = ResolveEffectiveAppearanceMaterial(copy.Material, profile);
+        return copy;
+    }
+
+    private void PushAppearanceEvent()
+        => _bridge?.PushEvent(BridgeEventNames.WidgetAppearanceChanged, _appearance.CloneNormalized());
+
+    private bool IsEffectiveSolid => string.Equals(
+        ResolveEffectiveAppearanceMaterial(_appearance.Material, _context.ResourcePressureState().Profile),
+        "solid",
+        StringComparison.OrdinalIgnoreCase);
+
+    private void SetWebViewBackgroundForAppearance()
+    {
+        WebView.DefaultBackgroundColor = IsEffectiveSolid
+            ? Drawing.Color.FromArgb(255, 14, 26, 46)
+            : Drawing.Color.Transparent;
+    }
+
+    private void SetPresentationBackgrounds()
+    {
+        if (IsEffectiveSolid)
+        {
+            SetResourceReference(BackgroundProperty, "ThemeBackgroundBrush");
+            RootGrid.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "ThemeBackgroundBrush");
+        }
+        else
+        {
+            Background = Brushes.Transparent;
+            RootGrid.Background = Brushes.Transparent;
+        }
+        SetWebViewBackgroundForAppearance();
+    }
+
+    private void ApplyNativeAppearanceSafe(bool pushFallbackToWeb = true)
+    {
+        if (PresentationSource.FromVisual(this) is not HwndSource source || source.Handle == IntPtr.Zero)
+            return;
+        if (_requestedAppearanceHwnd == source.Handle)
+            return;
+
+        ResourceProfile profile = _context.ResourcePressureState().Profile;
+        var requested = _requestedAppearance.CloneNormalized();
+        var effective = EffectiveAppearance(requested, profile);
+        _requestedAppearanceHwnd = source.Handle;
+        if (!_appearance.ValueEquals(effective))
+        {
+            _appearance = effective.CloneNormalized();
+            SetPresentationBackgrounds();
+        }
+
+        try
+        {
+            if (!TryApplyNativeAppearance(source, requested.Material, profile))
+                throw new InvalidOperationException("Native material API returned failure.");
+            _nativeAppearanceHwnd = source.Handle;
+            _nativeAppearance = effective.CloneNormalized();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"Widget '{_type}' appearance '{requested.Material}' failed; using solid: {ex.Message}");
+            _appearance = new WidgetAppearance
+            {
+                Material = "solid",
+                Tint = requested.Tint,
+                Gradient = requested.Gradient,
+                Intensity = requested.Intensity,
+            };
+            SetPresentationBackgrounds();
+            try
+            {
+                if (TryApplyNativeAppearance(source, "solid", profile))
+                {
+                    _nativeAppearanceHwnd = source.Handle;
+                    _nativeAppearance = _appearance.CloneNormalized();
+                }
+            }
+            catch (Exception resetEx) { Logger.Warn($"Widget '{_type}' native appearance reset failed: {resetEx.Message}"); }
+            if (pushFallbackToWeb) PushAppearanceEvent();
+        }
+    }
+
+    private static bool TryApplyNativeAppearance(HwndSource source, string material, ResourceProfile profile = ResourceProfile.Full)
+    {
+        string effectiveMaterial = ResolveEffectiveAppearanceMaterial(material, profile);
+        IntPtr hwnd = source.Handle;
+        if (!TryClearNativeEffects(hwnd)) return false;
+
+        if (string.Equals(effectiveMaterial, "solid", StringComparison.OrdinalIgnoreCase))
+        {
+            source.CompositionTarget.BackgroundColor = Color.FromRgb(14, 26, 46);
+            var opaqueMargins = new MARGINS();
+            return DwmExtendFrameIntoClientArea(hwnd, ref opaqueMargins) == 0;
+        }
+
+        source.CompositionTarget.BackgroundColor = Colors.Transparent;
+        var glassMargins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        if (DwmExtendFrameIntoClientArea(hwnd, ref glassMargins) != 0) return false;
+        // A borderless popup only gets per-pixel alpha from DWM once blur-behind is enabled;
+        // an empty blur region keeps it see-through without blurring (same trick as winit/Tauri).
+        // Without it transparent pixels (and the rounded corners) are composed as black.
+        if (!TrySetBlurBehind(hwnd, enable: true)) return false;
+
+        if (string.Equals(effectiveMaterial, "transparent", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!string.Equals(effectiveMaterial, "acrylic", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        int dark = 1;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+        // Near-zero native tint: the user-selected tint/gradient is painted by the page CSS.
+        // Alpha must stay > 0, Windows 10 acrylic glitches with a fully transparent gradient.
+        if (TrySetAccent(hwnd, AccentEnableAcrylicBlurBehind, 0x01000000)) return true;
+        return TrySetAccent(hwnd, AccentEnableBlurBehind, 0);
+    }
+
+    private static bool TryClearNativeEffects(IntPtr hwnd)
+    {
+        bool accentCleared = TrySetAccent(hwnd, AccentDisabled, 0);
+        return TrySetBlurBehind(hwnd, enable: false) && accentCleared;
+    }
+
+    private static bool TrySetBlurBehind(IntPtr hwnd, bool enable)
+    {
+        const int DwmBbEnable = 0x1;
+        const int DwmBbBlurRegion = 0x2;
+        IntPtr region = enable ? CreateRectRgn(0, 0, -1, -1) : IntPtr.Zero;
+        try
+        {
+            var blur = new DWM_BLURBEHIND
+            {
+                dwFlags = enable ? DwmBbEnable | DwmBbBlurRegion : DwmBbEnable,
+                fEnable = enable ? 1 : 0,
+                hRgnBlur = region,
+            };
+            return DwmEnableBlurBehindWindow(hwnd, ref blur) == 0;
+        }
+        finally
+        {
+            if (region != IntPtr.Zero) DeleteObject(region);
+        }
+    }
+
+    private static bool TrySetAccent(IntPtr hwnd, int state, uint gradientColor)
+    {
+        var policy = new ACCENT_POLICY
+        {
+            AccentState = state,
+            AccentFlags = 2,
+            GradientColor = gradientColor,
+        };
+        IntPtr dataPtr = Marshal.AllocHGlobal(Marshal.SizeOf<ACCENT_POLICY>());
+        try
+        {
+            Marshal.StructureToPtr(policy, dataPtr, false);
+            var data = new WINDOWCOMPOSITIONATTRIBDATA
+            {
+                Attribute = WcaAccentPolicy,
+                Data = dataPtr,
+                SizeOfData = new IntPtr(Marshal.SizeOf<ACCENT_POLICY>()),
+            };
+            return SetWindowCompositionAttribute(hwnd, ref data);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(dataPtr);
+        }
+    }
 
     public void ApplyPlacement(WidgetPlacement placement, string sizeKey, string? orientation)
     {
@@ -352,8 +692,8 @@ public partial class WidgetWindow : Window
 
     private void OnMetricsUpdated(MetricsSnapshot metrics)
     {
-        if (_closed || !HasVisibleResourceSurface || _type is not ("usage" or "temps")) return;
-        var plan = _resourceController.Resolve(
+        if (_closed || !HasVisibleResourceSurface || _type is not ("usage" or "temps" or "cpuTemp")) return;
+        var plan = WebViewResourceController.Resolve(
             _context.ResourcePressureState().Profile,
             visible: true,
             active: false);
@@ -366,6 +706,7 @@ public partial class WidgetWindow : Window
         "usage" => new { cpu = metrics.Cpu, gpu = metrics.Gpu, gpuAvailable = metrics.GpuAvailable,
             ramPct = metrics.RamPct, disk = metrics.Disk },
         "temps" => new { cpuTemp = metrics.CpuTemp, gpuTemp = metrics.GpuTemp },
+        "cpuTemp" => new { cpuTemp = metrics.CpuTemp, cpuCoreTemps = metrics.CpuCoreTemps },
         _ => null,
     };
 
@@ -373,7 +714,25 @@ public partial class WidgetWindow : Window
     {
         if (_closed) return;
         _metricsPublisher.ResetCadence();
-        var plan = _resourceController.Resolve(state.Profile, HasVisibleResourceSurface, active: false);
+        string nextMaterial = ResolveEffectiveAppearanceMaterial(_requestedAppearance.Material, state.Profile);
+        if (!string.Equals(_appearance.Material, nextMaterial, StringComparison.OrdinalIgnoreCase))
+        {
+            void ReapplyAppearance()
+            {
+                if (_closed) return;
+                _requestedAppearanceHwnd = IntPtr.Zero;
+                _appearance = EffectiveAppearance(_requestedAppearance, state.Profile);
+                SetPresentationBackgrounds();
+                ApplyNativeAppearanceSafe(pushFallbackToWeb: false);
+                PushAppearanceEvent();
+            }
+
+            if (Dispatcher.CheckAccess())
+                ReapplyAppearance();
+            else
+                _ = Dispatcher.InvokeAsync(ReapplyAppearance);
+        }
+        var plan = WebViewResourceController.Resolve(state.Profile, HasVisibleResourceSurface, active: false);
         _bridge?.PushEvent(BridgeEventNames.ResourceProfileChanged, new
         {
             profile = state.Profile.ToString().ToLowerInvariant(),
@@ -400,16 +759,17 @@ public partial class WidgetWindow : Window
     {
         if (_closed) return;
         bool active = HasVisibleResourceSurface;
+        _bridge?.SetSurfaceVisible(active);
         WebView.Visibility = active ? Visibility.Visible : Visibility.Hidden;
         if (!active)
         {
-            TrySuspendWebView();
+            _ = TrySuspendWebViewAsync();
             return;
         }
         ResumeWebView();
     }
 
-    private async void TrySuspendWebView()
+    private async Task TrySuspendWebViewAsync()
     {
         if (Interlocked.Exchange(ref _suspendRunning, 1) != 0) return;
         int generation = Interlocked.Increment(ref _suspendGeneration);
@@ -535,9 +895,8 @@ public partial class WidgetWindow : Window
         return IntPtr.Zero;
     }
 
-    // Rounded window corners without per-pixel transparency: WebView2 renders black
-    // under a layered (AllowsTransparency) window, so we keep the window opaque and
-    // clip it to a rounded region that matches the card's 18px CSS border-radius.
+    // WebView2 stays in a non-layered HWND. The region clips both opaque and native
+    // backdrop materials to the card's 18px CSS border-radius.
     private void ApplyRoundedRegion()
     {
         if (PresentationSource.FromVisual(this) is not HwndSource source || source.Handle == IntPtr.Zero)
@@ -548,7 +907,9 @@ public partial class WidgetWindow : Window
         int h = (int)Math.Round(ActualHeight > 0 ? ActualHeight * m.M22 : Height * m.M22);
         if (w <= 0 || h <= 0) return;
         int d = (int)Math.Round(18 * 2 * m.M11); // diameter = 2 × 18px radius
-        SetWindowRgn(source.Handle, CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d), true);
+        IntPtr region = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
+        if (region != IntPtr.Zero && SetWindowRgn(source.Handle, region, true) == 0)
+            DeleteObject(region);
     }
 
     private void ApplyToolWindowStyle()
@@ -557,15 +918,22 @@ public partial class WidgetWindow : Window
         if (hwnd == IntPtr.Zero) return;
 
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+        if ((exStyle & WS_EX_TOOLWINDOW) == 0
+            && SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW) == 0)
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (err != 0)
+                Logger.Warn($"ApplyToolWindowStyle SetWindowLong failed (Win32={err}).");
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
         _visible = false;
-        try { _context.FullscreenCoverage.CoverageChanged -= OnFullscreenCoverageChanged; } catch { }
-        try { _context.FullscreenCoverage.UnregisterSurface(_coverageHwnd); } catch { }
+        _webViewLifetime.Cancel();
+        try { _context.FullscreenCoverage.CoverageChanged -= OnFullscreenCoverageChanged; } catch { /* best-effort: widget event cleanup must not block disposal. */ }
+        try { _context.FullscreenCoverage.UnregisterSurface(_coverageHwnd); } catch { /* best-effort: widget surface cleanup must not block disposal. */ }
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
         _context.Monitor.MetricsUpdated -= OnMetricsUpdated;
@@ -574,43 +942,101 @@ public partial class WidgetWindow : Window
         _context.Awake.StateChanged -= OnKeepAwakeStateChanged;
         _bridge?.Dispose();
         _bridge = null;
+        DetachWidgetCore(WebView.CoreWebView2);
         try { WebView.Dispose(); }
         catch (Exception ex) { Logger.Warn("Widget WebView disposal failed: " + ex.Message); }
+        _webViewLifetime.Dispose();
         base.OnClosed(e);
     }
 
-    [DllImport("user32.dll")]
-    private static extern bool ReleaseCapture();
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ReleaseCapture();
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
+    [LibraryImport("gdi32.dll")]
+    private static partial IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
 
-    [DllImport("user32.dll")]
-    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
 
-    [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static partial int GetWindowLong(IntPtr hWnd, int nIndex);
 
-    [DllImport("user32.dll")]
-    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static partial int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
         int x, int y, int cx, int cy, uint uFlags);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool MoveWindow(IntPtr hWnd, int x, int y,
-        int nWidth, int nHeight, bool bRepaint);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool MoveWindow(IntPtr hWnd, int x, int y,
+        int nWidth, int nHeight, [MarshalAs(UnmanagedType.Bool)] bool bRepaint);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmEnableBlurBehindWindow(IntPtr hWnd, ref DWM_BLURBEHIND pBlurBehind);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(IntPtr hObject);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(IntPtr hWnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowCompositionAttribute(IntPtr hwnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT
     {
         public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MARGINS
+    {
+        public int Left, Right, Top, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DWM_BLURBEHIND
+    {
+        public int dwFlags;
+        public int fEnable;
+        public IntPtr hRgnBlur;
+        public int fTransitionOnMaximized;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ACCENT_POLICY
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public uint GradientColor;
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWCOMPOSITIONATTRIBDATA
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public IntPtr SizeOfData;
     }
 }
