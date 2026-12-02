@@ -49,6 +49,10 @@ public partial class MainWindow : Window
     private static readonly string AppDocumentVersion =
         typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
     private readonly Stopwatch _navStopwatch = new();
+    private readonly TaskCompletionSource _initialDashboardNavigation =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal Task InitialDashboardNavigation => _initialDashboardNavigation.Task;
     private readonly GlobalHotkeyService _globalHotkeys = new();
     private IReadOnlyDictionary<string, bool> _lastHotkeyRegistrations =
         new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -407,6 +411,7 @@ public partial class MainWindow : Window
             StartupValidationProbe.Mark("navigation_completed");
             _ = StartStartupProbeAsync(core);
             LoadUpdateSuspensionUi(core);
+            _initialDashboardNavigation.TrySetResult();
         }
 
         if (_startupToastDone) return;

@@ -171,7 +171,14 @@ public sealed class ColdStartRamOptimizationTests
             dispatchToUi: action => action(),
             showWidgetOverride: (item, _) => opened.Add(item.Type));
 
-        await manager.ShowEnabledStaggeredAsync(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(350));
+        var dashboard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task opening = manager.ShowEnabledStaggeredAsync(
+            TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(350), dashboardReady: dashboard.Task);
+
+        Assert.Empty(delays);
+        Assert.Empty(opened);
+        dashboard.SetResult();
+        await opening.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(3, opened.Count);
         Assert.Equal(
@@ -211,6 +218,15 @@ public sealed class ColdStartRamOptimizationTests
         hideManager.HideAll();
         await staggeredTask.WaitAsync(TimeSpan.FromSeconds(5));
 
+        Assert.Single(openedBeforeHide);
+
+        // Hiding widgets while the dashboard is still loading cancels the startup.
+        var nextDashboard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task waiting = hideManager.ShowEnabledStaggeredAsync(
+            TimeSpan.Zero, TimeSpan.Zero, dashboardReady: nextDashboard.Task);
+        hideManager.HideAll();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        nextDashboard.SetResult();
         Assert.Single(openedBeforeHide);
 
         // Zero-op when no widgets are enabled.
