@@ -396,11 +396,18 @@ internal static partial class Program
                 rect.height > 0 && (i === 0 || rect.top >= links[i - 1].bottom - 1));
               const footerBelowLinks = links.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
               const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
+              const item = nav.querySelector('#nav-list .nav-item');
+              const transitions = getComputedStyle(item).transitionProperty.split(',').map(p => p.trim());
+              const hover = getComputedStyle(item, '::before');
+              const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+              const hoverUsesOpacity = hover.content !== 'none' && hover.pointerEvents === 'none'
+                && !transitions.some(p => ['all', 'background', 'background-color', 'color', 'border-color'].includes(p))
+                && (reducedMotion ? parseFloat(hover.transitionDuration) === 0 : hover.transitionProperty === 'opacity');
               nav.scrollTop = nav.scrollHeight;
               const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
               nav.scrollTop = 0;
               return { width: innerWidth, height: innerHeight, links: links.length,
-                nonOverlapping, footerBelowLinks, scrolls, footerReachable };
+                nonOverlapping, footerBelowLinks, scrolls, footerReachable, hoverUsesOpacity };
             })()
             """;
         foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
@@ -415,6 +422,7 @@ internal static partial class Program
                 && layout.GetProperty("nonOverlapping").GetBoolean()
                 && layout.GetProperty("footerBelowLinks").GetBoolean()
                 && layout.GetProperty("footerReachable").GetBoolean()
+                && layout.GetProperty("hoverUsesOpacity").GetBoolean()
                 && (height == 700 || layout.GetProperty("scrolls").GetBoolean() == (height < 700));
             report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", json));
         }
