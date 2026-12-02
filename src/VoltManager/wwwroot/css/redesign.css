@@ -245,10 +245,7 @@ html[data-perf-tier="balanced"] .vm-scrim{
     width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
     gap var(--vm-motion-sidebar) var(--vm-ease-emphasized),
     transform var(--vm-motion-fast) var(--vm-ease-standard),
-    opacity var(--vm-motion-fast) var(--vm-ease-standard),
-    background-color var(--vm-motion-fast) var(--vm-ease-standard),
-    color var(--vm-motion-fast) var(--vm-ease-standard),
-    border-color var(--vm-motion-fast) var(--vm-ease-standard);
+    opacity var(--vm-motion-fast) var(--vm-ease-standard);
 }
 /* Keep nav labels single-line so item height and #nav-indicator never drift mid-transition. */
 .side-nav .nav-item span:not(.material-symbols-outlined){

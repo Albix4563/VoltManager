@@ -157,7 +157,12 @@ test('single sidebar toggle cross-fades two static glyphs via opacity only', () 
 });
 
 test('navigation and card polish use compositor-friendly restrained feedback', () => {
-  assert.match(polish, /\.nav-item\s*\{[\s\S]*transition:\s*transform[^;]*background-color[^;]*color[^;]*border-color/s);
+  const row = polish.match(/(?:^|\n)\.nav-item\s*\{([^}]*)\}/)?.[1] || '';
+  const rowTransition = row.match(/transition:\s*([^;]+);/)?.[1] || '';
+  assert.match(rowTransition, /^transform\b/);
+  assert.doesNotMatch(rowTransition, /\b(?:all|background(?:-color)?|color|border-color)(?=\s|,|$)/);
+  assert.match(polish, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.side-nav \.nav-item::before\s*\{[^}]*transition:\s*opacity\b/);
+  assert.match(polish, /\.side-nav \.nav-item:not\(\.text-secondary-container\):hover::before\s*\{[^}]*opacity:\s*1;/);
   assert.match(polish, /\.nav-item:hover\s*\{[^}]*translateX\(2px\)/s);
   assert.match(polish, /\.nav-item\.text-secondary-container\s*\{[^}]*border-color/s);
   assert.match(polish, /\.glass-card[^\{]*\{[^}]*linear-gradient/s);
