@@ -141,7 +141,9 @@ html[data-perf-tier="balanced"] .vm-scrim{
 }
 .side-nav{
   width: var(--side-nav-w);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   transition:
     width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
     background-color var(--vm-motion-sidebar) var(--vm-ease-standard),
@@ -215,14 +217,13 @@ html[data-perf-tier="balanced"] .vm-scrim{
   transition: top var(--vm-motion-base) var(--vm-ease-emphasized), height var(--vm-motion-base) var(--vm-ease-emphasized);
 }
 .vm-nav-wrap{
-  flex: 1 1 auto;
+  /* Keep the list and its indicator in the same scrolling layout. */
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  min-height: 0;
 }
 .side-nav .vm-nav-wrap #nav-list{
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   padding-left: 6px;
   padding-right: 6px;
 }
@@ -272,6 +273,7 @@ html[data-perf-tier="balanced"] .vm-scrim{
   background: linear-gradient(var(--vm-nav-group-divider), var(--vm-nav-group-divider)) top / 100% 1px no-repeat;
 }
 .side-nav .mt-auto{
+  flex-shrink: 0;
   padding-left: 6px;
   padding-right: 6px;
 }

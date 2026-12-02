@@ -367,6 +367,11 @@ internal static partial class Program
                 cspMetaMissing.Add(page);
             if (cspProbe is not null)
                 cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
+            if (page == "index.html")
+            {
+                try { await CheckSidebarResizeAsync(surface, report); }
+                finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            }
         }
 
         bool cspPassed = cspMetaMissing.Count == 0 && cspViolations.Count == 0;
@@ -376,6 +381,43 @@ internal static partial class Program
         report.Checks.Add(new HarnessCheck("ui_smoke_csp", cspPassed ? "passed" : "failed",
             $"violations={cspViolations.Count}; metaMissing={(cspMetaMissing.Count == 0 ? "none" : string.Join(",", cspMetaMissing))}; " +
             $"first={firstViolations}"));
+    }
+
+    private static async Task CheckSidebarResizeAsync(WebViewSurface surface, HarnessReport report)
+    {
+        const string probe = """
+            (() => {
+              const nav = document.getElementById('side-nav');
+              const footer = nav.querySelector(':scope > .mt-auto');
+              const links = [...nav.querySelectorAll('#nav-list > li')]
+                .filter(row => row.getClientRects().length > 0)
+                .map(row => (row.querySelector('a') || row).getBoundingClientRect());
+              const nonOverlapping = links.every((rect, i) =>
+                rect.height > 0 && (i === 0 || rect.top >= links[i - 1].bottom - 1));
+              const footerBelowLinks = links.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
+              const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
+              nav.scrollTop = nav.scrollHeight;
+              const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
+              nav.scrollTop = 0;
+              return { width: innerWidth, height: innerHeight, links: links.length,
+                nonOverlapping, footerBelowLinks, scrolls, footerReachable };
+            })()
+            """;
+        foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
+        {
+            await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
+            string json = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
+            using var result = JsonDocument.Parse(json);
+            var layout = result.RootElement;
+            bool passed = layout.GetProperty("width").GetInt32() == width
+                && layout.GetProperty("height").GetInt32() == height
+                && layout.GetProperty("links").GetInt32() >= 8
+                && layout.GetProperty("nonOverlapping").GetBoolean()
+                && layout.GetProperty("footerBelowLinks").GetBoolean()
+                && layout.GetProperty("footerReachable").GetBoolean()
+                && (height == 700 || layout.GetProperty("scrolls").GetBoolean() == (height < 700));
+            report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", json));
+        }
     }
 
     private static string ReadRepositoryText(params string[] segments)
@@ -1126,6 +1168,13 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
 
     public Task<string> ExecuteAsync(string script)
         => _webView.CoreWebView2.ExecuteScriptAsync(script);
+
+    public Task<string> SetViewportAsync(int width, int height)
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+            JsonSerializer.Serialize(new { width, height, deviceScaleFactor = 1, mobile = false }));
+
+    public Task<string> ClearViewportAsync()
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
 
     public async Task<string> ReadRendererAsync()
     {
