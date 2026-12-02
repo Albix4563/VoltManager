@@ -33,7 +33,7 @@ public sealed class VerifiedUpdatePipelineTests
         Directory.CreateDirectory(dir);
         try
         {
-            IUpdateFileSystem fileSystem = new SystemUpdateFileSystem();
+            var fileSystem = new SystemUpdateFileSystem();
             string path = Path.Combine(dir, "setup.exe");
             Stream written = fileSystem.CreateInstallerFile(path);
             written.Write([1, 2, 3]);
@@ -140,6 +140,144 @@ public sealed class VerifiedUpdatePipelineTests
     }
 
     [Fact]
+    public async Task Interactive_launcher_waits_for_acceptance_and_preserves_staging_after_ack()
+    {
+        var download = UpdateTestHelpers.CreateVerifiedDownload();
+        download.SupportsInteractiveUpdate = true;
+        ProcessStartInfo? observed = null;
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            observed = info;
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string id = args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"');
+            using UpdateSessionChannels setup = UpdateSessionProtocol.OpenSetup(id);
+            setup.SignalVisible();
+            setup.SignalAccepted();
+            return Process.GetCurrentProcess();
+        });
+
+        await launcher.LaunchOrLegacyAsync(download, "/update --pid 123 --lang it", null);
+
+        Assert.NotNull(observed);
+        Assert.Contains(UpdateSessionProtocol.SessionArgument, observed.Arguments);
+        Assert.Throws<ObjectDisposedException>(() => download.VerifyOrThrow());
+    }
+
+    [Fact]
+    public async Task Interactive_launcher_aborts_when_setup_does_not_accept_after_proceed()
+    {
+        var fs = new TestUpdateFileSystem();
+        using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload(fs);
+        download.SupportsInteractiveUpdate = true;
+        UpdateSessionChannels? setup = null;
+        using var cts = new CancellationTokenSource();
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
+            setup.SignalVisible();
+            return Process.GetCurrentProcess();
+        });
+
+        Task update = launcher.LaunchVerifiedAsync(download, "/update", null, cts.Token);
+        Assert.NotNull(setup);
+        Assert.True(await setup.WaitProceedAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(update.IsCompleted);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => update);
+        Assert.True(setup.IsAborted);
+        Assert.False(fs.HasRunDirectories);
+        setup.Dispose();
+    }
+
+    [Fact]
+    public async Task Interactive_launcher_rejects_setup_abort_before_acceptance()
+    {
+        using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();
+        download.SupportsInteractiveUpdate = true;
+        UpdateSessionChannels? setup = null;
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
+            setup.SignalVisible();
+            setup.SignalAbort();
+            return Process.GetCurrentProcess();
+        });
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            launcher.LaunchVerifiedAsync(download, "/update", null));
+        Assert.NotNull(setup);
+        Assert.True(setup.IsAborted);
+        setup.Dispose();
+    }
+
+    [Fact]
+    public async Task Existing_release_still_uses_legacy_update_arguments()
+    {
+        using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();
+        ProcessStartInfo? observed = null;
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            observed = info;
+            return Process.GetCurrentProcess();
+        });
+
+        await launcher.LaunchOrLegacyAsync(download, "/update --pid 123 --lang it", null);
+
+        Assert.NotNull(observed);
+        Assert.Equal("/update --pid 123 --lang it", observed.Arguments);
+    }
+
+    [Fact]
+    public async Task Interactive_launcher_signals_abort_on_start_failure()
+    {
+        using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();
+        download.SupportsInteractiveUpdate = true;
+        UpdateSessionChannels? setup = null;
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
+            throw new InvalidOperationException("UAC denied");
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            launcher.LaunchVerifiedAsync(download, "/update", null));
+        try
+        {
+            Assert.NotNull(setup);
+            Assert.True(setup.IsAborted);
+        }
+        finally { setup?.Dispose(); }
+    }
+
+    [Fact]
+    public async Task Interactive_launcher_signals_abort_when_cancelled_before_visibility()
+    {
+        using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();
+        download.SupportsInteractiveUpdate = true;
+        using var cts = new CancellationTokenSource();
+        UpdateSessionChannels? setup = null;
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
+            cts.Cancel();
+            return Process.GetCurrentProcess();
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            launcher.LaunchVerifiedAsync(download, "/update", null, cts.Token));
+        try
+        {
+            Assert.NotNull(setup);
+            Assert.True(setup.IsAborted);
+        }
+        finally { setup?.Dispose(); }
+    }
+
+    [Fact]
     public async Task Launcher_rechecks_hash_and_rejects_tampered_open_file()
     {
         byte[] payload = [10, 20, 30, 40];
@@ -228,6 +366,92 @@ public sealed class VerifiedUpdatePipelineTests
         Assert.DoesNotContain(link, fs.DeletedDirectories, StringComparer.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Chunked_sha256sums_over_buffer_size_verifies_successfully()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("verified chunked payload");
+        var checksumBuilder = new StringBuilder();
+        string dummyHash = new('a', 64);
+        for (int i = 0; i < 80; i++)
+            checksumBuilder.Append(dummyHash).Append("  OtherInstaller-").Append(i).Append(".exe\n");
+        checksumBuilder.Append(Hash(payload)).Append("  ").Append(AssetName).Append('\n');
+
+        var fs = new TestUpdateFileSystem();
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri?.AbsolutePath.EndsWith("/SHA256SUMS", StringComparison.Ordinal) == true)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(new ChunkedReadStream(Encoding.UTF8.GetBytes(checksumBuilder.ToString()), 512)),
+                };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload),
+            };
+        }));
+        var downloader = new UpdateDownloadClient(http, fs, TimeSpan.FromSeconds(2));
+
+        using VerifiedUpdateDownload download = await downloader.DownloadAsync(
+            InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None);
+
+        download.VerifyOrThrow();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_checksum_download_disposes_installer_stream_before_deleting_run_directory(bool failOnDispose)
+    {
+        byte[] payload = [1, 2, 3, 4];
+        var fs = new DisposeOrderFileSystem(failOnDispose);
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri?.AbsolutePath.EndsWith("/SHA256SUMS", StringComparison.Ordinal) == true)
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload),
+            };
+        }));
+        var downloader = new UpdateDownloadClient(http, fs, TimeSpan.FromSeconds(1));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            downloader.DownloadAsync(InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None));
+
+        Assert.True(fs.StreamDisposedBeforeDirectoryDelete);
+        Assert.False(fs.HasRunDirectories);
+    }
+
+    [Fact]
+    public async Task Interactive_launcher_completes_async_visibility_and_cancels_exit_wait()
+    {
+        using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();
+        download.SupportsInteractiveUpdate = true;
+        UpdateSessionChannels? setup = null;
+        Task? handshakeTask = null;
+        var launcher = new UpdateInstallerLauncher(startProcess: info =>
+        {
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string id = args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"');
+            setup = UpdateSessionProtocol.OpenSetup(id);
+            handshakeTask = Task.Run(async () =>
+            {
+                await Task.Delay(20);
+                setup.SignalVisible();
+                if (await setup.WaitProceedAsync(TimeSpan.FromSeconds(5)))
+                    setup.SignalAccepted();
+            });
+            return Process.GetCurrentProcess();
+        });
+
+        await launcher.LaunchVerifiedAsync(download, "/update", null);
+        if (handshakeTask is not null)
+            await handshakeTask;
+        setup?.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => download.VerifyOrThrow());
+    }
+
     private static HttpClient CreateHttp(byte[] installer, string checksums)
         => new(new StubHandler(request =>
         {
@@ -251,5 +475,63 @@ public sealed class VerifiedUpdatePipelineTests
         internal StubHandler(Func<HttpRequestMessage, HttpResponseMessage> send) => _send = send;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(_send(request));
+    }
+
+    private sealed class ChunkedReadStream : MemoryStream
+    {
+        private readonly int _maxChunkSize;
+        internal ChunkedReadStream(byte[] data, int maxChunkSize) : base(data) => _maxChunkSize = maxChunkSize;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int count = Math.Min(buffer.Length, _maxChunkSize);
+            return base.ReadAsync(buffer[..count], cancellationToken);
+        }
+    }
+
+    private sealed class DisposeOrderFileSystem(bool failOnDispose) : IUpdateFileSystem
+    {
+        private readonly TestUpdateFileSystem _inner = new();
+        private bool _streamDisposed;
+        public string UpdatesBasePath => _inner.UpdatesBasePath;
+        internal bool StreamDisposedBeforeDirectoryDelete { get; private set; }
+        internal bool HasRunDirectories => _inner.HasRunDirectories;
+
+        public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
+        public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+        public void ApplyProtectedDirectoryAcl(string path) => _inner.ApplyProtectedDirectoryAcl(path);
+        public IEnumerable<string> EnumerateDirectories(string path) => _inner.EnumerateDirectories(path);
+        public DateTime GetDirectoryCreationTimeUtc(string path) => _inner.GetDirectoryCreationTimeUtc(path);
+        public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
+
+        public Stream CreateInstallerFile(string path)
+        {
+            _streamDisposed = false;
+            return new TrackingMemoryStream(() =>
+            {
+                _streamDisposed = true;
+                if (failOnDispose) throw new IOException("Chiusura non riuscita (test).");
+            });
+        }
+
+        public void DeleteDirectory(string path, bool recursive)
+        {
+            // Verifica che lo stream aperto sia già stato chiuso prima della rimozione della directory.
+            StreamDisposedBeforeDirectoryDelete = _streamDisposed;
+            _inner.DeleteDirectory(path, recursive);
+        }
+
+        private sealed class TrackingMemoryStream : MemoryStream
+        {
+            private readonly Action _onDisposed;
+            internal TrackingMemoryStream(Action onDisposed) => _onDisposed = onDisposed;
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                    _onDisposed();
+                base.Dispose(disposing);
+            }
+        }
     }
 }

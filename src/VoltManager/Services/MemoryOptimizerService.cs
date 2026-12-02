@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using VoltManager.Models;
 
@@ -11,7 +12,7 @@ namespace VoltManager.Services;
 /// Requires administrator rights (the app already runs elevated) and
 /// SeProfileSingleProcessPrivilege (present in the default admin token).
 /// </summary>
-public class MemoryOptimizerService
+public partial class MemoryOptimizerService
 {
     // ── P/Invoke declarations ──────────────────────────────────────────────────
 
@@ -29,18 +30,49 @@ public class MemoryOptimizerService
         public ulong ullAvailExtendedVirtual;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
     // ── Performance counter for standby (cached) pages ────────────────────────
     // "Memory\Standby Cache Normal Priority Bytes" + "Reserve Bytes" + "Core Bytes"
     // Summing all three gives the full standby list visible in Task Manager.
-    private static readonly PerformanceCounter? StandbyCore =
-        TryCounter("Memory", "Standby Cache Core Bytes");
-    private static readonly PerformanceCounter? StandbyNormal =
-        TryCounter("Memory", "Standby Cache Normal Priority Bytes");
-    private static readonly PerformanceCounter? StandbyReserve =
-        TryCounter("Memory", "Standby Cache Reserve Bytes");
+    // Initialized strictly on first standby query to avoid eager PERFLIB loads at startup.
+    private static readonly object StandbyCountersGate = new();
+    private static PerformanceCounter? _standbyCore;
+    private static PerformanceCounter? _standbyNormal;
+    private static PerformanceCounter? _standbyReserve;
+    private static volatile bool _standbyCountersInitialized;
+
+    internal static bool AreStandbyCountersInitialized => _standbyCountersInitialized;
+
+    private static void EnsureStandbyCountersInitialized()
+    {
+        if (_standbyCountersInitialized) return;
+        lock (StandbyCountersGate)
+        {
+            if (_standbyCountersInitialized) return;
+            _standbyCore = TryCounter("Memory", "Standby Cache Core Bytes");
+            _standbyNormal = TryCounter("Memory", "Standby Cache Normal Priority Bytes");
+            _standbyReserve = TryCounter("Memory", "Standby Cache Reserve Bytes");
+            _standbyCountersInitialized = true;
+        }
+    }
+
+    internal static void DisposeStandbyCounters()
+    {
+        lock (StandbyCountersGate)
+        {
+            if (!_standbyCountersInitialized) return;
+            DisposeCounterQuietly(_standbyCore);
+            DisposeCounterQuietly(_standbyNormal);
+            DisposeCounterQuietly(_standbyReserve);
+            _standbyCore = null;
+            _standbyNormal = null;
+            _standbyReserve = null;
+            _standbyCountersInitialized = false;
+        }
+    }
 
     private static PerformanceCounter? TryCounter(string cat, string name)
     {
@@ -48,10 +80,17 @@ public class MemoryOptimizerService
         catch { return null; }
     }
 
+    private static void DisposeCounterQuietly(PerformanceCounter? counter)
+    {
+        if (counter == null) return;
+        try { counter.Dispose(); }
+        catch { /* best-effort: performance counter cleanup is non-fatal. */ }
+    }
+
     // ── NtSetSystemInformation for purge ──────────────────────────────────────
     // infoClass 80 = SystemMemoryListInformation, command value 4 = MemoryPurgeStandbyList
-    [DllImport("ntdll.dll")]
-    private static extern int NtSetSystemInformation(int infoClass, ref int info, int length);
+    [LibraryImport("ntdll.dll")]
+    private static partial int NtSetSystemInformation(int infoClass, ref int info, int length);
 
     private const int SystemMemoryListInformation = 80;
     private const int MemoryPurgeStandbyList      = 4;
@@ -72,21 +111,27 @@ public class MemoryOptimizerService
 
     private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
 
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool OpenProcessToken(IntPtr hProcess, uint desiredAccess, out IntPtr tokenHandle);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool LookupPrivilegeValue(string? lpSystemName, string lpName, out LUID lpLuid);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool AdjustTokenPrivileges(
-        IntPtr tokenHandle, bool disableAllPrivileges,
-        ref TOKEN_PRIVILEGES newState, uint bufferLength,
-        IntPtr previousState, IntPtr returnLength);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr hObject);
+    private static partial bool OpenProcessToken(IntPtr hProcess, uint desiredAccess, out IntPtr tokenHandle);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "LookupPrivilegeValueW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool LookupPrivilegeValue(string? lpSystemName, string lpName, out LUID lpLuid);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AdjustTokenPrivileges(
+        IntPtr tokenHandle,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+        ref TOKEN_PRIVILEGES newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr hObject);
 
     private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
     private const uint TOKEN_QUERY             = 0x0008;
@@ -96,7 +141,7 @@ public class MemoryOptimizerService
     /// <summary>
     /// Returns a snapshot of the current memory layout (total, in-use, standby, free).
     /// </summary>
-    public MemoryStatus GetMemoryStatus()
+    public static MemoryStatus GetMemoryStatus()
     {
         var ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
         if (!GlobalMemoryStatusEx(ref ms))
@@ -106,14 +151,18 @@ public class MemoryOptimizerService
         double avail   = ms.ullAvailPhys / 1_073_741_824.0;
 
         // Standby = sum of all standby-list performance counters
+        EnsureStandbyCountersInitialized();
         double standbyBytes = 0;
-        try
+        lock (StandbyCountersGate)
         {
-            standbyBytes += StandbyCore?.NextValue()   ?? 0;
-            standbyBytes += StandbyNormal?.NextValue() ?? 0;
-            standbyBytes += StandbyReserve?.NextValue() ?? 0;
+            try
+            {
+                standbyBytes += _standbyCore?.NextValue()   ?? 0;
+                standbyBytes += _standbyNormal?.NextValue() ?? 0;
+                standbyBytes += _standbyReserve?.NextValue() ?? 0;
+            }
+            catch { /* counters may throw on some editions */ }
         }
-        catch { /* counters may throw on some editions */ }
         double standby = standbyBytes / 1_073_741_824.0;
         standby = Math.Min(standby, avail); // sanity-cap to available physical
 
@@ -136,7 +185,7 @@ public class MemoryOptimizerService
     /// Requires SeProfileSingleProcessPrivilege — already present in the admin token.
     /// Returns true if the NT call succeeded.
     /// </summary>
-    public bool PurgeStandbyList()
+    public static bool PurgeStandbyList()
     {
         EnablePrivilege("SeProfileSingleProcessPrivilege");
 

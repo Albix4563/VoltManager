@@ -85,9 +85,28 @@ public class UiReorganizationContractTests
     }
 
     [Fact]
+    public void Embedded_legacy_panels_render_accent_glow_on_the_rounded_parent_card()
+    {
+        string advancedStyles = LocateWebAsset("js", "advanced.js");
+        string appStyles = LocateWebAsset("css", "app.css");
+        string themeStyles = LocateWebAsset("css", "theme-colors.css");
+        string reorganizationStyles = LocateWebAsset("css", "ui-reorganization.css");
+        string markup = LocateWebAsset("index.html");
+
+        Assert.DoesNotContain("blur-2xl", markup);
+        Assert.DoesNotContain(".adv-panel:before", advancedStyles);
+        Assert.DoesNotContain(".ram-panel:before", advancedStyles);
+        Assert.DoesNotContain(".widgets-category-card:before", appStyles);
+        Assert.DoesNotContain(".widgets-category-card::before", themeStyles);
+        Assert.Contains(".vm-ui-panel:has(#adv-panel, #ram-panel, #widgets-card)", reorganizationStyles);
+        Assert.Contains("radial-gradient(360px circle at 0 0, rgb(var(--vm-accent-rgb) / .10), transparent 70%)", reorganizationStyles);
+    }
+
+    [Fact]
     public void Compact_system_actions_use_icons_with_localized_hover_labels()
     {
         string app = LocateWebAsset("js", "app.js");
+        string polish = LocateWebAsset("css", "polish.css");
 
         Assert.Contains("system-icon-action system-icon-action--danger system-shutdown-now", app);
         Assert.Contains(">power_settings_new</span>", app);
@@ -96,9 +115,9 @@ public class UiReorganizationContractTests
         Assert.Contains("system-icon-action system-icon-action--neutral system-icon-action--edge", app);
         Assert.Contains("setAttribute('data-tooltip', label)", app);
         Assert.Contains("setAttribute('aria-label', label)", app);
-        Assert.Contains(".system-icon-action::after", app);
-        Assert.Contains(".system-icon-action:hover::after", app);
-        Assert.Contains(".system-icon-action:focus-visible::after", app);
+        Assert.Contains(".system-icon-action::after", polish);
+        Assert.Contains(".system-icon-action:hover::after", polish);
+        Assert.Contains(".system-icon-action:focus-visible::after", polish);
     }
 
     private static string LocateWebAsset(params string[] pathParts)

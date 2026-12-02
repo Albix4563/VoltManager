@@ -13,7 +13,14 @@ public sealed record WebViewResourcePlan(
 /// </summary>
 public sealed class WebViewResourceController
 {
-    public WebViewResourcePlan Resolve(ResourceProfile profile, bool visible, bool active = true)
+    /// <summary>
+    /// Returns true when CoreWebView2 should switch to MemoryUsageTargetLevel.Low:
+    /// whenever the surface is hidden/minimized/covered, or under Gaming/Critical pressure.
+    /// </summary>
+    public static bool ShouldUseLowMemoryTarget(ResourceProfile profile, bool visible)
+        => !visible || profile is ResourceProfile.Gaming or ResourceProfile.Critical;
+
+    public static WebViewResourcePlan Resolve(ResourceProfile profile, bool visible, bool active = true)
     {
         if (!visible)
         {

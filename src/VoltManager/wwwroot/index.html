@@ -1,63 +1,43 @@
 <!DOCTYPE html>
 <html data-theme-color="blue" lang="it">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"/>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>VOLT MANAGER</title>
-<link href="css/app.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/motion.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/redesign.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/polish.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/effects.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/theme-colors.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/power-features.css?v=20261001-1" rel="stylesheet"/>
-<link href="css/lan-remote-control.css?v=20261001-1" rel="stylesheet"/>
-<script src="js/asset-version.js?v=20261001-1"></script>
-<script src="js/theme.js?v=20261001-1"></script>
-<style>
-@keyframes slideInRight{from{transform:translateX(110%);opacity:0}to{transform:translateX(0);opacity:1}}
-.welcome-step{animation:slideInRight .4s var(--vm-ease-emphasized)}
-/* Spacing scale gap-lg (24px) was missing from app.css, leaving welcome
-   preference rows crammed together. Defined here to match the rest of the
-   lg spacing scale (p-lg/mb-lg/mt-lg/px-lg/py-lg = 24px). */
-.gap-lg{gap:24px}
-.welcome-dot{width:8px;height:8px;border-radius:9999px;background:rgba(255,255,255,.18);cursor:pointer;transition:all var(--vm-motion-fast) var(--vm-ease-standard);display:inline-block}
-.welcome-dot[data-active=true]{background:var(--vm-accent);width:24px}
-#welcome-overlay{z-index:120}
-#channel-warn-overlay{z-index:200}
-.welcome-theme-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.welcome-theme-card{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;min-height:58px;padding:10px 12px;border-radius:16px;border:1px solid var(--vm-border);background:rgba(255,255,255,.045);color:var(--vm-text);font-size:14px;font-weight:700;text-align:left;cursor:pointer;transition:transform var(--vm-motion-fast) var(--vm-ease-standard),border-color var(--vm-motion-fast) var(--vm-ease-standard),background var(--vm-motion-fast) var(--vm-ease-standard),box-shadow var(--vm-motion-fast) var(--vm-ease-standard)}
-.welcome-theme-card:hover{transform:translateY(-1px);border-color:var(--theme-swatch);background:rgba(255,255,255,.07)}
-.welcome-theme-card:focus-visible{outline:3px solid var(--theme-swatch);outline-offset:2px}
-.welcome-theme-card[data-selected=true]{border-color:var(--theme-swatch);box-shadow:0 0 0 1px var(--theme-swatch),0 0 22px rgb(var(--vm-accent-rgb) / .2)}
-.welcome-theme-swatch{width:28px;height:28px;border-radius:9999px;background:var(--theme-swatch);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
-.welcome-theme-check{width:24px;min-width:24px;height:24px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:1px solid var(--vm-border);background:rgba(255,255,255,.05);color:transparent;font-size:17px;transition:all var(--vm-motion-fast) var(--vm-ease-standard)}
-.welcome-theme-card[data-selected=true] .welcome-theme-check{background:var(--theme-swatch);border-color:var(--theme-swatch);color:var(--vm-on-accent)}
-@media (max-width:420px){.welcome-theme-grid{grid-template-columns:1fr}}
-.material-symbols-outlined{width:1em;min-width:1em;max-width:1em;overflow:hidden;text-align:center;flex:0 0 auto}
-</style>
+<link href="css/app.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/motion.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/redesign.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/polish.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/effects.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/theme-colors.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/power-features.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/lan-remote-control.css?v=20261108-1" rel="stylesheet"/>
+<link href="css/energy-suggestions.css?v=20261108-1" rel="stylesheet"/>
+<script src="js/asset-version.js?v=20261108-1"></script>
+<script src="js/theme.js?v=20261108-1"></script>
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
 <!-- SideNavBar -->
-<nav id="side-nav" class="side-nav fixed left-0 top-0 h-full w-[280px] border-r border-white/10 backdrop-blur-[30px] bg-surface-container/70 shadow-xl z-50 flex flex-col py-lg gap-md" data-collapsed="false">
+<nav id="side-nav" class="side-nav fixed left-0 top-0 h-full w-[280px] border-r border-white/10 bg-surface-container shadow-xl z-50 flex flex-col py-lg gap-md" data-collapsed="false">
   <!-- Header -->
-  <div class="side-nav__header px-lg mb-8 flex items-center gap-3">
-    <div class="side-nav__logo w-10 h-10 rounded-full overflow-hidden border border-secondary-container/30 transition-transform duration-300 hover:scale-110 theme-accent-hover-shadow flex-shrink-0">
+  <div class="side-nav__header flex items-center">
+    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle rounded-xl text-on-surface-variant hover:text-secondary-container hover:bg-white/5 flex-shrink-0" title="Comprimi barra laterale" aria-label="Comprimi barra laterale" aria-expanded="true" aria-controls="side-nav">
+      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--collapse text-[20px]" aria-hidden="true">left_panel_close</span>
+      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--expand text-[20px]" aria-hidden="true">left_panel_open</span>
+    </button>
+    <div class="side-nav__logo w-10 h-10 rounded-full overflow-hidden border border-secondary-container/30 theme-accent-hover-shadow flex-shrink-0">
       <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-full h-full object-cover" />
     </div>
     <div class="side-nav__brand min-w-0">
-      <h1 class="text-headline-md font-bold text-secondary-container" data-i18n="app_title">VOLT MANAGER</h1>
+      <h1 class="side-nav__title font-bold text-secondary-container" data-i18n="app_title">VOLT MANAGER</h1>
       <p class="text-label-md text-on-surface-variant" data-i18n="app_subtitle">BY ALBIX4563</p>
     </div>
-    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle ml-auto w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container hover:bg-white/5 flex-shrink-0" title="Comprimi barra laterale" aria-label="Comprimi barra laterale" aria-expanded="true" aria-controls="side-nav">
-      <span class="material-symbols-outlined text-[20px]" id="sidebar-toggle-icon">left_panel_close</span>
-    </button>
   </div>
   <!-- Navigation Links -->
-  <div class="relative w-full">
-    <div class="nav-indicator" id="nav-indicator" style="top: 0px; height: 48px;"></div>
+  <div class="relative w-full vm-nav-wrap">
+    <div class="nav-indicator" id="nav-indicator"></div>
     <ul class="flex flex-col gap-1 px-4 w-full relative z-20" id="nav-list">
       <li class="nav-section-label is-first" aria-hidden="true" data-i18n="nav_sec_monitor">Monitor</li>
       <li>
@@ -102,7 +82,7 @@
     </div>
     <p class="text-label-sm text-on-surface-variant opacity-60 mt-3 px-1" id="sidebar-version">VOLT MANAGER v1.0.0</p>
     <div class="mt-sm px-1 flex items-center gap-2 opacity-70 hover:opacity-100 transition-opacity duration-300">
-      <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded" style="max-width: 160px; object-fit: contain;" />
+      <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded sponsor-logo" />
     </div>
   </div>
 </nav>
@@ -113,12 +93,10 @@
 
   <!-- TopNavBar -->
   <header class="flex items-center justify-between h-16 px-lg w-full z-40 bg-transparent shrink-0">
-    <button type="button" id="btn-sidebar-expand" class="side-nav-expand-btn hidden w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" title="Espandi barra laterale" aria-label="Espandi barra laterale">
-      <span class="material-symbols-outlined">left_panel_open</span>
-    </button>
     <div class="flex items-center gap-4 ml-auto">
-      <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-energy-tips" title="Consigli energetici">
+      <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-energy-tips" title="Consigli energetici" aria-label="Consigli energetici">
         <span class="material-symbols-outlined">tips_and_updates</span>
+        <span id="vm-tips-badge" class="vm-tips-badge hidden" aria-hidden="true">0</span>
       </button>
       <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-minimize-tray" title="Riduci nell'area di notifica">
         <span class="material-symbols-outlined">minimize</span>
@@ -140,7 +118,7 @@
       <section class="glass-card rounded-xl p-6 flex flex-col items-center">
         <h4 class="text-label-md text-on-surface-variant mb-3 uppercase tracking-wider" data-i18n="dash_active_plan">Active Power Plan</h4>
         <div class="segmented-control-bg p-1 rounded-xl flex items-center relative w-full max-w-md" id="plan-control">
-          <div class="absolute left-1 top-1 bottom-1 w-[32.5%] segmented-pill rounded-lg z-0" id="plan-pill" style="transform: translateX(102%);"></div>
+          <div class="absolute left-1 top-1 bottom-1 w-[32.5%] segmented-pill rounded-lg z-0" id="plan-pill"></div>
           <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" data-plan="powerSaver" data-i18n="dash_plan_saver">
             Power Efficiency
           </button>
@@ -259,7 +237,7 @@
               <p class="text-label-sm font-mono text-secondary-fixed-dim mb-4 hidden" id="ram-clock">-- MHz</p>
             </div>
             <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
-              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="ram-bar" style="width: 0%"></div>
+              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="ram-bar"></div>
             </div>
           </div>
 
@@ -276,7 +254,7 @@
               <p class="text-label-sm text-on-surface-variant mb-6" data-i18n="dash_disk_sub">Attività disco totale</p>
             </div>
             <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
-              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="disk-bar" style="width: 0%"></div>
+              <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="disk-bar"></div>
             </div>
           </div>
         </div>
@@ -322,7 +300,7 @@
           </div>
           <p class="text-label-sm text-on-surface-variant mb-4" id="battery-health-detail">--</p>
           <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
-            <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="battery-health-bar" style="width: 0%"></div>
+            <div class="theme-progress-fill h-full rounded-full progress-glow transition-all duration-1000 ease-out" id="battery-health-bar"></div>
           </div>
         </div>
       </section>
@@ -386,7 +364,7 @@
             </div>
             <span class="text-title-lg font-bold text-on-surface" id="battery-history-current">--%</span>
           </div>
-          <svg class="w-full" viewBox="0 0 100 32" preserveAspectRatio="none" style="height: 8rem;">
+          <svg class="w-full h-32" viewBox="0 0 100 32" preserveAspectRatio="none">
             <defs>
               <linearGradient id="battery-history-fill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.35"></stop>
@@ -439,7 +417,7 @@
           <div class="vm-acc-body"><div class="vm-acc-body-inner">
 
             <!-- Master Toggle (gate for the rules below) -->
-            <div class="flex flex-col sm:flex-row items-center justify-between gap-md bg-surface-container-low/50 p-lg rounded-2xl backdrop-blur-md mb-md">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-md bg-surface-container-low/50 p-lg rounded-2xl mb-md">
               <div>
                 <h3 class="text-headline-md text-on-surface" data-i18n="power_master_title">Attiva Gestione Automatica in Background</h3>
                 <p class="text-body-md text-on-surface-variant mt-1" data-i18n="power_master_sub">Lascia che VOLT MANAGER applichi le regole in modo silenzioso.</p>
@@ -459,7 +437,7 @@
                     <span class="material-symbols-outlined text-secondary-fixed-dim">schedule</span>
                   </div>
                   <div>
-                    <h3 class="text-title-md text-on-surface" data-i18n="power_sample_title">Intervallo campionamento CPU</h3>
+                    <h3 class="text-title-md text-on-surface"><label class="cursor-pointer" for="cpu-sample-interval" data-i18n="power_sample_title">Intervallo campionamento CPU</label></h3>
                     <p class="text-body-sm text-on-surface-variant mt-1" data-i18n="power_sample_sub">Scegli ogni quanti secondi VOLT MANAGER legge l'uso CPU per decidere il piano energetico automatico.</p>
                   </div>
                 </div>
@@ -478,15 +456,15 @@
                 <span class="material-symbols-outlined text-secondary-fixed-dim">battery_saver</span>
               </div>
               <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                <span data-i18n="power_rule_if">Se CPU &lt;</span>
+                <span id="rule-saver-if" data-i18n="power_rule_if">Se CPU &lt;</span>
                 <!-- power.js builds rule-{id}-{threshold,minutes,toggle} IDs when loading and wiring settings. -->
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="thresholdPct" id="rule-saver-threshold" max="99" min="1" type="number" value="10"/>
+                <input aria-labelledby="rule-saver-target rule-saver-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="thresholdPct" id="rule-saver-threshold" max="99" min="1" type="number" value="10"/>
                 <span data-i18n="power_rule_for">% per</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="durationMinutes" id="rule-saver-minutes" max="60" min="1" type="number" value="1"/>
-                <span data-i18n="power_rule_min">minuto</span>
+                <input aria-labelledby="rule-saver-target rule-saver-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="durationMinutes" id="rule-saver-minutes" max="60" min="1" type="number" value="1"/>
+                <span id="rule-saver-min" data-i18n="power_rule_min">minuto</span>
                 <span class="vm-rule-target">
                   <span class="text-on-surface-variant">→</span>
-                  <span class="text-tertiary-fixed font-medium" data-i18n="power_rule_saver">Risparmio Energetico</span>
+                  <span class="text-tertiary-fixed font-medium" id="rule-saver-target" data-i18n="power_rule_saver">Risparmio Energetico</span>
                 </span>
               </div>
             </div>
@@ -507,14 +485,14 @@
                 <span class="material-symbols-outlined text-secondary-fixed-dim">balance</span>
               </div>
               <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                <span data-i18n="power_rule_if_gt">Se CPU &gt;</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="thresholdPct" id="rule-balanced-threshold" max="99" min="1" type="number" value="10"/>
+                <span id="rule-balanced-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
+                <input aria-labelledby="rule-balanced-target rule-balanced-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="thresholdPct" id="rule-balanced-threshold" max="99" min="1" type="number" value="10"/>
                 <span data-i18n="power_rule_for">% per</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="durationMinutes" id="rule-balanced-minutes" max="60" min="1" type="number" value="1"/>
-                <span data-i18n="power_rule_min">minuto</span>
+                <input aria-labelledby="rule-balanced-target rule-balanced-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="durationMinutes" id="rule-balanced-minutes" max="60" min="1" type="number" value="1"/>
+                <span id="rule-balanced-min" data-i18n="power_rule_min">minuto</span>
                 <span class="vm-rule-target">
                   <span class="text-on-surface-variant">→</span>
-                  <span class="text-tertiary-fixed font-medium" data-i18n="power_rule_balanced">Balanced</span>
+                  <span class="text-tertiary-fixed font-medium" id="rule-balanced-target" data-i18n="power_rule_balanced">Balanced</span>
                 </span>
               </div>
             </div>
@@ -535,14 +513,14 @@
                 <span class="material-symbols-outlined text-secondary-fixed-dim">speed</span>
               </div>
               <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                <span data-i18n="power_rule_if_gt">Se CPU &gt;</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="thresholdPct" id="rule-performance-threshold" max="99" min="1" type="number" value="50"/>
+                <span id="rule-performance-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
+                <input aria-labelledby="rule-performance-target rule-performance-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="thresholdPct" id="rule-performance-threshold" max="99" min="1" type="number" value="50"/>
                 <span data-i18n="power_rule_for">% per</span>
-                <input class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="durationMinutes" id="rule-performance-minutes" max="60" min="1" type="number" value="1"/>
-                <span data-i18n="power_rule_min">minuto</span>
+                <input aria-labelledby="rule-performance-target rule-performance-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="durationMinutes" id="rule-performance-minutes" max="60" min="1" type="number" value="1"/>
+                <span id="rule-performance-min" data-i18n="power_rule_min">minuto</span>
                 <span class="vm-rule-target">
                   <span class="text-on-surface-variant">→</span>
-                  <span class="text-tertiary-fixed font-medium" data-i18n="power_rule_performance">Performance</span>
+                  <span class="text-tertiary-fixed font-medium" id="rule-performance-target" data-i18n="power_rule_performance">Performance</span>
                 </span>
               </div>
             </div>
@@ -667,8 +645,7 @@
         <div class="col-span-12 lg:col-span-8 flex flex-col gap-gutter">
           <!-- Update Card -->
           <div class="glass-panel rounded-xl p-lg relative overflow-hidden group">
-            <div class="absolute top-0 left-0 w-32 h-32 bg-white/5 rounded-full blur-2xl -translate-x-1/2 -translate-y-1/2"></div>
-            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-md relative z-10">
+            <div class="vm-update-layout relative z-10">
               <div>
                 <h3 class="text-headline-md text-on-surface flex items-center gap-xs">
                   <span class="material-symbols-outlined text-secondary-container">update</span>
@@ -681,22 +658,21 @@
                     <span class="text-label-md text-on-surface-variant" id="version-badge">Current Version: v1.0.0</span>
                   </div>
                   <div class="inline-flex items-center gap-xs px-3 py-1 rounded-full bg-surface-container-high border border-white/5" id="update-channel-badge">
-                    <span class="material-symbols-outlined text-secondary-fixed-dim" style="font-size:14px;">hub</span>
+                    <span class="material-symbols-outlined text-secondary-fixed-dim update-channel-badge-icon">hub</span>
                     <span class="text-label-md text-on-surface-variant" id="update-channel-badge-text">Canale: Stabile</span>
                   </div>
                 </div>
                 <p class="text-label-md text-on-surface-variant mt-sm hidden" id="update-status"></p>
               </div>
-              <div class="flex flex-col gap-sm items-stretch">
-                <div style="display:flex;flex-direction:column;gap:4px;">
+              <div class="vm-update-controls flex flex-col gap-sm items-stretch">
+                <div class="update-channel-field">
                   <label class="text-label-sm text-on-surface-variant" for="update-channel-select" data-i18n="set_channel_label">Canale aggiornamenti</label>
-                  <select id="update-channel-select" class="text-label-md text-on-surface"
-                          style="width:100%;background:var(--md-sys-color-surface-container-high,#1b2236);color:inherit;font-weight:600;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);cursor:pointer;outline:none;">
+                  <select id="update-channel-select" class="text-label-md text-on-surface vm-settings-select">
                     <option value="stable" data-i18n="set_channel_stable">Stabile</option>
                     <option value="preview" data-i18n="set_channel_preview">Preview (Beta)</option>
                     <option value="dev" data-i18n="set_channel_dev">Dev (Alpha)</option>
                   </select>
-                  <p class="text-label-sm mt-1 hidden" id="update-channel-risk-note" style="color:#ffc857;line-height:1.35;"></p>
+                  <p class="text-label-sm mt-1 hidden" id="update-channel-risk-note"></p>
                 </div>
                 <button class="btn-glow flex items-center justify-center gap-sm bg-secondary-container text-on-secondary-container text-label-md font-bold px-6 py-3 rounded-lg transition-all duration-200 whitespace-nowrap" id="btn-check-updates">
                   <span class="material-symbols-outlined text-[18px]">download</span>
@@ -723,6 +699,15 @@
                   <div class="mini-toggle-knob"></div>
                 </div>
               </div>
+              <div class="flex items-center justify-between group cursor-pointer" id="pref-start-maximized">
+                <div>
+                  <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_start_maximized">Avvia a tutto schermo</p>
+                  <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_start_maximized_sub">Apri la finestra massimizzata all'avvio</p>
+                </div>
+                <div class="mini-toggle" data-on="false" id="toggle-start-maximized">
+                  <div class="mini-toggle-knob"></div>
+                </div>
+              </div>
               <div class="flex items-center justify-between group cursor-pointer" id="pref-tray">
                 <div>
                   <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_tray">Chiudi nell'area di notifica</p>
@@ -734,11 +719,10 @@
               </div>
               <div class="flex items-start justify-between gap-md group mt-md" id="pref-animation-level">
                 <div class="min-w-0 flex-1">
-                  <p class="text-body-md text-on-surface" data-i18n="set_animation_label">Animations</p>
+                  <label class="text-body-md text-on-surface block cursor-pointer" for="animation-level-select" data-i18n="set_animation_label">Animations</label>
                   <p class="text-label-sm text-on-surface-variant mt-1" id="animation-level-note"></p>
                 </div>
-                <select id="animation-level-select" class="text-label-md text-on-surface shrink-0"
-                        style="min-width:190px;background:var(--md-sys-color-surface-container-high,#1b2236);color:inherit;font-weight:600;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);cursor:pointer;outline:none;">
+                <select id="animation-level-select" class="text-label-md text-on-surface shrink-0 vm-settings-select">
                   <option value="auto">Automatic</option>
                   <option value="low" data-i18n="set_animation_low">Low</option>
                   <option value="medium" data-i18n="set_animation_medium">Medium</option>
@@ -819,10 +803,10 @@
               </div>
               <div class="flex items-center justify-between group mt-md" id="pref-lang">
                 <div>
-                  <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_lang">Lingua</p>
+                  <label class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors block cursor-pointer" for="lang-select" data-i18n="set_pref_lang">Lingua</label>
                   <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_lang_sub">Lingua dell'interfaccia</p>
                 </div>
-                <select id="lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md" style="-webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2300f1fe%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.2em 1.2em;">
+                <select id="lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
                   <option value="it" class="bg-[#0A1128] text-white">Italiano</option>
                   <option value="en" class="bg-[#0A1128] text-white">English</option>
                   <option value="es" class="bg-[#0A1128] text-white">Español</option>
@@ -834,7 +818,7 @@
                   <label class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors block cursor-pointer" for="font-select" data-i18n="set_pref_font">Carattere</label>
                   <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_font_sub">Tipo di carattere dell'interfaccia</p>
                 </div>
-                <select id="font-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md" style="-webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2300f1fe%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.2em 1.2em;">
+                <select id="font-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
                   <option value="inter" class="bg-[#0A1128] text-white">Inter</option>
                   <option value="segoe-ui" class="bg-[#0A1128] text-white">Segoe UI</option>
                   <option value="arial" class="bg-[#0A1128] text-white">Arial</option>
@@ -1075,13 +1059,11 @@
 </main>
 
 <!-- ============ CHANNEL RISK WARNING MODAL ============ -->
-<!-- z-index inline: arbitrary Tailwind z-[115] is not in the compiled CSS bundle. -->
-<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="channel-warn-overlay" style="z-index:200;">
+<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="channel-warn-overlay">
   <div class="w-full max-w-md mx-4 glass-modal rounded-2xl overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="channel-warn-title">
     <div class="px-6 py-5 border-b border-white/5 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
-           style="background:color-mix(in srgb,#ffc857 12%,transparent);border:1px solid color-mix(in srgb,#ffc857 30%,transparent);">
-        <span class="material-symbols-outlined text-2xl" style="color:#ffc857;">warning</span>
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 channel-warn-icon-box">
+        <span class="material-symbols-outlined text-2xl channel-warn-icon">warning</span>
       </div>
       <h2 class="text-title-lg text-on-surface font-bold" id="channel-warn-title">Attenzione</h2>
     </div>
@@ -1129,7 +1111,7 @@
     <!-- Progress bar (hidden until download starts) -->
     <div class="px-6 pb-2 hidden" id="upd-modal-progress-wrap">
       <div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden mt-2">
-        <div class="h-full bg-secondary-container rounded-full transition-all duration-300" id="upd-modal-bar" style="width:0%"></div>
+        <div class="h-full bg-secondary-container rounded-full transition-all duration-300" id="upd-modal-bar"></div>
       </div>
       <div class="flex justify-between mt-1">
         <span class="text-label-sm text-on-surface-variant" id="upd-modal-prog-label">0%</span>
@@ -1199,25 +1181,25 @@
           <p class="text-body-md text-on-surface-variant max-w-[360px] mx-auto" data-i18n="welcome_theme_intro">Puoi cambiarlo in qualsiasi momento dalle impostazioni.</p>
         </div>
         <div class="welcome-theme-grid" role="group" aria-label="Colore tema" data-i18n-aria-label="set_pref_theme">
-          <button class="welcome-theme-card" data-welcome-theme="blue" type="button" aria-pressed="false" style="--theme-swatch:#3B82F6">
+          <button class="welcome-theme-card" data-welcome-theme="blue" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="red" type="button" aria-pressed="false" style="--theme-swatch:#EF4444">
+          <button class="welcome-theme-card" data-welcome-theme="red" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_red">Rosso</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="green" type="button" aria-pressed="false" style="--theme-swatch:#22C55E">
+          <button class="welcome-theme-card" data-welcome-theme="green" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_green">Verde</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="orange" type="button" aria-pressed="false" style="--theme-swatch:#F97316">
+          <button class="welcome-theme-card" data-welcome-theme="orange" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_orange">Arancione</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="purple" type="button" aria-pressed="false" style="--theme-swatch:#A855F7">
+          <button class="welcome-theme-card" data-welcome-theme="purple" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_purple">Viola</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="pink" type="button" aria-pressed="false" style="--theme-swatch:#EC4899">
+          <button class="welcome-theme-card" data-welcome-theme="pink" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_pink">Rosa</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="gray" type="button" aria-pressed="false" style="--theme-swatch:#94A3B8">
+          <button class="welcome-theme-card" data-welcome-theme="gray" type="button" aria-pressed="false">
             <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_gray">Grigio</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
         </div>
@@ -1265,10 +1247,10 @@
         <!-- Language -->
         <div class="flex items-center justify-between gap-md">
           <div>
-            <p class="text-body-md text-on-surface font-medium" data-i18n="set_pref_lang">Lingua</p>
+            <label class="text-body-md text-on-surface font-medium block cursor-pointer" for="welcome-lang-select" data-i18n="set_pref_lang">Lingua</label>
             <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_lang_sub">Lingua dell'interfaccia</p>
           </div>
-          <select id="welcome-lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg backdrop-blur-md" style="-webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2300f1fe%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.2em 1.2em;">
+          <select id="welcome-lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
             <option value="it">Italiano</option>
             <option value="en">English</option>
             <option value="es">Español</option>
@@ -1434,6 +1416,34 @@
   </div>
 </div>
 
+<!-- ============ STORAGE TEMP CLEANUP CONFIRMATION OVERLAY ============ -->
+<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="storage-clean-overlay" aria-hidden="true">
+  <div class="vm-dialog-shell vm-storage-clean-dialog glass-modal" id="storage-clean-modal"
+       role="dialog" aria-modal="true" aria-labelledby="storage-clean-title"
+       aria-describedby="storage-clean-description storage-clean-scope storage-clean-warning" tabindex="-1">
+    <header class="vm-dialog-header">
+      <div class="vm-dialog-icon" aria-hidden="true"><span class="material-symbols-outlined">delete_sweep</span></div>
+      <div class="min-w-0">
+        <h2 class="text-title-lg text-on-surface font-bold" id="storage-clean-title" data-vm-i18n="storage_clean_modal_title">Eliminare i file temporanei?</h2>
+        <p class="text-body-md text-on-surface-variant mt-xs" id="storage-clean-description" data-vm-i18n="storage_clean_modal_subtitle">Verranno rimossi solo i file temporanei più vecchi di 7 giorni dalla cartella temporanea utente e da Windows Temp.</p>
+      </div>
+    </header>
+    <div class="vm-dialog-body">
+      <p class="text-body-md text-on-surface leading-relaxed" id="storage-clean-scope" data-vm-i18n="storage_clean_modal_scope">File recenti, collegamenti, file in uso, Documenti, Download e Cestino non saranno toccati.</p>
+      <div class="vm-dialog-note">
+        <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+        <span id="storage-clean-warning" data-vm-i18n="storage_clean_modal_warning">Anche i file vecchi potrebbero servire alle applicazioni: chiudile prima di continuare. L’operazione non è annullabile.</span>
+      </div>
+    </div>
+    <footer class="vm-dialog-footer">
+      <div class="vm-dialog-actions">
+        <button class="btn-ghost rounded-lg py-2.5 px-5 text-label-md" id="storage-clean-cancel" type="button" data-vm-i18n="storage_clean_modal_cancel">Annulla</button>
+        <button class="btn-primary rounded-lg py-2.5 px-5 text-label-md" id="storage-clean-confirm" type="button" data-vm-i18n="storage_clean_modal_confirm">Elimina file temporanei</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
 <!-- ============ ENERGY TIPS POPUP ============ -->
 <div class="fixed inset-0 z-[110] bg-black/60 hidden items-center justify-center" id="energy-tips-overlay">
   <div class="w-full max-w-md mx-4 glass-modal rounded-2xl overflow-hidden" id="energy-tips-modal" role="dialog" aria-modal="true" aria-labelledby="energy-tips-title">
@@ -1499,25 +1509,25 @@
           <p data-i18n="theme_picker_presets_sub">Scegli una palette ottimizzata per l'interfaccia scura.</p>
         </div>
         <div class="theme-choice-grid" role="radiogroup" data-i18n-aria-label="theme_picker_presets">
-          <button type="button" class="theme-choice" data-theme-choice="blue" role="radio" aria-checked="false" style="--theme-choice-color:#3B82F6">
+          <button type="button" class="theme-choice" data-theme-choice="blue" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
-          <button type="button" class="theme-choice" data-theme-choice="red" role="radio" aria-checked="false" style="--theme-choice-color:#EF4444">
+          <button type="button" class="theme-choice" data-theme-choice="red" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_red">Rosso</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
-          <button type="button" class="theme-choice" data-theme-choice="green" role="radio" aria-checked="false" style="--theme-choice-color:#22C55E">
+          <button type="button" class="theme-choice" data-theme-choice="green" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_green">Verde</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
-          <button type="button" class="theme-choice" data-theme-choice="orange" role="radio" aria-checked="false" style="--theme-choice-color:#F97316">
+          <button type="button" class="theme-choice" data-theme-choice="orange" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_orange">Arancione</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
-          <button type="button" class="theme-choice" data-theme-choice="purple" role="radio" aria-checked="false" style="--theme-choice-color:#A855F7">
+          <button type="button" class="theme-choice" data-theme-choice="purple" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_purple">Viola</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
-          <button type="button" class="theme-choice" data-theme-choice="pink" role="radio" aria-checked="false" style="--theme-choice-color:#EC4899">
+          <button type="button" class="theme-choice" data-theme-choice="pink" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_pink">Rosa</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
-          <button type="button" class="theme-choice" data-theme-choice="gray" role="radio" aria-checked="false" style="--theme-choice-color:#94A3B8">
+          <button type="button" class="theme-choice" data-theme-choice="gray" role="radio" aria-checked="false">
             <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_gray">Grigio</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
           </button>
         </div>
@@ -1552,36 +1562,37 @@
   </section>
 </div>
 
-<script src="js/bridge.js?v=20261001-1"></script>
-<script src="js/bootstrap-loader.js?v=20261001-1"></script>
-<script src="js/font.js?v=20261001-1"></script>
-<script src="js/i18n.catalogs.js?v=20261001-1"></script>
-<script src="js/i18n.js?v=20261001-1"></script>
-<script src="js/view-lifecycle.js?v=20261001-1"></script>
-<script src="js/app.js?v=20261001-1"></script>
-<script src="js/effects.js?v=20261001-1"></script>
-<script src="js/animation-level.js?v=20261001-1"></script>
-<script src="js/perf-guard.js?v=20261001-1"></script>
-<script src="js/battery-history-request.js?v=20261001-1"></script>
-<script src="js/dashboard.js?v=20261001-1"></script>
-<script src="js/brightness.js?v=20261001-1"></script>
-<script src="js/widget-appearance-helpers.js?v=20261001-1"></script>
-<script src="js/settings.js?v=20261001-1"></script>
-<script src="js/settings-preferences-tools.js?v=20261001-1"></script>
-<script src="js/lan-remote-control.js?v=20261001-1"></script>
-<script src="js/welcome.js?v=20261001-1"></script>
-<script src="js/tour.js?v=20261001-1"></script>
-<script src="js/tips.js?v=20261001-1"></script>
-<script src="js/changelog.js?v=20261001-1"></script>
-<script src="js/setup.js?v=20261001-1"></script>
-<script src="js/setup-extra-plans.js?v=20261001-1"></script>
+<script src="js/bridge.js?v=20261108-1"></script>
+<script src="js/bootstrap-loader.js?v=20261108-1"></script>
+<script src="js/font.js?v=20261108-1"></script>
+<script src="js/i18n.catalogs.js?v=20261108-1"></script>
+<script src="js/i18n.js?v=20261108-1"></script>
+<script src="js/view-lifecycle.js?v=20261108-1"></script>
+<script src="js/app.js?v=20261108-1"></script>
+<script src="js/effects.js?v=20261108-1"></script>
+<script src="js/animation-level.js?v=20261108-1"></script>
+<script src="js/perf-guard.js?v=20261108-1"></script>
+<script src="js/battery-history-request.js?v=20261108-1"></script>
+<script src="js/dashboard.js?v=20261108-1"></script>
+<script src="js/brightness.js?v=20261108-1"></script>
+<script src="js/widget-appearance-helpers.js?v=20261108-1"></script>
+<script src="js/settings.js?v=20261108-1"></script>
+<script src="js/settings-preferences-tools.js?v=20261108-1"></script>
+<script src="js/lan-remote-control.js?v=20261108-1"></script>
+<script src="js/welcome.js?v=20261108-1"></script>
+<script src="js/tour.js?v=20261108-1"></script>
+<script src="js/tips.js?v=20261108-1"></script>
+<script src="js/changelog.js?v=20261108-1"></script>
+<script src="js/setup.js?v=20261108-1"></script>
+<script src="js/setup-extra-plans.js?v=20261108-1"></script>
 <!-- Settings bootstrap also wires Home, welcome, appearance and widgets. -->
-<script src="js/power-app-profiles.js?v=20261001-1"></script>
-<script src="js/power-detection.js?v=20261001-1"></script>
-<script src="js/power-keep-awake.js?v=20261001-1"></script>
-<script src="js/power-protections.js?v=20261001-1"></script>
-<script src="js/power-history.js?v=20261001-1"></script>
-<script src="js/power.js?v=20261001-1"></script>
+<script src="js/power-app-profiles.js?v=20261108-1"></script>
+<script src="js/power-detection.js?v=20261108-1"></script>
+<script src="js/power-keep-awake.js?v=20261108-1"></script>
+<script src="js/power-protections.js?v=20261108-1"></script>
+<script src="js/power-history.js?v=20261108-1"></script>
+<script src="js/power.js?v=20261108-1"></script>
+<script src="js/energy-suggestions.js?v=20261108-1"></script>
 <!-- advanced.js: lazy-loaded on first open of power/settings (app.js) -->
 </body>
 </html>

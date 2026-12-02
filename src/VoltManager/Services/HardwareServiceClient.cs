@@ -11,7 +11,9 @@ public sealed class HardwareServiceClient : IHardwareAccess
 {
     private static readonly TimeSpan RpcTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan InitializationTimeout = TimeSpan.FromSeconds(45);
-    private static readonly TimeSpan ShutdownWriteTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ShutdownWriteTimeout = TimeSpan.FromMilliseconds(500);
+    internal static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(120);
+    internal static readonly TimeSpan DefaultServerIdleTimeout = TimeSpan.FromSeconds(180);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -81,6 +83,9 @@ public sealed class HardwareServiceClient : IHardwareAccess
             start.ArgumentList.Add(pipeName);
             start.ArgumentList.Add("--parent");
             start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            start.ArgumentList.Add("--idle-timeout");
+            start.ArgumentList.Add(((int)DefaultServerIdleTimeout.TotalSeconds)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
             process = Process.Start(start) ?? throw new InvalidOperationException("Hardware service process did not start.");
 
             pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -128,6 +133,17 @@ public sealed class HardwareServiceClient : IHardwareAccess
             if (_disposed) return _last;
 
             DateTime nowUtc = DateTime.UtcNow;
+            if (!request.Any)
+            {
+                _last = new SensorReport
+                {
+                    SampledAtUtc = nowUtc,
+                    DetailsAvailable = false,
+                };
+                _lastReadUtc = nowUtc;
+                _lastRequest = request;
+                return _last;
+            }
             if (!force && IsReadFresh(_lastReadUtc, nowUtc, _lastRequest, request)) return _last;
             if (_fallback != null)
             {
@@ -186,6 +202,11 @@ public sealed class HardwareServiceClient : IHardwareAccess
         => lastReadUtc != DateTime.MinValue
             && lastRequest.Covers(requested)
             && nowUtc - lastReadUtc < requested.MinimumInterval;
+
+    internal static bool IsIdleExpired(DateTime lastActivityUtc, DateTime nowUtc, TimeSpan idleTimeout)
+        => idleTimeout > TimeSpan.Zero
+            && lastActivityUtc != DateTime.MinValue
+            && nowUtc - lastActivityUtc >= idleTimeout;
 
     private T? Call<T>(string method, object? payload)
     {
@@ -327,6 +348,8 @@ public sealed class HardwareServiceClient : IHardwareAccess
             }, JsonOptions);
             using var timeout = new CancellationTokenSource(ShutdownWriteTimeout);
             _writer.WriteLineAsync(request.AsMemory(), timeout.Token).GetAwaiter().GetResult();
+            // Best-effort wait for the shutdown acknowledgement so the server exits cleanly before EOF.
+            _ = _reader.ReadLineAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         }
         catch { /* best-effort: hot-path health probing failure is treated as unavailable. */ }
     }

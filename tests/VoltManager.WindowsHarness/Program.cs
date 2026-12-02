@@ -11,7 +11,7 @@ using VoltManager.Services;
 
 namespace VoltManager.WindowsHarness;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
@@ -168,6 +168,51 @@ internal static class Program
         {
             report.Checks.Add(new HarnessCheck("vram_real_counters", "not_verified", ex.Message));
         }
+
+        AddCheck(report, "harness_trusted_executable_paths", () =>
+        {
+            ProcessStartInfo? notepadPsi = null;
+            try
+            {
+                _ = AppBenchmarkRunner.StartFocusHelper(psi =>
+                {
+                    notepadPsi = psi;
+                    return null;
+                });
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                // Atteso quando il launcher sintetico restituisce null senza avviare notepad.exe reale.
+            }
+
+            string expectedNotepad = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "notepad.exe");
+            bool notepadOk = notepadPsi != null
+                && string.Equals(notepadPsi.FileName, expectedNotepad, StringComparison.OrdinalIgnoreCase)
+                && notepadPsi.UseShellExecute;
+
+            string dotnetResolved = ResolveDotnetExecutablePath(
+                processPath: @"C:\Custom\VoltManager.WindowsHarness.exe",
+                runtimeDirectory: @"C:\TrustedDotnet\shared\Microsoft.NETCore.App\8.0.11\",
+                programFiles: @"C:\Program Files",
+                fileExists: path => string.Equals(path, @"C:\TrustedDotnet\dotnet.exe", StringComparison.OrdinalIgnoreCase));
+            bool dotnetOk = string.Equals(dotnetResolved, @"C:\TrustedDotnet\dotnet.exe", StringComparison.OrdinalIgnoreCase);
+
+            string? gitMissing = ResolveTrustedGitExecutablePath(
+                programFiles: @"C:\Program Files",
+                programFilesX86: @"C:\Program Files (x86)",
+                fileExists: _ => false);
+            string? gitFound = ResolveTrustedGitExecutablePath(
+                programFiles: @"C:\Program Files",
+                programFilesX86: @"C:\Program Files (x86)",
+                fileExists: path => string.Equals(path, @"C:\Program Files\Git\cmd\git.exe", StringComparison.OrdinalIgnoreCase));
+            bool gitOk = gitMissing == null
+                && string.Equals(gitFound, @"C:\Program Files\Git\cmd\git.exe", StringComparison.OrdinalIgnoreCase);
+
+            return notepadOk && dotnetOk && gitOk;
+        }, "harness notepad, dotnet, and git executable resolution uses trusted absolute paths without PATH");
     }
 
     private static void RunWebViewChecks(HarnessReport report, HarnessOptions options)
@@ -284,8 +329,7 @@ internal static class Program
             })()
             """;
         string json = await surface.ExecuteAsync(probeScript).WaitAsync(TimeSpan.FromSeconds(10));
-        var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json, CaseInsensitiveJsonOptions);
         bool passed = probe is not null
             && probe.Opened && probe.Closed && probe.Accessible
             && probe.Applied == "red" && probe.Theme == "red" && probe.Accent == "#ff0000"
@@ -318,12 +362,16 @@ internal static class Program
                 }))()
                 """;
             string cspJson = await surface.ExecuteAsync(cspProbeScript).WaitAsync(TimeSpan.FromSeconds(10));
-            var cspProbe = JsonSerializer.Deserialize<UiSmokeCspProbe>(cspJson,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var cspProbe = JsonSerializer.Deserialize<UiSmokeCspProbe>(cspJson, CaseInsensitiveJsonOptions);
             if (cspProbe is null || !cspProbe.MetaPresent)
                 cspMetaMissing.Add(page);
             if (cspProbe is not null)
                 cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
+            if (page == "index.html")
+            {
+                try { await CheckSidebarResizeAsync(surface, report); }
+                finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            }
         }
 
         bool cspPassed = cspMetaMissing.Count == 0 && cspViolations.Count == 0;
@@ -333,6 +381,43 @@ internal static class Program
         report.Checks.Add(new HarnessCheck("ui_smoke_csp", cspPassed ? "passed" : "failed",
             $"violations={cspViolations.Count}; metaMissing={(cspMetaMissing.Count == 0 ? "none" : string.Join(",", cspMetaMissing))}; " +
             $"first={firstViolations}"));
+    }
+
+    private static async Task CheckSidebarResizeAsync(WebViewSurface surface, HarnessReport report)
+    {
+        const string probe = """
+            (() => {
+              const nav = document.getElementById('side-nav');
+              const footer = nav.querySelector(':scope > .mt-auto');
+              const links = [...nav.querySelectorAll('#nav-list > li')]
+                .filter(row => row.getClientRects().length > 0)
+                .map(row => (row.querySelector('a') || row).getBoundingClientRect());
+              const nonOverlapping = links.every((rect, i) =>
+                rect.height > 0 && (i === 0 || rect.top >= links[i - 1].bottom - 1));
+              const footerBelowLinks = links.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
+              const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
+              nav.scrollTop = nav.scrollHeight;
+              const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
+              nav.scrollTop = 0;
+              return { width: innerWidth, height: innerHeight, links: links.length,
+                nonOverlapping, footerBelowLinks, scrolls, footerReachable };
+            })()
+            """;
+        foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
+        {
+            await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
+            string json = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
+            using var result = JsonDocument.Parse(json);
+            var layout = result.RootElement;
+            bool passed = layout.GetProperty("width").GetInt32() == width
+                && layout.GetProperty("height").GetInt32() == height
+                && layout.GetProperty("links").GetInt32() >= 8
+                && layout.GetProperty("nonOverlapping").GetBoolean()
+                && layout.GetProperty("footerBelowLinks").GetBoolean()
+                && layout.GetProperty("footerReachable").GetBoolean()
+                && (height == 700 || layout.GetProperty("scrolls").GetBoolean() == (height < 700));
+            report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", json));
+        }
     }
 
     private static string ReadRepositoryText(params string[] segments)
@@ -513,6 +598,7 @@ internal static class Program
         return result;
     }
 
+    [return: MarshalAs(UnmanagedType.Bool)]
     private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -527,17 +613,20 @@ internal static class Program
         public uint Flags;
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
 
-    [DllImport("user32.dll")]
-    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
     private static int RunSyntheticCpu(HarnessOptions options)
     {
@@ -582,7 +671,8 @@ internal static class Program
 
         string appDll = Path.GetFullPath(options.AppPath);
         string appDir = Path.GetDirectoryName(appDll)!;
-        var start = new ProcessStartInfo("dotnet")
+        string dotnetPath = ResolveDotnetExecutablePath();
+        var start = new ProcessStartInfo(dotnetPath)
         {
             WorkingDirectory = appDir,
             UseShellExecute = false,
@@ -821,7 +911,7 @@ internal static class Program
         return result;
     }
 
-    private static IReadOnlyList<Process> AssociatedWebViewProcesses()
+    private static List<Process> AssociatedWebViewProcesses()
     {
         var ownedPids = AppBenchmarkRunner.DescendantsAndSelf(Environment.ProcessId);
         return Process.GetProcessesByName("msedgewebview2")
@@ -901,11 +991,81 @@ internal static class Program
         File.WriteAllLines(Path.Combine(output, "windows-harness.md"), markdown);
     }
 
+    internal static string ResolveDotnetExecutablePath(
+        string? processPath = null,
+        string? runtimeDirectory = null,
+        string? programFiles = null,
+        Func<string, bool>? fileExists = null)
+    {
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        // Risoluzione diretta da host attivo, runtime CLR o Program Files senza dipendere da PATH (S4036).
+        string? currentProcess = processPath ?? Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(currentProcess)
+            && string.Equals(Path.GetFileName(currentProcess), "dotnet.exe", StringComparison.OrdinalIgnoreCase)
+            && Path.IsPathRooted(currentProcess)
+            && exists(currentProcess))
+        {
+            return currentProcess;
+        }
+
+        string runtimeDir = runtimeDirectory ?? RuntimeEnvironment.GetRuntimeDirectory();
+        if (!string.IsNullOrWhiteSpace(runtimeDir))
+        {
+            string? sharedDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(runtimeDir));
+            string? frameworkDir = sharedDir == null ? null : Path.GetDirectoryName(sharedDir);
+            string? hostRoot = frameworkDir == null ? null : Path.GetDirectoryName(frameworkDir);
+            if (!string.IsNullOrWhiteSpace(hostRoot))
+            {
+                string runtimeHost = Path.Combine(hostRoot, "dotnet.exe");
+                if (Path.IsPathRooted(runtimeHost) && exists(runtimeHost))
+                    return runtimeHost;
+            }
+        }
+
+        string pf = programFiles ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(pf))
+        {
+            string standardHost = Path.Combine(pf, "dotnet", "dotnet.exe");
+            if (Path.IsPathRooted(standardHost) && exists(standardHost))
+                return standardHost;
+        }
+
+        throw new FileNotFoundException("Could not locate dotnet.exe in trusted runtime or Program Files paths.");
+    }
+
+    internal static string? ResolveTrustedGitExecutablePath(
+        string? programFiles = null,
+        string? programFilesX86 = null,
+        Func<string, bool>? fileExists = null)
+    {
+        Func<string, bool> exists = fileExists ?? File.Exists;
+        string pf = programFiles ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pf86 = programFilesX86 ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        string[] candidates =
+        [
+            string.IsNullOrWhiteSpace(pf) ? "" : Path.Combine(pf, "Git", "cmd", "git.exe"),
+            string.IsNullOrWhiteSpace(pf) ? "" : Path.Combine(pf, "Git", "bin", "git.exe"),
+            string.IsNullOrWhiteSpace(pf86) ? "" : Path.Combine(pf86, "Git", "cmd", "git.exe"),
+        ];
+
+        foreach (string candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && Path.IsPathRooted(candidate) && exists(candidate))
+                return candidate;
+        }
+        return null;
+    }
+
     internal static string TryGitCommit()
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("git", "rev-parse HEAD")
+            // Percorso assoluto da installazioni note di Git per evitare risoluzioni tramite PATH (S4036).
+            string? gitPath = ResolveTrustedGitExecutablePath();
+            if (gitPath == null) return "unknown";
+
+            using var process = Process.Start(new ProcessStartInfo(gitPath, "rev-parse HEAD")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -914,12 +1074,13 @@ internal static class Program
             if (process == null) return "unknown";
             string result = process.StandardOutput.ReadToEnd().Trim();
             process.WaitForExit(2000);
-            return result;
+            return string.IsNullOrEmpty(result) ? "unknown" : result;
         }
         catch { return "unknown"; }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new() { PropertyNameCaseInsensitive = true };
 }
 
 internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
@@ -1007,6 +1168,13 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
 
     public Task<string> ExecuteAsync(string script)
         => _webView.CoreWebView2.ExecuteScriptAsync(script);
+
+    public Task<string> SetViewportAsync(int width, int height)
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+            JsonSerializer.Serialize(new { width, height, deviceScaleFactor = 1, mobile = false }));
+
+    public Task<string> ClearViewportAsync()
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
 
     public async Task<string> ReadRendererAsync()
     {

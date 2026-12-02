@@ -11,6 +11,8 @@
     --vm-text: #f8fafc;
     --vm-muted: #cbd5e1;
     --vm-muted-soft: #cbd5e1;
+    --vm-nav-section-color: var(--vm-muted);
+    --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 18%, transparent);
     --vm-accent: #3b82f6;
     --vm-accent-dim: #60a5fa;
     --vm-accent-hover: #2563eb;
@@ -147,7 +149,7 @@ body,
 }
 
 nav {
-    background: color-mix(in srgb, var(--vm-surface) 88%, transparent);
+    background: color-mix(in srgb, var(--vm-surface) 96%, transparent);
     border-right-color: var(--vm-border);
 }
 
@@ -375,6 +377,11 @@ option {
     filter: drop-shadow(0 0 6px rgb(var(--vm-accent-rgb) / .55)) !important;
 }
 
+#cpu-ring,
+#gpu-ring {
+    filter: none !important;
+}
+
 .theme-progress-fill {
     background: linear-gradient(90deg, var(--vm-accent-hover), var(--vm-accent)) !important;
 }
@@ -407,8 +414,7 @@ option {
 }
 
 .processes-card:hover {
-    box-shadow: inset 1px 1px 0 rgba(255,255,255,.08),
-        0 10px 28px -14px rgb(var(--vm-accent-rgb) / .24) !important;
+    box-shadow: inset 1px 1px 0 rgba(255,255,255,.08), 0 10px 28px -14px rgb(var(--vm-accent-rgb) / .24) !important;
 }
 
 .process-row {
@@ -437,7 +443,6 @@ option {
 }
 
 .processes-card::before,
-.widgets-category-card::before,
 .app-profile-panel::before {
     background: radial-gradient(circle, rgb(var(--vm-accent-rgb) / .14), transparent 68%) !important;
 }

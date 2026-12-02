@@ -2,12 +2,15 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using VoltManager.Hardware;
 using LibreHardwareMonitor.Hardware;
 
 namespace VoltManager.HardwareService;
 
 internal static class Program
 {
+    internal static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(180);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -28,11 +31,12 @@ internal static class Program
             await RunServerAsync(
                 options.PipeName,
                 (method, payload) => Dispatch(method, payload, hardware),
-                shutdown.Token);
+                shutdown.Token,
+                options.IdleTimeout);
         }
         catch (OperationCanceledException) { /* expected: service shutdown cancels the worker. */ }
         catch { /* best-effort: hardware-service teardown must stay non-fatal. */ }
-        finally { shutdown.Cancel(); }
+        finally { await shutdown.CancelAsync(); }
         return 0;
     }
 
@@ -47,14 +51,37 @@ internal static class Program
             return false;
         }
 
-        options = new HardwareServiceOptions(pipeName, parentPid);
+        TimeSpan idleTimeout = DefaultIdleTimeout;
+        string? rawIdleTimeout = ReadArg(args, "--idle-timeout");
+        if (rawIdleTimeout != null)
+        {
+            if (!int.TryParse(rawIdleTimeout, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out int seconds) || seconds < 0)
+            {
+                options = default;
+                return false;
+            }
+
+            idleTimeout = seconds == 0
+                ? Timeout.InfiniteTimeSpan
+                : TimeSpan.FromSeconds(Math.Clamp(seconds, 5, 3600));
+        }
+
+        options = new HardwareServiceOptions(pipeName, parentPid, idleTimeout);
         return true;
     }
+
+    internal static Task RunServerAsync(
+        string pipeName,
+        Func<string, JsonElement, object?> dispatch,
+        CancellationToken cancellationToken)
+        => RunServerAsync(pipeName, dispatch, cancellationToken, idleTimeout: null);
 
     internal static async Task RunServerAsync(
         string pipeName,
         Func<string, JsonElement, object?> dispatch,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? idleTimeout)
     {
         using var server = new NamedPipeServerStream(
             pipeName,
@@ -68,7 +95,26 @@ internal static class Program
 
         while (!cancellationToken.IsCancellationRequested && server.IsConnected)
         {
-            string? line = await reader.ReadLineAsync(cancellationToken);
+            string? line;
+            if (idleTimeout is { } timeout && timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+            {
+                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                readTimeout.CancelAfter(timeout);
+                try
+                {
+                    line = await reader.ReadLineAsync(readTimeout.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Server-side safety idle timeout expired with no pipe activity: exit cleanly.
+                    break;
+                }
+            }
+            else
+            {
+                line = await reader.ReadLineAsync(cancellationToken);
+            }
+
             if (line == null) break;
             if (line.Length > 128 * 1024)
             {
@@ -154,7 +200,7 @@ internal static class Program
     }
 }
 
-internal readonly record struct HardwareServiceOptions(string PipeName, int ParentPid);
+internal readonly record struct HardwareServiceOptions(string PipeName, int ParentPid, TimeSpan IdleTimeout);
 
 internal sealed class HardwareHost : IDisposable
 {
@@ -196,26 +242,30 @@ internal sealed class HardwareHost : IDisposable
         return new { success = true };
     }
 
+    internal static Computer CreateComputer() => new()
+    {
+        IsCpuEnabled = true,
+        IsGpuEnabled = true,
+        IsMotherboardEnabled = true,
+        IsStorageEnabled = true,
+        IsControllerEnabled = false,
+        IsMemoryEnabled = true,
+    };
+
+    internal static bool ShouldUpdateAny(HardwareSampleRequestDto request)
+        => request.Temperatures || request.VisualDetails;
+
     private void Initialize()
     {
         try
         {
-            var computer = new Computer
-            {
-                IsCpuEnabled = true,
-                IsGpuEnabled = true,
-                IsMotherboardEnabled = true,
-                IsStorageEnabled = true,
-                IsControllerEnabled = true,
-                IsMemoryEnabled = true,
-            };
+            var computer = CreateComputer();
             computer.Open();
             lock (_gate)
             {
                 if (_disposed) { TryClose(computer); return; }
                 _computer = computer;
                 _ready = true;
-                RefreshLocked(HardwareSampleRequestDto.Full, true);
             }
         }
         catch
@@ -234,6 +284,16 @@ internal sealed class HardwareHost : IDisposable
         DateTime nowUtc = DateTime.UtcNow;
         if (!force && _lastRequest.Covers(request) && nowUtc - _lastUpdateUtc < request.MinimumInterval) return;
         _lastUpdateUtc = nowUtc;
+        if (!ShouldUpdateAny(request))
+        {
+            _last = new SensorReportDto
+            {
+                SampledAtUtc = nowUtc,
+                DetailsAvailable = false,
+            };
+            _lastRequest = request;
+            return;
+        }
         var readings = new List<SensorReadingDto>();
         try
         {
@@ -250,11 +310,12 @@ internal sealed class HardwareHost : IDisposable
             }
             _last = new SensorReportDto
             {
-                CpuTemp = SelectTemperature(readings, "cpu", "Tctl/Tdie", "CPU Package", "Package", "Core Max"),
-                GpuTemp = SelectTemperature(readings, "gpu", "GPU Core", "GPU Hot Spot", "Temperature"),
-                CpuClock = SelectClock(readings, "cpu"),
-                RamClock = SelectMemoryClock(readings),
-                Readings = CapReadingsForUi(readings),
+                CpuTemp = request.Temperatures && readings.Count > 0 ? SelectTemperature(readings, "cpu", "Tctl/Tdie", "CPU Package", "Package", "Core Max") : null,
+                GpuTemp = request.Temperatures && readings.Count > 0 ? SelectTemperature(readings, "gpu", "GPU Core", "GPU Hot Spot", "Temperature") : null,
+                CpuClock = request.VisualDetails && readings.Count > 0 ? SelectClock(readings, "cpu") : null,
+                RamClock = request.VisualDetails && readings.Count > 0 ? SelectMemoryClock(readings) : null,
+                CpuCoreTemps = request.VisualDetails && readings.Count > 0 ? SelectCpuCoreTemps(readings) : new(),
+                Readings = readings.Count > 0 ? CapReadingsForUi(readings) : readings,
                 SampledAtUtc = nowUtc,
                 DetailsAvailable = request.VisualDetails,
             };
@@ -363,6 +424,10 @@ internal sealed class HardwareHost : IDisposable
         return preferred;
     }
 
+    internal static List<SensorReadingDto> SelectCpuCoreTemps(List<SensorReadingDto> readings) =>
+        CpuCoreTemperatureSelector.Select(readings ?? [],
+            static sensor => (sensor.Identifier, sensor.Hardware, sensor.Category, sensor.Type, sensor.Name, sensor.Value));
+
     private static bool ContainsAny(string value, params string[] tokens) =>
         tokens.Any(x => value.Contains(x, StringComparison.OrdinalIgnoreCase));
 
@@ -394,6 +459,7 @@ internal sealed class SensorReportDto
     public double? CpuClock { get; set; }
     public double? RamClock { get; set; }
     public List<SensorReadingDto> Readings { get; set; } = new();
+    public List<SensorReadingDto> CpuCoreTemps { get; set; } = new();
     public DateTime? SampledAtUtc { get; set; }
     public bool DetailsAvailable { get; set; }
 }

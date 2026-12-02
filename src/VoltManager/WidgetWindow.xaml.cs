@@ -62,7 +62,6 @@ public partial class WidgetWindow : Window
     private int _suspendRunning;
     private int _suspendGeneration;
     private readonly UiMetricsPublisher _metricsPublisher = new();
-    private readonly WebViewResourceController _resourceController = new();
     private static readonly string DocumentVersion = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     internal WidgetWindow(WidgetRuntimeContext context, WidgetManager manager, WidgetItem item,
@@ -170,6 +169,7 @@ public partial class WidgetWindow : Window
         _bridge?.Dispose();
         _bridge = _context.CreateBridge(webView, false, _type);
         _bridge.Attach();
+        _bridge.SetSurfaceVisible(HasVisibleResourceSurface);
         _bridge.WidgetDragRequested += BeginNativeDrag;
         _bridge.WidgetResizeRequested += BeginNativeResize;
         _bridge.WidgetTopmostRequested += SetTopmostFromWidget;
@@ -178,7 +178,7 @@ public partial class WidgetWindow : Window
 
         if (!_hostEventsWired)
         {
-            if (_type is "usage" or "temps") _context.Monitor.MetricsUpdated += OnMetricsUpdated;
+            if (_type is "usage" or "temps" or "cpuTemp") _context.Monitor.MetricsUpdated += OnMetricsUpdated;
             if (_type is "power" or "plans") _context.PowerRequests.ActivePlanChanged += OnActivePlanChanged;
             if (_type == "power") _context.PowerRequests.CpuAutomationStateChanged += OnCpuAutomationStateChanged;
             if (_type is "plans" or "actions") _context.Awake.StateChanged += OnKeepAwakeStateChanged;
@@ -212,7 +212,7 @@ public partial class WidgetWindow : Window
         _metricsPublisher.ResetCadence();
         PublishWidgetFreshState();
         // Navigation resumes WebView2 even when coverage was detected before initialization.
-        if (!HasVisibleResourceSurface) TrySuspendWebView();
+        if (!HasVisibleResourceSurface) _ = TrySuspendWebViewAsync();
     }
 
     private void PublishWidgetFreshState()
@@ -377,26 +377,45 @@ public partial class WidgetWindow : Window
         if (_requestedAppearanceHwnd == hwnd && _requestedAppearance.ValueEquals(normalized)) return;
         _requestedAppearance = normalized.CloneNormalized();
         _requestedAppearanceHwnd = IntPtr.Zero;
-        _appearance = normalized;
+        _appearance = EffectiveAppearance(normalized, _context.ResourcePressureState().Profile);
         SetPresentationBackgrounds();
         ApplyNativeAppearanceSafe(pushFallbackToWeb: false);
         PushAppearanceEvent();
     }
 
+    internal static string ResolveEffectiveAppearanceMaterial(string requestedMaterial, ResourceProfile profile)
+    {
+        string normalized = WidgetAppearance.NormalizeMaterial(requestedMaterial);
+        return profile is ResourceProfile.Gaming or ResourceProfile.Critical
+            ? "solid"
+            : normalized;
+    }
+
+    internal static WidgetAppearance EffectiveAppearance(WidgetAppearance requested, ResourceProfile profile)
+    {
+        var copy = requested.CloneNormalized();
+        copy.Material = ResolveEffectiveAppearanceMaterial(copy.Material, profile);
+        return copy;
+    }
+
     private void PushAppearanceEvent()
         => _bridge?.PushEvent(BridgeEventNames.WidgetAppearanceChanged, _appearance.CloneNormalized());
 
+    private bool IsEffectiveSolid => string.Equals(
+        ResolveEffectiveAppearanceMaterial(_appearance.Material, _context.ResourcePressureState().Profile),
+        "solid",
+        StringComparison.OrdinalIgnoreCase);
+
     private void SetWebViewBackgroundForAppearance()
     {
-        WebView.DefaultBackgroundColor = string.Equals(_appearance.Material, "solid", StringComparison.OrdinalIgnoreCase)
+        WebView.DefaultBackgroundColor = IsEffectiveSolid
             ? Drawing.Color.FromArgb(255, 14, 26, 46)
             : Drawing.Color.Transparent;
     }
 
     private void SetPresentationBackgrounds()
     {
-        bool solid = string.Equals(_appearance.Material, "solid", StringComparison.OrdinalIgnoreCase);
-        if (solid)
+        if (IsEffectiveSolid)
         {
             SetResourceReference(BackgroundProperty, "ThemeBackgroundBrush");
             RootGrid.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "ThemeBackgroundBrush");
@@ -416,20 +435,22 @@ public partial class WidgetWindow : Window
         if (_requestedAppearanceHwnd == source.Handle)
             return;
 
+        ResourceProfile profile = _context.ResourcePressureState().Profile;
         var requested = _requestedAppearance.CloneNormalized();
+        var effective = EffectiveAppearance(requested, profile);
         _requestedAppearanceHwnd = source.Handle;
-        if (!_appearance.ValueEquals(requested))
+        if (!_appearance.ValueEquals(effective))
         {
-            _appearance = requested.CloneNormalized();
+            _appearance = effective.CloneNormalized();
             SetPresentationBackgrounds();
         }
 
         try
         {
-            if (!TryApplyNativeAppearance(source, requested.Material))
+            if (!TryApplyNativeAppearance(source, requested.Material, profile))
                 throw new InvalidOperationException("Native material API returned failure.");
             _nativeAppearanceHwnd = source.Handle;
-            _nativeAppearance = requested.CloneNormalized();
+            _nativeAppearance = effective.CloneNormalized();
         }
         catch (Exception ex)
         {
@@ -444,7 +465,7 @@ public partial class WidgetWindow : Window
             SetPresentationBackgrounds();
             try
             {
-                if (TryApplyNativeAppearance(source, "solid"))
+                if (TryApplyNativeAppearance(source, "solid", profile))
                 {
                     _nativeAppearanceHwnd = source.Handle;
                     _nativeAppearance = _appearance.CloneNormalized();
@@ -455,12 +476,13 @@ public partial class WidgetWindow : Window
         }
     }
 
-    private bool TryApplyNativeAppearance(HwndSource source, string material)
+    private static bool TryApplyNativeAppearance(HwndSource source, string material, ResourceProfile profile = ResourceProfile.Full)
     {
+        string effectiveMaterial = ResolveEffectiveAppearanceMaterial(material, profile);
         IntPtr hwnd = source.Handle;
         if (!TryClearNativeEffects(hwnd)) return false;
 
-        if (string.Equals(material, "solid", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(effectiveMaterial, "solid", StringComparison.OrdinalIgnoreCase))
         {
             source.CompositionTarget.BackgroundColor = Color.FromRgb(14, 26, 46);
             var opaqueMargins = new MARGINS();
@@ -475,10 +497,10 @@ public partial class WidgetWindow : Window
         // Without it transparent pixels (and the rounded corners) are composed as black.
         if (!TrySetBlurBehind(hwnd, enable: true)) return false;
 
-        if (string.Equals(material, "transparent", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(effectiveMaterial, "transparent", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        if (!string.Equals(material, "acrylic", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(effectiveMaterial, "acrylic", StringComparison.OrdinalIgnoreCase))
             return false;
 
         int dark = 1;
@@ -505,7 +527,7 @@ public partial class WidgetWindow : Window
             var blur = new DWM_BLURBEHIND
             {
                 dwFlags = enable ? DwmBbEnable | DwmBbBlurRegion : DwmBbEnable,
-                fEnable = enable,
+                fEnable = enable ? 1 : 0,
                 hRgnBlur = region,
             };
             return DwmEnableBlurBehindWindow(hwnd, ref blur) == 0;
@@ -670,8 +692,8 @@ public partial class WidgetWindow : Window
 
     private void OnMetricsUpdated(MetricsSnapshot metrics)
     {
-        if (_closed || !HasVisibleResourceSurface || _type is not ("usage" or "temps")) return;
-        var plan = _resourceController.Resolve(
+        if (_closed || !HasVisibleResourceSurface || _type is not ("usage" or "temps" or "cpuTemp")) return;
+        var plan = WebViewResourceController.Resolve(
             _context.ResourcePressureState().Profile,
             visible: true,
             active: false);
@@ -684,6 +706,7 @@ public partial class WidgetWindow : Window
         "usage" => new { cpu = metrics.Cpu, gpu = metrics.Gpu, gpuAvailable = metrics.GpuAvailable,
             ramPct = metrics.RamPct, disk = metrics.Disk },
         "temps" => new { cpuTemp = metrics.CpuTemp, gpuTemp = metrics.GpuTemp },
+        "cpuTemp" => new { cpuTemp = metrics.CpuTemp, cpuCoreTemps = metrics.CpuCoreTemps },
         _ => null,
     };
 
@@ -691,7 +714,25 @@ public partial class WidgetWindow : Window
     {
         if (_closed) return;
         _metricsPublisher.ResetCadence();
-        var plan = _resourceController.Resolve(state.Profile, HasVisibleResourceSurface, active: false);
+        string nextMaterial = ResolveEffectiveAppearanceMaterial(_requestedAppearance.Material, state.Profile);
+        if (!string.Equals(_appearance.Material, nextMaterial, StringComparison.OrdinalIgnoreCase))
+        {
+            void ReapplyAppearance()
+            {
+                if (_closed) return;
+                _requestedAppearanceHwnd = IntPtr.Zero;
+                _appearance = EffectiveAppearance(_requestedAppearance, state.Profile);
+                SetPresentationBackgrounds();
+                ApplyNativeAppearanceSafe(pushFallbackToWeb: false);
+                PushAppearanceEvent();
+            }
+
+            if (Dispatcher.CheckAccess())
+                ReapplyAppearance();
+            else
+                _ = Dispatcher.InvokeAsync(ReapplyAppearance);
+        }
+        var plan = WebViewResourceController.Resolve(state.Profile, HasVisibleResourceSurface, active: false);
         _bridge?.PushEvent(BridgeEventNames.ResourceProfileChanged, new
         {
             profile = state.Profile.ToString().ToLowerInvariant(),
@@ -718,16 +759,17 @@ public partial class WidgetWindow : Window
     {
         if (_closed) return;
         bool active = HasVisibleResourceSurface;
+        _bridge?.SetSurfaceVisible(active);
         WebView.Visibility = active ? Visibility.Visible : Visibility.Hidden;
         if (!active)
         {
-            TrySuspendWebView();
+            _ = TrySuspendWebViewAsync();
             return;
         }
         ResumeWebView();
     }
 
-    private async void TrySuspendWebView()
+    private async Task TrySuspendWebViewAsync()
     {
         if (Interlocked.Exchange(ref _suspendRunning, 1) != 0) return;
         int generation = Interlocked.Increment(ref _suspendGeneration);
@@ -865,7 +907,9 @@ public partial class WidgetWindow : Window
         int h = (int)Math.Round(ActualHeight > 0 ? ActualHeight * m.M22 : Height * m.M22);
         if (w <= 0 || h <= 0) return;
         int d = (int)Math.Round(18 * 2 * m.M11); // diameter = 2 × 18px radius
-        SetWindowRgn(source.Handle, CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d), true);
+        IntPtr region = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
+        if (region != IntPtr.Zero && SetWindowRgn(source.Handle, region, true) == 0)
+            DeleteObject(region);
     }
 
     private void ApplyToolWindowStyle()
@@ -874,7 +918,13 @@ public partial class WidgetWindow : Window
         if (hwnd == IntPtr.Zero) return;
 
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+        if ((exStyle & WS_EX_TOOLWINDOW) == 0
+            && SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW) == 0)
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (err != 0)
+                Logger.Warn($"ApplyToolWindowStyle SetWindowLong failed (Win32={err}).");
+        }
     }
 
     protected override void OnClosed(EventArgs e)
@@ -899,53 +949,58 @@ public partial class WidgetWindow : Window
         base.OnClosed(e);
     }
 
-    [DllImport("user32.dll")]
-    private static extern bool ReleaseCapture();
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ReleaseCapture();
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
+    [LibraryImport("gdi32.dll")]
+    private static partial IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
 
-    [DllImport("user32.dll")]
-    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
 
-    [DllImport("user32.dll")]
-    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static partial int GetWindowLong(IntPtr hWnd, int nIndex);
 
-    [DllImport("user32.dll")]
-    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static partial int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
         int x, int y, int cx, int cy, uint uFlags);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool MoveWindow(IntPtr hWnd, int x, int y,
-        int nWidth, int nHeight, bool bRepaint);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmEnableBlurBehindWindow(IntPtr hWnd, ref DWM_BLURBEHIND pBlurBehind);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(IntPtr hObject);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hWnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
-
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowCompositionAttribute(IntPtr hwnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
+    private static partial bool MoveWindow(IntPtr hWnd, int x, int y,
+        int nWidth, int nHeight, [MarshalAs(UnmanagedType.Bool)] bool bRepaint);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmEnableBlurBehindWindow(IntPtr hWnd, ref DWM_BLURBEHIND pBlurBehind);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(IntPtr hObject);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(IntPtr hWnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowCompositionAttribute(IntPtr hwnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT
@@ -963,9 +1018,9 @@ public partial class WidgetWindow : Window
     private struct DWM_BLURBEHIND
     {
         public int dwFlags;
-        [MarshalAs(UnmanagedType.Bool)] public bool fEnable;
+        public int fEnable;
         public IntPtr hRgnBlur;
-        [MarshalAs(UnmanagedType.Bool)] public bool fTransitionOnMaximized;
+        public int fTransitionOnMaximized;
     }
 
     [StructLayout(LayoutKind.Sequential)]

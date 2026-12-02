@@ -7,6 +7,8 @@ namespace VoltManager.Setup.Tests;
 
 public sealed class InstallManifestLifecycleTests
 {
+    private static readonly string[] ExpectedRetainedPrivateNotes = { "wwwroot/js/private-notes.txt" };
+    private static readonly string[] ExpectedRetainedUserNotes = { "user-notes.txt" };
     [Fact]
     public void Staged_payload_with_modified_file_must_be_rejected_before_installing_any_bytes()
     {
@@ -72,18 +74,14 @@ public sealed class InstallManifestLifecycleTests
             Assert.Equal("version one", File.ReadAllText(Path.Combine(destination, "VoltManager.dll")));
             string unrelated = Path.Combine(destination, "wwwroot", "js", "private-notes.txt");
             File.WriteAllText(unrelated, "foreign fixture content");
-            IReadOnlyList<string> refused = InstallManifest.DeleteOwnedEntries(destination, repairZip);
-            Assert.NotEmpty(refused);
-            Assert.Contains(refused, reason => reason.IndexOf("Unverified", StringComparison.OrdinalIgnoreCase) >= 0
-                || reason.IndexOf("Unverifiable", StringComparison.OrdinalIgnoreCase) >= 0);
+            // A foreign file no longer blocks uninstall: verified files go, the foreign one stays.
+            UninstallCleanupResult cleanup = InstallManifest.DeleteOwnedEntriesTolerant(destination, repairZip);
+            Assert.Empty(cleanup.Failures);
+            Assert.Equal(ExpectedRetainedPrivateNotes, cleanup.Retained);
             Assert.Equal("foreign fixture content", File.ReadAllText(unrelated));
-            Assert.Equal("version one", File.ReadAllText(Path.Combine(destination, "VoltManager.dll")));
-            Assert.True(File.Exists(Path.Combine(destination, InstallManifest.FileName)));
-
-            // The unexpected file is synthetic and belongs to this test only.
-            File.Delete(unrelated);
-            Assert.Empty(InstallManifest.DeleteOwnedEntries(destination, repairZip));
-            Assert.False(Directory.Exists(destination));
+            Assert.False(File.Exists(Path.Combine(destination, "VoltManager.dll")));
+            Assert.False(File.Exists(Path.Combine(destination, InstallManifest.FileName)));
+            Assert.Equal(new[] { unrelated }, Directory.GetFiles(destination, "*", SearchOption.AllDirectories));
         }
         finally
         {
@@ -152,25 +150,45 @@ public sealed class InstallManifestLifecycleTests
             Assert.DoesNotContain("retired-library.dll", InstallManifest.ReadOwnedEntries(destination));
             Assert.DoesNotContain("plugins", InstallManifest.ReadOwnedEntries(destination));
 
-            string backup = Assert.Single(Directory.GetDirectories(root, ".VoltManager.backup-*"));
-            Assert.Contains(backup, warning);
-            Assert.Equal("retired in B", File.ReadAllText(Path.Combine(backup, "retired-library.dll")));
-            Assert.True(File.Exists(Path.Combine(backup, "uninstall.exe")));
+            Assert.Null(warning);
+            Assert.Empty(Directory.GetDirectories(root, ".VoltManager.backup-*"));
             Assert.Empty(Directory.GetDirectories(root, ".VoltManager.staging-*"));
             // L'immagine di A è stata letta solo come dati in un dominio poi scaricato.
             Assert.DoesNotContain(AppDomain.CurrentDomain.ReflectionOnlyGetAssemblies(),
                 assembly => assembly.GetName().Name!.StartsWith("SyntheticSetup", StringComparison.Ordinal));
             Assert.Null(Record.Exception(() => InstallEngine.ReadEmbeddedPayloadWithoutExecution(
-                File.ReadAllBytes(typeof(InstallManifest).Assembly.Location))));
+                typeof(InstallManifest).Assembly.Location)));
 
             // Simula la registrazione dell'uninstaller B prima di verificarne la pulizia.
             File.Copy(typeof(InstallManifest).Assembly.Location, Path.Combine(destination, "uninstall.exe"));
-            Assert.NotEmpty(InstallManifest.DeleteOwnedEntries(destination, zipB));
+            UninstallCleanupResult cleanup = InstallManifest.DeleteOwnedEntriesTolerant(destination, zipB);
+            Assert.Empty(cleanup.Failures);
+            Assert.Equal(ExpectedRetainedUserNotes, cleanup.Retained);
             Assert.Equal("user data outside the payload", File.ReadAllText(notes));
-            Assert.Equal("version B", File.ReadAllText(Path.Combine(destination, "VoltManager.dll")));
-            File.Delete(notes);
-            Assert.Empty(InstallManifest.DeleteOwnedEntries(destination, zipB));
-            Assert.False(Directory.Exists(destination));
+            Assert.Equal(new[] { notes }, Directory.GetFileSystemEntries(destination));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* pulizia della fixture sintetica */ }
+        }
+    }
+
+    [Fact]
+    public async Task Cached_installed_inventory_still_rejects_files_tampered_after_validation()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "VoltManagerSetupTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            (string destination, _) = InstallReleaseA(root);
+            // La prima validazione memorizza l'inventario di A; i file restano ricontrollati.
+            InstallManifest.ValidateExistingInstallBeforeSideEffects(destination, requireProtectedInstallLocation: _ => { });
+            string dll = Path.Combine(destination, "VoltManager.dll");
+            File.WriteAllText(dll, "tampered");
+
+            await Assert.ThrowsAnyAsync<Exception>(() => ExtractAsync(destination, CreateReleaseB(root), _ => { }));
+
+            Assert.Equal("tampered", File.ReadAllText(dll));
         }
         finally
         {

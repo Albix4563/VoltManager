@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using VoltManager.Models;
 using VoltManager.Services;
@@ -27,6 +29,24 @@ public sealed class PowerGuardRegressionTests
 
         source = new PowerSourceSnapshot(false, 40);
         Assert.Equal(PlanId.Balanced, service.Evaluate(PlanId.PowerSaver, false).TargetPlan);
+    }
+
+    [Theory]
+    [InlineData(null, 85d, false, null)]
+    [InlineData(null, 85d, true, 85d)]
+    [InlineData(75d, 85d, false, 75d)]
+    [InlineData(75d, 85d, true, 85d)]
+    [InlineData(75d, null, true, 75d)]
+    public void Thermal_guard_peak_uses_only_enabled_sensors(double? cpu, double? gpu, bool watchGpu, double? peak)
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.ThermalGuard.WatchGpu = watchGpu);
+        var service = new ThermalGuardService(settings);
+
+        var state = service.Evaluate(cpu, gpu, PlanId.Balanced, false, true, DateTime.UnixEpoch).State;
+
+        Assert.Equal(peak, state.PeakTemp);
+        Assert.Equal(peak.HasValue, state.SensorsAvailable);
     }
 
     [Fact]
@@ -195,6 +215,55 @@ public sealed class PowerGuardRegressionTests
         Assert.True(canceled, "The daily callback must reach the state notification.");
         Assert.False(settings.Current.AutoShutdown.Enabled);
         Assert.Empty(executor.Actions);
+    }
+
+    [Fact]
+    public void Start_discards_out_of_range_relative_schedule_instead_of_throwing()
+    {
+        SettingsService settings = TestSettings.Create();
+        var clock = new FixedClock();
+        settings.Update(state =>
+        {
+            state.AutoShutdown.Enabled = true;
+            state.AutoShutdown.Mode = ScheduledPowerMode.Relative;
+            state.AutoShutdown.Action = ScheduledPowerActionType.Shutdown;
+            state.AutoShutdown.ExecuteAtUtc = clock.UtcNow.AddDays(60);
+        });
+
+        var executor = new RecordingPowerActionExecutor();
+        using var service = new ScheduledPowerActionService(settings, executor, clock);
+
+        service.Start();
+
+        Assert.False(settings.Current.AutoShutdown.Enabled);
+        Assert.Null(settings.Current.AutoShutdown.ExecuteAtUtc);
+        Assert.False(service.GetState().Enabled);
+        Assert.Empty(executor.Actions);
+    }
+
+    [Theory]
+    [InlineData(ScheduledPowerActionType.Shutdown, 15, "/s /t 15")]
+    [InlineData(ScheduledPowerActionType.Restart, 0, "/r /t 0")]
+    public void PowerActionExecutor_uses_trusted_system32_shutdown_path_and_preserves_arguments(
+        ScheduledPowerActionType action,
+        int delaySeconds,
+        string expectedArguments)
+    {
+        ProcessStartInfo? observed = null;
+        var executor = new PowerActionExecutor(psi =>
+        {
+            observed = psi;
+            return null;
+        });
+
+        Assert.Throws<InvalidOperationException>(() => executor.Execute(action, delaySeconds));
+        Assert.NotNull(observed);
+        Assert.Equal(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "shutdown.exe"),
+            observed!.FileName);
+        Assert.Equal(expectedArguments, observed.Arguments);
+        Assert.False(observed.UseShellExecute);
+        Assert.True(observed.CreateNoWindow);
     }
 
     private static object? Field(object instance, string name)

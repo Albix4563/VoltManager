@@ -17,7 +17,7 @@
     function hidden(node) {
         return !node || node.classList.contains('hidden') ||
             node.getAttribute('aria-hidden') === 'true' ||
-            getComputedStyle(node).display === 'none';
+            node.style?.display === 'none';
     }
 
     function set(id, value) {
@@ -66,8 +66,8 @@
         set(target, value);
         const meterNode = $(meter);
         if (meterNode) {
-            const nextWidth = percentage(value) + '%';
-            if (meterNode.style.width !== nextWidth) meterNode.style.width = nextWidth;
+            const nextTransform = 'scaleX(' + (percentage(value) / 100).toFixed(4) + ')';
+            if (meterNode.style.transform !== nextTransform) meterNode.style.transform = nextTransform;
         }
     }
 
@@ -141,17 +141,10 @@
 
         const plan = planName();
         const overrideChip = $('manual-override-chip');
-        const override = overrideChip && !hidden(overrideChip)
-            ? ($('manual-override-label')?.textContent.trim() || api.t('state_active'))
-            : api.t('state_none');
-        const automation = $('master-toggle')?.checked && hidden(overrideChip)
+        const overrideHidden = hidden(overrideChip);
+        const automation = $('master-toggle')?.checked && overrideHidden
             ? api.t('state_active') : api.t('state_inactive');
 
-        set('ov-status-plan', plan);
-        set('ov-status-power', powerSource());
-        set('ov-status-monitoring', monitoring());
-        set('ov-status-override', override);
-        set('ov-status-automation', automation);
         set('vm-top-plan', plan);
         set('vm-top-automation', automation);
 
@@ -164,17 +157,32 @@
             batteryChip.classList.add('hidden');
         }
 
+        const currentView = api.state?.view;
+        const onOverview = !currentView || currentView === 'overview';
+        if (onOverview || currentView === 'automations') {
+            const rules = activeRules();
+            const rulesLabel = rules === 1
+                ? api.t('rules_count_one')
+                : api.t('rules_count', { count: rules });
+            set('vm-rules-count', rulesLabel);
+            if (onOverview) set('ov-auto-rules', rulesLabel);
+        }
+        if (!onOverview) return;
+
+        const override = overrideChip && !overrideHidden
+            ? ($('manual-override-label')?.textContent.trim() || api.t('state_active'))
+            : api.t('state_none');
+        set('ov-status-plan', plan);
+        set('ov-status-power', powerSource());
+        set('ov-status-monitoring', monitoring());
+        set('ov-status-override', override);
+        set('ov-status-automation', automation);
+
         metric('cpu-pct', 'ov-metric-cpu', 'ov-meter-cpu');
         metric('gpu-pct', 'ov-metric-gpu', 'ov-meter-gpu');
         metric('ram-pct', 'ov-metric-ram', 'ov-meter-ram');
         metric('disk-pct', 'ov-metric-disk', 'ov-meter-disk');
 
-        const rules = activeRules();
-        const rulesLabel = rules === 1
-            ? api.t('rules_count_one')
-            : api.t('rules_count', { count: rules });
-        set('ov-auto-rules', rulesLabel);
-        set('vm-rules-count', rulesLabel);
         set('ov-auto-profile', appProfileActive()
             ? api.t('profile_detected') : api.t('no_profile'));
         set('ov-auto-gaming', window.__voltGamingMode?.isActive?.()
@@ -216,8 +224,27 @@
         document.addEventListener('voltuiviewchanged', queue);
         document.addEventListener('voltuisubviewchanged', queue);
         document.addEventListener('voltuistranslated', queue);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) queue(); });
-        setInterval(() => { if (!document.hidden) queue(); }, 5000);
+        let statusInterval = null;
+        function startStatusInterval() {
+            if (document.hidden || statusInterval != null) return;
+            statusInterval = setInterval(() => {
+                if (!document.hidden) queue();
+            }, 5000);
+        }
+        function stopStatusInterval() {
+            if (statusInterval == null) return;
+            if (typeof clearInterval === 'function') clearInterval(statusInterval);
+            statusInterval = null;
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                stopStatusInterval();
+            } else {
+                startStatusInterval();
+                queue();
+            }
+        });
+        startStatusInterval();
         queue();
     }
 
@@ -233,17 +260,12 @@
     'use strict';
 
     const api = window.VoltUiReorg = window.VoltUiReorg || {};
-    const routeAliases = {
-        home: { view: 'power-plans', subview: ['power-plans', 'active'] },
-        power: { view: 'automations', subview: ['automations', 'rules'] },
-        system: { view: 'system-tools', subview: ['system-tools', 'scheduled'] },
-        changelog: { view: 'settings', subview: ['settings', 'updates'] }
-    };
+    const legacyViews = ['home', 'power', 'system', 'changelog'];
 
     function addLegacyLinks() {
         const nav = document.getElementById('nav-list');
         if (!nav) return;
-        Object.keys(routeAliases).forEach(name => {
+        legacyViews.forEach(name => {
             if (nav.querySelector(`a[data-view="${name}"]`)) return;
             const item = document.createElement('li');
             item.className = 'hidden';
@@ -260,63 +282,11 @@
         if (current) current.id = 'pm-subnav';
     }
 
-    function adaptTourStep() {
-        const root = document.getElementById('vm-tour-root');
-        if (!root || root.hidden) return;
-        const counter = root.querySelector('.vm-tour-counter')?.textContent || '';
-        const step = Number.parseInt(counter, 10);
-        const targets = {
-            3: ['power-plans', 'power-plans', 'active'],
-            4: ['monitoring', 'monitoring', 'hardware'],
-            6: ['automations', 'automations', 'rules'],
-            7: ['widgets'],
-            8: ['settings', 'settings', 'general']
-        };
-        const target = targets[step];
-        if (!target) return;
-        api.activateView(target[0], false);
-        if (target[1]) api.activateSubview(target[1], target[2]);
-    }
-
-    function observeTour() {
-        let tourObserver = null;
-        const attach = () => {
-            const root = document.getElementById('vm-tour-root');
-            if (!root || tourObserver) return !!root;
-            tourObserver = new MutationObserver(adaptTourStep);
-            tourObserver.observe(root, {
-                childList: true,
-                subtree: true,
-                characterData: true,
-                attributes: true,
-                attributeFilter: ['hidden']
-            });
-            adaptTourStep();
-            return true;
-        };
-        if (attach()) return;
-        const rootObserver = new MutationObserver(() => {
-            if (attach()) rootObserver.disconnect();
-        });
-        rootObserver.observe(document.body, {
-            childList: true,
-            subtree: true
-        });
-    }
-
     function install() {
         if (api.__legacyRoutesInstalled || !api.activateView) return;
         api.__legacyRoutesInstalled = true;
-        const activateView = api.activateView.bind(api);
-        api.activateView = function (name, updateHash) {
-            const alias = routeAliases[name];
-            const target = alias ? alias.view : name;
-            activateView(target, updateHash);
-            if (alias?.subview) api.activateSubview(alias.subview[0], alias.subview[1]);
-        };
         addLegacyLinks();
         exposeTourSubnav();
-        observeTour();
     }
 
     if (api.ready) install();

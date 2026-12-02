@@ -12,8 +12,9 @@
             monitoring: 'hardware',
             'power-plans': 'active',
             automations: 'rules',
-            'system-tools': 'scheduled',
-            settings: 'general'
+            'system-tools': 'storage',
+            settings: 'general',
+            widgets: 'widget'
         },
         widgetFilter: 'all',
         hasBattery: null
@@ -28,6 +29,35 @@
         widgets: 'widgets',
         settings: 'settings'
     };
+
+    const routes = {
+        overview: [], monitoring: ['hardware', 'processes', 'battery'],
+        'power-plans': ['active', 'source', 'keep-awake', 'advanced'],
+        automations: ['rules', 'profiles', 'gaming', 'scheduled'],
+        'system-tools': ['storage', 'startup', 'memory'],
+        widgets: ['widget', 'appearance', 'launcher'], 'remote-control': [],
+        settings: ['general', 'appearance', 'maintenance', 'updates']
+    };
+    const aliases = {
+        home: ['power-plans', 'active'], power: ['automations', 'rules'],
+        system: ['automations', 'scheduled'], changelog: ['settings', 'updates', 'vm-changelog-disclosure'],
+        'monitoring/temperatures': ['monitoring', 'hardware'],
+        'monitoring/storage': ['system-tools', 'storage'],
+        'power-plans/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
+        'power/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
+        'power/thermal': ['automations', 'gaming'], 'power/idle': ['automations', 'gaming'],
+        'automations/protections': ['automations', 'gaming'],
+        'system-tools/scheduled': ['automations', 'scheduled'],
+        'settings/info': ['settings', 'updates'], 'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure']
+    };
+
+    function resolveRoute(view, subview) {
+        const key = subview ? view + '/' + subview : view;
+        const alias = Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : null;
+        const result = alias || [view, subview];
+        if (!Object.prototype.hasOwnProperty.call(routes, result[0]) || (result[1] && !routes[result[0]].includes(result[1]))) return null;
+        return result;
+    }
 
     function hidden(node) {
         return !node || node.classList.contains('hidden') ||
@@ -172,7 +202,20 @@
 
         const ruleItem = document.querySelector('.vm-acc-item[data-pm="rules"]');
         const ruleBody = ruleItem && ruleItem.querySelector('.vm-acc-body-inner');
-        move(ruleBody || ruleItem, $('vm-automation-rules'));
+        const masterToggle = $('master-toggle');
+        const masterRow = masterToggle && masterToggle.closest('div.rounded-2xl');
+        const sampleInput = $('cpu-sample-interval');
+        const samplePanel = sampleInput && sampleInput.closest('.glass-panel');
+        const firstRule = $('rule-saver-threshold');
+        const firstRuleRow = firstRule && firstRule.closest('.glass-panel');
+        const rulesContainer = firstRuleRow && firstRuleRow.parentElement;
+        if (masterRow && samplePanel && rulesContainer) {
+            move(masterRow, $('vm-automation-master'));
+            move(samplePanel, $('vm-automation-sampling'));
+            move(rulesContainer, $('vm-automation-rules'));
+        } else {
+            move(ruleBody || ruleItem, $('vm-automation-rules'));
+        }
         move($('pref-gaming-mode-home'), $('vm-automation-gaming'));
 
         move($('schedule-panel'), $('vm-system-scheduled'));
@@ -186,7 +229,7 @@
 
         const updateButton = $('btn-check-updates');
         move(updateButton && updateButton.closest('.glass-panel'), $('vm-settings-updates'));
-        ['pref-autostart', 'pref-tray', 'pref-animation-level', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
+        ['pref-autostart', 'pref-start-maximized', 'pref-tray', 'pref-animation-level', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
             .forEach(id => move($(id), $('vm-settings-general')));
         ['pref-theme', 'pref-lang', 'pref-font', 'font-specimen-preview']
             .forEach(id => move($(id), $('vm-settings-appearance')));
@@ -194,7 +237,9 @@
         const diagnosticsButton = $('btn-export-diagnostics');
         move(diagnosticsButton && diagnosticsButton.closest('.glass-panel'), $('vm-settings-maintenance'));
         const info = $('info-version');
-        move(info && info.closest('.glass-panel'), $('vm-settings-info'));
+        const infoPanel = info && info.closest('.glass-panel');
+        move(infoPanel, $('vm-settings-info'));
+        infoPanel?.classList.add('vm-info-card');
 
         move($('btn-refresh-changelog'), $('vm-changelog-actions'));
         move($('changelog-status'), $('vm-settings-changelog'), true);
@@ -247,60 +292,17 @@
         });
     }
 
-    api.activateView = function (name, updateHash) {
-        const target = document.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
-        if (!target) return;
-        state.view = name;
+    let renderedView = null;
+    let switchingView = null;
+    let switchingTimer = 0;
 
-        const finish = () => {
-            document.querySelectorAll('.vm-reorg-view').forEach(view => {
-                const active = view === target;
-                view.classList.toggle('hidden', !active);
-                view.classList.toggle('flex', active);
-                view.setAttribute('aria-hidden', active ? 'false' : 'true');
-            });
-            document.querySelectorAll('.vm-legacy-view').forEach(view => {
-                view.classList.add('hidden');
-                view.classList.remove('flex');
-                view.setAttribute('aria-hidden', 'true');
-            });
+    function clearViewSwitch() {
+        clearTimeout(switchingTimer);
+        switchingView?.classList.remove('vm-view-switching');
+        switchingView = null;
+    }
 
-            document.querySelectorAll('#nav-list .nav-item[data-view]').forEach(link => {
-                const active = link.dataset.view === name;
-                link.classList.toggle('text-secondary-container', active);
-                link.classList.toggle('font-bold', active);
-                link.classList.toggle('bg-surface-container-high/50', active);
-                link.classList.toggle('text-on-surface-variant', !active);
-                link.classList.toggle('font-medium', !active);
-                link.classList.toggle('opacity-80', !active);
-                link.querySelector('.material-symbols-outlined')?.classList.toggle('icon-fill', active);
-                if (active) api.positionIndicator?.(link);
-            });
-
-            $('main-content').scrollTop = 0;
-            if (updateHash) {
-                try { history.replaceState(null, '', '#' + name); }
-                catch (_) { location.hash = name; }
-            }
-            dispatchView(name);
-            if (legacy[name]) setTimeout(() => dispatchView(legacy[name]), 0);
-            if (name === 'settings' && state.subviews.settings === 'updates') loadChangelog();
-            syncLifecycle();
-            document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
-        };
-
-        // power.js/advanced.js are deferred from cold start — pull them before
-        // painting power-related reorg views so panels wire correctly.
-        const needPower = name === 'power-plans' || name === 'automations'
-            || name === 'system-tools' || name === 'settings';
-        if (needPower && typeof window.__voltEnsurePowerScripts === 'function') {
-            window.__voltEnsurePowerScripts().then(finish).catch(finish);
-            return;
-        }
-        finish();
-    };
-
-    api.activateSubview = function (group, name) {
+    function applySubviewDom(group, name) {
         state.subviews[group] = name;
         document.querySelectorAll(`[data-vm-subnav-group="${group}"]`).forEach(button => {
             const active = button.dataset.vmSubnavTarget === name;
@@ -313,6 +315,88 @@
             panel.classList.toggle('hidden', !active);
             panel.classList.toggle('active', active);
         });
+    }
+
+    api.activateView = function (name, updateHash) {
+        const route = resolveRoute(name);
+        if (!route) return;
+        name = route[0];
+        if (route[2] && $(route[2])) $(route[2]).open = true;
+        if (route[1]) api.activateSubview(name, route[1]);
+        const target = document.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
+        if (!target) return;
+        if (renderedView === name && !target.classList.contains('hidden')) {
+            if (updateHash) {
+                try { history.replaceState(null, '', '#' + name); }
+                catch (_) { location.hash = name; }
+            }
+            return;
+        }
+        clearViewSwitch();
+        switchingView = target;
+        target.classList.add('vm-view-switching');
+        switchingTimer = setTimeout(clearViewSwitch, 260);
+        state.view = name;
+        renderedView = name;
+
+        // Read and position the sidebar indicator BEFORE toggling main views so
+        // getBoundingClientRect() does not force synchronous full-page layout.
+        let activeLink = null;
+        document.querySelectorAll('#nav-list .nav-item[data-view]').forEach(link => {
+            const active = link.dataset.view === name;
+            link.classList.toggle('text-secondary-container', active);
+            link.classList.toggle('font-bold', active);
+            link.classList.toggle('bg-surface-container-high/50', active);
+            link.classList.toggle('text-on-surface-variant', !active);
+            link.classList.toggle('font-medium', !active);
+            link.classList.toggle('opacity-80', !active);
+            link.querySelector('.material-symbols-outlined')?.classList.toggle('icon-fill', active);
+            if (active) activeLink = link;
+        });
+        if (activeLink) api.positionIndicator?.(activeLink);
+
+        document.querySelectorAll('.vm-reorg-view').forEach(view => {
+            const active = view === target;
+            view.classList.toggle('hidden', !active);
+            view.classList.toggle('flex', active);
+            view.setAttribute('aria-hidden', active ? 'false' : 'true');
+        });
+        document.querySelectorAll('.vm-legacy-view').forEach(view => {
+            if (!view.classList.contains('hidden')) view.classList.add('hidden');
+            if (view.classList.contains('flex')) view.classList.remove('flex');
+            if (view.getAttribute('aria-hidden') !== 'true') view.setAttribute('aria-hidden', 'true');
+        });
+
+        const main = $('main-content');
+        if (main && main.scrollTop !== 0) main.scrollTop = 0;
+        if (updateHash) {
+            try { history.replaceState(null, '', '#' + name); }
+            catch (_) { location.hash = name; }
+        }
+        dispatchView(name);
+        if (legacy[name]) setTimeout(() => dispatchView(legacy[name]), 0);
+        if (name === 'settings' && state.subviews.settings === 'updates') loadChangelog();
+        syncLifecycle();
+        document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
+
+        // Pull deferred advanced.js without blocking the visual section switch.
+        const needPower = name === 'power-plans' || name === 'system-tools' || name === 'automations';
+        if (needPower && !window.__voltPowerScriptsLoaded && typeof window.__voltEnsurePowerScripts === 'function') {
+            window.__voltEnsurePowerScripts()
+                .then(() => { if (state.view === name) syncLifecycle(); })
+                .catch(() => {});
+        }
+    };
+
+    api.activateSubview = function (group, name) {
+        const route = resolveRoute(group, name);
+        if (!route || !route[1]) return;
+        const previousGroup = group;
+        [group, name] = route;
+        if (group !== previousGroup) api.activateView(group, true);
+        if (route[2] && $(route[2])) $(route[2]).open = true;
+        clearViewSwitch();
+        applySubviewDom(group, name);
         if (group === 'settings' && name === 'updates') loadChangelog();
         if (group === 'system-tools' && name === 'startup') dispatchView('system');
 
@@ -393,17 +477,25 @@
             button.classList.toggle('active', active);
             button.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        document.querySelectorAll('#widgets-groups > section').forEach(section => {
+        const sections = Array.from(document.querySelectorAll('#widgets-groups > section'));
+        sections.forEach(section => {
             section.classList.toggle('hidden',
                 filter !== 'all' && section.dataset.widgetState !== filter);
         });
+        const empty = $('vm-widget-filter-empty');
+        if (empty) {
+            const hasVisible = sections.length === 0 ||
+                sections.some(section => !section.classList.contains('hidden'));
+            empty.classList.toggle('hidden', hasVisible);
+            empty.setAttribute('aria-hidden', hasVisible ? 'true' : 'false');
+        }
     }
 
     function wireInteractions() {
         const nav = $('nav-list');
         nav?.addEventListener('click', event => {
             const link = event.target.closest('a[data-view]');
-            if (!link || link.dataset.view === 'system') return;
+            if (!link) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             api.activateView(link.dataset.view, true);
@@ -470,7 +562,7 @@
 
     function initialView() {
         const hash = location.hash.replace(/^#/, '');
-        return document.querySelector(`.vm-reorg-view[data-vm-view="${hash}"]`) ? hash : 'overview';
+        return resolveRoute(hash) ? hash : 'overview';
     }
 
     function boot() {
@@ -498,12 +590,13 @@
             else reposition();
         }, { passive: true });
 
-        api.activateView(initialView(), false);
         Object.entries(state.subviews).forEach(([group, name]) =>
-            api.activateSubview(group, name));
+            applySubviewDom(group, name));
+        api.activateView(initialView(), false);
         document.dispatchEvent(new CustomEvent('voltuiready'));
     }
 
-    if (document.readyState === 'complete') boot();
+    if (document.readyState !== 'loading') boot();
+    else if (typeof document.addEventListener === 'function') document.addEventListener('DOMContentLoaded', boot, { once: true });
     else window.addEventListener('load', boot, { once: true });
 })();

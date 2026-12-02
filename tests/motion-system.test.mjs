@@ -26,16 +26,16 @@ test('shared motion tokens are loaded by the app and widget surfaces', () => {
   }
 
   const tokens = {
-    '--vm-motion-fast': '280ms',
-    '--vm-motion-base': '420ms',
-    '--vm-motion-sidebar': '520ms',
-    '--vm-motion-slow': '600ms',
-    '--vm-motion-enter': '560ms',
-    '--vm-motion-exit': '360ms',
-    '--vm-motion-stagger': '80ms',
-    '--vm-ease-standard': 'cubic-bezier(.2,.8,.2,1)',
-    '--vm-ease-emphasized': 'cubic-bezier(.16,1,.3,1)',
-    '--vm-ease-exit': 'cubic-bezier(.4,0,.2,1)',
+    '--vm-motion-fast': '120ms',
+    '--vm-motion-base': '180ms',
+    '--vm-motion-sidebar': '240ms',
+    '--vm-motion-slow': '220ms',
+    '--vm-motion-enter': '200ms',
+    '--vm-motion-exit': '140ms',
+    '--vm-motion-stagger': '30ms',
+    '--vm-ease-standard': 'cubic-bezier(.25,.9,.3,1)',
+    '--vm-ease-emphasized': 'cubic-bezier(.22,1,.36,1)',
+    '--vm-ease-exit': 'cubic-bezier(.35,0,.25,1)',
   };
 
   for (const [name, value] of Object.entries(tokens)) {
@@ -46,7 +46,7 @@ test('shared motion tokens are loaded by the app and widget surfaces', () => {
 test('view changes use the relaxed motion tokens and restrained transforms', () => {
   assert.match(redesign, /animation:\s*vmLeave\s+var\(--vm-motion-exit\)\s+var\(--vm-ease-exit\)/);
   assert.match(redesign, /scale\(\.985\)\s+translateY\(-3px\)/);
-  assert.match(redesign, /blur\(2px\)/);
+  assert.doesNotMatch(redesign, /filter:\s*blur\(/);
   assert.match(redesign, /animation:\s*vmEnter\s+var\(--vm-motion-enter\)\s+var\(--vm-ease-emphasized\)/);
   assert.match(redesign, /scale\(1\.008\)/);
   assert.match(redesign, /animation:\s*vmRise\s+var\(--vm-motion-slow\)\s+var\(--vm-ease-emphasized\)/);
@@ -60,7 +60,7 @@ test('view swapping waits for vmLeave animationend with a safety fallback', () =
   assert.match(app, /event\.target\s*!==\s*current/);
   assert.match(app, /event\.animationName\s*!==\s*['"]vmLeave['"]/);
   assert.match(app, /removeEventListener\(['"]animationend['"]/);
-  assert.match(app, /setTimeout\([\s\S]{0,220}?vm-motion-exit|setTimeout\([\s\S]{0,220}?450/);
+  assert.match(app, /setTimeout\([\s\S]{0,220}?vm-motion-exit|setTimeout\([\s\S]{0,220}?200/);
 });
 
 test('structural motion is relaxed while click feedback remains faster', () => {
@@ -68,10 +68,10 @@ test('structural motion is relaxed while click feedback remains faster', () => {
   assert.match(redesign, /transition:\s*margin-left\s+var\(--vm-motion-sidebar\)\s+var\(--vm-ease-emphasized\)/);
   assert.match(powerFeatures, /grid-template-rows\s+var\(--vm-motion-base\)/);
   assert.match(powerFeatures, /padding\s+var\(--vm-motion-base\)/);
-  assert.match(app, /transform\s+480ms/);
-  assert.match(reorg, /animation:\s*vmReorgViewIn\s+600ms/);
-  assert.match(reorg, /animation:\s*vmReorgPanelIn\s+560ms/);
-  assert.match(reorg, /animation-delay:\s*80ms/);
+  assert.match(polish, /transform\s+480ms/);
+  assert.match(reorg, /animation:\s*vmReorgViewIn\s+var\(--vm-motion-enter\)/);
+  assert.match(reorg, /animation:\s*vmReorgPanelIn\s+var\(--vm-motion-enter\)/);
+  assert.match(reorg, /animation-delay:\s*calc\(var\(--vm-motion-stagger\)\s*\*\s*1\)/);
 });
 
 test('decorative motion is slower and reduced-motion/performance tiers remain intact', () => {
@@ -79,25 +79,24 @@ test('decorative motion is slower and reduced-motion/performance tiers remain in
   assert.match(effects, /vmRipple\s+\.8s/);
   assert.doesNotMatch(effects, /vmNavPulse/);
   assert.match(effects, /\.nav-indicator\s*\{[\s\S]*animation:\s*none/s);
-  assert.match(effects, /vmPing\s+2\.6s/);
-  assert.match(effects, /vmTitleSheen\s+10s/);
-  assert.match(effects, /vmOrb1\s+36s/);
-  assert.match(effects, /vmOrb2\s+44s/);
+  assert.doesNotMatch(effects, /@keyframes\s+(?:vmPing|vmTitleSheen|vmOrb1|vmOrb2)\b/);
+  assert.match(effects, /#monitoring-dot\.animate-pulse::after\s*\{[\s\S]*animation:\s*none/s);
+  assert.match(effects, /\.fx-title\s*\{[\s\S]*animation:\s*none/s);
   assert.match(effects, /prefers-reduced-motion:\s*reduce/);
   assert.match(effects, /data-perf-tier="balanced"/);
   assert.match(effects, /data-perf-tier="lite"/);
 });
 
 test('welcome-adjacent toast and tour motion use relaxed timings', () => {
-  assert.match(settings, /slideInRight\s+0?\.45s/);
-  assert.match(tour, /\.vm-tour-hole[\s\S]*top\s+\.42s[\s\S]*left\s+\.42s/);
-  assert.match(tour, /\.vm-tour-pop[\s\S]*opacity\s+\.42s[\s\S]*transform\s+\.42s/);
-  assert.match(tour, /TOUR_TRANSITION_SETTLE_MS\s*=\s*520/);
+  assert.match(polish, /slideInRight\s+0?\.45s/);
+  assert.match(polish, /\.vm-tour-hole[\s\S]*top\s+\.42s[\s\S]*left\s+\.42s/);
+  assert.match(polish, /\.vm-tour-pop[\s\S]*opacity\s+\.42s[\s\S]*transform\s+\.42s/);
+  assert.match(tour, /TOUR_TRANSITION_SETTLE_MS\s*=\s*680/);
   assert.match(tour, /setTimeout\(\(\) => measureAndPlace\(s\),\s*TOUR_TRANSITION_SETTLE_MS\)/);
 });
 
 test('reduced motion disables the newly relaxed onboarding and advanced motion', () => {
-  assert.match(tour, /#vm-tour-root\[data-reduce="true"\][\s\S]*transition:none/);
+  assert.match(polish, /#vm-tour-root\[data-reduce="true"\][\s\S]*transition:none/);
   assert.match(motion, /prefers-reduced-motion:\s*reduce[\s\S]*\.welcome-step[\s\S]*animation:\s*none\s*!important/);
   assert.match(motion, /prefers-reduced-motion:\s*reduce[\s\S]*\.adv-panel\s*>\s*\*[\s\S]*animation:\s*none\s*!important/);
   assert.match(motion, /prefers-reduced-motion:\s*reduce[\s\S]*\.vm-acc-body[\s\S]*transition:\s*none\s*!important/);
@@ -109,21 +108,52 @@ test('reduced motion disables the newly relaxed onboarding and advanced motion',
 test('remaining micro interactions use shared relaxed timing instead of legacy 150-250ms values', () => {
   assert.doesNotMatch(reorg, /transition:[^;\n]*(?:\.18s|\.22s)/);
   assert.doesNotMatch(advanced, /transition:[^;\n]*(?:\.15s|\.2s|\.22s|\.25s)/);
-  assert.match(advanced, /\.adv-panel>\*\{animation:advSlideIn var\(--vm-motion-enter\) var\(--vm-ease-emphasized\) both;\}/);
-  assert.match(app, /\.startup-card__accent[^\n]*var\(--vm-motion-fast\)/);
-  assert.match(app, /\.startup-remove-btn[^\n]*var\(--vm-motion-fast\)/);
+  assert.match(powerFeatures, /\.adv-panel>\*\{animation:advSlideIn var\(--vm-motion-enter\) var\(--vm-ease-emphasized\) both;\}/);
+  assert.match(polish, /\.startup-card__accent[^\n]*var\(--vm-motion-fast\)/);
+  assert.match(polish, /\.startup-remove-btn[^\n]*var\(--vm-motion-fast\)/);
   assert.match(powerFeatures, /\.app-profile-icon-btn[^\n]*var\(--vm-motion-fast\)/);
   assert.match(widgets, /\.widget-bar span[\s\S]*transition:\s*width var\(--vm-motion-fast\) var\(--vm-ease-standard\)/);
 });
 
-test('sidebar transition uses explicit expanding and collapsing phases without timers', () => {
-  assert.match(app, /sidebar-expanding/);
-  assert.match(app, /sidebar-collapsing/);
-  assert.match(app, /transitionend/);
-  assert.match(app, /style\.willChange\s*=\s*['"]width['"]/);
-  assert.match(app, /style\.willChange\s*=\s*['"]['"]/);
+test('sidebar collapse toggles immediately without transitionend locks, timers, or phase classes', () => {
   const sidebarBlock = app.match(/\(function wireSidebarCollapse\(\)[\s\S]*?\}\)\(\);/s)?.[0] || '';
-  assert.doesNotMatch(sidebarBlock, /setTimeout|setInterval/);
+  assert.ok(sidebarBlock, 'wireSidebarCollapse IIFE must exist');
+  assert.match(sidebarBlock, /sidebar-collapsed/);
+  assert.doesNotMatch(sidebarBlock, /sidebar-expanding|sidebar-collapsing|transitionend|willChange|offsetWidth|btn-sidebar-expand|setTimeout|setInterval/);
+  assert.doesNotMatch(redesign, /sidebar-expanding|sidebar-collapsing|btn-sidebar-expand|side-nav-expand-btn|vmSidebarControlIn/);
+  assert.match(redesign, /\.side-nav\s+\.nav-item\s*\{[\s\S]*width\s+var\(--vm-motion-sidebar\)/);
+  assert.match(redesign, /body\.sidebar-collapsed\s+\.side-nav\s+\.nav-item\s+span:not\(\.material-symbols-outlined\)\s*\{[^}]*opacity:\s*0/);
+  const sidebarSection = redesign.slice(
+    redesign.indexOf('/* ---------- 5. Collapsible sidebar'),
+    redesign.indexOf('@media (max-width: 900px)'));
+  assert.doesNotMatch(sidebarSection, /translateX\(/);
+  assert.doesNotMatch(sidebarSection, /transition-delay:/);
+});
+
+test('single sidebar toggle cross-fades two static glyphs via opacity only', () => {
+  const sidebarBlock = app.match(/\(function wireSidebarCollapse\(\)[\s\S]*?\}\)\(\);/s)?.[0] || '';
+  assert.ok(sidebarBlock);
+  assert.doesNotMatch(sidebarBlock, /textContent\s*=/);
+  assert.doesNotMatch(indexHtml, /id="btn-sidebar-expand"/);
+  const toggleMarkup = indexHtml.match(/<button[^>]*id="btn-sidebar-toggle"[^>]*>[\s\S]*?<\/button>/)?.[0] || '';
+  assert.ok(toggleMarkup, '#btn-sidebar-toggle must exist in index.html');
+  assert.doesNotMatch(toggleMarkup, /hover:scale/);
+  assert.match(toggleMarkup, /aria-expanded="true"/);
+  assert.match(toggleMarkup, /aria-controls="side-nav"/);
+  assert.match(toggleMarkup, /side-nav__toggle-glyph--collapse[^>]*aria-hidden="true"[^>]*>left_panel_close<\/span>/);
+  assert.match(toggleMarkup, /side-nav__toggle-glyph--expand[^>]*aria-hidden="true"[^>]*>left_panel_open<\/span>/);
+
+  const glyphRule = redesign.match(/\.side-nav__toggle-glyph\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(glyphRule, /grid-area:\s*1\s*\/\s*1;/);
+  assert.match(glyphRule, /transition:\s*opacity\s+var\(--vm-motion-sidebar\)\s+var\(--vm-ease-standard\);/);
+  assert.doesNotMatch(glyphRule, /transform|scale|rotate|translate/);
+  assert.match(redesign, /\.side-nav__toggle-glyph--collapse\s*\{[^}]*opacity:\s*1;/);
+  assert.match(redesign, /\.side-nav__toggle-glyph--expand\s*\{[^}]*opacity:\s*0;/);
+  assert.match(redesign, /body\.sidebar-collapsed\s+\.side-nav__toggle-glyph--collapse\s*\{[^}]*opacity:\s*0;/);
+  assert.match(redesign, /body\.sidebar-collapsed\s+\.side-nav__toggle-glyph--expand\s*\{[^}]*opacity:\s*1;/);
+
+  const reduced = redesign.slice(redesign.indexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.match(reduced, /\.side-nav__toggle[\s\S]*\.side-nav__toggle-glyph[\s\S]*transition:\s*none\s*!important/);
 });
 
 test('navigation and card polish use compositor-friendly restrained feedback', () => {
@@ -241,20 +271,20 @@ test('slower decorative loops keep the ambient glow restrained', () => {
 
 test('scroll containers stabilize layout gutter and suppress spotlight churn while scrolling', () => {
   const effectsJs = read('../src/VoltManager/wwwroot/js/effects.js');
-  assert.match(polish, /#main-content\s*\{[^}]*overscroll-behavior-y:\s*contain[^}]*scrollbar-gutter:\s*stable/s);
+  assert.match(polish, /#main-content\s*\{[^}]*overscroll-behavior-y:\s*contain[^}]*scrollbar-gutter:\s*stable\s+both-edges\s*;/s);
   assert.match(effects, /html\[data-scrolling="true"\]\s+\.glass-card\.fx-spot::after[\s\S]*opacity:\s*0\s*!important/);
   assert.match(effectsJs, /document\.addEventListener\('scroll',\s*onScroll,\s*\{\s*capture:\s*true,\s*passive:\s*true\s*\}\)/);
   assert.match(effectsJs, /if\s*\(!spotRect\)\s*spotRect\s*=\s*spotEl\.getBoundingClientRect\(\)/);
   assert.doesNotMatch(effectsJs, /void\s+spotEl\.offsetWidth/);
 });
 
-test('entrance keyframes release transform and filter layers once settled', () => {
+test('entrance keyframes release transform layers once settled', () => {
   const effectsJs = read('../src/VoltManager/wwwroot/js/effects.js');
-  assert.match(redesign, /@keyframes\s+vmRiseHigh\s*\{[\s\S]*to\s*\{[^}]*transform:\s*none;[^}]*filter:\s*none/);
+  assert.match(redesign, /@keyframes\s+vmRiseHigh\s*\{[\s\S]*to\s*\{[^}]*transform:\s*none/);
   assert.match(reorg, /@keyframes\s+vmReorgViewIn\s*\{[\s\S]*to\s*\{[^}]*transform:\s*none/);
   assert.match(reorg, /@keyframes\s+vmReorgPanelIn\s*\{[\s\S]*to\s*\{[^}]*transform:\s*none/);
   assert.match(reorg, /@keyframes\s+vmReorgGroupIn\s*\{[\s\S]*to\s*\{[^}]*transform:\s*none/);
-  assert.match(app, /@keyframes\s+startupCardIn\{from\{[^}]*\}to\{opacity:1;transform:none\}\}/);
-  assert.match(advanced, /@keyframes\s+advSlideIn\{from\{[^}]*\}to\{opacity:1;transform:none\}\}/);
+  assert.match(polish, /@keyframes\s+startupCardIn\{from\{[^}]*\}to\{opacity:1;transform:none\}\}/);
+  assert.match(powerFeatures, /@keyframes\s+advSlideIn\{from\{[^}]*\}to\{opacity:1;transform:none\}\}/);
   assert.match(effectsJs, /if\s*\(el\.textContent\s*!==\s*nextText\)\s*el\.textContent\s*=\s*nextText/);
 });

@@ -22,7 +22,16 @@ public sealed class BatteryHistoryService
     private readonly int _capacity;
     private readonly TimeSpan _minInterval;
     private readonly object _lock = new();
-    private readonly List<BatteryHistorySample> _samples;
+    private List<BatteryHistorySample>? _samples;
+    private bool _loaded;
+
+    internal bool IsLoaded
+    {
+        get
+        {
+            lock (_lock) return _loaded;
+        }
+    }
 
     /// <param name="capacity">Numero massimo di campioni mantenuti (default 2880 ≈ 48h a 1/min).</param>
     /// <param name="minInterval">Intervallo minimo fra due campioni accettati (default 1 min).</param>
@@ -33,13 +42,12 @@ public sealed class BatteryHistoryService
             "VoltManager", "battery-history.json");
         _capacity = Math.Max(16, capacity);
         _minInterval = minInterval ?? TimeSpan.FromMinutes(1);
-        _samples = Load();
     }
 
     /// <summary>Campioni in ordine cronologico (dal più vecchio al più recente).</summary>
     public IReadOnlyList<BatteryHistorySample> GetHistory()
     {
-        lock (_lock) return _samples.ToList();
+        lock (_lock) return EnsureLoadedLocked().ToList();
     }
 
     public static IReadOnlyList<BatteryHistorySample> SelectWindow(
@@ -98,8 +106,9 @@ public sealed class BatteryHistoryService
 
         lock (_lock)
         {
-            if (!Append(_samples, sample, _capacity, _minInterval)) return false;
-            Persist();
+            List<BatteryHistorySample> samples = EnsureLoadedLocked();
+            if (!Append(samples, sample, _capacity, _minInterval)) return false;
+            Persist(samples);
         }
         return true;
     }
@@ -125,6 +134,16 @@ public sealed class BatteryHistoryService
         return true;
     }
 
+    private List<BatteryHistorySample> EnsureLoadedLocked()
+    {
+        if (!_loaded)
+        {
+            _samples = Load();
+            _loaded = true;
+        }
+        return _samples!;
+    }
+
     private List<BatteryHistorySample> Load()
     {
         try
@@ -148,14 +167,14 @@ public sealed class BatteryHistoryService
         return new List<BatteryHistorySample>();
     }
 
-    private void Persist()
+    private void Persist(List<BatteryHistorySample> samples)
     {
         string tmp = _path + ".tmp";
         try
         {
             var dir = Path.GetDirectoryName(_path)!;
             Directory.CreateDirectory(dir);
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_samples, JsonOpts));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(samples, JsonOpts));
             // Replace in one filesystem operation. Never delete the last valid history
             // before the replacement is ready, so a crash cannot create an empty gap.
             File.Move(tmp, _path, overwrite: true);

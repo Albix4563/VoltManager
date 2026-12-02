@@ -54,11 +54,15 @@
     // ----- Temperatures -----
     const CATEGORY_ORDER = ['cpu', 'gpu', 'storage', 'motherboard'];
 
-    // No reading -> hide the badge entirely instead of showing a useless N/D.
+    // Aggiorna il badge mantenendolo visibile e gestendo valori assenti/non finiti senza forzarli a 0.
     function setTempBadge(badge, label, value) {
-        const hide = value == null;
-        if (badge.classList.contains('hidden') !== hide) badge.classList.toggle('hidden', hide);
-        if (!hide) setText(label, Math.round(value) + '°C');
+        if (!badge) return;
+        if (badge.classList.contains('hidden')) badge.classList.remove('hidden');
+        if (Number.isFinite(value)) {
+            setText(label, Math.round(value) + '°C');
+        } else {
+            setText(label, window.I18n && I18n.t ? I18n.t('dash_temp_unavailable') : 'N/D');
+        }
     }
 
     function setClockText(element, value) {
@@ -119,6 +123,11 @@
         // Nothing live to show -> whole section disappears.
         if (tempSection.classList.contains('hidden') !== (sensors.length === 0))
             tempSection.classList.toggle('hidden', sensors.length === 0);
+        const sensorsEmpty = document.getElementById('vm-sensors-empty');
+        if (sensorsEmpty) {
+            sensorsEmpty.classList.toggle('hidden', sensors.length !== 0);
+            sensorsEmpty.setAttribute('aria-hidden', sensors.length === 0 ? 'false' : 'true');
+        }
         if (sensors.length === 0) {
             sensorKey = '';
             return;
@@ -344,7 +353,7 @@
 
         if (batteryHistorySourceStrip) {
             const sourceHtml = pts.map(s =>
-                '<span style="flex:1;background:' + (s.ac ? 'var(--vm-accent)' : 'rgba(255,255,255,.16)') + '" title="' +
+                '<span class="battery-source-seg ' + (s.ac ? 'is-ac' : 'is-dc') + '" title="' +
                 (s.ac ? I18n.t('battery_history_ac') : I18n.t('battery_history_dc')) + '"></span>'
             ).join('');
             if (batteryHistorySourceStrip.innerHTML !== sourceHtml)
@@ -430,29 +439,14 @@
     });
 
     const viewHome = document.getElementById('view-home');
-    function homeVisible() {
-        // Skip DOM/tween work when neither the legacy home nor reorg shells that
-        // mirror #cpu-pct/#ram-pct (overview status + monitoring hardware) are up.
-        if (document.hidden) return false;
-        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
-        if (reorgActive) {
-            const id = reorgActive.id || '';
-            return id === 'view-overview' || id === 'view-monitoring';
-        }
-        return !!(viewHome && !viewHome.classList.contains('hidden'));
-    }
-
-    function monitoringVisible() {
-        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
-        if (reorgActive) return reorgActive.id === 'view-monitoring';
-        return !!(viewHome && !viewHome.classList.contains('hidden'));
-    }
-
     Host.on('metrics', (m) => {
-        if (!homeVisible()) return;
-        // Overview only needs text mirrors for status.js — skip rings/bars/sensors
-        // (and their rAF chases) until the user opens Monitoring.
-        const full = monitoringVisible();
+        if (document.hidden) return;
+        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
+        const legacyVisible = !reorgActive && viewHome && !viewHome.classList.contains('hidden');
+        if (!legacyVisible && reorgActive?.id !== 'view-overview' && reorgActive?.id !== 'view-monitoring') return;
+        // Keep the text mirrors current even when the hardware panels are hidden.
+        const full = legacyVisible || (reorgActive?.id === 'view-monitoring' &&
+            !!reorgActive.querySelector('.vm-subview.active[data-vm-panel-group="monitoring"][data-vm-panel="hardware"]'));
         if (full) {
             setTempBadge(cpuTempBadge, cpuTemp, m.cpuTemp);
             setTempBadge(gpuTempBadge, gpuTemp, m.gpuTemp);
@@ -839,8 +833,11 @@
 
     openPlanHistoryButton?.addEventListener('click', () => {
         if (window.VoltUiReorg?.activateView && window.VoltUiReorg?.activateSubview) {
+            const disclosure = document.getElementById('vm-power-history-disclosure');
+            if (disclosure) disclosure.open = true;
             VoltUiReorg.activateView('power-plans', true);
-            VoltUiReorg.activateSubview('power-plans', 'history');
+            VoltUiReorg.activateSubview('power-plans', 'active');
+            disclosure?.scrollIntoView({ block: 'start' });
             return;
         }
         document.querySelector('#nav-list a[data-view="power"]')?.click();

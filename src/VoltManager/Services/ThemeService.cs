@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Media;
@@ -101,7 +102,7 @@ public sealed class ThemeService
         return ToWebState(palette, normalizedCustom);
     }
 
-    public IReadOnlyDictionary<string, ThemeWebPalette> GetWebThemeCatalog()
+    public static IReadOnlyDictionary<string, ThemeWebPalette> GetWebThemeCatalog()
         => Enum.GetValues<AppThemeColor>()
             .ToDictionary(
                 color => color.ToKey(),

@@ -7,6 +7,7 @@
     const REORGANIZATION_SCRIPTS = [
         'js/ui-reorganization.layout.js',
         'js/ui-reorganization.js',
+        'js/storage.js',
         'js/ui-reorganization.status.js',
         'js/global-search.js',
     ];
@@ -108,6 +109,7 @@
         reportError,
     };
 
-    if (document.readyState === 'complete') loadReorganization();
+    if (document.readyState !== 'loading') loadReorganization();
+    else if (typeof document.addEventListener === 'function') document.addEventListener('DOMContentLoaded', loadReorganization, { once: true });
     else window.addEventListener('load', loadReorganization, { once: true });
 })();

@@ -18,6 +18,9 @@ namespace VoltManager.Setup.Engine
     {
         public List<string> Failures { get; } = new List<string>();
         public List<string> Residuals { get; } = new List<string>();
+        // Non-blocking notes (kept user data, removals pending a restart).
+        public List<string> Warnings { get; } = new List<string>();
+        internal List<string> PendingReboot { get; } = new List<string>();
         public bool HasResiduals => Residuals.Count > 0;
         public bool Success => Failures.Count == 0 && Residuals.Count == 0;
         public string Summary => string.Join("; ", Failures.Concat(Residuals));
@@ -33,6 +36,12 @@ namespace VoltManager.Setup.Engine
             if (!string.IsNullOrWhiteSpace(residual))
                 Residuals.Add(residual);
         }
+
+        public void AddWarning(string warning)
+        {
+            if (!string.IsNullOrWhiteSpace(warning))
+                Warnings.Add(warning);
+        }
     }
 
     public class InstallEngine : IInstallUpdateEngine
@@ -44,6 +53,8 @@ namespace VoltManager.Setup.Engine
         private const string STARTUP_TASK   = "VoltManagerAutostart";
         private const string WEBVIEW2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
 
+        private static readonly char[] QuoteSpecialChars = { ' ', '\t', '"' };
+
         private readonly IInstallProcessOperations _processOperations;
         private readonly IPreviewReleaseClient _previewReleaseClient;
         private readonly Func<string?> _findLegacyInnoUninstaller;
@@ -51,12 +62,14 @@ namespace VoltManager.Setup.Engine
         private readonly Func<string?> _readInstallLocation;
         private readonly Action<string> _requireProtectedInstallLocation;
         private readonly Func<string?> _trustedInstalledPayloadZipPath;
-        private readonly SetupWorkflowRunner _workflowRunner = new SetupWorkflowRunner();
         private readonly List<string> _operationWarnings = new List<string>();
 
         public event Action<string, double>? Progress; // (statusText, 0-100)
         public SetupWorkflowResult? LastOperationResult { get; private set; }
         public IReadOnlyList<string> LastWarnings => _operationWarnings;
+        public bool UpdatePayloadInstalled { get; private set; }
+        public bool UpdateRelaunchRequested { get; private set; }
+        public event Action<string, bool>? UpdateStepTransition;
 
         public InstallEngine()
             : this(new SystemInstallProcessOperations(), GitHubPreviewReleaseClient.CreateDefault())
@@ -219,7 +232,7 @@ namespace VoltManager.Setup.Engine
 
             try
             {
-                CompleteWorkflow(await _workflowRunner.RunAsync(steps, ct).ConfigureAwait(false), ct);
+                CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct).ConfigureAwait(false), ct);
             }
             finally
             {
@@ -231,6 +244,8 @@ namespace VoltManager.Setup.Engine
         {
             _operationWarnings.Clear();
             LastOperationResult = null;
+            UpdatePayloadInstalled = false;
+            UpdateRelaunchRequested = false;
             string? installDir = null;
             var steps = new List<SetupWorkflowStep>
             {
@@ -281,20 +296,46 @@ namespace VoltManager.Setup.Engine
                     token.ThrowIfCancellationRequested();
                     return Task.CompletedTask;
                 }),
-                new SetupWorkflowStep("cleanup-and-relaunch", token =>
+                new SetupWorkflowStep("complete-installation", token =>
                 {
                     Report("", 100);
                     ScheduleDownloadedUpdateDelete();
-                    string exe = Path.Combine(installDir!, AppExe);
-                    if (File.Exists(exe))
-                        _processOperations.Start(exe, "--updated");
                     token.ThrowIfCancellationRequested();
                     return Task.CompletedTask;
                 }),
             };
 
-            CompleteWorkflow(await _workflowRunner.RunAsync(steps, ct).ConfigureAwait(false), ct);
+            CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct,
+                (name, completed) => UpdateStepTransition?.Invoke(name, completed)).ConfigureAwait(false), ct);
+            UpdatePayloadInstalled = true;
         }
+
+        /// <summary>
+        /// Requests application relaunch after a completed installation; retrying this
+        /// operation does not reinstall any files. Readiness is acknowledged separately.
+        /// </summary>
+        public void RelaunchUpdatedApp(string? updateSessionId = null)
+        {
+            if (!UpdatePayloadInstalled)
+                throw new InvalidOperationException("Update payload has not completed installation.");
+            string installDir = ResolveValidatedUpdateInstallDirectory();
+            string exe = Path.Combine(installDir, AppExe);
+            if (!File.Exists(exe))
+                throw new FileNotFoundException("Installed VoltManager executable is missing.", exe);
+            UpdateRelaunchRequested = false;
+            string args = "--updated";
+            if (!string.IsNullOrEmpty(updateSessionId))
+            {
+                if (!Guid.TryParseExact(updateSessionId, "N", out _))
+                    throw new ArgumentException("Invalid update session identifier.", nameof(updateSessionId));
+                args += " --update-session " + updateSessionId;
+            }
+            _processOperations.Start(exe, args);
+            UpdateRelaunchRequested = true;
+        }
+
+        public void RetryUpdateRelaunch(string? updateSessionId = null)
+            => RelaunchUpdatedApp(updateSessionId);
 
         /// <summary>
         /// Read-only preflight for UpdateInstallCoordinator, which may clear
@@ -401,6 +442,7 @@ namespace VoltManager.Setup.Engine
 
             var parts = new List<string> { "/uninstall", "--from-temp", "--target", installDir };
             if (args.SilentUninstall) parts.Add("/SILENT");
+            if (args.PurgeUserData) parts.Add("/PURGE");
             if (!string.IsNullOrEmpty(args.Language))
             {
                 parts.Add("--lang");
@@ -499,6 +541,7 @@ namespace VoltManager.Setup.Engine
             }
             catch
             {
+                DeleteOwnedTempFile(Path.Combine(tempDir, "VoltManagerPreviewPayload.zip"), tempDir);
                 TryDeleteTempDirectory(tempDir);
                 throw;
             }
@@ -597,6 +640,7 @@ namespace VoltManager.Setup.Engine
 
         public sealed class PreviewPayloadExtractor : MarshalByRefObject
         {
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Executed via MarshalByRefObject proxy across AppDomain boundary.")]
             public bool CopyEmbeddedPayload(string previewSetupExe, string zipPath)
             {
                 var asm = Assembly.Load(File.ReadAllBytes(previewSetupExe));
@@ -615,7 +659,8 @@ namespace VoltManager.Setup.Engine
 
         // Legge il payload precedente solo come dati: il dominio reflection-only
         // viene scaricato senza eseguire initializer o dipendenze del vecchio setup.
-        internal static byte[]? ReadEmbeddedPayloadWithoutExecution(byte[] setupImage)
+        // Il caricamento da percorso mappa l'immagine: Load(byte[]) impiega ~20 s su 150 MB.
+        internal static byte[]? ReadEmbeddedPayloadWithoutExecution(string setupImagePath)
         {
             AppDomain domain = AppDomain.CreateDomain(
                 "VoltManagerInstalledPayload-" + Guid.NewGuid().ToString("N"),
@@ -625,7 +670,7 @@ namespace VoltManager.Setup.Engine
             {
                 var reader = (InstalledPayloadReader)domain.CreateInstanceFromAndUnwrap(
                     Assembly.GetExecutingAssembly().Location, typeof(InstalledPayloadReader).FullName);
-                return reader.Read(setupImage);
+                return reader.Read(setupImagePath);
             }
             finally
             {
@@ -635,9 +680,10 @@ namespace VoltManager.Setup.Engine
 
         public sealed class InstalledPayloadReader : MarshalByRefObject
         {
-            public byte[]? Read(byte[] setupImage)
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Executed via MarshalByRefObject proxy across AppDomain boundary.")]
+            public byte[]? Read(string setupImagePath)
             {
-                Assembly image = Assembly.ReflectionOnlyLoad(setupImage);
+                Assembly image = Assembly.ReflectionOnlyLoadFrom(setupImagePath);
                 string[] names = Array.FindAll(image.GetManifestResourceNames(),
                     n => n.EndsWith("payload.zip", StringComparison.OrdinalIgnoreCase));
                 if (names.Length == 0)
@@ -733,7 +779,7 @@ namespace VoltManager.Setup.Engine
         private static string QuoteArg(string value)
         {
             if (value.Length == 0) return "\"\"";
-            if (value.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return value;
+            if (value.IndexOfAny(QuoteSpecialChars) < 0) return value;
             return "\"" + value.Replace("\"", "\\\"") + "\"";
         }
 
@@ -791,7 +837,7 @@ namespace VoltManager.Setup.Engine
                         return true;
                     }
                 }
-            }).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
             return (exited, exited ? process.ExitCode : 0);
         }
 
@@ -892,6 +938,7 @@ namespace VoltManager.Setup.Engine
                 // A failed swap may have moved new files back into staging for
                 // manual recovery. Never recursively delete that directory.
                 TryDeleteEmptyStagingDirectory(stagingDir);
+                DeleteOwnedTempFile(tempZip, ownedTempDir);
                 TryDeleteTempDirectory(ownedTempDir);
             }
         }
@@ -917,6 +964,31 @@ namespace VoltManager.Setup.Engine
             string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             Directory.CreateDirectory(path);
             return path;
+        }
+
+        internal static void DeleteOwnedTempFile(string? filePath, string? ownedTempDir)
+        {
+            // ponytail: single-file owned temp cleanup; skipped: multi-process shared temp tracker, add when background workers share temp trees.
+            if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(ownedTempDir))
+                return;
+            try
+            {
+                string fullFile = Path.GetFullPath(filePath);
+                string fullDir = Path.GetFullPath(ownedTempDir)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!string.Equals(Path.GetDirectoryName(fullFile), fullDir, StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!File.Exists(fullFile) || Directory.Exists(fullFile))
+                    return;
+                if ((File.GetAttributes(fullFile) & FileAttributes.ReparsePoint) != 0 ||
+                    UninstallAppData.HasLinkedAncestor(fullDir))
+                    return;
+                File.Delete(fullFile);
+            }
+            catch (Exception ex)
+            {
+                SetupUpdateLog.Warn("Could not remove setup temporary file " + filePath + ": " + ex.Message);
+            }
         }
 
         private static void TryDeleteTempDirectory(string? path)
@@ -993,6 +1065,7 @@ namespace VoltManager.Setup.Engine
                 destDir, stagedNames, trustedPayloadZipPath,
                 requireProtectedInstallLocation: requireProtectedInstallLocation);
 
+            Dictionary<string, string> backupSnapshot = InstallManifest.SnapshotBackupFiles(destDir, ownedNames);
             Directory.CreateDirectory(destDir);
             Directory.CreateDirectory(backupDir);
             var backedUp = new List<string>();
@@ -1066,7 +1139,74 @@ namespace VoltManager.Setup.Engine
                 throw;
             }
 
-            return TryDeleteBackupDirectory(backupDir);
+            return TryDeleteVerifiedBackupDirectory(backupDir, backedUp, backupSnapshot);
+        }
+
+        private static string? TryDeleteVerifiedBackupDirectory(string backupDir, IEnumerable<string> backedUp,
+            IReadOnlyDictionary<string, string> backupSnapshot)
+        {
+            // ponytail: hash snapshot narrows path races; use handle-bound deletion if concurrent
+            // replacement of protected setup directories must be supported.
+            try
+            {
+                if (!Directory.Exists(backupDir)) return null;
+
+                // Refuse if the backup root or any entry/subtree contains a reparse point.
+                if (SetupStaging.ContainsReparsePointInTree(backupDir))
+                {
+                    string warning = "Previous installation backup retained for manual review: " + backupDir;
+                    SetupUpdateLog.Warn(warning);
+                    return warning;
+                }
+
+                // Refuse if the backup contains entries not in backedUp.
+                var backedUpSet = new HashSet<string>(backedUp, StringComparer.OrdinalIgnoreCase);
+                foreach (string entry in Directory.GetFileSystemEntries(backupDir))
+                {
+                    string name = Path.GetFileName(entry);
+                    if (!backedUpSet.Contains(name))
+                    {
+                        string warning = "Previous installation backup retained for manual review: " + backupDir;
+                        SetupUpdateLog.Warn(warning);
+                        return warning;
+                    }
+                }
+
+                InstallManifest.ValidateBackupSnapshot(backupDir, backupSnapshot);
+                // Delete only the names in backedUp, clearing ReadOnly only on non-reparse entries.
+                foreach (string name in backedUpSet)
+                {
+                    string target = Path.Combine(backupDir, name);
+                    if (File.Exists(target))
+                    {
+                        FileAttributes attrs = File.GetAttributes(target);
+                        if ((attrs & FileAttributes.ReparsePoint) == 0)
+                            MakeWritable(target);
+                        File.Delete(target);
+                    }
+                    else if (Directory.Exists(target))
+                    {
+                        MakeWritableTree(target);
+                        Directory.Delete(target, recursive: true);
+                    }
+                }
+
+                if (Directory.EnumerateFileSystemEntries(backupDir).Any())
+                {
+                    string warning = "Previous installation backup retained for manual review: " + backupDir;
+                    SetupUpdateLog.Warn(warning);
+                    return warning;
+                }
+
+                Directory.Delete(backupDir, recursive: false);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                string warning = "Could not delete install backup " + backupDir + ": " + ex.Message;
+                SetupUpdateLog.Warn(warning);
+                return warning;
+            }
         }
 
         private static void MoveInstalledEntryBackToStaging(
@@ -1207,18 +1347,51 @@ namespace VoltManager.Setup.Engine
 
         private static void MakeWritableTree(string dir)
         {
-            foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
-                MakeWritable(file);
-            foreach (string subdir in Directory.GetDirectories(dir, "*", SearchOption.AllDirectories))
-                MakeWritable(subdir);
-            MakeWritable(dir);
+            // ponytail: iterative non-reparse attribute clearing; skipped: transactional rollback of file attributes, add when attribute restore on cancel is required.
+            var pending = new Stack<string>();
+            pending.Push(dir);
+            while (pending.Count > 0)
+            {
+                string current = pending.Pop();
+                FileAttributes attrs;
+                try
+                {
+                    attrs = File.GetAttributes(current);
+                }
+                catch (FileNotFoundException) { continue; }
+                catch (DirectoryNotFoundException) { continue; }
+
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    continue;
+
+                MakeWritable(current);
+
+                if ((attrs & FileAttributes.Directory) != 0)
+                {
+                    // Deliberately avoid SearchOption.AllDirectories: it follows junctions.
+                    try
+                    {
+                        foreach (string entry in Directory.EnumerateFileSystemEntries(current))
+                            pending.Push(entry);
+                    }
+                    catch (DirectoryNotFoundException) { /* Entry removed concurrently. */ }
+                    catch (UnauthorizedAccessException) { /* Locked or restricted entry. */ }
+                }
+            }
         }
 
         private static void MakeWritable(string path)
         {
-            FileAttributes attrs = File.GetAttributes(path);
-            attrs &= ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System);
-            File.SetAttributes(path, attrs);
+            try
+            {
+                FileAttributes attrs = File.GetAttributes(path);
+                FileAttributes stripped = attrs & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System);
+                if (stripped != attrs)
+                    File.SetAttributes(path, stripped);
+            }
+            catch (FileNotFoundException) { /* Entry removed concurrently. */ }
+            catch (DirectoryNotFoundException) { /* Entry removed concurrently. */ }
+            catch (UnauthorizedAccessException) { /* Insufficient permissions to modify attributes. */ }
         }
 
         private static bool WebView2Missing()
@@ -1278,6 +1451,7 @@ namespace VoltManager.Setup.Engine
             }
             finally
             {
+                DeleteOwnedTempFile(tmp, tempDir);
                 TryDeleteTempDirectory(tempDir);
             }
         }
@@ -1346,7 +1520,7 @@ namespace VoltManager.Setup.Engine
             ((IPersistFile)link).Save(lnkPath, false);
         }
 
-        private static void CreateStartupTask(string installDir, ICollection<string> warnings)
+        private static void CreateStartupTask(string installDir, List<string> warnings)
         {
             if (!InstallDirectorySecurity.IsUnderProgramFiles(installDir))
             {

@@ -18,8 +18,8 @@ namespace VoltManager;
 
 public partial class MainWindow : Window
 {
-    private const double DesiredMinWidth = 900;
-    private const double DesiredMinHeight = 600;
+    private const double DesiredMinWidth = 1100;
+    private const double DesiredMinHeight = 700;
     private const int WmExitSizeMove = 0x0232;
     private const int MdtEffectiveDpi = 0;
     private const uint MonitorDefaultToNearest = 2;
@@ -34,6 +34,8 @@ public partial class MainWindow : Window
     private bool _hostEventsWired;
     private volatile bool _webViewVisible;
     private readonly bool _startMinimized;
+    private bool _hasShownWindow;
+    private WindowState _lastVisibleWindowState = WindowState.Normal;
     private bool _webViewReady;
     private readonly AsyncSingleFlight _webViewInitialization = new();
     private bool _dashboardLoadFailed;
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
     private IReadOnlyDictionary<string, bool> _lastHotkeyRegistrations =
         new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
     private HwndSource? _hotkeySource;
+    private CoreWebView2MemoryUsageTargetLevel? _lastMemoryUsageTargetLevel;
 
     private static readonly TimeSpan SlowRestoreFeedbackDelay = TimeSpan.FromMilliseconds(150);
 
@@ -86,6 +89,7 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) => UpdateWebViewVisibility();
         StateChanged += (_, _) =>
         {
+            _lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(WindowState, _lastVisibleWindowState);
             UpdateWebViewVisibility();
             if (WindowState == WindowState.Normal) UpdateAdaptiveMinimumSize();
         };
@@ -121,13 +125,22 @@ public partial class MainWindow : Window
         LocalizeTrayMenu();
         InitializeAutoUpdateLifecycle();
 
+        WindowState initialState = MainWindowStatePolicy.GetInitialState(
+            startMinimized,
+            _app.Settings.Current.StartMaximized);
         if (startMinimized)
         {
             // Window object exists for tray lifetime; WebView stays uncreated.
-            WindowState = WindowState.Minimized;
+            WindowState = initialState;
             ShowInTaskbar = false;
             Show();
             Hide();
+        }
+        else
+        {
+            _hasShownWindow = true;
+            _lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(initialState, _lastVisibleWindowState);
+            WindowState = initialState;
         }
     }
 
@@ -286,10 +299,13 @@ public partial class MainWindow : Window
         // Local dashboard: no form autofill state / password store to keep around.
         try { core.Settings.IsGeneralAutofillEnabled = false; } catch { /* older runtime */ }
         try { core.Settings.IsPasswordAutosaveEnabled = false; } catch { /* older runtime */ }
+        _lastMemoryUsageTargetLevel = null;
+        SyncAdaptiveMemoryUsageTarget();
 
         _bridge?.Dispose();
         _bridge = new HostBridge(WebView, _app.Hardware, _app.Power, _app.Settings, _app.Updates, _app.AutoStart, _app.Monitor, _app);
         _bridge.Attach();
+        _bridge.SetSurfaceVisible(_webViewVisible);
         // Queued, not inline: the requesting RPC must finish and reply before
         // ExitApp disposes the bridge it is still running on.
         _bridge.ExitRequested += () => Dispatcher.BeginInvoke(() => { _exiting = true; _app.ExitApp(); });
@@ -377,6 +393,7 @@ public partial class MainWindow : Window
         }
 
         _webViewTray.NotifyNavigationSucceeded();
+        NotifyUpdateNavigationCompleted(core, args);
         string src = core.Source ?? "";
         if (!src.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
         {
@@ -388,7 +405,7 @@ public partial class MainWindow : Window
                 _navStopwatch.Reset();
             }
             StartupValidationProbe.Mark("navigation_completed");
-            StartStartupProbe(core);
+            _ = StartStartupProbeAsync(core);
             LoadUpdateSuspensionUi(core);
         }
 
@@ -449,6 +466,7 @@ public partial class MainWindow : Window
     {
         Logger.Info("Re-initializing WebView2 after browser process exit…");
         _webViewReady = false;
+        _lastMemoryUsageTargetLevel = null;
         Task<CoreWebView2Environment> failedEnvironment = _webViewEnvironment ?? _app.WebViewEnvironment;
         // Keep reporting the crashed environment until recovery succeeds, so a retry after a
         // failed attempt reuses the shared replacement instead of creating another one.
@@ -495,6 +513,32 @@ public partial class MainWindow : Window
             WebView = previous;
             throw;
         }
+    }
+
+    internal void ApplyWebViewMemoryUsageTarget(bool lowMemory)
+    {
+        if (_exiting) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(() => ApplyWebViewMemoryUsageTarget(lowMemory));
+            return;
+        }
+
+        CoreWebView2? core = WebView.CoreWebView2;
+        if (core == null) return;
+
+        CoreWebView2MemoryUsageTargetLevel target = lowMemory
+            ? CoreWebView2MemoryUsageTargetLevel.Low
+            : CoreWebView2MemoryUsageTargetLevel.Normal;
+        if (_lastMemoryUsageTargetLevel == target) return;
+
+        try
+        {
+            core.MemoryUsageTargetLevel = target;
+            _lastMemoryUsageTargetLevel = target;
+        }
+        catch (Exception ex) { Logger.Warn("Could not update WebView2 memory target level: " + ex.Message); }
     }
 
     private void UpdateWebViewVisibility()
@@ -668,7 +712,7 @@ public partial class MainWindow : Window
         });
 
     private void OnCoordinatorInstallRequested(VerifiedUpdateDownload download)
-        => _ = Dispatcher.InvokeAsync(() => LaunchDownloadedInstaller(download));
+        => _ = Dispatcher.InvokeAsync(async () => await LaunchDownloadedInstallerAsync(download));
 
     private void OnHeavyAppActivityChangedForUpdates(HeavyAppDetectionState state)
     {
@@ -755,13 +799,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LaunchDownloadedInstaller(VerifiedUpdateDownload download)
+    private async Task LaunchDownloadedInstallerAsync(VerifiedUpdateDownload download)
     {
         try
         {
-            _app.UpdateInstallerLauncher.Launch(
+            await _app.UpdateInstallerLauncher.LaunchOrLegacyAsync(
                 download,
-                $"/update --pid {Environment.ProcessId} --lang {_app.Loc.CurrentLanguage}");
+                $"/update --pid {Environment.ProcessId} --lang {_app.Loc.CurrentLanguage}",
+                BridgeHandlerFactory.GetUpdatePalette(_app));
             _exiting = true;
             _app.ExitApp();
         }
@@ -847,9 +892,15 @@ public partial class MainWindow : Window
     private void ShowWindowShell()
     {
         if (_exiting) return;
+        WindowState targetState = MainWindowStatePolicy.GetRestoreFromTrayState(
+            _hasShownWindow,
+            _app.Settings.Current.StartMaximized,
+            _lastVisibleWindowState);
+        _hasShownWindow = true;
+        _lastVisibleWindowState = targetState;
         ShowInTaskbar = true;
         Show();
-        WindowState = WindowState.Normal;
+        WindowState = targetState;
         Activate();
     }
 
@@ -1198,6 +1249,9 @@ public partial class MainWindow : Window
 
         public void HideWindow() => Run(() =>
         {
+            _owner._lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(
+                _owner.WindowState,
+                _owner._lastVisibleWindowState);
             _owner.Hide();
             _owner.ShowInTaskbar = false;
         });
@@ -1215,6 +1269,7 @@ public partial class MainWindow : Window
         public void SetWebViewVisible(bool visible) => Run(() =>
         {
             _owner._webViewVisible = visible;
+            _owner._bridge?.SetSurfaceVisible(visible);
             _owner.WebView.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
         });
 
@@ -1225,8 +1280,11 @@ public partial class MainWindow : Window
                 CoreWebView2? core = _owner.WebView.CoreWebView2;
                 if (core == null || _owner._webViewVisible) return false;
                 _owner.WebView.Visibility = Visibility.Hidden;
+                _owner.ApplyWebViewMemoryUsageTarget(lowMemory: true);
                 bool suspended = await core.TrySuspendAsync();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!_owner._webViewVisible)
+                    _ = Task.Run(() => _owner._app.MemoryTrimmer.TryTrim(compactGc: true));
                 return suspended;
             });
 
@@ -1234,6 +1292,7 @@ public partial class MainWindow : Window
         {
             if (_owner._exiting) return;
             _owner.WebView.CoreWebView2?.Resume();
+            _owner.SyncAdaptiveMemoryUsageTarget();
         });
 
         public void NavigateApp() => Run(() =>
@@ -1297,17 +1356,18 @@ public partial class MainWindow : Window
         catch { /* WebView may not be ready */ }
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(IntPtr hwnd);
 
-    [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+    [LibraryImport("shcore.dll")]
+    private static partial int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT

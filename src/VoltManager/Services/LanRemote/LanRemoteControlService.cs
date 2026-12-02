@@ -7,13 +7,7 @@ using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.Channels;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Logging;
 using VoltManager.Models;
 
 namespace VoltManager.Services.LanRemote;
@@ -33,7 +27,7 @@ public sealed class LanRemoteControlService : IDisposable
     internal const string SessionCookieName = "vm_lan_session";
     internal const string CsrfHeaderName = "X-CSRF-Token";
     internal const int PowerActionDelaySeconds = 10;
-    private const long MaxAuthRequestBodySize = 4 * 1024;
+    internal const long MaxAuthRequestBodySize = 4 * 1024;
 
     private readonly SettingsService _settings;
     private readonly LanRemoteControlActions _actions;
@@ -47,7 +41,6 @@ public sealed class LanRemoteControlService : IDisposable
     private readonly Func<IReadOnlyCollection<IPAddress>, X509Certificate2> _certificateProvider;
     private readonly Func<IPAddress?, bool> _clientAddressAllowed;
     private readonly string _remoteAssetsPath;
-    private readonly bool _useHttps;
     private readonly TimeSpan _shutdownTimeout;
     private readonly Func<CancellationToken, Task> _beforeStart;
     private readonly Func<CancellationToken, Task> _beforeStop;
@@ -57,7 +50,7 @@ public sealed class LanRemoteControlService : IDisposable
     private readonly SemaphoreSlim _enableGate = new(1, 1);
     private readonly ConcurrentDictionary<Guid, Channel<byte>> _eventClients = new();
 
-    private WebApplication? _webApplication;
+    private LanRemoteWebHost? _webHost;
     private X509Certificate2? _certificate;
     private IReadOnlyList<IPAddress> _addresses = [];
     private string? _fingerprint;
@@ -93,7 +86,6 @@ public sealed class LanRemoteControlService : IDisposable
         Func<IReadOnlyCollection<IPAddress>, X509Certificate2>? certificateProvider = null,
         Func<IPAddress?, bool>? clientAddressAllowed = null,
         string? remoteAssetsPath = null,
-        bool useHttps = true,
         TimeSpan? shutdownTimeout = null,
         Func<CancellationToken, Task>? beforeStart = null,
         Func<CancellationToken, Task>? beforeStop = null,
@@ -111,7 +103,6 @@ public sealed class LanRemoteControlService : IDisposable
         _certificateProvider = certificateProvider ?? LanRemoteCertificateManager.GetOrCreate;
         _clientAddressAllowed = clientAddressAllowed ?? (address => address is not null && LanRemoteNetwork.IsPrivateLanAddress(address));
         _remoteAssetsPath = remoteAssetsPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot", "remote");
-        _useHttps = useHttps;
         _shutdownTimeout = shutdownTimeout ?? TimeSpan.FromSeconds(5);
         _beforeStart = beforeStart ?? (_ => Task.CompletedTask);
         _beforeStop = beforeStop ?? (_ => Task.CompletedTask);
@@ -137,7 +128,7 @@ public sealed class LanRemoteControlService : IDisposable
         return new LanRemoteControlState
         {
             Enabled = settings.Enabled,
-            Running = _webApplication is not null,
+            Running = _webHost is not null,
             Port = settings.Port,
             Addresses = addresses,
             Urls = addresses.Select(address => $"https://{address}:{settings.Port}/").ToArray(),
@@ -209,7 +200,7 @@ public sealed class LanRemoteControlService : IDisposable
         try
         {
             await RequestStateAsync(running: true, cancellationToken, allowStartWhenDisabled: true).ConfigureAwait(false);
-            if (_webApplication is null)
+            if (_webHost is null)
                 throw new InvalidOperationException("No eligible LAN address is available.");
 
             _settings.Update(state => state.LanRemoteControl.Enabled = true);
@@ -290,15 +281,17 @@ public sealed class LanRemoteControlService : IDisposable
 
     private Task RequestStateAsync(bool running, CancellationToken cancellationToken, bool allowStartWhenDisabled = false)
     {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
         long requestVersion = Interlocked.Increment(ref _lifecycleRequestVersion);
-        return Task.Run(() => ApplyStateAsync(requestVersion, running, cancellationToken, allowStartWhenDisabled));
+        return Task.Run(() => ApplyStateAsync(requestVersion, running, allowStartWhenDisabled, cancellationToken), cancellationToken);
     }
 
     private async Task ApplyStateAsync(
         long requestVersion,
         bool running,
-        CancellationToken cancellationToken,
-        bool allowStartWhenDisabled)
+        bool allowStartWhenDisabled,
+        CancellationToken cancellationToken)
     {
         await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -324,7 +317,7 @@ public sealed class LanRemoteControlService : IDisposable
     private async Task StartCoreAsync(CancellationToken cancellationToken, bool allowStartWhenDisabled = false)
     {
         EnsureNetworkSubscription();
-        if ((!allowStartWhenDisabled && !_settings.Current.LanRemoteControl.Enabled) || _webApplication is not null)
+        if ((!allowStartWhenDisabled && !_settings.Current.LanRemoteControl.Enabled) || _webHost is not null)
             return;
 
         IReadOnlyList<IPAddress> addresses = _addressProvider()
@@ -347,38 +340,52 @@ public sealed class LanRemoteControlService : IDisposable
         if (port != config.Port)
             _settings.Update(state => state.LanRemoteControl.Port = port);
 
-        X509Certificate2? certificate = _useHttps ? _certificateProvider(addresses) : null;
-        WebApplication app = BuildWebApplication(addresses, port, certificate);
+        X509Certificate2 certificate = _certificateProvider(addresses);
+        LanRemoteWebHost? host = null;
         try
         {
-            await app.StartAsync(cancellationToken).ConfigureAwait(false);
+            host = await LanRemoteWebHost.StartAsync(
+                this,
+                addresses,
+                port,
+                certificate,
+                _remoteAssetsPath,
+                _clientAddressAllowed,
+                cancellationToken).ConfigureAwait(false);
             _firewall.Apply(port);
         }
         catch
         {
-            try { await app.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* best-effort: the host is being disposed anyway. */ }
-            await app.DisposeAsync().ConfigureAwait(false);
-            certificate?.Dispose();
-            TryRemoveFirewall();
+            try
+            {
+                if (host is not null)
+                    await host.StopAndDisposeAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) { _warningLogger("Impossibile chiudere il controllo remoto LAN: " + ex.Message); }
+            finally
+            {
+                certificate.Dispose();
+                TryRemoveFirewall();
+            }
             throw;
         }
 
         _addresses = addresses;
         _certificate = certificate;
-        _fingerprint = certificate is null ? null : LanRemoteCertificateManager.Sha256Fingerprint(certificate);
-        _webApplication = app;
+        _fingerprint = LanRemoteCertificateManager.Sha256Fingerprint(certificate);
+        _webHost = host;
         PublishStateChanged();
     }
 
     private async Task StopCoreAsync(CancellationToken cancellationToken)
     {
-        WebApplication? app = _webApplication;
-        _webApplication = null;
+        LanRemoteWebHost? host = _webHost;
+        _webHost = null;
         _sessions.Clear();
         CompleteEventClients();
-        if (app is not null)
+        if (host is not null)
         {
-            Task cleanup = StopAndDisposeApplicationAsync(app, cancellationToken);
+            Task cleanup = host.StopAndDisposeAsync(cancellationToken);
             try
             {
                 await cleanup.WaitAsync(_shutdownTimeout, cancellationToken).ConfigureAwait(false);
@@ -396,18 +403,6 @@ public sealed class LanRemoteControlService : IDisposable
         _fingerprint = null;
         TryRemoveFirewall();
         PublishStateChanged();
-    }
-
-    private static async Task StopAndDisposeApplicationAsync(WebApplication app, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await app.StopAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            await app.DisposeAsync().ConfigureAwait(false);
-        }
     }
 
     public void Dispose()
@@ -428,226 +423,110 @@ public sealed class LanRemoteControlService : IDisposable
             TaskScheduler.Default);
     }
 
-    private WebApplication BuildWebApplication(IReadOnlyList<IPAddress> addresses, int port, X509Certificate2? certificate)
+    internal async Task HandleLoginAsync(HttpContext context)
     {
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        bool hasValidSession = HasValidSession(context);
+        LanRemoteRateLimitResult limit = _rateLimiter.TryAcquire(ip, hasValidSession);
+        if (!limit.Allowed)
         {
-            ApplicationName = typeof(LanRemoteControlService).Assembly.GetName().Name,
-            ContentRootPath = AppContext.BaseDirectory,
-        });
-        builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(options =>
-        {
-            options.AddServerHeader = false;
-            foreach (IPAddress address in addresses)
-            {
-                options.Listen(address, port, listen =>
-                {
-                    listen.Protocols = HttpProtocols.Http1AndHttp2;
-                    if (_useHttps)
-                        listen.UseHttps(certificate ?? throw new InvalidOperationException("TLS certificate is required."));
-                });
-            }
-        });
-
-        WebApplication app = builder.Build();
-        string[] allowedHosts = [.. addresses.Select(static address => address.ToString()), Environment.MachineName];
-
-        app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            context.Response.ContentType = "application/json";
-            context.Response.Headers.CacheControl = "no-store";
-            await context.Response.WriteAsJsonAsync(new { error = "internal_error" });
-        }));
-
-        app.Use(async (context, next) =>
-        {
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-            context.Response.Headers.XContentTypeOptions = "nosniff";
-            context.Response.Headers["Referrer-Policy"] = "no-referrer";
-            context.Response.Headers.XFrameOptions = "DENY";
-            if (context.Request.Path.StartsWithSegments("/api"))
-                context.Response.Headers.CacheControl = "no-store";
-
-            if (context.Request.Path.StartsWithSegments("/api/auth"))
-            {
-                IHttpMaxRequestBodySizeFeature? bodySize = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-                if (bodySize is { IsReadOnly: false })
-                    bodySize.MaxRequestBodySize = MaxAuthRequestBodySize;
-                if (context.Request.ContentLength is long contentLength && contentLength > MaxAuthRequestBodySize)
-                {
-                    if (string.Equals(
-                            context.Request.Path.Value,
-                            "/api/auth/login",
-                            StringComparison.OrdinalIgnoreCase))
-                        AuditLogin(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", "payload_too_large");
-                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                    context.Response.Headers.Connection = "close";
-                    await context.Response.WriteAsJsonAsync(new { error = "payload_too_large" });
-                    return;
-                }
-            }
-
-            if (!_clientAddressAllowed(context.Connection.RemoteIpAddress)
-                || !LanRemoteOriginPolicy.IsAllowedHost(context.Request.Host.Value, port, allowedHosts))
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await context.Response.WriteAsJsonAsync(new { error = "forbidden" });
-                return;
-            }
-
-            if (HttpMethods.IsPost(context.Request.Method)
-                && !LanRemoteOriginPolicy.IsAllowed(
-                    context.Request.Host.Value,
-                    context.Request.Headers.Origin.ToString(),
-                    port,
-                    allowedHosts))
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await context.Response.WriteAsJsonAsync(new { error = "origin_rejected" });
-                return;
-            }
-
-            await next();
-        });
-
-        MapStaticAssets(app);
-        MapApi(app);
-        return app;
-    }
-
-    private void MapStaticAssets(WebApplication app)
-    {
-        if (Directory.Exists(_remoteAssetsPath))
-        {
-            var provider = new PhysicalFileProvider(_remoteAssetsPath);
-            app.UseStaticFiles(new StaticFileOptions { FileProvider = provider });
-            app.MapGet("/", context => SendAssetAsync(
-                context,
-                Path.Combine(_remoteAssetsPath, "index.html"),
-                "text/html; charset=utf-8"));
+            int retrySeconds = Math.Max(1, (int)Math.Ceiling(limit.RetryAfter.TotalSeconds));
+            context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            context.Response.Headers.RetryAfter = retrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await context.Response.WriteAsJsonAsync(new { error = "rate_limited" }, context.RequestAborted);
+            AuditLogin(ip, "locked");
+            return;
         }
 
-        string webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot", "vendor", "fonts");
-        app.MapGet("/fonts/inter-latin.woff2", context => SendAssetAsync(context, Path.Combine(webRoot, "inter-latin.woff2"), "font/woff2"));
-        app.MapGet("/fonts/material-symbols-outlined.woff2", context => SendAssetAsync(context, Path.Combine(webRoot, "material-symbols-outlined.woff2"), "font/woff2"));
+        (string? pin, bool tooLarge) = await ReadLoginPinAsync(context);
+        if (tooLarge)
+        {
+            _rateLimiter.RecordFailure(ip);
+            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            context.Response.Headers.Connection = "close";
+            await context.Response.WriteAsJsonAsync(new { error = "payload_too_large" }, context.RequestAborted);
+            AuditLogin(ip, "payload_too_large");
+            return;
+        }
+
+        if (!_auth.Verify(pin))
+        {
+            _rateLimiter.RecordFailure(ip);
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(new { error = "invalid_credentials" }, context.RequestAborted);
+            AuditLogin(ip, "failure");
+            return;
+        }
+
+        _rateLimiter.RecordSuccess(ip);
+        LanRemoteSession session = _sessions.Create();
+        context.Response.Cookies.Append(SessionCookieName, session.Id, new CookieOptions
+        {
+            Secure = true,
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Path = "/",
+            MaxAge = TimeSpan.FromHours(8),
+            IsEssential = true,
+        });
+        await context.Response.WriteAsJsonAsync(new { csrfToken = session.CsrfToken }, context.RequestAborted);
+        AuditLogin(ip, "success");
     }
 
-    private void MapApi(WebApplication app)
+    internal async Task HandleLogoutAsync(HttpContext context)
     {
-        app.MapPost("/api/auth/login", async context =>
-        {
-            string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            bool hasValidSession = HasValidSession(context);
-            LanRemoteRateLimitResult limit = _rateLimiter.TryAcquire(ip, hasValidSession);
-            if (!limit.Allowed)
-            {
-                int retrySeconds = Math.Max(1, (int)Math.Ceiling(limit.RetryAfter.TotalSeconds));
-                context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                context.Response.Headers.RetryAfter = retrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                await context.Response.WriteAsJsonAsync(new { error = "rate_limited" });
-                AuditLogin(ip, "locked");
-                return;
-            }
-
-            (string? pin, bool tooLarge) = await ReadLoginPinAsync(context);
-            if (tooLarge)
-            {
-                _rateLimiter.RecordFailure(ip);
-                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                context.Response.Headers.Connection = "close";
-                await context.Response.WriteAsJsonAsync(new { error = "payload_too_large" });
-                AuditLogin(ip, "payload_too_large");
-                return;
-            }
-
-            if (!_auth.Verify(pin))
-            {
-                _rateLimiter.RecordFailure(ip);
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                await context.Response.WriteAsJsonAsync(new { error = "invalid_credentials" });
-                AuditLogin(ip, "failure");
-                return;
-            }
-
-            _rateLimiter.RecordSuccess(ip);
-            LanRemoteSession session = _sessions.Create();
-            context.Response.Cookies.Append(SessionCookieName, session.Id, new CookieOptions
-            {
-                Secure = _useHttps,
-                HttpOnly = true,
-                SameSite = SameSiteMode.Strict,
-                Path = "/",
-                MaxAge = TimeSpan.FromHours(8),
-                IsEssential = true,
-            });
-            await context.Response.WriteAsJsonAsync(new { csrfToken = session.CsrfToken });
-            AuditLogin(ip, "success");
-        });
-
-        app.MapPost("/api/auth/logout", async context =>
-        {
-            (bool authorized, string sessionId) = await TryAuthorizePostAsync(context);
-            if (!authorized) return;
-            _sessions.Revoke(sessionId);
-            context.Response.Cookies.Delete(SessionCookieName, new CookieOptions { Secure = _useHttps, HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/" });
-            await context.Response.WriteAsJsonAsync(new { success = true });
-        });
-
-        app.MapGet("/api/state", async context =>
-        {
-            var (authorized, _) = await TryAuthorizeAsync(context);
-            if (!authorized) return;
-            await context.Response.WriteAsJsonAsync(BuildRemoteState());
-        });
-
-        app.MapGet("/api/events", HandleEventsAsync);
-
-        app.MapPost("/api/actions/power-plan", async context =>
-        {
-            var (authorized, _) = await TryAuthorizePostAsync(context);
-            if (!authorized) return;
-            LanRemoteControlSettings settings = _settings.Current.LanRemoteControl;
-            if (!LanRemotePermissionPolicy.Allows(LanRemoteAction.PowerPlan, settings))
-            {
-                await WriteForbiddenAsync(context, "permission_denied");
-                return;
-            }
-
-            string? planValue = await ReadStringPropertyAsync(context, "plan");
-            PlanId? plan = planValue switch
-            {
-                "powerSaver" => PlanId.PowerSaver,
-                "balanced" => PlanId.Balanced,
-                "performance" => PlanId.Performance,
-                _ => null,
-            };
-            if (plan is null)
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.Response.WriteAsJsonAsync(new { error = "invalid_plan" });
-                return;
-            }
-
-            if (!_actions.SetManualPlan(plan.Value))
-            {
-                context.Response.StatusCode = StatusCodes.Status409Conflict;
-                await context.Response.WriteAsJsonAsync(new { error = "action_failed" });
-                return;
-            }
-
-            PublishEvent();
-            await context.Response.WriteAsJsonAsync(new { success = true });
-        });
-
-        app.MapPost("/api/actions/shutdown", context => ExecutePowerActionAsync(context, LanRemoteAction.Shutdown, ScheduledPowerActionType.Shutdown));
-        app.MapPost("/api/actions/restart", context => ExecutePowerActionAsync(context, LanRemoteAction.Restart, ScheduledPowerActionType.Restart));
-        app.MapPost("/api/actions/sleep", context => ExecutePowerActionAsync(context, LanRemoteAction.Sleep, ScheduledPowerActionType.Sleep));
-        app.MapPost("/api/actions/hibernate", context => ExecutePowerActionAsync(context, LanRemoteAction.Hibernate, ScheduledPowerActionType.Hibernate));
+        (bool authorized, string sessionId) = await TryAuthorizePostAsync(context);
+        if (!authorized) return;
+        _sessions.Revoke(sessionId);
+        context.Response.Cookies.Delete(SessionCookieName, new CookieOptions { Secure = true, HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/" });
+        await context.Response.WriteAsJsonAsync(new { success = true }, context.RequestAborted);
     }
 
-    private async Task HandleEventsAsync(HttpContext context)
+    internal async Task HandleGetStateAsync(HttpContext context)
+    {
+        var (authorized, _) = await TryAuthorizeAsync(context);
+        if (!authorized) return;
+        await context.Response.WriteAsJsonAsync(BuildRemoteState(), context.RequestAborted);
+    }
+
+    internal async Task HandlePowerPlanAsync(HttpContext context)
+    {
+        var (authorized, _) = await TryAuthorizePostAsync(context);
+        if (!authorized) return;
+        LanRemoteControlSettings settings = _settings.Current.LanRemoteControl;
+        if (!LanRemotePermissionPolicy.Allows(LanRemoteAction.PowerPlan, settings))
+        {
+            await WriteForbiddenAsync(context, "permission_denied");
+            return;
+        }
+
+        string? planValue = await ReadStringPropertyAsync(context, "plan");
+        PlanId? plan = planValue switch
+        {
+            "powerSaver" => PlanId.PowerSaver,
+            "balanced" => PlanId.Balanced,
+            "performance" => PlanId.Performance,
+            _ => null,
+        };
+        if (plan is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsJsonAsync(new { error = "invalid_plan" }, context.RequestAborted);
+            return;
+        }
+
+        if (!_actions.SetManualPlan(plan.Value))
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            await context.Response.WriteAsJsonAsync(new { error = "action_failed" }, context.RequestAborted);
+            return;
+        }
+
+        PublishEvent();
+        await context.Response.WriteAsJsonAsync(new { success = true }, context.RequestAborted);
+    }
+
+    internal async Task HandleEventsAsync(HttpContext context)
     {
         (bool authorized, string sessionId) = await TryAuthorizeAsync(context);
         if (!authorized) return;
@@ -698,10 +577,19 @@ public sealed class LanRemoteControlService : IDisposable
         }
     }
 
-    private async Task ExecutePowerActionAsync(HttpContext context, LanRemoteAction permission, ScheduledPowerActionType action)
+    internal async Task ExecutePowerActionAsync(HttpContext context, LanRemoteAction permission, ScheduledPowerActionType action)
     {
         string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var (authorized, _) = await TryAuthorizePostAsync(context);
+        bool authorized;
+        try
+        {
+            (authorized, _) = await TryAuthorizePostAsync(context);
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            AuditPowerAction(ip, action, "authorization_rejected");
+            throw;
+        }
         if (!authorized)
         {
             AuditPowerAction(ip, action, "authorization_rejected");
@@ -710,8 +598,8 @@ public sealed class LanRemoteControlService : IDisposable
         LanRemoteControlSettings settings = _settings.Current.LanRemoteControl;
         if (!LanRemotePermissionPolicy.Allows(permission, settings))
         {
-            await WriteForbiddenAsync(context, "permission_denied");
             AuditPowerAction(ip, action, "permission_denied");
+            await WriteForbiddenAsync(context, "permission_denied");
             return;
         }
 
@@ -726,8 +614,8 @@ public sealed class LanRemoteControlService : IDisposable
         if (!available)
         {
             context.Response.StatusCode = StatusCodes.Status409Conflict;
-            await context.Response.WriteAsJsonAsync(new { error = "capability_unavailable" });
             AuditPowerAction(ip, action, "capability_unavailable");
+            await context.Response.WriteAsJsonAsync(new { error = "capability_unavailable" }, context.RequestAborted);
             return;
         }
 
@@ -735,7 +623,7 @@ public sealed class LanRemoteControlService : IDisposable
             ? PowerActionDelaySeconds
             : 0;
         context.Response.StatusCode = StatusCodes.Status202Accepted;
-        await context.Response.WriteAsJsonAsync(new { accepted = true, delaySeconds });
+        await context.Response.WriteAsJsonAsync(new { accepted = true, delaySeconds }, context.RequestAborted);
         await context.Response.CompleteAsync();
         try
         {
@@ -791,7 +679,7 @@ public sealed class LanRemoteControlService : IDisposable
             return (true, sessionId);
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync("{\"error\":\"unauthorized\"}");
+        await context.Response.WriteAsync("{\"error\":\"unauthorized\"}", context.RequestAborted);
         return (false, sessionId);
     }
 
@@ -805,7 +693,7 @@ public sealed class LanRemoteControlService : IDisposable
             return (true, sessionId);
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync("{\"error\":\"csrf_rejected\"}");
+        await context.Response.WriteAsync("{\"error\":\"csrf_rejected\"}", context.RequestAborted);
         return (false, sessionId);
     }
 
@@ -823,7 +711,7 @@ public sealed class LanRemoteControlService : IDisposable
                     context.RequestAborted);
                 if (read == 0)
                     break;
-                payload.Write(buffer, 0, read);
+                await payload.WriteAsync(buffer.AsMemory(0, read), context.RequestAborted);
                 if (payload.Length > MaxAuthRequestBodySize)
                     return (null, true);
             }
@@ -848,7 +736,7 @@ public sealed class LanRemoteControlService : IDisposable
         return (null, false);
     }
 
-    private void AuditLogin(string ip, string result)
+    internal void AuditLogin(string ip, string result)
         => _auditLogger($"LAN remote login ip={ip} result={result}");
 
     private void AuditPowerAction(string ip, ScheduledPowerActionType action, string result)
@@ -858,7 +746,9 @@ public sealed class LanRemoteControlService : IDisposable
     {
         try
         {
-            JsonElement payload = await JsonSerializer.DeserializeAsync<JsonElement>(context.Request.Body);
+            JsonElement payload = await JsonSerializer.DeserializeAsync<JsonElement>(
+                context.Request.Body,
+                cancellationToken: context.RequestAborted);
             if (payload.ValueKind == JsonValueKind.Object
                 && payload.TryGetProperty(property, out JsonElement value)
                 && value.ValueKind == JsonValueKind.String)
@@ -873,10 +763,10 @@ public sealed class LanRemoteControlService : IDisposable
     private static async Task WriteForbiddenAsync(HttpContext context, string code)
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await context.Response.WriteAsJsonAsync(new { error = code });
+        await context.Response.WriteAsJsonAsync(new { error = code }, context.RequestAborted);
     }
 
-    private static async Task SendAssetAsync(HttpContext context, string path, string contentType)
+    internal static async Task SendAssetAsync(HttpContext context, string path, string contentType)
     {
         if (!File.Exists(path))
         {
@@ -884,7 +774,7 @@ public sealed class LanRemoteControlService : IDisposable
             return;
         }
         context.Response.ContentType = contentType;
-        await context.Response.SendFileAsync(path);
+        await context.Response.SendFileAsync(path, context.RequestAborted);
     }
 
     private static bool CanBind(IReadOnlyList<IPAddress> addresses, int port)
@@ -991,6 +881,6 @@ public sealed class LanRemoteControlService : IDisposable
 
     private void ThrowIfDisposed()
     {
-        if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(LanRemoteControlService));
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }
 }

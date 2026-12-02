@@ -40,7 +40,8 @@ test('status projection listens for host metrics without observing metric text n
     vm.runInContext(status, context);
     assert.equal(typeof subscriptions.get('metrics'), 'function');
     assert.equal(observed.filter(({ node }) => /^(cpu|gpu|ram|disk)-pct$/.test(node.id)).length, 0);
-    assert.deepEqual(observed.filter(({ node }) => node.id === 'body').map(({ options }) => Object.keys(options)), [['childList', 'subtree']]);
+    assert.equal(observers.length, 1, 'status retains a non-metric observer');
+    assert.equal(observed.some(({ node }) => node.id === 'body'), false);
     const before = frames;
     ids.get('cpu-pct').textContent = '20%';
     for (const observer of observers) {

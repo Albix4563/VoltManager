@@ -1,5 +1,5 @@
 (function () {
-    const TYPES = ['clock', 'calendar', 'usage', 'temps', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
+    const TYPES = ['clock', 'calendar', 'usage', 'temps', 'cpuTemp', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
     const SIZES = ['mini', 'medium', 'large'];
     const APPEARANCE_MATERIALS = ['solid', 'acrylic', 'transparent'];
     const APPEARANCE_TINTS = ['theme', 'midnight', 'graphite', 'aurora', 'ember', 'neutral'];
@@ -52,6 +52,7 @@
         calendar: ['calendar_month', 'widget_calendar'],
         usage: ['monitor_heart', 'widget_usage'],
         temps: ['device_thermostat', 'widget_temps'],
+        cpuTemp: ['device_thermostat', 'widget_cpu_temp'],
         power: ['bolt', 'widget_power'],
         plans: ['tune', 'widget_plans'],
         launcher: ['apps', 'widget_launcher'],
@@ -196,7 +197,7 @@
     }
 
     function temp(value) {
-        return value == null ? '--' : Math.round(value) + '\u00b0C';
+        return Number.isFinite(value) ? Math.round(value) + '\u00b0C' : t('widget_temp_unavailable', 'N/D');
     }
 
     function planName(plan) {
@@ -241,7 +242,7 @@
             scheduleDateTick();
             return;
         }
-        shell('<div class="widget-muted" id="calendar-title" style="margin-bottom:10px"></div><div class="calendar-head" id="calendar-head"></div><div class="calendar-grid" id="calendar-grid"></div>');
+        shell('<div class="widget-muted" id="calendar-title"></div><div class="calendar-head" id="calendar-head"></div><div class="calendar-grid" id="calendar-grid"></div>');
         dateTick = renderCalendar;
         scheduleDateTick();
     }
@@ -338,6 +339,47 @@
         });
     }
 
+    function startCpuTemp() {
+        shell('<div class="widget-value" id="temp-cpu">--</div>' +
+            '<dl class="cpu-core-temps" id="cpu-core-temps" tabindex="0" hidden></dl>');
+        const list = document.getElementById('cpu-core-temps');
+        list.setAttribute('aria-label', t('widget_cpu_cores', 'Temperature dei core'));
+        let rows = [];
+        let previousCores = [];
+        Host.on('metrics', (m) => {
+            const el = document.getElementById('temp-cpu');
+            if (!el || !m) return;
+            const val = temp(m.cpuTemp);
+            if (el.textContent !== val) el.textContent = val;
+            el.classList.toggle('widget-value-unavailable', !Number.isFinite(m.cpuTemp));
+            const cores = Array.isArray(m.cpuCoreTemps) ? m.cpuCoreTemps.filter(core =>
+                core && typeof core.name === 'string' && core.name.trim() &&
+                Number.isFinite(core.value) && core.value > 0) : [];
+            if (cores.length !== previousCores.length || cores.some((core, index) =>
+                core.identifier !== previousCores[index].identifier || core.hardware !== previousCores[index].hardware ||
+                core.name !== previousCores[index].name)) {
+                rows = cores.map(core => {
+                    const row = document.createElement('div');
+                    const label = document.createElement('dt');
+                    const value = document.createElement('dd');
+                    label.textContent = core.name;
+                    if (typeof core.hardware === 'string') label.title = core.hardware;
+                    row.append(label, value);
+                    return row;
+                });
+                list.replaceChildren(...rows);
+                previousCores = cores;
+            }
+            cores.forEach((core, index) => {
+                const value = temp(core.value);
+                if (rows[index].lastElementChild.textContent !== value)
+                    rows[index].lastElementChild.textContent = value;
+            });
+            list.hidden = cores.length === 0;
+            el.classList.toggle('has-core-temps', cores.length > 0);
+        });
+    }
+
     function startPower() {
         shell(
             '<div class="power-row"><span class="widget-muted" data-i18n="widget_power_now">Power</span><strong id="power-watts">--</strong></div>' +
@@ -349,8 +391,8 @@
         if (window.I18n && I18n.apply) I18n.apply();
         syncPolling();
         if (size !== 'mini') {
-            pollPlan();
-            pollCpuAutomation();
+            void pollPlan();
+            void pollCpuAutomation();
         }
         Host.on('activePlanChanged', (data) => renderPlan(data && data.plan));
         Host.on('cpuAutomationStateChanged', renderCpuAutomation);
@@ -373,7 +415,7 @@
         if (pollTimer != null) clearInterval(pollTimer);
         pollTimer = null;
         if (!POLLERS[type] || document.hidden) return;
-        runPoll();
+        void runPoll();
         pollTimer = setInterval(runPoll,
             resourceProfile === 'critical' ? 15000 :
             (resourceProfile === 'gaming' || resourceProfile === 'workload') ? 10000 : 5000);
@@ -464,7 +506,7 @@
         if (window.I18n && I18n.apply && !short) I18n.apply();
         document.querySelectorAll('.plan-option').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                selectPlan(btn.dataset.plan);
+                void selectPlan(btn.dataset.plan);
             });
         });
 
@@ -486,13 +528,13 @@
 
                 if (nextIndex !== activeIndex) {
                     const targetBtn = btns[nextIndex];
-                    selectPlan(targetBtn.dataset.plan);
+                    void selectPlan(targetBtn.dataset.plan);
                     targetBtn.focus();
                 }
             });
         }
 
-        pollPlanSelector();
+        void pollPlanSelector();
     }
 
     async function pollPlanSelector() {
@@ -680,7 +722,7 @@
         const launcherGrid = document.getElementById('launcher-grid');
         launcherGrid.addEventListener('click', (e) => {
             const tile = e.target && e.target.closest ? e.target.closest('[data-launch-id]') : null;
-            if (tile) launchTile(tile);
+            if (tile) void launchTile(tile);
         });
         launcherGrid.addEventListener('contextmenu', async (e) => {
             const tile = e.target && e.target.closest ? e.target.closest('[data-launch-id]') : null;
@@ -705,7 +747,7 @@
             Host.call('showMainWindow').catch(() => {});
         });
         if (launcherLoaded) renderLaunchers();
-        else loadLaunchers();
+        else void loadLaunchers();
     }
 
     async function loadLaunchers() {
@@ -729,7 +771,7 @@
         scheduleLauncherIconRetry();
         if (launcherReloadPending) {
             launcherReloadPending = false;
-            loadLaunchers();
+            void loadLaunchers();
         }
     }
 
@@ -753,7 +795,7 @@
         const delay = LAUNCHER_ICON_RETRY_DELAYS[launcherIconRetryAttempt++];
         launcherIconRetryTimer = setTimeout(() => {
             launcherIconRetryTimer = null;
-            loadLaunchers();
+            void loadLaunchers();
         }, delay);
     }
 
@@ -790,7 +832,7 @@
         try {
             const result = await Host.call('launchApp', { id: tile.dataset.launchId });
             ok = !!(result && result.success);
-            if (!ok && result && (result.error === 'unknown' || result.error === 'missing')) loadLaunchers();
+            if (!ok && result && (result.error === 'unknown' || result.error === 'missing')) void loadLaunchers();
         } catch { }
         flashState(tile, ok);
     }
@@ -824,8 +866,8 @@
         document.getElementById('action-grid').addEventListener('click', (e) => {
             const target = e.target && e.target.closest ? e.target.closest('[data-action],[data-timer]') : null;
             if (!target) return;
-            if (target.dataset.timer) runTimerAction(target.dataset.timer);
-            else runAction(target.dataset.action);
+            if (target.dataset.timer) void runTimerAction(target.dataset.timer);
+            else void runAction(target.dataset.action);
         });
         reflectKeepAwake();
         reflectGaming();
@@ -915,7 +957,7 @@
 
     function scheduleRemainingSeconds() {
         if (!scheduleState || !scheduleState.enabled) return 0;
-        const at = scheduleState.executeAtUtc ? new Date(scheduleState.executeAtUtc).getTime() : NaN;
+        const at = scheduleState.executeAtUtc ? new Date(scheduleState.executeAtUtc).getTime() : Number.NaN;
         if (Number.isFinite(at)) return Math.max(0, Math.floor((at - Date.now()) / 1000));
         return Math.max(0, Math.floor(Number(scheduleState.remainingSeconds) || 0));
     }
@@ -974,7 +1016,7 @@
                 applySchedule(await Host.call('cancelScheduledPowerAction'));
                 return;
             }
-            const minutes = parseInt(value, 10);
+            const minutes = Number.parseInt(value, 10);
             if (!TIMER_PRESETS.includes(minutes)) return;
             applySchedule(await Host.call('schedulePowerAction', { mode: 'relative', action: 'shutdown', delayMinutes: minutes }));
         } catch {
@@ -1001,10 +1043,10 @@
         });
         slider.addEventListener('change', () => {
             if (brightnessTimer != null) clearTimeout(brightnessTimer);
-            commitBrightness();
+            void commitBrightness();
         });
         document.getElementById('brightness-control').addEventListener('pointerenter', readBrightness);
-        readBrightness();
+        void readBrightness();
     }
 
     async function readBrightness() {
@@ -1022,7 +1064,7 @@
         if (brightnessTimer != null) return;
         brightnessDragging = false;
         if (state) applyBrightness(state);
-        else readBrightness();
+        else await readBrightness();
     }
 
     function applyBrightness(state) {
@@ -1066,16 +1108,21 @@
             if (window.I18n && I18n.apply) I18n.apply();
             return;
         }
-        host.innerHTML = rows.map((p) => {
-            const cpu = pct(p.cpuPercent);
+        const cpus = rows.map((p) => pct(p.cpuPercent));
+        host.innerHTML = rows.map((p, index) => {
+            const cpu = cpus[index];
             const name = (p.name || '?') + (p.instances > 1 ? ' ×' + p.instances : '');
             return '<div class="proc-row" role="listitem">' +
                 '<span class="proc-name" title="' + esc(name) + '">' + esc(name) + '</span>' +
                 (size === 'mini' ? '' : '<span class="proc-ram">' + mb(p.ramMb) + '</span>') +
                 '<strong class="proc-cpu">' + (cpu < 10 ? cpu.toFixed(1) : Math.round(cpu)) + '%</strong>' +
-                '<div class="proc-bar" aria-hidden="true"><span style="width:' + cpu + '%"></span></div>' +
+                '<div class="proc-bar" aria-hidden="true"><span></span></div>' +
                 '</div>';
         }).join('');
+        const bars = host.querySelectorAll('.proc-bar > span');
+        cpus.forEach((cpu, index) => {
+            if (bars[index]) bars[index].style.width = cpu + '%';
+        });
     }
 
     // ---- Memory ---------------------------------------------------------
@@ -1208,7 +1255,7 @@
                 clearTimeout(launcherIconRetryTimer);
                 launcherIconRetryTimer = null;
             }
-            loadLaunchers();
+            void loadLaunchers();
         });
         Host.on('launcherDropResult', result => showLauncherToast(result));
     }
@@ -1231,11 +1278,11 @@
         scheduleDateTick();
         syncPolling();
         if (type === 'actions') renderSchedule();
-        if (type === 'brightness') readBrightness();
+        if (type === 'brightness') void readBrightness();
     });
 
     ({
-        clock: startClock, calendar: startCalendar, usage: startUsage, temps: startTemps, power: startPower, plans: startPlans,
+        clock: startClock, calendar: startCalendar, usage: startUsage, temps: startTemps, cpuTemp: startCpuTemp, power: startPower, plans: startPlans,
         launcher: startLauncher, apps: startLauncher, actions: startActions, brightness: startBrightness, processes: startProcesses, memory: startMemory,
     }[type] || startClock)();
 

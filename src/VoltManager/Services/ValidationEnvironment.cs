@@ -73,12 +73,11 @@ internal enum WebViewRendererVariant
 internal static class WebViewRuntimeOptions
 {
     private const string CommonArguments =
-        "--js-flags=--max-old-space-size=128 " +
+        "--js-flags=--max-old-space-size=256 " +
         "--process-per-site " +
-        "--disable-accelerated-2d-canvas " +
         "--disable-accelerated-video-decode " +
-        "--disable-gpu-shader-disk-cache " +
-        "--disk-cache-size=67108864 " +
+        "--disk-cache-size=4194304 " +
+        "--media-cache-size=1048576 " +
         "--disable-background-networking " +
         "--disable-component-update " +
         "--disable-client-side-phishing-detection " +

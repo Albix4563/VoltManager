@@ -18,12 +18,14 @@ public class GpuCounterProvider : IDisposable
     private double _lastValue;
     private bool _readFaulted; // throttles per-counter read-failure logging
     private volatile bool _ready;
+    private int _initStarted;
     private static readonly TimeSpan DisposeGateTimeout = TimeSpan.FromMilliseconds(200);
     private volatile bool _disposed;
     private readonly object _gate = new();
     private volatile Gpu3DSnapshot _perProcess = Gpu3DSnapshot.Empty;
 
     public bool GpuAvailable { get; private set; }
+    internal bool IsInitStarted => Volatile.Read(ref _initStarted) != 0;
     public DateTime? SampledAtUtc => _lastSampleUtc == DateTime.MinValue ? null : _lastSampleUtc;
 
     /// <summary>Per-PID 3D utilization collected by the last <see cref="Read"/>, with its timestamp.</summary>
@@ -37,7 +39,14 @@ public class GpuCounterProvider : IDisposable
 
     public GpuCounterProvider()
     {
-        Task.Run(InitCounters);
+        // Counter discovery is strictly lazy: initialized on the first Read() call.
+    }
+
+    private void EnsureInitStarted()
+    {
+        if (_disposed || _ready) return;
+        if (Interlocked.CompareExchange(ref _initStarted, 1, 0) != 0) return;
+        _ = Task.Run(InitCounters);
     }
 
     private void InitCounters()
@@ -104,7 +113,12 @@ public class GpuCounterProvider : IDisposable
 
     public double Read(TimeSpan sampleInterval, bool collectPerProcess, bool force = false)
     {
-        if (!_ready) return 0;
+        if (_disposed) return 0;
+        if (!_ready)
+        {
+            EnsureInitStarted();
+            return 0;
+        }
         lock (_gate)
         {
             try
@@ -156,6 +170,7 @@ public class GpuCounterProvider : IDisposable
         {
             if (_disposed) return;
             _ready = false;
+            Interlocked.Exchange(ref _initStarted, 0);
             DisposeCounters();
             GpuAvailable = false;
             _lastRefresh = DateTime.MinValue;
@@ -163,7 +178,6 @@ public class GpuCounterProvider : IDisposable
             _lastValue = 0;
             _perProcess = Gpu3DSnapshot.Empty;
         }
-        Task.Run(InitCounters);
     }
 
     internal static bool IsSampleFresh(DateTime lastSampleUtc, DateTime nowUtc)
@@ -223,6 +237,7 @@ public class GpuCounterProvider : IDisposable
     {
         _disposed = true;
         _ready = false;
+        GC.SuppressFinalize(this);
         // A cold PERFLIB enumeration can hold the gate for seconds; shutdown must
         // not wait for it. The gate owner disposes the counters when it sees _disposed.
         if (!System.Threading.Monitor.TryEnter(_gate, DisposeGateTimeout)) return;
