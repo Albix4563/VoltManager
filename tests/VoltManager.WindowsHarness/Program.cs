@@ -90,10 +90,10 @@ internal static partial class Program
         var thermal = MonitorService.ResolveHardwareSampleRequest(new MonitorSamplingDemand(false, true, false));
         var parked = MonitorService.ResolveHardwareSampleRequest(new MonitorSamplingDemand(false, false, false));
         AddCheck(report, "adaptive_hardware_demand", () =>
-            full.VisualDetails && full.MinimumInterval == TimeSpan.FromSeconds(2)
+            full.Temperatures && full.VisualDetails && full.MinimumInterval == TimeSpan.FromSeconds(2)
             && thermal.Temperatures && !thermal.VisualDetails && thermal.MinimumInterval == TimeSpan.FromSeconds(2)
-            && parked.Temperatures && !parked.VisualDetails && parked.MinimumInterval == TimeSpan.FromSeconds(10),
-            "2s visible, 2s thermal-only, 10s parked temperature-only sample policy");
+            && parked == HardwareSampleRequest.Empty,
+            "2s visible, 2s thermal-only, no hardware sampling when parked");
 
         using var release = new ManualResetEventSlim(false);
         var fake = new HarnessHardwareAccess();
