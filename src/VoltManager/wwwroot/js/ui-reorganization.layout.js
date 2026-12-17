@@ -172,11 +172,9 @@
                     </div>
                     <dl id="storage-summary" class="vm-storage-summary"></dl>
                     <div class="vm-divider"></div>
-                    <h4 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">cleaning_services</span><span data-vm-i18n="storage_tools"></span></h4>
+                    <h4 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">construction</span><span data-vm-i18n="storage_tools"></span></h4>
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="storage_tools_hint"></p>
                     <div class="vm-storage-actions">
-                        <button type="button" class="btn-ghost vm-ui-control" id="storage-clean-temp"><span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span><span data-vm-i18n="storage_clean_temp"></span></button>
-                        <button type="button" class="btn-ghost vm-ui-control" id="storage-cleanmgr"><span class="material-symbols-outlined" aria-hidden="true">cleaning_services</span><span data-vm-i18n="storage_cleanmgr"></span></button>
                         <button type="button" class="btn-ghost vm-ui-control" id="storage-defrag"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span data-vm-i18n="storage_defrag"></span></button>
                     </div>
                     <div class="vm-divider"></div>

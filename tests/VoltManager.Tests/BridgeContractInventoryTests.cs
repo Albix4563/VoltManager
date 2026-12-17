@@ -11,7 +11,7 @@ public sealed class BridgeContractInventoryTests
         string[] expected =
         [
             "getSystemInfo", "getBatteryHealth", "getBatteryPower", "getBatteryHistory",
-            "getStorageDrives", "getStorageAnalysis", "cleanStorageTemp", "openStorageTool",
+            "getStorageDrives", "getStorageAnalysis", "openStorageTool",
             "getDisplayBrightness", "setDisplayBrightness",
             "beginWidgetDrag", "beginWidgetResize", "setWidgetTopmost", "closeWidget", "getWidgetsState",
             "setWidgetEnabled", "setWidgetsMaster", "setWidgetPinned", "setWidgetSize", "setWidgetOrientation",
@@ -32,7 +32,6 @@ public sealed class BridgeContractInventoryTests
             "logError", "openExternal", "exitApp", "minimizeToTray", "getScheduledPowerAction",
             "executePowerAction", "schedulePowerAction", "cancelScheduledPowerAction",
             "getPlanTimeouts", "getPlanParameters", "setPlanParameter", "getMemoryStatus",
-            "purgeStandbyList", "getStandbyAutoCleanSettings", "setStandbyAutoCleanSettings",
             "exportSettings", "exportBatteryHistory", "openLogFolder", "exportDiagnostics",
             "importSettings",
             "showMainWindow",
@@ -52,7 +51,7 @@ public sealed class BridgeContractInventoryTests
             .. LauncherRpcHandler.MethodNames,
         ];
 
-        Assert.Equal(105, actual.Length);
+        Assert.Equal(101, actual.Length);
         Assert.Equal(actual.Length, actual.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
     }
@@ -67,12 +66,12 @@ public sealed class BridgeContractInventoryTests
             "gamingModeChanged", "globalHotkeysChanged", "heavyAppActivityChanged",
             "idlePowerGuardChanged", "keepAwakeChanged", "languageChanged", "launcherDropResult", "launchersChanged", "manualOverrideChanged",
             "metrics", "planHistoryChanged", "powerPlanConflictDetected", "powerSourcePlanChanged",
-            "resourceProfileChanged", "scheduledPowerActionChanged", "standbyAutoCleaned",
+            "resourceProfileChanged", "scheduledPowerActionChanged",
             "themeChanged", "thermalGuardChanged", "updateAvailable", "updateDownloadProgress",
             "widgetsStateChanged", "widgetAppearanceChanged", "widgetTopmostChanged",
         ];
 
-        Assert.Equal(31, BridgeEventNames.All.Count);
+        Assert.Equal(30, BridgeEventNames.All.Count);
         Assert.Equal(expected.Order(StringComparer.Ordinal), BridgeEventNames.All.Order(StringComparer.Ordinal));
     }
 }

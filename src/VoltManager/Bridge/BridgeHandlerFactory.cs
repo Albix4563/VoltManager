@@ -128,8 +128,7 @@ internal static class BridgeHandlerFactory
                         Multiselect: false),
                     cancellationToken),
                 count => monitor.GetTopProcesses(count, app.ResourcePressure?.Current),
-                () => MemoryOptimizerService.GetMemoryStatus(),
-                () => app.StandbyAutoCleaner.PurgeManual(),
+                () => MemoryStatusService.GetMemoryStatus(),
                 OpenLogFolder,
                 () => BuildDiagnosticsReport(
                     hardware, power, settings, monitor, app,
@@ -279,7 +278,7 @@ internal static class BridgeHandlerFactory
             CpuAutomation = app.CpuAutomationState,
             BatteryPower = batteryPower,
             BatteryHealth = batteryHealth.GetHealth(),
-            Memory = MemoryOptimizerService.GetMemoryStatus(),
+            Memory = MemoryStatusService.GetMemoryStatus(),
             SettingsJson = DiagnosticsReportService.SanitizeSettingsJson(settings.Current),
         };
 

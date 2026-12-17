@@ -5,7 +5,6 @@ namespace VoltManager.Models;
 public class AppSettings
 {
     public const string DefaultUpdateRepo = "Albix4563/VoltManager";
-    [JsonPropertyName("standbyAutoCleaner")] public StandbyAutoCleanerSettings StandbyAutoCleaner { get; set; } = new();
     [JsonPropertyName("themeColor")]
     [JsonConverter(typeof(AppThemeColorJsonConverter))]
     public AppThemeColor ThemeColor { get; set; } = AppThemeColor.Blue;

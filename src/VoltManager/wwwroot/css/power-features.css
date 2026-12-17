@@ -69,17 +69,14 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 .power-brightness-card .power-timeout-select:focus-visible {
     outline: 2px solid var(--vm-accent); outline-offset: 2px; }
 
-/* Power-plan setup, duplicate-cleanup and storage-cleanup dialogs. */
+/* Power-plan setup and duplicate-plan dialogs. */
 #setup-overlay,
-#extra-plans-overlay,
-#storage-clean-overlay {
+#extra-plans-overlay {
     padding: 16px;
     overflow: hidden;
 }
-#storage-clean-overlay { z-index: 200; }
 #setup-overlay:not(.hidden),
-#extra-plans-overlay:not(.hidden),
-#storage-clean-overlay:not(.hidden) {
+#extra-plans-overlay:not(.hidden) {
     display: flex;
 }
 .vm-dialog-shell {
@@ -93,13 +90,6 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
     background: color-mix(in srgb, var(--vm-panel, #1e2a4a) 96%, transparent);
 }
 .vm-setup-dialog { max-width: 620px; }
-.vm-storage-clean-dialog { max-width: 540px; }
-.vm-storage-clean-dialog .vm-dialog-note {
-    padding: 12px;
-    border-radius: 12px;
-    border: 1px solid color-mix(in srgb, var(--vm-border) 55%, transparent);
-    background: color-mix(in srgb, var(--vm-surface-high) 55%, transparent);
-}
 .vm-dialog-header,
 .vm-dialog-footer {
     padding: 18px 20px;
@@ -265,8 +255,7 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 }
 @media (max-width: 560px), (max-height: 620px) {
     #setup-overlay,
-    #extra-plans-overlay,
-    #storage-clean-overlay { padding: 16px; }
+    #extra-plans-overlay { padding: 16px; }
     .vm-dialog-header,
     .vm-dialog-body,
     .vm-dialog-footer { padding: 14px; }
@@ -341,7 +330,7 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 @keyframes advSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .adv-panel>*{animation:advSlideIn var(--vm-motion-enter) var(--vm-ease-emphasized) both;}
 
-/* ── RAM Cleaner ─────────────────────────────────────────────────── */
+/* ── RAM status ─────────────────────────────────────────────────── */
 .ram-panel{position:relative;overflow:hidden;}
 .ram-bar-outer{width:100%;height:20px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.06);
   border:1px solid rgba(255,255,255,.1);display:flex;}
@@ -359,17 +348,4 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 .ram-stat-val{font-size:22px;font-weight:800;color:var(--vm-accent);font-variant-numeric:tabular-nums;}
 #ram-val-standby{color:var(--vm-accent);}
 #ram-val-free{color:rgba(211,222,239,.7);}
-#ram-auto-title-lbl{font-weight:600;margin-right:10px;}
-#ram-auto-interval-lbl{margin-left:10px;}
 .ram-stat-label{font-size:11px;color:rgba(211,222,239,.62);margin-top:2px;text-transform:uppercase;letter-spacing:.06em;}
-.ram-btn-clean{display:inline-flex;align-items:center;gap:8px;padding:12px 24px;border-radius:12px;
-  font-size:14px;font-weight:700;cursor:pointer;border:0;transition:all var(--vm-motion-fast) var(--vm-ease-standard);}
-.ram-btn-clean-active{background:linear-gradient(135deg,var(--vm-accent-hover),var(--vm-accent));color:var(--vm-on-accent);
-  box-shadow:0 0 24px rgb(var(--vm-accent-rgb) / .3);}
-.ram-btn-clean-active:hover{transform:translateY(-2px);box-shadow:0 0 32px rgb(var(--vm-accent-rgb) / .45);}
-.ram-btn-clean-idle{background:rgba(255,255,255,.06);color:rgba(211,222,239,.78);
-  border:1px solid rgba(255,255,255,.12);}
-.ram-btn-clean-idle:hover{background:rgba(255,255,255,.1);}
-.ram-btn-clean:disabled{opacity:.55;cursor:wait;transform:none!important;}
-@keyframes ramPulse{0%,100%{box-shadow:0 0 0 0 rgb(var(--vm-accent-rgb) / .4)}50%{box-shadow:0 0 0 8px rgb(var(--vm-accent-rgb) / 0)}}
-.ram-btn-cleaning{animation:ramPulse 1s ease infinite;}

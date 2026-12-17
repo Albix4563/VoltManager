@@ -131,10 +131,10 @@ public sealed class ColdStartRamOptimizationTests
     }
 
     [Fact]
-    public void MemoryOptimizerService_does_not_initialize_standby_counters_until_queried()
+    public void MemoryStatusService_does_not_initialize_standby_counters_until_queried()
     {
-        MemoryOptimizerService.DisposeStandbyCounters();
-        Assert.False(MemoryOptimizerService.AreStandbyCountersInitialized);
+        MemoryStatusService.DisposeStandbyCounters();
+        Assert.False(MemoryStatusService.AreStandbyCountersInitialized);
     }
 
     [Fact]
@@ -322,7 +322,6 @@ public sealed class ColdStartRamOptimizationTests
         Assert.Equal(TimeSpan.FromSeconds(2), warmVisible.PowerPlanPollDelay);
         Assert.Equal(TimeSpan.FromSeconds(4), warmVisible.HeavyAppsDelay);
         Assert.Equal(TimeSpan.FromSeconds(5), warmVisible.AppProfilesDelay);
-        Assert.Equal(TimeSpan.FromSeconds(8), warmVisible.StandbyCleanerDelay);
         Assert.Equal(TimeSpan.FromSeconds(30), warmVisible.BatteryHistoryDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(1500), warmVisible.WidgetInitialDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(300), warmVisible.WidgetStaggerDelay);
@@ -333,7 +332,6 @@ public sealed class ColdStartRamOptimizationTests
         Assert.Equal(TimeSpan.FromSeconds(5), minimizedColdBoot.PowerPlanPollDelay);
         Assert.Equal(TimeSpan.FromSeconds(12), minimizedColdBoot.HeavyAppsDelay);
         Assert.Equal(TimeSpan.FromSeconds(15), minimizedColdBoot.AppProfilesDelay);
-        Assert.Equal(TimeSpan.FromSeconds(25), minimizedColdBoot.StandbyCleanerDelay);
         Assert.Equal(TimeSpan.FromSeconds(45), minimizedColdBoot.BatteryHistoryDelay);
         Assert.Equal(TimeSpan.FromSeconds(8), minimizedColdBoot.WidgetInitialDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(350), minimizedColdBoot.WidgetStaggerDelay);

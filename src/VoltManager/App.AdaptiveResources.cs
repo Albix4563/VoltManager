@@ -76,7 +76,6 @@ public partial class App
 
     private void OnAdaptiveHeavyAppActivityChanged(HeavyAppDetectionState state)
     {
-        StandbyAutoCleaner.ResetAutomaticCandidate();
         FullscreenCoverage?.NotifyProtectedProcessesChanged();
         if (Monitor.Latest.RamTotalGb <= 0) return;
         try

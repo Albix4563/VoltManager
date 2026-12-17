@@ -986,7 +986,7 @@ html[data-resource-profile="critical"] .widget-bar span { transition: none; }
   outline-offset: 1px;
 }
 
-/* Launch/purge feedback shared by tiles and buttons. */
+/* Launch feedback shared by tiles and buttons. */
 [data-state=launching] {
   pointer-events: none;
   animation: widget-busy 1s ease-in-out infinite alternate;
@@ -1414,6 +1414,10 @@ html[data-animation-level=low] .widget-resize-cap {
   text-align: left;
 }
 
+html:not([data-size=mini]) .action-tile[data-action=open] {
+  grid-column: 1 / -1;
+}
+
 .action-tile .material-symbols-outlined {
   flex: 0 0 auto;
   font-size: 20px;
@@ -1523,7 +1527,7 @@ html[data-size=mini] .desktop-widget[data-widget-type=actions] .widget-body {
 }
 
 html[data-size=mini] .action-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1814,11 +1818,6 @@ html[data-size=large] .proc-cpu {
   font-size: 18px;
 }
 
-.memory-purge {
-  align-self: flex-start;
-  margin-top: 8px;
-}
-
 html[data-size=mini] .desktop-widget[data-widget-type=memory] .widget-body {
   padding: 0 12px 10px;
 }
@@ -1829,12 +1828,6 @@ html[data-size=mini] .memory-head {
 
 html[data-size=mini] .memory-pct {
   font-size: 28px;
-}
-
-html[data-size=mini] .memory-head .memory-purge {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 5px;
 }
 
 html[data-size=mini] .memory-bar {

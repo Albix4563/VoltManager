@@ -10,7 +10,7 @@ public sealed class MonitoringRpcHandler : IBridgeRpcHandler
     [
         "getSystemInfo", "getHeavyAppStatus", "refreshHeavyAppDetection",
         "getAppPowerProfileStatus", "pickAppPowerProfileExecutable",
-        "getTopProcesses", "getMemoryStatus", "purgeStandbyList",
+        "getTopProcesses", "getMemoryStatus",
         "openLogFolder", "exportDiagnostics",
     ];
 
@@ -47,12 +47,6 @@ public sealed class MonitoringRpcHandler : IBridgeRpcHandler
             }
             case "getMemoryStatus":
                 return await Task.Run(_actions.GetMemoryStatus, cancellationToken);
-            case "purgeStandbyList":
-            {
-                bool purged = await Task.Run(_actions.PurgeStandbyList, cancellationToken);
-                object memory = await Task.Run(_actions.GetMemoryStatus, cancellationToken);
-                return new { success = purged, memory };
-            }
             case "openLogFolder":
             {
                 var state = _actions.OpenLogFolder();

@@ -273,8 +273,8 @@ test('the carousel leads with the tip that matches the current state', () => {
   window.__tips.open();
 
   assert.equal(document.getElementById('energy-tip-title').textContent, 'tip3_title');
-  assert.equal(document.getElementById('energy-tip-dots').children.length, 8);
-  assert.match(document.getElementById('energy-tip-counter').textContent, /^1 \/ 8$/);
+  assert.equal(document.getElementById('energy-tip-dots').children.length, 7);
+  assert.match(document.getElementById('energy-tip-counter').textContent, /^1 \/ 7$/);
 });
 
 test('a laptop-only preferred tip is skipped on desktops', () => {
@@ -303,5 +303,5 @@ test('a laptop-only preferred tip is skipped on desktops', () => {
   window.__tips.open();
 
   assert.equal(document.getElementById('energy-tip-title').textContent, 'tip4_title');
-  assert.equal(document.getElementById('energy-tip-dots').children.length, 4);
+  assert.equal(document.getElementById('energy-tip-dots').children.length, 3);
 });

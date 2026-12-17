@@ -2,14 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace VoltManager.Models;
 
-public class StandbyAutoCleanerSettings
-{
-    [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
-    [JsonPropertyName("thresholdGb")] public double ThresholdGb { get; set; } = 2.0;
-    [JsonPropertyName("intervalMinutes")] public int IntervalMinutes { get; set; } = 60;
-    [JsonPropertyName("lastPurgedUtc")] public DateTime? LastPurgedUtc { get; set; }
-}
-
 /// <summary>
 /// When CPU/GPU stay hot, force a cooler power plan to cut boost heat and draw.
 /// Hysteresis (cool threshold) avoids flapping around the trip point.

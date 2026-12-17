@@ -358,3 +358,27 @@ test('processes widget renders rows and sets proc-bar widths', async () => {
   assert.match(host.innerHTML, /5\.3%/);
   assert.deepEqual(host._bars.map(b => b.style.width), ['18.4%', '5.25%']);
 });
+
+test('the memory widget shows live usage without an OS memory cleanup control in any size', async () => {
+  for (const size of ['mini', 'medium', 'large']) {
+    const widget = loadWidget('memory', {
+      size,
+      hostCall: async name => name === 'getMemoryStatus'
+        ? { totalGb: 32, inUseGb: 18, standbyGb: 6, freeGb: 8, inUsePct: 56.3, standbyPct: 18.8 }
+        : {},
+    });
+    await widget.flush();
+    assert.equal(widget.elements.get('memory-pct').textContent, '56%');
+    assert.equal(widget.elements.get('memory-detail').textContent, '18 GB / 32 GB');
+    assert.doesNotMatch(widget.elements.get('widget-root').innerHTML, /id="memory-purge"/, size);
+  }
+});
+
+test('quick actions render the three remaining actions and never offer to free RAM', () => {
+  for (const size of ['mini', 'medium', 'large']) {
+    const widget = loadWidget('actions', { size });
+    const markup = widget.elements.get('widget-root').innerHTML;
+    const actions = [...markup.matchAll(/data-action="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(actions, ['awake', 'gaming', 'open']);
+  }
+});

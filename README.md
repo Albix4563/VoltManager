@@ -80,7 +80,7 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 - **Profili per app** — associa un programma a un piano energetico e ripristina quello precedente alla chiusura.
 - **Regole CPU** — cambia piano quando il processore resta sotto o sopra certe soglie (con cooldown anti-rimbalzo).
 - **Rilevamento app pesanti** — riconosce carichi impegnativi e può applicare il profilo adatto.
-- **Pulizia memoria** — mostra memoria in uso, standby e libera; pulizia manuale o programmata della standby list.
+- **Stato memoria e archiviazione** — mostra RAM in uso, in standby e libera; riporta lo spazio su disco con analisi delle cartelle su richiesta.
 - **Azioni pianificate** — spegnimento, riavvio o sospensione dopo un intervallo o ogni giorno a un orario.
 - **App di avvio** — consulta, abilita o disabilita le voci di avvio di Windows.
 - **Parametri avanzati** — stato minimo/massimo CPU, boost e gestione energetica PCI Express (per chi li conosce).

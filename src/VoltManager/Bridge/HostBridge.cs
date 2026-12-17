@@ -133,9 +133,6 @@ public class HostBridge : IDisposable
 
         _power.History.Changed += OnPlanHistoryChanged;
         _lifetime.RegisterDetach(() => _power.History.Changed -= OnPlanHistoryChanged);
-
-        _app.StandbyAutoCleaner.AutoCleaned += OnStandbyCleaned;
-        _lifetime.RegisterDetach(() => _app.StandbyAutoCleaner.AutoCleaned -= OnStandbyCleaned);
     }
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -283,7 +280,6 @@ public class HostBridge : IDisposable
     private void OnPlanReasonChanged(ActivePlanReasonState state) => PushEvent(BridgeEventNames.ActivePlanReasonChanged, state);
     private void OnPlanConflict(PowerPlanConflictNotification notice) => PushEvent(BridgeEventNames.PowerPlanConflictDetected, notice);
     private void OnPlanHistoryChanged(long revision) => PushEvent(BridgeEventNames.PlanHistoryChanged, new { revision });
-    private void OnStandbyCleaned(MemoryStatus memory) => PushEvent(BridgeEventNames.StandbyAutoCleaned, memory);
     private void OnLaunchersChanged() => PushEvent(BridgeEventNames.LaunchersChanged, new { changed = true });
     private void OnGamingModeStateChanged(object state) => PushEvent(BridgeEventNames.GamingModeChanged, state);
     private void OnScheduledPowerActionChanged(ScheduledPowerActionState state) => PushEvent(BridgeEventNames.ScheduledPowerActionChanged, state);

@@ -7,6 +7,8 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
 ### Rimosso
 
+- **Pulizia disco e ottimizzazione RAM.** Rimossi la cancellazione dei file temporanei, il collegamento a Pulizia disco di Windows e i comandi manuali e automatici per svuotare la RAM standby. Restano il monitoraggio di RAM e dischi, l’analisi dello spazio occupato e il collegamento a Ottimizza unità.
+
 - **Controllo remoto LAN.** VoltManager non apre più il server di comando sulla rete locale e non espone le relative preferenze. I comandi sul PC, dalla Jump List e dall'area di notifica, le azioni pianificate e i profili energetici restano disponibili.
 
 ### Ottimizzato

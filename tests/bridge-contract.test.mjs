@@ -134,7 +134,7 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.ok(methods.length >= 105, `expected a broad RPC inventory, got ${methods.length}`);
+  assert.ok(methods.length >= 103, `expected a broad RPC inventory, got ${methods.length}`);
   assert.equal(new Set(methods).size, methods.length, 'duplicate RPC registration would break dispatcher construction');
   for (const method of methods) {
     assert.match(method, /^[a-z][A-Za-z0-9.]*$/, `unexpected RPC method shape: ${method}`);
@@ -163,7 +163,7 @@ test('every published host event is consumed by the frontend', () => {
 
 test('event constants and the All inventory expose the same unique camelCase contract', () => {
   const { constants, allNames } = eventInventory();
-  assert.equal(constants.length, 31);
+  assert.equal(constants.length, 30);
   assert.equal(new Set(constants.map(entry => entry.value)).size, constants.length, 'duplicate event value');
   assert.equal(new Set(constants.map(entry => entry.name)).size, constants.length, 'duplicate constant name');
   assert.deepEqual(
@@ -249,4 +249,15 @@ test('concurrent top-process requests share one native enumeration', async () =>
   const results = await Promise.all([first, second]);
   assert.deepEqual(results[0], [{ name: 'gamma' }]);
   assert.deepEqual(results[1], [{ name: 'gamma' }]);
+});
+
+test('the bridge no longer registers OS cleanup commands and still exposes read-only telemetry', () => {
+  const methods = new Set(registeredMethods());
+  for (const method of ['cleanStorageTemp', 'purgeStandbyList', 'getStandbyAutoCleanSettings', 'setStandbyAutoCleanSettings']) {
+    assert.equal(methods.has(method), false, method + ' must not be callable');
+  }
+  for (const method of ['getStorageDrives', 'getStorageAnalysis', 'openStorageTool', 'getMemoryStatus', 'exportDiagnostics']) {
+    assert.ok(methods.has(method), method + ' must remain available');
+  }
+  assert.equal(eventInventory().constants.some(event => event.value === 'standbyAutoCleaned'), false);
 });

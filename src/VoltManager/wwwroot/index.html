@@ -5,16 +5,16 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>VOLT MANAGER</title>
-<link href="css/app.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/motion.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/redesign.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/polish.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/effects.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/theme-colors.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/power-features.css?v=20261108-1" rel="stylesheet"/>
-<link href="css/energy-suggestions.css?v=20261108-1" rel="stylesheet"/>
-<script src="js/asset-version.js?v=20261108-1"></script>
-<script src="js/theme.js?v=20261108-1"></script>
+<link href="css/app.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/motion.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/redesign.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/polish.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/effects.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/theme-colors.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/power-features.css?v=20261217-1" rel="stylesheet"/>
+<link href="css/energy-suggestions.css?v=20261217-1" rel="stylesheet"/>
+<script src="js/asset-version.js?v=20261217-1"></script>
+<script src="js/theme.js?v=20261217-1"></script>
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
@@ -401,7 +401,7 @@
           <button class="pm-seg" type="button" data-pm="games" role="tab" aria-selected="false"><span class="material-symbols-outlined">sports_esports</span><span data-i18n="power_group_heavy">Game &amp; heavy app detection</span></button>
           <button class="pm-seg" type="button" data-pm="history" role="tab" aria-selected="false"><span class="material-symbols-outlined">history</span><span data-i18n="power_group_history">History</span></button>
           <button class="pm-seg" type="button" data-pm="advanced" role="tab" aria-selected="false"><span class="material-symbols-outlined">tune</span><span data-i18n="power_group_advanced">Advanced plan parameters</span></button>
-          <button class="pm-seg" type="button" data-pm="ram" role="tab" aria-selected="false"><span class="material-symbols-outlined">memory</span><span data-i18n="power_group_ramcleaner">Memory Optimization (RAM Cleaner)</span></button>
+          <button class="pm-seg" type="button" data-pm="ram" role="tab" aria-selected="false"><span class="material-symbols-outlined">memory</span><span data-i18n="dash_memory">Memory</span></button>
         </div>
 
         <div class="vm-accordion space-y-md">
@@ -616,15 +616,15 @@
           </div></div>
         </div>
 
-        <!-- Accordion item 6: RAM Cleaner -->
+        <!-- Accordion item 6: Memory status -->
         <div class="vm-acc-item glass-panel rounded-xl" data-pm="ram" data-open="false">
           <button class="vm-acc-header" type="button">
             <span class="material-symbols-outlined text-secondary-container">memory</span>
-            <span class="vm-acc-title text-title-lg text-on-surface" data-i18n="power_group_ramcleaner">Memory Optimization (RAM Cleaner)</span>
+            <span class="vm-acc-title text-title-lg text-on-surface" data-i18n="dash_memory">Memory</span>
             <span class="material-symbols-outlined vm-acc-chevron">expand_more</span>
           </button>
           <div class="vm-acc-body"><div class="vm-acc-body-inner">
-            <div id="ram-cleaner-mount"></div>
+            <div id="ram-status-mount"></div>
           </div></div>
         </div>
 
@@ -1232,8 +1232,8 @@
           <div class="flex items-center gap-md glass-card rounded-xl p-md">
             <span class="material-symbols-outlined text-secondary-container text-[28px]">memory</span>
             <div>
-              <p class="text-body-md text-on-surface font-medium" data-i18n="welcome_feat_ram_title">RAM Cleaner</p>
-              <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_feat_ram_sub">Libera memoria standby al volo</p>
+              <p class="text-body-md text-on-surface font-medium" data-i18n="welcome_feat_ram_title">Stato della memoria</p>
+              <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_feat_ram_sub">RAM in uso, in standby e libera</p>
             </div>
           </div>
         </div>
@@ -1387,34 +1387,6 @@
   </div>
 </div>
 
-<!-- ============ STORAGE TEMP CLEANUP CONFIRMATION OVERLAY ============ -->
-<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="storage-clean-overlay" aria-hidden="true">
-  <div class="vm-dialog-shell vm-storage-clean-dialog glass-modal" id="storage-clean-modal"
-       role="dialog" aria-modal="true" aria-labelledby="storage-clean-title"
-       aria-describedby="storage-clean-description storage-clean-scope storage-clean-warning" tabindex="-1">
-    <header class="vm-dialog-header">
-      <div class="vm-dialog-icon" aria-hidden="true"><span class="material-symbols-outlined">delete_sweep</span></div>
-      <div class="min-w-0">
-        <h2 class="text-title-lg text-on-surface font-bold" id="storage-clean-title" data-vm-i18n="storage_clean_modal_title">Eliminare i file temporanei?</h2>
-        <p class="text-body-md text-on-surface-variant mt-xs" id="storage-clean-description" data-vm-i18n="storage_clean_modal_subtitle">Verranno rimossi solo i file temporanei più vecchi di 7 giorni dalla cartella temporanea utente e da Windows Temp.</p>
-      </div>
-    </header>
-    <div class="vm-dialog-body">
-      <p class="text-body-md text-on-surface leading-relaxed" id="storage-clean-scope" data-vm-i18n="storage_clean_modal_scope">File recenti, collegamenti, file in uso, Documenti, Download e Cestino non saranno toccati.</p>
-      <div class="vm-dialog-note">
-        <span class="material-symbols-outlined" aria-hidden="true">warning</span>
-        <span id="storage-clean-warning" data-vm-i18n="storage_clean_modal_warning">Anche i file vecchi potrebbero servire alle applicazioni: chiudile prima di continuare. L’operazione non è annullabile.</span>
-      </div>
-    </div>
-    <footer class="vm-dialog-footer">
-      <div class="vm-dialog-actions">
-        <button class="btn-ghost rounded-lg py-2.5 px-5 text-label-md" id="storage-clean-cancel" type="button" data-vm-i18n="storage_clean_modal_cancel">Annulla</button>
-        <button class="btn-primary rounded-lg py-2.5 px-5 text-label-md" id="storage-clean-confirm" type="button" data-vm-i18n="storage_clean_modal_confirm">Elimina file temporanei</button>
-      </div>
-    </footer>
-  </div>
-</div>
-
 <!-- ============ ENERGY TIPS POPUP ============ -->
 <div class="fixed inset-0 z-[110] bg-black/60 hidden items-center justify-center" id="energy-tips-overlay">
   <div class="w-full max-w-md mx-4 glass-modal rounded-2xl overflow-hidden" id="energy-tips-modal" role="dialog" aria-modal="true" aria-labelledby="energy-tips-title">
@@ -1533,36 +1505,36 @@
   </section>
 </div>
 
-<script src="js/bridge.js?v=20261108-1"></script>
-<script src="js/bootstrap-loader.js?v=20261108-1"></script>
-<script src="js/font.js?v=20261108-1"></script>
-<script src="js/i18n.catalogs.js?v=20261108-1"></script>
-<script src="js/i18n.js?v=20261108-1"></script>
-<script src="js/view-lifecycle.js?v=20261108-1"></script>
-<script src="js/app.js?v=20261108-1"></script>
-<script src="js/effects.js?v=20261108-1"></script>
-<script src="js/animation-level.js?v=20261108-1"></script>
-<script src="js/perf-guard.js?v=20261108-1"></script>
-<script src="js/battery-history-request.js?v=20261108-1"></script>
-<script src="js/dashboard.js?v=20261108-1"></script>
-<script src="js/brightness.js?v=20261108-1"></script>
-<script src="js/widget-appearance-helpers.js?v=20261108-1"></script>
-<script src="js/settings.js?v=20261108-1"></script>
-<script src="js/settings-preferences-tools.js?v=20261108-1"></script>
-<script src="js/welcome.js?v=20261108-1"></script>
-<script src="js/tour.js?v=20261108-1"></script>
-<script src="js/tips.js?v=20261108-1"></script>
-<script src="js/changelog.js?v=20261108-1"></script>
-<script src="js/setup.js?v=20261108-1"></script>
-<script src="js/setup-extra-plans.js?v=20261108-1"></script>
+<script src="js/bridge.js?v=20261217-1"></script>
+<script src="js/bootstrap-loader.js?v=20261217-1"></script>
+<script src="js/font.js?v=20261217-1"></script>
+<script src="js/i18n.catalogs.js?v=20261217-1"></script>
+<script src="js/i18n.js?v=20261217-1"></script>
+<script src="js/view-lifecycle.js?v=20261217-1"></script>
+<script src="js/app.js?v=20261217-1"></script>
+<script src="js/effects.js?v=20261217-1"></script>
+<script src="js/animation-level.js?v=20261217-1"></script>
+<script src="js/perf-guard.js?v=20261217-1"></script>
+<script src="js/battery-history-request.js?v=20261217-1"></script>
+<script src="js/dashboard.js?v=20261217-1"></script>
+<script src="js/brightness.js?v=20261217-1"></script>
+<script src="js/widget-appearance-helpers.js?v=20261217-1"></script>
+<script src="js/settings.js?v=20261217-1"></script>
+<script src="js/settings-preferences-tools.js?v=20261217-1"></script>
+<script src="js/welcome.js?v=20261217-1"></script>
+<script src="js/tour.js?v=20261217-1"></script>
+<script src="js/tips.js?v=20261217-1"></script>
+<script src="js/changelog.js?v=20261217-1"></script>
+<script src="js/setup.js?v=20261217-1"></script>
+<script src="js/setup-extra-plans.js?v=20261217-1"></script>
 <!-- Settings bootstrap also wires Home, welcome, appearance and widgets. -->
-<script src="js/power-app-profiles.js?v=20261108-1"></script>
-<script src="js/power-detection.js?v=20261108-1"></script>
-<script src="js/power-keep-awake.js?v=20261108-1"></script>
-<script src="js/power-protections.js?v=20261108-1"></script>
-<script src="js/power-history.js?v=20261108-1"></script>
-<script src="js/power.js?v=20261108-1"></script>
-<script src="js/energy-suggestions.js?v=20261108-1"></script>
+<script src="js/power-app-profiles.js?v=20261217-1"></script>
+<script src="js/power-detection.js?v=20261217-1"></script>
+<script src="js/power-keep-awake.js?v=20261217-1"></script>
+<script src="js/power-protections.js?v=20261217-1"></script>
+<script src="js/power-history.js?v=20261217-1"></script>
+<script src="js/power.js?v=20261217-1"></script>
+<script src="js/energy-suggestions.js?v=20261217-1"></script>
 <!-- advanced.js: lazy-loaded on first open of power/settings (app.js) -->
 </body>
 </html>

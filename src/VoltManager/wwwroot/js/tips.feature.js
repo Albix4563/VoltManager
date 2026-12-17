@@ -7,7 +7,7 @@
  * so it inherits the active AppThemeColor palette for free — no Tailwind
  * recompile needed.
  *
- * Content lives in i18n.js (tip1..tipN _title/_body), so tips are translated
+ * Content lives in the i18n catalog (tip title/body keys), so tips are translated
  * alongside the rest of the UI. The tip order is reshuffled on each open so the
  * user sees a fresh suggestion first. Re-openable any time; also exposed as
  * window.__tips.open().
@@ -20,7 +20,6 @@
         { id: 'tip3', icon: 'brightness_6',        title: 'tip3_title', body: 'tip3_body', laptopOnly: true },
         { id: 'tip4', icon: 'rocket_launch',       title: 'tip4_title', body: 'tip4_body' },
         { id: 'tip5', icon: 'speed',               title: 'tip5_title', body: 'tip5_body', laptopOnly: true },
-        { id: 'tip6', icon: 'memory',              title: 'tip6_title', body: 'tip6_body' },
         { id: 'tip7', icon: 'developer_board',     title: 'tip7_title', body: 'tip7_body' },
         { id: 'tip8', icon: 'tune',                title: 'tip8_title', body: 'tip8_body' },
     ];

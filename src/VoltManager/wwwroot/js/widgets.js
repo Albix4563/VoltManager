@@ -35,7 +35,6 @@
     let settingGaming = false;
     let scheduleState = null;
     let scheduleTimer = null;
-    let purging = false;
     let brightnessTimer = null;
     let brightnessDragging = false;
     let resourceProfile = 'full';
@@ -858,7 +857,6 @@
             '<div class="action-timer-controls" id="action-timer-controls"></div>' +
             '</div>';
         shell('<div class="action-grid" id="action-grid">' +
-            actionTile('purge', 'cleaning_services', 'widget_action_purge', 'Free RAM', false) +
             actionTile('awake', 'bedtime_off', 'power_group_keepawake', 'Keep PC awake', true) +
             actionTile('gaming', 'sports_esports', 'widget_action_gaming', 'Gaming mode', true) +
             actionTile('open', 'open_in_new', 'widget_action_open', 'Open VoltManager', false) +
@@ -884,8 +882,6 @@
     async function runAction(action) {
         if (action === 'open') {
             Host.call('showMainWindow').catch(() => {});
-        } else if (action === 'purge') {
-            await purgeMemory('action-purge');
         } else if (action === 'awake') {
             if (settingKeepAwake) return;
             settingKeepAwake = true;
@@ -918,24 +914,6 @@
                 settingGaming = false;
             }
         }
-    }
-
-    // Shared by the quick-actions and memory widgets. Resolves to the fresh memory status.
-    async function purgeMemory(buttonId) {
-        if (purging) return null;
-        purging = true;
-        const btn = document.getElementById(buttonId);
-        if (btn) btn.dataset.state = 'launching';
-        let memory = null;
-        let ok = false;
-        try {
-            const res = await Host.call('purgeStandbyList');
-            ok = !!(res && res.success);
-            memory = (res && res.memory) || null;
-        } catch { }
-        finally { purging = false; }
-        flashState(btn, ok);
-        return memory;
     }
 
     function applyGamingState(state) {
@@ -1128,21 +1106,12 @@
     // ---- Memory ---------------------------------------------------------
 
     function startMemory() {
-        const label = esc(t('widget_action_purge', 'Free RAM'));
-        const purgeBtn = '<button class="widget-button memory-purge" id="memory-purge" type="button" title="' + label + '" aria-label="' + label + '">' +
-            '<span class="material-symbols-outlined">cleaning_services</span>' +
-            (size === 'mini' ? '' : '<span data-i18n="widget_action_purge">' + label + '</span>') + '</button>';
         shell('<div class="memory-head"><strong class="memory-pct" id="memory-pct">--</strong>' +
-            '<span class="widget-muted memory-detail" id="memory-detail">--</span>' + (size === 'mini' ? purgeBtn : '') + '</div>' +
+            '<span class="widget-muted memory-detail" id="memory-detail">--</span>' + '</div>' +
             '<div class="memory-bar" aria-hidden="true"><span class="memory-used" id="memory-bar"></span><span class="memory-standby" id="memory-standby-bar"></span></div>' +
             (size === 'mini' ? '' :
                 '<div class="power-row"><span class="widget-muted memory-key memory-key-standby" data-i18n="widget_memory_standby">Standby</span><strong id="memory-standby">--</strong></div>' +
-                (size === 'large' ? '<div class="power-row"><span class="widget-muted memory-key" data-i18n="widget_memory_free">Free</span><strong id="memory-free">--</strong></div>' : '') +
-                purgeBtn));
-        document.getElementById('memory-purge').addEventListener('click', async () => {
-            const memory = await purgeMemory('memory-purge');
-            if (memory) renderMemory(memory);
-        });
+                (size === 'large' ? '<div class="power-row"><span class="widget-muted memory-key" data-i18n="widget_memory_free">Free</span><strong id="memory-free">--</strong></div>' : '')));
         syncPolling();
     }
 

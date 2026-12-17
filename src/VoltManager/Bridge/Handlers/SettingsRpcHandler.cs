@@ -31,8 +31,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
         "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks",
         "setSilentAutoUpdates", "setUpdateChannel", "snoozeUpdate",
-        "skipUpdateVersion", "getStandbyAutoCleanSettings",
-        "setStandbyAutoCleanSettings", "exportSettings", "importSettings",
+        "skipUpdateVersion", "exportSettings", "importSettings",
     ];
 
     private readonly SettingsService _settings;
@@ -187,17 +186,6 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                 return new { success = true, skippedVersion = version };
             }
 
-            case "getStandbyAutoCleanSettings":
-                return _settings.Current.StandbyAutoCleaner;
-
-            case "setStandbyAutoCleanSettings":
-            {
-                StandbyAutoCleanerSettings autoSettings = BridgePayload.Deserialize<StandbyAutoCleanerSettings>(
-                    payload, "Impostazioni StandbyAutoCleaner non valide");
-                StandbyAutoCleanerSettings savedSettings = SaveStandbyAutoCleanSettings(_settings, autoSettings);
-                return new { success = true, settings = savedSettings };
-            }
-
             case "exportSettings":
                 return await ExportSettingsAsync(cancellationToken);
 
@@ -278,7 +266,6 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         settings.DismissedExtraPlanGuids = current.DismissedExtraPlanGuids;
         settings.Override = current.Override;
         settings.AutostartTaskSchemaVersion = current.AutostartTaskSchemaVersion;
-        settings.StandbyAutoCleaner = current.StandbyAutoCleaner;
         // Custom launcher paths are only added through the host file dialog.
         settings.Launcher = current.Launcher;
         settings.AutoShutdown ??= new AutoShutdownSettings();
@@ -298,13 +285,5 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             settings.Language = current.Language ?? "";
         else
             settings.Language = LanguageResolver.Normalize(settings.Language);
-    }
-
-    internal static StandbyAutoCleanerSettings SaveStandbyAutoCleanSettings(
-        SettingsService settingsService,
-        StandbyAutoCleanerSettings autoSettings)
-    {
-        settingsService.Update(state => state.StandbyAutoCleaner = autoSettings);
-        return settingsService.Current.StandbyAutoCleaner;
     }
 }

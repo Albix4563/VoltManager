@@ -168,7 +168,6 @@ public class SettingsService
         settings.ThermalGuard ??= new ThermalGuardSettings();
         settings.IdlePowerGuard ??= new IdlePowerGuardSettings();
         settings.CpuAutomation ??= new CpuAutomationSettings();
-        settings.StandbyAutoCleaner ??= new StandbyAutoCleanerSettings();
         settings.Widgets ??= new WidgetSettings();
         settings.Launcher ??= new LauncherSettings();
         settings.PlanGuidMap ??= new Dictionary<string, string>();
@@ -188,7 +187,6 @@ public class SettingsService
         NormalizeThermalGuardSettings(settings.ThermalGuard);
         NormalizeIdlePowerGuardSettings(settings.IdlePowerGuard);
         NormalizeCpuAutomationSettings(settings.CpuAutomation);
-        NormalizeStandbyAutoCleanerSettings(settings.StandbyAutoCleaner);
         NormalizeWidgetSettings(settings.Widgets);
         settings.Launcher.Normalize();
         NormalizeThemeColor(settings);
@@ -512,12 +510,6 @@ public class SettingsService
     private static void NormalizeIdlePowerGuardSettings(IdlePowerGuardSettings settings) => settings.Normalize();
 
     private static void NormalizeCpuAutomationSettings(CpuAutomationSettings settings) => settings.Normalize();
-
-    private static void NormalizeStandbyAutoCleanerSettings(StandbyAutoCleanerSettings settings)
-    {
-        settings.ThresholdGb = Math.Clamp(settings.ThresholdGb, 0.5, 128.0);
-        settings.IntervalMinutes = Math.Clamp(settings.IntervalMinutes, 5, 1440);
-    }
 
     private static void NormalizeWidgetSettings(WidgetSettings settings) => settings.Normalize();
 

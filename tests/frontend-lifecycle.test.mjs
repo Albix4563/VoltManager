@@ -112,12 +112,12 @@ test('disposing the lifecycle releases every initialized module exactly once', (
   assert.equal(disposals, 1);
 });
 
-test('advanced and RAM lazy views are lifecycle-owned instead of route-event owned', () => {
+test('advanced and read-only RAM lazy views are lifecycle-owned instead of route-event owned', () => {
   assert.match(advanced, /VoltViewLifecycle\.register\('advanced-parameters'/);
-  assert.match(advanced, /VoltViewLifecycle\.register\('memory-cleaner'/);
+  assert.match(advanced, /VoltViewLifecycle\.register\('memory-status'/);
   assert.match(advanced, /VoltViewLifecycle\.register\('power-timeouts'/);
   assert.match(advanced, /getElementById\('vm-power-advanced'\) \|\| document\.getElementById\('advanced-params-mount'\)/);
-  assert.match(advanced, /getElementById\('vm-system-memory'\) \|\| document\.getElementById\('ram-cleaner-mount'\)/);
+  assert.match(advanced, /getElementById\('vm-system-memory'\) \|\| document\.getElementById\('ram-status-mount'\)/);
   assert.match(advanced, /if \(!ramAutoRefresh\) ramAutoRefresh = setInterval\(\(\) => \{\s*if \(!document\.hidden\) loadRamStatus\(\);\s*\}, 5000\)/);
   assert.doesNotMatch(advanced, /addEventListener\('viewchange'/);
   assert.doesNotMatch(advanced, /addEventListener\('voltuiviewchanged'/);
@@ -125,7 +125,7 @@ test('advanced and RAM lazy views are lifecycle-owned instead of route-event own
   assert.doesNotMatch(reorgRouter, /activateLegacyPowerPanel\('advanced'\)/);
   assert.doesNotMatch(reorgRouter, /activateLegacyPowerPanel\('ram'\)/);
   assert.doesNotMatch(reorgRouter, /move\(\$\('advanced-params-mount'\), \$\('vm-power-advanced'\)\)/);
-  assert.doesNotMatch(reorgRouter, /move\(\$\('ram-cleaner-mount'\), \$\('vm-system-memory'\)\)/);
+  assert.doesNotMatch(reorgRouter, /move\(\$\('ram-status-mount'\), \$\('vm-system-memory'\)\)/);
 });
 
 test('dashboard polling is route-owned and does not subscribe to parallel routing events', () => {

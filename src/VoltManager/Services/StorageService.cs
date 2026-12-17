@@ -26,20 +26,6 @@ public sealed class StorageService
     public StorageService() : this(DriveInfo.GetDrives) { }
     internal StorageService(Func<DriveInfo[]> getDrives) => _getDrives = getDrives;
 
-    internal static string[] GetTempRoots() =>
-    [
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"),
-    ];
-
-    public Task<StorageCleanupResult> CleanTempAsync(CancellationToken cancellationToken) => Task.Run(() =>
-    {
-        if (Interlocked.CompareExchange(ref _scanning, 1, 0) != 0)
-            throw new InvalidOperationException("Un’operazione di archiviazione è già in corso.");
-        try { return StorageTempCleaner.Clean(GetTempRoots(), cancellationToken); }
-        finally { Volatile.Write(ref _scanning, 0); }
-    }, cancellationToken);
-
     public static void OpenTool(string tool) => OpenTool(tool, info =>
     {
         using var process = Process.Start(info);
@@ -50,7 +36,6 @@ public sealed class StorageService
     {
         string name = tool switch
         {
-            "cleanmgr" => "cleanmgr.exe",
             "dfrgui" => "dfrgui.exe",
             _ => throw new ArgumentException("Strumento di archiviazione non supportato.", nameof(tool)),
         };

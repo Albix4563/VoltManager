@@ -20,7 +20,6 @@ internal readonly record struct ColdStartSchedule(
     TimeSpan PowerPlanPollDelay,
     TimeSpan HeavyAppsDelay,
     TimeSpan AppProfilesDelay,
-    TimeSpan StandbyCleanerDelay,
     TimeSpan BatteryHistoryDelay,
     TimeSpan WidgetInitialDelay,
     TimeSpan WidgetStaggerDelay,
@@ -67,7 +66,6 @@ public partial class App : Application
     public ThermalGuardService ThermalGuard { get; private set; } = null!;
     public IdlePowerGuardService IdlePowerGuard { get; private set; } = null!;
     public PowerRequestCoordinator PowerRequests { get; private set; } = null!;
-    public StandbyAutoCleanerService StandbyAutoCleaner { get; private set; } = null!;
     public BatteryHistoryService BatteryHistory { get; private set; } = null!;
     public ThemeService Theme { get; private set; } = null!;
     public LocalizationService Loc { get; private set; } = null!;
@@ -231,8 +229,6 @@ public partial class App : Application
         PowerRequests.ActivePlanReasonChanged += state => ActivePlanReasonChanged?.Invoke(state);
         PowerRequests.PowerPlanConflictDetected += notification => PowerPlanConflictDetected?.Invoke(notification);
         UpdateCoordinator = new UpdateCoordinator(Updates, Settings, IsHeavyAppSessionActive);
-        StandbyAutoCleaner = new StandbyAutoCleanerService(Settings,
-            protectedWorkloadActive: () => IsHeavyAppSessionActive());
         _powerFlow = new PowerFlowService();
         Launchers = new LauncherDiscoveryService(Settings);
         BatteryHistory = new BatteryHistoryService();
@@ -265,7 +261,7 @@ public partial class App : Application
         Services = new AppServiceGraph(
             Settings, Loc, Theme, Power, Awake, HardwareAccess, Monitor, Updates, AutoStart,
             Automation, HeavyApps, FullscreenCoverage, AppProfiles, PowerSourcePlans,
-            ThermalGuard, IdlePowerGuard, StandbyAutoCleaner, _powerFlow, BatteryHistory,
+            ThermalGuard, IdlePowerGuard, _powerFlow, BatteryHistory,
             ScheduledPowerActions, _remoteCommands, PowerRequests, Widgets);
         _sessionStateCoordinator = new SessionStateCoordinator(
             new SystemSessionSwitchEventSource(),
@@ -315,7 +311,6 @@ public partial class App : Application
                 PowerPlanPollDelay: TimeSpan.FromSeconds(5),
                 HeavyAppsDelay: TimeSpan.FromSeconds(12),
                 AppProfilesDelay: TimeSpan.FromSeconds(15),
-                StandbyCleanerDelay: TimeSpan.FromSeconds(25),
                 BatteryHistoryDelay: TimeSpan.FromSeconds(45),
                 WidgetInitialDelay: TimeSpan.FromSeconds(isColdBoot ? 8 : 5),
                 WidgetStaggerDelay: TimeSpan.FromMilliseconds(350),
@@ -329,7 +324,6 @@ public partial class App : Application
                 PowerPlanPollDelay: TimeSpan.FromSeconds(4),
                 HeavyAppsDelay: TimeSpan.FromSeconds(10),
                 AppProfilesDelay: TimeSpan.FromSeconds(13),
-                StandbyCleanerDelay: TimeSpan.FromSeconds(22),
                 BatteryHistoryDelay: TimeSpan.FromSeconds(40),
                 WidgetInitialDelay: TimeSpan.FromMilliseconds(2500),
                 WidgetStaggerDelay: TimeSpan.FromMilliseconds(350),
@@ -341,7 +335,6 @@ public partial class App : Application
             PowerPlanPollDelay: TimeSpan.FromSeconds(2),
             HeavyAppsDelay: TimeSpan.FromSeconds(4),
             AppProfilesDelay: TimeSpan.FromSeconds(5),
-            StandbyCleanerDelay: TimeSpan.FromSeconds(8),
             BatteryHistoryDelay: TimeSpan.FromSeconds(30),
             WidgetInitialDelay: TimeSpan.FromMilliseconds(1500),
             WidgetStaggerDelay: TimeSpan.FromMilliseconds(300),
@@ -577,7 +570,6 @@ public partial class App : Application
         FullscreenCoverage.Start();
         HeavyApps.StartDelayed(_startupSchedule.HeavyAppsDelay);
         AppProfiles.StartDelayed(_startupSchedule.AppProfilesDelay);
-        StandbyAutoCleaner.StartDelayed(_startupSchedule.StandbyCleanerDelay);
         ScheduledPowerActions.Start();
         try { _remoteCommands?.Start(); }
         catch (Exception ex) { Logger.Error("Remote command listener failed to start", ex); }
@@ -603,7 +595,6 @@ public partial class App : Application
         SafeCleanup("startup tasks", CancelStartupTasks);
         SafeCleanup("remote commands", () => _remoteCommands?.Stop());
         SafeCleanup("scheduled power action service", ScheduledPowerActions.Stop);
-        SafeCleanup("standby cleaner", StandbyAutoCleaner.Stop);
         SafeCleanup("app profiles", AppProfiles.Stop);
         SafeCleanup("heavy apps", HeavyApps.Stop);
         SafeCleanup("fullscreen coverage", FullscreenCoverage.Stop);
@@ -887,14 +878,13 @@ public partial class App : Application
         SafeCleanup("update service", Updates.Dispose);
         SafeCleanup("scheduled power action service", ScheduledPowerActions.Dispose);
         SafeCleanup("remote commands", () => _remoteCommands?.Dispose());
-        SafeCleanup("standby cleaner", StandbyAutoCleaner.Dispose);
         SafeCleanup("app profiles", AppProfiles.Dispose);
         SafeCleanup("heavy apps", HeavyApps.Dispose);
         SafeCleanup("fullscreen coverage", FullscreenCoverage.Dispose);
         SafeCleanup("monitor", Monitor.Dispose);
         SafeCleanup("hardware access", HardwareAccess.Dispose);
         SafeCleanup("keep awake", Awake.Dispose);
-        SafeCleanup("memory optimizer counters", MemoryOptimizerService.DisposeStandbyCounters);
+        SafeCleanup("memory status counters", MemoryStatusService.DisposeStandbyCounters);
     }
 
     private static void SafeCleanup(string what, Action action)

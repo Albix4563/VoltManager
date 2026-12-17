@@ -75,17 +75,17 @@ test('tips carousel hides laptop tips until battery is confirmed and refreshes o
   run('tips.feature.js', context);
   document.dispatchEvent(event('DOMContentLoaded'));
   context.window.__tips.open();
-  assert.equal(document.getElementById('energy-tip-dots').children.length, 4);
-  assert.match(document.getElementById('energy-tip-counter').textContent, /^1 \/ 4$/);
+  assert.equal(document.getElementById('energy-tip-dots').children.length, 3);
+  assert.match(document.getElementById('energy-tip-counter').textContent, /^1 \/ 3$/);
   const shown = [];
-  for (let index = 0; index < 4; index++) {
+  for (let index = 0; index < 3; index++) {
     shown.push(document.getElementById('energy-tip-title').textContent);
-    if (index < 3) document.getElementById('energy-tip-next').dispatchEvent(event('click'));
+    if (index < 2) document.getElementById('energy-tip-next').dispatchEvent(event('click'));
   }
-  assert.deepEqual(shown.sort(), ['tip4_title', 'tip6_title', 'tip7_title', 'tip8_title']);
+  assert.deepEqual(shown.sort(), ['tip4_title', 'tip7_title', 'tip8_title']);
   document.documentElement.dataset.vmHasBattery = 'true';
   document.dispatchEvent(event('voltbatteryavailabilitychanged'));
-  assert.match(document.getElementById('energy-tip-counter').textContent, /^4 \/ 8$/);
+  assert.match(document.getElementById('energy-tip-counter').textContent, /^3 \/ 7$/);
 });
 
 test('tour navigation skips hidden brightness step in both directions', () => {

@@ -32,23 +32,17 @@ public sealed class RuntimeServiceLifecycleTests
     }
 
     [Fact]
-    public void App_profile_and_standby_cleaner_restart_after_stop()
+    public void App_profile_service_restarts_after_stop()
     {
         using var profiles = new AppPowerProfileService(TestSettings.Create());
-        using var cleaner = new StandbyAutoCleanerService(TestSettings.Create());
 
         profiles.StartDelayed(TimeSpan.FromHours(1));
-        cleaner.StartDelayed(TimeSpan.FromHours(1));
         profiles.Stop();
-        cleaner.Stop();
 
         Assert.Null(Field(profiles, "_timer"));
-        Assert.Null(Field(cleaner, "_timer"));
 
         profiles.StartDelayed(TimeSpan.FromHours(1));
-        cleaner.StartDelayed(TimeSpan.FromHours(1));
         Assert.NotNull(Field(profiles, "_timer"));
-        Assert.NotNull(Field(cleaner, "_timer"));
     }
 
     [Fact]

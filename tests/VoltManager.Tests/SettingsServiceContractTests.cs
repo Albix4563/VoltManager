@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using System.Text.Json;
 using VoltManager.Models;
 using VoltManager.Services;
 
@@ -7,6 +8,49 @@ namespace VoltManager.Tests;
 
 public sealed class SettingsServiceContractTests
 {
+    [Theory]
+    [InlineData("{\"enabled\":true,\"thresholdGb\":2,\"intervalMinutes\":60}")]
+    [InlineData("true")]
+    public void Retired_cleanup_preference_is_inert_when_loading_and_saving_old_settings(string cleaner)
+    {
+        TestSettings.Create(out string path);
+        try
+        {
+            string legacy = $$"""
+                {
+                  "themeColor": "Blue",
+                  "language": "es",
+                  "closeToTray": false,
+                  "widgets": { "enabled": false },
+                  "planGuidMap": { "Balanced": "machine-guid" },
+                  "standbyAutoCleaner": {{cleaner}}
+                }
+                """;
+            File.WriteAllText(path, legacy);
+
+            var settings = new SettingsService(path);
+            Assert.Equal(legacy, File.ReadAllText(path));
+            Assert.Equal("es", settings.Current.Language);
+            Assert.False(settings.Current.CloseToTray);
+            Assert.False(settings.Current.Widgets.Enabled);
+            Assert.Equal("machine-guid", settings.Current.PlanGuidMap["Balanced"]);
+
+            settings.Update(state => state.StartMaximized = true);
+            using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(path));
+            Assert.False(saved.RootElement.TryGetProperty("standbyAutoCleaner", out _));
+            var reloaded = new SettingsService(path).Current;
+            Assert.True(reloaded.StartMaximized);
+            Assert.Equal("es", reloaded.Language);
+            Assert.False(reloaded.CloseToTray);
+            Assert.False(reloaded.Widgets.Enabled);
+            Assert.Equal("machine-guid", reloaded.PlanGuidMap["Balanced"]);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(" HIGH ", "high")]
     [InlineData("Medium", "medium")]

@@ -163,7 +163,6 @@ internal static partial class AppBenchmarkRunner
         settings.PowerSourcePlan.Enabled = false;
         settings.ThermalGuard.Enabled = false;
         settings.IdlePowerGuard.Enabled = false;
-        settings.StandbyAutoCleaner.Enabled = false;
         settings.HeavyAppDetection.Enabled = false;
         settings.HeavyAppDetection.PriorityApplicationPaths = options.Scenario.Equals("protected-cpu", StringComparison.OrdinalIgnoreCase)
             ? new List<string> { Path.GetFullPath(harnessExe) }

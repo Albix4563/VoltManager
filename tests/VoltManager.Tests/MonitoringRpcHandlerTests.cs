@@ -27,7 +27,7 @@ public class MonitoringRpcHandlerTests
         [
             "getSystemInfo", "getHeavyAppStatus", "refreshHeavyAppDetection",
             "getAppPowerProfileStatus", "pickAppPowerProfileExecutable",
-            "getTopProcesses", "getMemoryStatus", "purgeStandbyList",
+            "getTopProcesses", "getMemoryStatus",
             "openLogFolder", "exportDiagnostics",
         ];
         Assert.Equal(expected.OrderBy(x => x), handler.Methods.OrderBy(x => x));
@@ -48,14 +48,15 @@ public class MonitoringRpcHandlerTests
     }
 
     [Fact]
-    public async Task PurgeStandbyList_returns_purge_result_and_fresh_memory()
+    public async Task GetMemoryStatus_returns_the_current_read_only_snapshot()
     {
-        var handler = Create(purge: () => true, memory: () => new { freeGb = 9 });
-        object? result = await handler.HandleAsync("purgeStandbyList", default, CancellationToken.None);
+        int reads = 0;
+        var handler = Create(memory: () => new { freeGb = 9 + reads++ });
+        object? first = await handler.HandleAsync("getMemoryStatus", default, CancellationToken.None);
+        object? second = await handler.HandleAsync("getMemoryStatus", default, CancellationToken.None);
 
-        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
-        Assert.True(doc.RootElement.GetProperty("success").GetBoolean());
-        Assert.Equal(9, doc.RootElement.GetProperty("memory").GetProperty("freeGb").GetInt32());
+        Assert.Equal(9, Payload(first!).GetProperty("freeGb").GetInt32());
+        Assert.Equal(10, Payload(second!).GetProperty("freeGb").GetInt32());
     }
 
     [Fact]
@@ -77,7 +78,6 @@ public class MonitoringRpcHandlerTests
 
     private static MonitoringRpcHandler Create(
         Func<int, object>? getTopProcesses = null,
-        Func<bool>? purge = null,
         Func<object>? memory = null,
         Func<string>? buildDiagnostics = null,
         FakeDialogs? dialogs = null)
@@ -90,7 +90,6 @@ public class MonitoringRpcHandlerTests
                 PickAppPowerProfileExecutable: _ => Task.FromResult<string?>(null),
                 GetTopProcesses: getTopProcesses ?? (count => new[] { count }),
                 GetMemoryStatus: memory ?? (() => new { freeGb = 4 }),
-                PurgeStandbyList: purge ?? (() => true),
                 OpenLogFolder: () => (true, "C:\\logs", (string?)null),
                 BuildDiagnosticsReport: buildDiagnostics ?? (() => "report"),
                 LocalNow: () => new DateTime(2026, 9, 20, 12, 0, 0)),

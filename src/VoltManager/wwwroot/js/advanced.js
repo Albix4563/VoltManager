@@ -1,12 +1,5 @@
 /**
- * Advanced Power Plan Parameter Editor + RAM Cleaner
- * Two new accordion panels in the Power Management view.
- *
- * Advanced Params: reads/writes hidden Windows power settings (processor min/max,
- *   turbo boost mode, PCI Express ASPM) via the Host bridge → powercfg.
- *
- * RAM Cleaner: shows a segmented memory bar (in-use / standby / free) and lets
- *   the user purge the Windows standby cache using NtSetSystemInformation.
+ * Advanced power plan parameters and read-only system memory status.
  */
 (function () {
     if (!Host.available) return;
@@ -17,15 +10,11 @@
     let ramMounted       = false;
     let advWired         = false;
     let timeoutWired     = false;
-    let ramWired         = false;
     let advParams        = null;   // current PlanParameterSet from backend
     let timeoutParams    = null;   // current PowerPlanTimeoutSet from backend
     let advSaveTimer     = null;
     let timeoutSaveTimer = null;
-    let ramStatus        = null;   // current MemoryStatus from backend
     let ramAutoRefresh   = null;   // setInterval handle
-    let autoCleanSaveTimer = null;
-    let ramLastClean     = null;   // timestamp of last purge
     let advShowDc        = false;  // whether to show battery (DC) column
     let powerPlans       = [];
     let activePlanGuid   = null;
@@ -33,7 +22,6 @@
     let advFollowActive = true;
     let timeoutActive = false;
     let advActive = false;
-    let ramActive = false;
 
     // ── i18n ──────────────────────────────────────────────────────────────────
     function t(key) {
@@ -656,11 +644,11 @@
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // RAM CLEANER — mount / render / wire
+    // RAM STATUS — mount and render
     // ══════════════════════════════════════════════════════════════════════════
 
     function mountRamUi() {
-        const mount = document.getElementById('vm-system-memory') || document.getElementById('ram-cleaner-mount');
+        const mount = document.getElementById('vm-system-memory') || document.getElementById('ram-status-mount');
         const existing = document.getElementById('ram-panel');
         if (existing) {
             if (mount && existing.parentElement !== mount) mount.appendChild(existing);
@@ -682,7 +670,7 @@
 
   <!-- Memory bar -->
   <div class="mb-md">
-    <div class="ram-bar-outer" id="ram-bar-outer">
+    <div class="ram-bar-outer" aria-hidden="true">
       <div class="ram-bar-inuse" id="ram-bar-inuse"></div>
       <div class="ram-bar-standby" id="ram-bar-standby"></div>
       <div class="ram-bar-free"></div>
@@ -710,55 +698,19 @@
       <div class="ram-stat-label" id="ram-lbl-inuse"></div>
     </div>
     <div class="ram-stat-card ram-stat-card--standby">
-      <div class="ram-stat-val" id="ram-val-standby"></div>
+      <div class="ram-stat-val" id="ram-val-standby">—</div>
       <div class="ram-stat-label" id="ram-lbl-standby"></div>
     </div>
     <div class="ram-stat-card">
-      <div class="ram-stat-val" id="ram-val-free"></div>
+      <div class="ram-stat-val" id="ram-val-free">—</div>
       <div class="ram-stat-label" id="ram-lbl-free"></div>
     </div>
   </div>
 
-  <!-- Auto Cleaner Section -->
-  <div class="glass-panel p-md rounded-xl mb-lg flex flex-col sm:flex-row sm:items-center justify-between gap-md hover:border-white/20 transition-all duration-300">
-    <div class="flex items-center gap-md flex-1">
-      <div class="mini-toggle cursor-pointer" id="ram-toggle-auto" data-on="false">
-        <div class="mini-toggle-knob"></div>
-      </div>
-      <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-        <span id="ram-auto-title-lbl">Auto Cleaner</span>
-        <span id="ram-auto-threshold-lbl">Threshold (GB):</span>
-        <input class="w-16 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" id="ram-auto-threshold" min="0.5" max="128.0" step="0.5" type="number" value="2.0"/>
-        <span id="ram-auto-interval-lbl">Interval (min):</span>
-        <input class="w-16 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" id="ram-auto-interval" min="5" max="1440" type="number" value="60"/>
-        <span class="basis-full text-label-sm text-on-surface-variant mt-1" id="ram-auto-note"></span>
-      </div>
-    </div>
-    <div class="text-right">
-      <p class="text-label-sm text-on-surface-variant font-semibold" id="ram-auto-status">Auto: inactive</p>
-    </div>
-  </div>
-
-  <!-- Total + action -->
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-md">
-    <div>
-      <p class="text-label-sm text-on-surface-variant">
-        <span id="ram-total-label"></span>
-        <span class="text-on-surface font-semibold ml-1" id="ram-total-val">—</span>
-      </p>
-      <p class="text-label-sm text-on-surface-variant mt-1">
-        <span id="ram-last-clean-label"></span>
-        <span class="text-secondary-container ml-1" id="ram-last-clean-val"></span>
-      </p>
-    </div>
-    <button class="ram-btn-clean ram-btn-clean-idle" id="ram-btn-clean" type="button">
-      <span class="material-symbols-outlined text-[18px]">cleaning_services</span>
-      <span id="ram-btn-label"></span>
-    </button>
-  </div>
-
-  <!-- Feedback message -->
-  <p class="text-label-md text-on-surface-variant mt-md hidden" id="ram-status-msg"></p>
+  <p class="text-label-sm text-on-surface-variant">
+    <span id="ram-total-label"></span>
+    <span class="text-on-surface font-semibold ml-1" id="ram-total-val">—</span>
+  </p>
 </div>`;
     }
 
@@ -772,30 +724,14 @@
             'ram-lbl-standby':   'ram_standby',
             'ram-lbl-free':      'ram_free',
             'ram-total-label':   'ram_total',
-            'ram-last-clean-label': 'ram_last_clean',
-            'ram-btn-label':     'ram_btn_clean',
-            'ram-auto-title-lbl': 'ram_auto_title',
-            'ram-auto-threshold-lbl': 'ram_auto_threshold',
-            'ram-auto-interval-lbl': 'ram_auto_interval',
-            'ram-auto-note': 'ram_auto_note',
         };
         Object.entries(map).forEach(([id, key]) => {
             const el = document.getElementById(id);
             if (el) el.textContent = t(key);
         });
-        const lastClean = document.getElementById('ram-last-clean-val');
-        if (lastClean) lastClean.textContent = ramLastClean ? fmtTime(ramLastClean) : t('ram_never');
-        if (ramAutoSettings) {
-            applyRamAutoCleanSettings(ramAutoSettings);
-        }
-    }
-
-    function fmtTime(date) {
-        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
 
     function applyRamStatus(status) {
-        ramStatus = status;
         if (!status) return;
 
         const pctInUse   = Math.max(0, Math.min(100, status.inUsePct));
@@ -822,57 +758,6 @@
             if (total.textContent !== totalText) total.textContent = totalText;
         }
 
-        // Update the clean button style based on standby size
-        const btn = document.getElementById('ram-btn-clean');
-        if (btn && !btn.disabled) {
-            const bigStandby = status.standbyGb > 0.5;
-            btn.className = 'ram-btn-clean ' + (bigStandby ? 'ram-btn-clean-active' : 'ram-btn-clean-idle');
-        }
-    }
-
-    let ramAutoSettings = null;
-
-    function applyRamAutoCleanSettings(settings) {
-        ramAutoSettings = settings;
-        if (!settings) return;
-
-        const toggle = document.getElementById('ram-toggle-auto');
-        if (toggle) toggle.dataset.on = settings.enabled ? 'true' : 'false';
-
-        const thresh = document.getElementById('ram-auto-threshold');
-        if (thresh) thresh.value = settings.thresholdGb;
-
-        const interval = document.getElementById('ram-auto-interval');
-        if (interval) interval.value = settings.intervalMinutes;
-
-        const statusEl = document.getElementById('ram-auto-status');
-        if (statusEl) {
-            statusEl.textContent = settings.enabled ? t('ram_auto_enabled') : t('ram_auto_disabled');
-            statusEl.style.color = settings.enabled ? 'var(--vm-accent)' : 'rgba(211,222,239,.62)';
-        }
-    }
-
-    async function loadRamAutoCleanSettings() {
-        try {
-            const settings = await Host.call('getStandbyAutoCleanSettings');
-            applyRamAutoCleanSettings(settings);
-            if (settings && settings.lastPurgedUtc) {
-                ramLastClean = new Date(settings.lastPurgedUtc);
-                const lastEl = document.getElementById('ram-last-clean-val');
-                if (lastEl) lastEl.textContent = fmtTime(ramLastClean);
-            }
-        } catch (err) {
-            console.error('getStandbyAutoCleanSettings failed', err);
-        }
-    }
-
-    function showRamStatus(msg, isError) {
-        const el = document.getElementById('ram-status-msg');
-        if (!el) return;
-        el.textContent = msg;
-        el.classList.remove('hidden');
-        el.style.color = isError ? '#ff8a80' : 'var(--vm-accent)';
-        setTimeout(() => el.classList.add('hidden'), 3500);
     }
 
     async function loadRamStatus() {
@@ -882,97 +767,6 @@
         } catch (err) {
             console.error('getMemoryStatus failed', err);
         }
-    }
-
-    function wireRamUi() {
-        if (ramWired) return;
-
-        document.addEventListener('click', async e => {
-            const btn = e.target.closest('#ram-btn-clean');
-            if (!btn) return;
-            btn.disabled = true;
-            btn.className = 'ram-btn-clean ram-btn-clean-idle ram-btn-cleaning';
-            const labelEl = document.getElementById('ram-btn-label');
-            if (labelEl) labelEl.textContent = t('ram_cleaning');
-            try {
-                const res = await Host.call('purgeStandbyList');
-                if (res.memory) applyRamStatus(res.memory);
-                ramLastClean = new Date();
-                const lastEl = document.getElementById('ram-last-clean-val');
-                if (lastEl) lastEl.textContent = fmtTime(ramLastClean);
-                showRamStatus(t('ram_cleaned'), false);
-            } catch (err) {
-                showRamStatus(t('ram_err'), true);
-            } finally {
-                btn.disabled = false;
-                btn.className = 'ram-btn-clean ' +
-                    ((ramStatus && ramStatus.standbyGb > 0.5) ? 'ram-btn-clean-active' : 'ram-btn-clean-idle');
-                if (labelEl) labelEl.textContent = t('ram_btn_clean');
-            }
-        });
-
-        // Auto Cleaner toggle
-        document.addEventListener('click', async e => {
-            const toggle = e.target.closest('#ram-toggle-auto');
-            if (!toggle || !ramAutoSettings) return;
-            const enable = toggle.dataset.on !== 'true';
-            toggle.dataset.on = enable ? 'true' : 'false';
-            ramAutoSettings.enabled = enable;
-
-            const statusEl = document.getElementById('ram-auto-status');
-            if (statusEl) {
-                statusEl.textContent = enable ? t('ram_auto_enabled') : t('ram_auto_disabled');
-                statusEl.style.color = enable ? 'var(--vm-accent)' : 'rgba(211,222,239,.62)';
-            }
-
-            try {
-                const res = await Host.call('setStandbyAutoCleanSettings', ramAutoSettings);
-                if (res && res.settings) applyRamAutoCleanSettings(res.settings);
-            } catch (err) {
-                console.error('setStandbyAutoCleanSettings failed', err);
-                toggle.dataset.on = (!enable) ? 'true' : 'false';
-                ramAutoSettings.enabled = !enable;
-                if (statusEl) {
-                    statusEl.textContent = (!enable) ? t('ram_auto_enabled') : t('ram_auto_disabled');
-                    statusEl.style.color = (!enable) ? 'var(--vm-accent)' : 'rgba(211,222,239,.62)';
-                }
-            }
-        });
-
-        // Auto Cleaner inputs (threshold and interval)
-        const handleInputChange = () => {
-            if (!ramAutoSettings) return;
-            const thresholdEl = document.getElementById('ram-auto-threshold');
-            const intervalEl = document.getElementById('ram-auto-interval');
-            if (!thresholdEl || !intervalEl) return;
-
-            const threshold = parseFloat(thresholdEl.value);
-            const interval = parseInt(intervalEl.value, 10);
-
-            if (isNaN(threshold) || isNaN(interval)) return;
-
-            ramAutoSettings.thresholdGb = threshold;
-            ramAutoSettings.intervalMinutes = interval;
-
-            clearTimeout(autoCleanSaveTimer);
-            autoCleanSaveTimer = setTimeout(async () => {
-                try {
-                    const res = await Host.call('setStandbyAutoCleanSettings', ramAutoSettings);
-                    if (res && res.settings) applyRamAutoCleanSettings(res.settings);
-                } catch (err) {
-                    console.error('setStandbyAutoCleanSettings failed', err);
-                }
-            }, 500);
-        };
-
-        document.addEventListener('input', e => {
-            const el = e.target;
-            if (el && (el.id === 'ram-auto-threshold' || el.id === 'ram-auto-interval')) {
-                handleInputChange();
-            }
-        });
-
-        ramWired = true;
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -989,9 +783,7 @@
 
     function activateRamPanel() {
         mountRamUi();
-        wireRamUi();
         if (!document.hidden) loadRamStatus();
-        loadRamAutoCleanSettings();
         // Auto-refresh every 5 s while panel is open
         if (!ramAutoRefresh) ramAutoRefresh = setInterval(() => {
             if (!document.hidden) loadRamStatus();
@@ -1030,19 +822,14 @@
             },
         });
 
-        VoltViewLifecycle.register('memory-cleaner', {
+        VoltViewLifecycle.register('memory-status', {
             matches: route =>
                 (route.view === 'power' && route.subviews.power === 'ram') ||
                 (route.view === 'system-tools' && route.subviews['system-tools'] === 'memory'),
-            init() { mountRamUi(); wireRamUi(); },
-            activate() { ramActive = true; activateRamPanel(); },
-            deactivate() { ramActive = false; stopRamRefresh(); },
-            dispose() {
-                ramActive = false;
-                stopRamRefresh();
-                clearTimeout(autoCleanSaveTimer);
-                autoCleanSaveTimer = null;
-            },
+            init() { mountRamUi(); },
+            activate: activateRamPanel,
+            deactivate: stopRamRefresh,
+            dispose: stopRamRefresh,
         });
     }
 
@@ -1068,14 +855,6 @@
                 await loadAdvParams(activePlanGuid);
             }
         }
-    });
-
-    Host.on('standbyAutoCleaned', (freshMemory) => {
-        applyRamStatus(freshMemory);
-        ramLastClean = new Date();
-        const lastEl = document.getElementById('ram-last-clean-val');
-        if (lastEl) lastEl.textContent = fmtTime(ramLastClean);
-        showRamStatus(t('ram_cleaned'), false);
     });
 
     window.VoltAdvanced = Object.assign(window.VoltAdvanced || {}, {

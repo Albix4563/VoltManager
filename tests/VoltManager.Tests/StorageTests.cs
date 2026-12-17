@@ -1,5 +1,4 @@
 using System.IO;
-using System.Reflection;
 using System.Text.Json;
 using VoltManager.Bridge;
 using VoltManager.Bridge.Handlers;
@@ -124,6 +123,18 @@ public sealed class StorageTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => handler.HandleAsync("unknown", default, CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"tool\":\"cmd\"}")]
+    [InlineData("{\"tool\":\"cleanmgr\"}")]
+    public async Task Handler_rejects_missing_or_unsupported_storage_tools(string json)
+    {
+        var handler = new StorageRpcHandler(new StorageService(() => []));
+        using var payload = JsonDocument.Parse(json);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            handler.HandleAsync("openStorageTool", payload.RootElement, CancellationToken.None));
+    }
+
     [Fact]
     public void Junctions_are_not_followed()
     {
@@ -155,17 +166,34 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
-    public async Task CleanTempAsync_cancelled_token_cancels_without_holding_scan_lock()
+    public void Retired_Disk_Cleanup_tool_is_rejected_without_launching_a_process()
     {
-        var storage = new StorageService(() => []);
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => storage.CleanTempAsync(cts.Token));
-
-        int scanning = (int)typeof(StorageService)
-            .GetField("_scanning", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(storage)!;
-        Assert.Equal(0, scanning);
+        bool launched = false;
+        Assert.Throws<ArgumentException>(() => StorageService.OpenTool("cleanmgr", _ => launched = true));
+        Assert.False(launched);
     }
+
+    [Fact]
+    public void Optimize_Drives_uses_the_absolute_system_path_and_no_arguments()
+    {
+        StorageService.OpenTool("dfrgui", info =>
+        {
+            string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            Assert.Equal(Path.Combine(system, "dfrgui.exe"), info.FileName);
+            Assert.Equal(system, info.WorkingDirectory);
+            Assert.True(info.UseShellExecute);
+            Assert.Empty(info.Arguments);
+            return true;
+        });
+        Assert.Throws<InvalidOperationException>(() => StorageService.OpenTool("dfrgui", _ => false));
+    }
+
+    [Theory]
+    [InlineData("cmd")]
+    [InlineData("defrag")]
+    [InlineData("")]
+    [InlineData(@"C:\Windows\System32\dfrgui.exe")]
+    public void Unknown_tools_cannot_launch(string tool) =>
+        Assert.Throws<ArgumentException>(() => StorageService.OpenTool(tool,
+            _ => throw new InvalidOperationException("Unexpected launch.")));
 }

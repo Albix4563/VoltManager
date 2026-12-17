@@ -21,7 +21,6 @@ public sealed class AppServiceGraph
         PowerSourcePlanService powerSourcePlans,
         ThermalGuardService thermalGuard,
         IdlePowerGuardService idlePowerGuard,
-        StandbyAutoCleanerService standbyAutoCleaner,
         PowerFlowService powerFlow,
         BatteryHistoryService batteryHistory,
         ScheduledPowerActionService scheduledPowerActions,
@@ -45,7 +44,6 @@ public sealed class AppServiceGraph
         PowerSourcePlans = powerSourcePlans;
         ThermalGuard = thermalGuard;
         IdlePowerGuard = idlePowerGuard;
-        StandbyAutoCleaner = standbyAutoCleaner;
         PowerFlow = powerFlow;
         BatteryHistory = batteryHistory;
         ScheduledPowerActions = scheduledPowerActions;
@@ -70,7 +68,6 @@ public sealed class AppServiceGraph
     public PowerSourcePlanService PowerSourcePlans { get; }
     public ThermalGuardService ThermalGuard { get; }
     public IdlePowerGuardService IdlePowerGuard { get; }
-    public StandbyAutoCleanerService StandbyAutoCleaner { get; }
     public PowerFlowService PowerFlow { get; }
     public BatteryHistoryService BatteryHistory { get; }
     public ScheduledPowerActionService ScheduledPowerActions { get; }
