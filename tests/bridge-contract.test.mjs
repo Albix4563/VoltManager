@@ -134,7 +134,13 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.ok(methods.length >= 100, `expected a broad RPC inventory, got ${methods.length}`);
+  assert.equal(methods.length, 99, '97 feature methods plus 2 bridge probes');
+  for (const retired of ['openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings']) {
+    assert.ok(!methods.includes(retired), `retired method still registered: ${retired}`);
+  }
+  for (const retained of ['getStorageDrives', 'getStorageAnalysis', 'getIdlePowerGuardState', 'getBatteryHistory']) {
+    assert.ok(methods.includes(retained), `retained method missing: ${retained}`);
+  }
   assert.equal(new Set(methods).size, methods.length, 'duplicate RPC registration would break dispatcher construction');
   for (const method of methods) {
     assert.match(method, /^[a-z][A-Za-z0-9.]*$/, `unexpected RPC method shape: ${method}`);
@@ -251,12 +257,12 @@ test('concurrent top-process requests share one native enumeration', async () =>
   assert.deepEqual(results[1], [{ name: 'gamma' }]);
 });
 
-test('the bridge no longer registers OS cleanup commands and still exposes read-only telemetry', () => {
+test('the bridge rejects OS cleanup and disk optimization commands while retaining read-only telemetry', () => {
   const methods = new Set(registeredMethods());
-  for (const method of ['cleanStorageTemp', 'purgeStandbyList', 'getStandbyAutoCleanSettings', 'setStandbyAutoCleanSettings']) {
+  for (const method of ['cleanStorageTemp', 'purgeStandbyList', 'getStandbyAutoCleanSettings', 'setStandbyAutoCleanSettings', 'openStorageTool']) {
     assert.equal(methods.has(method), false, method + ' must not be callable');
   }
-  for (const method of ['getStorageDrives', 'getStorageAnalysis', 'openStorageTool', 'getMemoryStatus', 'exportDiagnostics']) {
+  for (const method of ['getStorageDrives', 'getStorageAnalysis', 'getMemoryStatus', 'exportDiagnostics']) {
     assert.ok(methods.has(method), method + ' must remain available');
   }
   assert.equal(eventInventory().constants.some(event => event.value === 'standbyAutoCleaned'), false);

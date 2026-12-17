@@ -26,26 +26,6 @@ public sealed class StorageService
     public StorageService() : this(DriveInfo.GetDrives) { }
     internal StorageService(Func<DriveInfo[]> getDrives) => _getDrives = getDrives;
 
-    public static void OpenTool(string tool) => OpenTool(tool, info =>
-    {
-        using var process = Process.Start(info);
-        return process != null;
-    });
-
-    internal static void OpenTool(string tool, Func<ProcessStartInfo, bool> launch)
-    {
-        string name = tool switch
-        {
-            "dfrgui" => "dfrgui.exe",
-            _ => throw new ArgumentException("Strumento di archiviazione non supportato.", nameof(tool)),
-        };
-        string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        string path = Path.Combine(system, name);
-        if (!File.Exists(path)) throw new FileNotFoundException("Strumento Windows non disponibile.", path);
-        if (!launch(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = system }))
-            throw new InvalidOperationException("Impossibile aprire lo strumento Windows.");
-    }
-
     public IReadOnlyList<StorageDriveInfo> GetStorageDrives()
     {
         var result = new List<StorageDriveInfo>();

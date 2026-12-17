@@ -6,7 +6,7 @@ namespace VoltManager.Bridge.Handlers;
 
 public sealed class StorageRpcHandler(StorageService storage) : IBridgeRpcHandler
 {
-    private static readonly string[] RegisteredMethods = ["getStorageDrives", "getStorageAnalysis", "openStorageTool"];
+    private static readonly string[] RegisteredMethods = ["getStorageDrives", "getStorageAnalysis"];
     public static IReadOnlyCollection<string> MethodNames => RegisteredMethods;
     public IReadOnlyCollection<string> Methods => MethodNames;
 
@@ -19,9 +19,6 @@ public sealed class StorageRpcHandler(StorageService storage) : IBridgeRpcHandle
             case "getStorageAnalysis":
                 return await storage.GetStorageAnalysisAsync(
                     BridgePayload.RequiredString(payload, "root", "Il parametro 'root' è obbligatorio."), cancellationToken);
-            case "openStorageTool":
-                StorageService.OpenTool(BridgePayload.RequiredString(payload, "tool", "Il parametro 'tool' è obbligatorio."));
-                return new { launched = true };
             default:
                 throw new ArgumentException($"Metodo RPC non supportato: {method}.");
         }

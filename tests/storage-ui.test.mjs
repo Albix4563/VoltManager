@@ -106,24 +106,6 @@ test('monitoring does not load storage; system tools storage loads it on demand'
   assert.deepEqual(h.calls.map(call => call[0]), ['getStorageDrives']);
 });
 
-test('Ottimizza unità è l’unico strumento Windows disponibile e sblocca i controlli in caso di errore', async () => {
-  for (const error of [false, true]) {
-    const h = harness(method => {
-      if (method === 'getStorageDrives') return [];
-      if (error) throw new Error('missing');
-      return { launched: true };
-    });
-    await h.activate();
-    const tool = h.elements.get('storage-defrag');
-    assert.equal(tool.disabled, false);
-    await tool.handlers.click();
-    assert.equal(h.calls.at(-1)[0], 'openStorageTool');
-    assert.equal(h.calls.at(-1)[1].tool, 'dfrgui');
-    assert.equal(h.elements.get('storage-status').textContent, error ? 'storage_tool_error' : 'storage_tool_opened');
-    assert.equal(tool.disabled, false);
-  }
-});
-
 const drive = { root: 'C:\\', label: 'System', format: 'NTFS', totalBytes: 1024 ** 3, usedBytes: 768 * 1024 ** 2, freeBytes: 256 * 1024 ** 2 };
 
 test('Archiviazione carica le unità solo quando aperta, senza analisi automatica', async () => {
@@ -268,7 +250,7 @@ test('regole CSS archiviazione rispettano i token di tema e gestiscono stati vuo
   assert.doesNotMatch(storageRules, /\b(?:animation|transition)\s*:/);
 });
 
-test('rendered Storage view keeps drive analysis and optimization without exposing cleanup controls', () => {
+test('rendered Storage view keeps drive analysis without cleanup or optimization controls', () => {
   const sections = [];
   const fragment = { appendChild: section => sections.push(section) };
   const main = { querySelector: () => null, appendChild() {}, querySelectorAll: () => [] };
@@ -283,10 +265,10 @@ test('rendered Storage view keeps drive analysis and optimization without exposi
   });
   window.VoltUiReorg.installViews();
   const view = sections.find(section => section.dataset.vmView === 'system-tools').innerHTML;
-  for (const id of ['storage-drive', 'storage-summary', 'storage-analyze', 'storage-defrag', 'vm-system-memory']) {
+  for (const id of ['storage-drive', 'storage-summary', 'storage-analyze', 'vm-system-memory']) {
     assert.ok(view.includes('id="' + id + '"'), id + ' is missing');
   }
-  assert.equal(/id="storage-(?:clean-temp|cleanmgr)"/.test(view), false, 'cleanup controls must not be rendered');
+  assert.equal(/id="storage-(?:clean-temp|cleanmgr|defrag)"/.test(view), false, 'drive maintenance controls must not be rendered');
   const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
   assert.equal(html.includes('id="storage-clean-overlay"'), false);
 });

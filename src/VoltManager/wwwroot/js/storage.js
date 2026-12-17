@@ -14,8 +14,6 @@
     let loading = false;
     let scanning = false;
     let loaded = false;
-    let openingTool = false;
-    const defrag = $('storage-defrag');
     let statusKey = 'storage_ready';
     let statusParams;
     let numberFormat;
@@ -43,11 +41,10 @@
     }
 
     function controls() {
-        const busy = loading || scanning || openingTool;
+        const busy = loading || scanning;
         select.disabled = busy;
         refresh.disabled = busy;
         analyze.disabled = busy || !select.value;
-        defrag.disabled = busy;
     }
 
     function summary() {
@@ -72,7 +69,7 @@
     }
 
     async function loadDrives() {
-        if (loading || scanning || openingTool || !window.Host?.available) return;
+        if (loading || scanning || !window.Host?.available) return;
         loading = true;
         controls();
         message('storage_loading');
@@ -116,7 +113,7 @@
     }
 
     async function scan() {
-        if (loading || scanning || openingTool || !select.value || !window.Host?.available) return;
+        if (loading || scanning || !select.value || !window.Host?.available) return;
         scanning = true;
         controls();
         analysisRows = [];
@@ -137,23 +134,6 @@
             controls();
         }
     }
-
-    async function openOptimizationTool() {
-        if (loading || scanning || openingTool || !window.Host?.available) return;
-        openingTool = true;
-        controls();
-        message('storage_opening');
-        try {
-            await Host.call('openStorageTool', { tool: 'dfrgui' });
-            message('storage_tool_opened');
-        } catch (_) {
-            message('storage_tool_error');
-        } finally {
-            openingTool = false;
-            controls();
-        }
-    }
-    defrag.addEventListener('click', openOptimizationTool);
 
     select.addEventListener('change', () => {
         analysisRows = [];

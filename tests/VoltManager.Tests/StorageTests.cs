@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using VoltManager.Bridge;
 using VoltManager.Bridge.Handlers;
+using VoltManager.Bridge.Rpc;
 using VoltManager.Services;
 
 namespace VoltManager.Tests;
@@ -124,15 +125,26 @@ public sealed class StorageTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{}")]
-    [InlineData("{\"tool\":\"cmd\"}")]
-    [InlineData("{\"tool\":\"cleanmgr\"}")]
-    public async Task Handler_rejects_missing_or_unsupported_storage_tools(string json)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("dfrgui")]
+    [InlineData("defrag")]
+    [InlineData("cmd")]
+    [InlineData("cleanmgr")]
+    [InlineData(@"C:\Windows\System32\dfrgui.exe")]
+    public async Task Dispatcher_rejects_the_retired_storage_tool_endpoint(string? tool)
     {
         var handler = new StorageRpcHandler(new StorageService(() => []));
-        using var payload = JsonDocument.Parse(json);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            handler.HandleAsync("openStorageTool", payload.RootElement, CancellationToken.None));
+        var dispatcher = new BridgeRpcDispatcher([handler], method => "Unknown RPC: " + method);
+        Assert.DoesNotContain("openStorageTool", dispatcher.Methods);
+        object payload = tool is null ? new { } : new { tool };
+        string request = JsonSerializer.Serialize(new { id = "storage", method = "openStorageTool", payload });
+
+        BridgeRpcDispatchResult result = await dispatcher.DispatchAsync(request, CancellationToken.None);
+
+        using var reply = JsonDocument.Parse(result.ReplyJson!);
+        Assert.False(reply.RootElement.GetProperty("ok").GetBoolean());
+        Assert.Equal("Unknown RPC: openStorageTool", reply.RootElement.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -164,36 +176,4 @@ public sealed class StorageTests : IDisposable
         }
         finally { Directory.Delete(link); }
     }
-
-    [Fact]
-    public void Retired_Disk_Cleanup_tool_is_rejected_without_launching_a_process()
-    {
-        bool launched = false;
-        Assert.Throws<ArgumentException>(() => StorageService.OpenTool("cleanmgr", _ => launched = true));
-        Assert.False(launched);
-    }
-
-    [Fact]
-    public void Optimize_Drives_uses_the_absolute_system_path_and_no_arguments()
-    {
-        StorageService.OpenTool("dfrgui", info =>
-        {
-            string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
-            Assert.Equal(Path.Combine(system, "dfrgui.exe"), info.FileName);
-            Assert.Equal(system, info.WorkingDirectory);
-            Assert.True(info.UseShellExecute);
-            Assert.Empty(info.Arguments);
-            return true;
-        });
-        Assert.Throws<InvalidOperationException>(() => StorageService.OpenTool("dfrgui", _ => false));
-    }
-
-    [Theory]
-    [InlineData("cmd")]
-    [InlineData("defrag")]
-    [InlineData("")]
-    [InlineData(@"C:\Windows\System32\dfrgui.exe")]
-    public void Unknown_tools_cannot_launch(string tool) =>
-        Assert.Throws<ArgumentException>(() => StorageService.OpenTool(tool,
-            _ => throw new InvalidOperationException("Unexpected launch.")));
 }

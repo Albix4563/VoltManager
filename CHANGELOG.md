@@ -9,7 +9,9 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
 - **Temperature.** Rimossi il rilevamento, i widget e la protezione termica di VoltManager. Restano utilizzo di CPU/GPU/RAM, frequenze e dati batteria. Le protezioni di Windows e del firmware non vengono modificate.
 
-- **Pulizia disco e ottimizzazione RAM.** Rimossi la cancellazione dei file temporanei, il collegamento a Pulizia disco di Windows e i comandi manuali e automatici per svuotare la RAM standby. Restano il monitoraggio di RAM e dischi, l’analisi dello spazio occupato e il collegamento a Ottimizza unità.
+- **Pulizia disco e ottimizzazione RAM.** Rimossi la cancellazione dei file temporanei, il collegamento a Pulizia disco di Windows e i comandi manuali e automatici per svuotare la RAM standby. Restano il monitoraggio di RAM e dischi e l’analisi dello spazio occupato.
+
+- **Archiviazione di sola lettura.** Rimosso anche il collegamento a Ottimizza unità di Windows. Rimangono spazio totale, occupato e libero, percentuale di utilizzo e analisi su richiesta.
 
 - **Controllo remoto LAN.** VoltManager non apre più il server di comando sulla rete locale e non espone le relative preferenze. I comandi sul PC, dalla Jump List e dall'area di notifica, le azioni pianificate e i profili energetici restano disponibili.
 

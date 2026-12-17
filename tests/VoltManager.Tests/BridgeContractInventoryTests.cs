@@ -11,7 +11,7 @@ public sealed class BridgeContractInventoryTests
         string[] expected =
         [
             "getSystemInfo", "getBatteryHealth", "getBatteryPower", "getBatteryHistory",
-            "getStorageDrives", "getStorageAnalysis", "openStorageTool",
+            "getStorageDrives", "getStorageAnalysis",
             "getDisplayBrightness", "setDisplayBrightness",
             "beginWidgetDrag", "beginWidgetResize", "setWidgetTopmost", "closeWidget", "getWidgetsState",
             "setWidgetEnabled", "setWidgetsMaster", "setWidgetPinned", "setWidgetSize", "setWidgetOrientation",
@@ -51,7 +51,7 @@ public sealed class BridgeContractInventoryTests
             .. LauncherRpcHandler.MethodNames,
         ];
 
-        Assert.Equal(98, actual.Length);
+        Assert.Equal(97, actual.Length);
         Assert.Equal(actual.Length, actual.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
     }
