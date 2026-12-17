@@ -389,12 +389,16 @@ internal static partial class Program
             (() => {
               const nav = document.getElementById('side-nav');
               const footer = nav.querySelector(':scope > .mt-auto');
-              const links = [...nav.querySelectorAll('#nav-list > li')]
-                .filter(row => row.getClientRects().length > 0)
-                .map(row => (row.querySelector('a') || row).getBoundingClientRect());
-              const nonOverlapping = links.every((rect, i) =>
-                rect.height > 0 && (i === 0 || rect.top >= links[i - 1].bottom - 1));
-              const footerBelowLinks = links.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
+              const rows = [...nav.querySelectorAll('#nav-list > li')]
+                .filter(row => row.getClientRects().length > 0);
+              const visibleViews = [...nav.querySelectorAll('#nav-list > li > a[data-view]')]
+                .filter(link => link.getClientRects().length > 0)
+                .map(link => link.dataset.view);
+              const visibleSectionLabels = rows.filter(row => row.classList.contains('nav-section-label')).length;
+              const rowBounds = rows.map(row => (row.querySelector('a') || row).getBoundingClientRect());
+              const nonOverlapping = rowBounds.every((rect, i) =>
+                rect.height > 0 && (i === 0 || rect.top >= rowBounds[i - 1].bottom - 1));
+              const footerBelowLinks = rowBounds.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
               const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
               const item = nav.querySelector('#nav-list .nav-item');
               const transitions = getComputedStyle(item).transitionProperty.split(',').map(p => p.trim());
@@ -406,10 +410,12 @@ internal static partial class Program
               nav.scrollTop = nav.scrollHeight;
               const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
               nav.scrollTop = 0;
-              return { width: innerWidth, height: innerHeight, links: links.length,
+              return { width: innerWidth, height: innerHeight, visibleViews, visibleSectionLabels,
                 nonOverlapping, footerBelowLinks, scrolls, footerReachable, hoverUsesOpacity };
             })()
             """;
+        // The compact rail hides headings but must keep all navigation destinations.
+        string[] expectedViews = ["overview", "monitoring", "power-plans", "automations", "system-tools", "widgets", "settings"];
         foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
         {
             await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
@@ -418,7 +424,10 @@ internal static partial class Program
             var layout = result.RootElement;
             bool passed = layout.GetProperty("width").GetInt32() == width
                 && layout.GetProperty("height").GetInt32() == height
-                && layout.GetProperty("links").GetInt32() >= 8
+                && layout.GetProperty("visibleViews").EnumerateArray()
+                    .Select(view => view.GetString() ?? string.Empty)
+                    .SequenceEqual(expectedViews, StringComparer.Ordinal)
+                && layout.GetProperty("visibleSectionLabels").GetInt32() == (width <= 900 ? 0 : 3)
                 && layout.GetProperty("nonOverlapping").GetBoolean()
                 && layout.GetProperty("footerBelowLinks").GetBoolean()
                 && layout.GetProperty("footerReachable").GetBoolean()
