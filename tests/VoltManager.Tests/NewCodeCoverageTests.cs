@@ -1,12 +1,6 @@
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Win32;
 using VoltManager.Bridge;
 using VoltManager.Bridge.Handlers;
@@ -14,7 +8,6 @@ using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Services;
-using VoltManager.Services.LanRemote;
 
 namespace VoltManager.Tests;
 
@@ -132,8 +125,28 @@ public sealed class NewCodeCoverageTests
     {
         var executor = new PowerActionExecutor();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => executor.Execute(ScheduledPowerActionType.Sleep, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => executor.Execute((ScheduledPowerActionType)999));
+    }
+
+    [Theory]
+    [InlineData(ScheduledPowerActionType.Shutdown, "/s /t 0")]
+    [InlineData(ScheduledPowerActionType.Restart, "/r /t 0")]
+    public void Local_power_action_configures_the_same_process_without_starting_it(
+        ScheduledPowerActionType action, string arguments)
+    {
+        System.Diagnostics.ProcessStartInfo? observed = null;
+        var executor = new PowerActionExecutor(info =>
+        {
+            observed = info;
+            return new System.Diagnostics.Process();
+        });
+
+        executor.Execute(action);
+
+        var request = Assert.IsType<System.Diagnostics.ProcessStartInfo>(observed);
+        Assert.Equal("shutdown.exe", Path.GetFileName(request.FileName));
+        Assert.Equal(arguments, request.Arguments);
+        Assert.False(request.UseShellExecute);
     }
 
     [Fact]
@@ -188,118 +201,6 @@ public sealed class NewCodeCoverageTests
         Assert.False(string.IsNullOrWhiteSpace(VoltManagerArtifacts.DesktopShortcutPath));
     }
 
-    [Fact]
-    public async Task LanRemoteControlService_ExecutePowerActionAsync_audits_rejected_authorization_when_request_aborted()
-    {
-        SettingsService settings = TestSettings.Create(out string settingsPath);
-        string root = Path.GetDirectoryName(settingsPath)!;
-        var audit = new List<string>();
-        try
-        {
-            using var service = new LanRemoteControlService(
-                settings,
-                CreateLanActions(),
-                auth: new LanRemoteAuthStore(Path.Combine(root, "remote-control-auth.json")),
-                auditLogger: audit.Add);
-
-            MethodInfo? executePowerAction = typeof(LanRemoteControlService).GetMethod(
-                "ExecutePowerActionAsync",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(executePowerAction);
-
-            var context = new DefaultHttpContext
-            {
-                RequestAborted = new CancellationToken(canceled: true),
-            };
-            context.Connection.RemoteIpAddress = IPAddress.Loopback;
-
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-            {
-                var task = (Task)executePowerAction!.Invoke(
-                    service,
-                    [context, LanRemoteAction.Sleep, ScheduledPowerActionType.Sleep])!;
-                await task;
-            });
-
-            Assert.Contains(audit, entry => entry.Contains("authorization_rejected", StringComparison.Ordinal));
-        }
-        finally
-        {
-            DeleteDirectoryBestEffort(root);
-        }
-    }
-
-    [Fact]
-    public async Task LanRemoteControlService_StartAsync_cleans_up_started_web_app_when_firewall_apply_fails()
-    {
-        SettingsService settings = TestSettings.Create(out string settingsPath);
-        string root = Path.GetDirectoryName(settingsPath)!;
-        try
-        {
-            int port = GetFreeTcpPort();
-            settings.Update(current =>
-            {
-                current.LanRemoteControl.Enabled = true;
-                current.LanRemoteControl.Port = port;
-            });
-
-            var firewall = new ThrowingFirewall();
-            using var cert = CreateSelfSignedLoopbackCertificate();
-            using var service = new LanRemoteControlService(
-                settings,
-                CreateLanActions(),
-                auth: new LanRemoteAuthStore(Path.Combine(root, "remote-control-auth.json")),
-                firewall: firewall,
-                addressProvider: () => [IPAddress.Loopback],
-                portAvailable: (_, _) => true,
-                certificateProvider: _ => new X509Certificate2(cert));
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync());
-
-            Assert.False(service.GetState().Running);
-            Assert.True(firewall.RemoveCount >= 1);
-        }
-        finally
-        {
-            DeleteDirectoryBestEffort(root);
-        }
-    }
-
-    private static LanRemoteControlActions CreateLanActions()
-        => new(
-            () => new PowerPlan { PlanId = PlanId.Balanced, Name = "Balanced", IsActive = true },
-            _ => true,
-            _ => { },
-            () => new WindowsPowerCapabilityState(SleepAvailable: true, HibernateAvailable: true),
-            () => "1.0.0");
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
-
-    private static X509Certificate2 CreateSelfSignedLoopbackCertificate()
-    {
-        using RSA key = RSA.Create(2048);
-        var request = new CertificateRequest(
-            "CN=VoltManager Coverage Test",
-            key,
-            HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-        var san = new SubjectAlternativeNameBuilder();
-        san.AddIpAddress(IPAddress.Loopback);
-        request.CertificateExtensions.Add(san.Build());
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        using var generated = request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
-        return new X509Certificate2(
-            generated.Export(X509ContentType.Pfx),
-            (string?)null,
-            X509KeyStorageFlags.UserKeySet);
-    }
-
     private static void DeleteDirectoryBestEffort(string path)
     {
         try
@@ -330,12 +231,5 @@ public sealed class NewCodeCoverageTests
 
         public Task<string?> OpenFileAsync(BridgeOpenFileRequest request, CancellationToken cancellationToken)
             => Task.FromResult<string?>(null);
-    }
-
-    private sealed class ThrowingFirewall : ILanRemoteFirewall
-    {
-        public int RemoveCount { get; private set; }
-        public void Apply(int port) => throw new InvalidOperationException("synthetic firewall failure");
-        public void Remove() => RemoveCount++;
     }
 }

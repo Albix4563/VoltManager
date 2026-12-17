@@ -35,7 +35,7 @@
         'power-plans': ['active', 'source', 'keep-awake', 'advanced'],
         automations: ['rules', 'profiles', 'gaming', 'scheduled'],
         'system-tools': ['storage', 'startup', 'memory'],
-        widgets: ['widget', 'appearance', 'launcher'], 'remote-control': [],
+        widgets: ['widget', 'appearance', 'launcher'],
         settings: ['general', 'appearance', 'maintenance', 'updates']
     };
     const aliases = {

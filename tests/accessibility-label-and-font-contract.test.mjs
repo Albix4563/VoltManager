@@ -32,7 +32,3 @@ test('le impostazioni CPU, animazioni e lingua hanno etichette localizzate', () 
         }
     }
 });
-
-test('le icone del controllo remoto hanno un fallback generico', () => {
-    assert.match(read('remote/remote.css'), /font-family:\s*'Material Symbols Outlined',\s*sans-serif\s*;/);
-});

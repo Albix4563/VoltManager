@@ -61,8 +61,11 @@ public sealed class WidgetManager : IDisposable
     private bool _disposing;
     private bool _relayoutQueued;
     private bool _displayInit;
-    internal bool HasVisibleResourceConsumers
-        => _windows.Values.Any(window => window.HasVisibleResourceSurface);
+    internal bool HasVisibleHardwareMetricsConsumers
+        => _windows.Any(entry => RequiresDetailedHardwareSampling(entry.Key, entry.Value.HasVisibleResourceSurface));
+
+    internal static bool RequiresDetailedHardwareSampling(string type, bool surfaceVisible)
+        => surfaceVisible && type is ("usage" or "temps" or "cpuTemp");
 
     public event Action<WidgetStateSnapshot>? StateChanged;
 

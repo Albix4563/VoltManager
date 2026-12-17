@@ -150,7 +150,7 @@ test('the widget page loads only widget-safe modules', () => {
   ]);
   for (const desktopOnly of [
     'js/app.js', 'js/dashboard.js', 'js/settings.js', 'js/power.js',
-    'js/lan-remote-control.js', 'js/ui-reorganization.js',
+    'js/ui-reorganization.js',
   ]) {
     assert.equal(modules.includes(desktopOnly), false, `widget page must not load ${desktopOnly}`);
   }

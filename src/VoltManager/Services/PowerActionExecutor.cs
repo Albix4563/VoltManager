@@ -25,16 +25,11 @@ public sealed partial class PowerActionExecutor : IPowerActionExecutor
         [MarshalAs(UnmanagedType.U1)] bool disableWakeEvent);
 
     public void Execute(ScheduledPowerActionType action)
-        => Execute(action, shutdownDelaySeconds: 0);
-
-    public void Execute(ScheduledPowerActionType action, int shutdownDelaySeconds)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(shutdownDelaySeconds);
-
         switch (action)
         {
             case ScheduledPowerActionType.Shutdown:
-                StartShutdownProcess($"/s /t {shutdownDelaySeconds}");
+                StartShutdownProcess("/s /t 0");
                 break;
             case ScheduledPowerActionType.Sleep:
                 ExecuteSuspend(hibernate: false);
@@ -43,7 +38,7 @@ public sealed partial class PowerActionExecutor : IPowerActionExecutor
                 ExecuteSuspend(hibernate: true);
                 break;
             case ScheduledPowerActionType.Restart:
-                StartShutdownProcess($"/r /t {shutdownDelaySeconds}");
+                StartShutdownProcess("/r /t 0");
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, "Unsupported power action.");

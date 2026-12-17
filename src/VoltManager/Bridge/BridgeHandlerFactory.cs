@@ -196,13 +196,6 @@ internal static class BridgeHandlerFactory
             app.Launchers.SetHidden,
             confirmLauncherAction));
 
-        var lanRemoteHandler = new LanRemoteControlRpcHandler(new LanRemoteControlRpcActions(
-            app.LanRemoteControl.GetState,
-            app.LanRemoteControl.SetEnabledAsync,
-            app.LanRemoteControl.SetPermissions,
-            app.LanRemoteControl.GeneratePin,
-            app.LanRemoteControl.SetPin));
-
         return
         [
             new BridgeHealthRpcHandler(requestFreshState),
@@ -213,7 +206,6 @@ internal static class BridgeHandlerFactory
             new StorageRpcHandler(new StorageService()),
             updateHandler,
             applicationHandler,
-            lanRemoteHandler,
             launcherHandler,
         ];
     }

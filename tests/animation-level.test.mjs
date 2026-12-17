@@ -9,10 +9,10 @@ const indexHtml = readFileSync(
   new URL('../src/VoltManager/wwwroot/index.html', import.meta.url),
   'utf8');
 
-test('recommendedLevel maps hardware tiers to animation levels', () => {
+test('Auto avoids rich motion even on capable PCs', () => {
   assert.equal(animationLevel.recommendedLevel('lite'), 'low');
   assert.equal(animationLevel.recommendedLevel('balanced'), 'medium');
-  assert.equal(animationLevel.recommendedLevel('full'), 'high');
+  assert.equal(animationLevel.recommendedLevel('full'), 'medium');
 });
 
 test('classifyHardwareTier matches the main UI hardware thresholds', () => {
@@ -30,20 +30,23 @@ test('resolveLevel keeps explicit levels and treats every other setting as auto'
 
   assert.equal(animationLevel.resolveLevel('auto', 'lite'), 'low');
   assert.equal(animationLevel.resolveLevel(undefined, 'balanced'), 'medium');
-  assert.equal(animationLevel.resolveLevel('garbage', 'full'), 'high');
+  assert.equal(animationLevel.resolveLevel('garbage', 'full'), 'medium');
+  assert.equal(animationLevel.resolveLevel('high', 'full'), 'high');
 });
 
-test('levelRank and exceedsRecommended compare explicit levels to hardware recommendation', () => {
+test('levelRank and exceedsHardwareLimit only warn beyond the hardware ceiling, not Auto', () => {
   assert.equal(animationLevel.levelRank('low'), 0);
   assert.equal(animationLevel.levelRank('medium'), 1);
   assert.equal(animationLevel.levelRank('high'), 2);
   assert.equal(animationLevel.levelRank('garbage'), -1);
 
-  assert.equal(animationLevel.exceedsRecommended('high', 'lite'), true);
-  assert.equal(animationLevel.exceedsRecommended('medium', 'lite'), true);
-  assert.equal(animationLevel.exceedsRecommended('low', 'lite'), false);
-  assert.equal(animationLevel.exceedsRecommended('medium', 'balanced'), false);
-  assert.equal(animationLevel.exceedsRecommended('auto', 'lite'), false);
+  assert.equal(animationLevel.exceedsHardwareLimit('high', 'lite'), true);
+  assert.equal(animationLevel.exceedsHardwareLimit('medium', 'lite'), true);
+  assert.equal(animationLevel.exceedsHardwareLimit('low', 'lite'), false);
+  assert.equal(animationLevel.exceedsHardwareLimit('medium', 'balanced'), false);
+  assert.equal(animationLevel.exceedsHardwareLimit('auto', 'lite'), false);
+  assert.equal(animationLevel.exceedsHardwareLimit('high', 'balanced'), true);
+  assert.equal(animationLevel.exceedsHardwareLimit('high', 'full'), false);
 });
 
 test('index loads the animation-level helper before perf-guard and exposes its select', () => {

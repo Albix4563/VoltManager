@@ -457,9 +457,10 @@ namespace VoltManager.Setup.Engine
         /// version (or a separately authenticated prior release), not merely
         /// the new release about to be extracted. A mutable manifest is only
         /// an index of candidates and is never sufficient by itself.
-        /// A missing/empty destination is a new installation.
+        /// A missing/empty destination is a new installation. Returns the previous
+        /// executable only when the verified publisher inventory included the retired LAN bundle.
         /// </summary>
-        internal static void ValidateExistingInstallBeforeSideEffects(
+        internal static string? ValidateExistingInstallBeforeSideEffects(
             string destDir, string? trustedPayloadZipPath = null, Action<string>? requireProtectedInstallLocation = null)
         {
             ValidateInstallRoot(destDir);
@@ -470,9 +471,18 @@ namespace VoltManager.Setup.Engine
             // exists; the staged NEW payload is verified by a separate gate.
             if (!Directory.Exists(destDir) ||
                 Directory.GetFileSystemEntries(destDir).Length == 0)
-                return;
-            ValidateExistingInstallBeforeSideEffectsWithInventory(destDir, LoadInstalledInventory(
-                destDir, trustedPayloadZipPath, () => LoadTrustedPayload(null), requireProtectedInstallLocation));
+                return null;
+
+            PayloadInventory? inventory = LoadInstalledInventory(
+                destDir, trustedPayloadZipPath, () => LoadTrustedPayload(null), requireProtectedInstallLocation);
+            IReadOnlyCollection<string> owned = ValidateExistingInstallBeforeSideEffectsWithInventory(destDir, inventory);
+            if (inventory?.FileHashes.ContainsKey(LegacyLanUpgradeCleanup.PriorLanAsset) != true ||
+                !owned.Contains("wwwroot", StringComparer.OrdinalIgnoreCase) ||
+                !owned.Contains("VoltManager.exe", StringComparer.OrdinalIgnoreCase))
+                return null;
+
+            string previousExecutable = Path.Combine(Path.GetFullPath(destDir), "VoltManager.exe");
+            return File.Exists(previousExecutable) ? previousExecutable : null;
         }
 
         // L'inventario della release installata proviene dal payload del suo uninstaller

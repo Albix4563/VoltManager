@@ -10,7 +10,7 @@
  * the advice that matches the current situation is shown first.
  *
  * The rule engine is pure and exposed as __energySuggestions.evaluate(snapshot)
- * so other surfaces (widgets, remote control) can reuse it later.
+ * so other local surfaces can reuse it.
  */
 (function () {
     'use strict';

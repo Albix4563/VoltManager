@@ -29,7 +29,6 @@ function createTourHarness({ hasBattery = false, collapsedSidebar = false } = {}
       { subview: 'storage', selector: '#vm-panel-system-tools-storage' },
       { subview: 'startup', selector: '[data-vm-view="system-tools"] .vm-subnav' },
     ],
-    'remote-control': ['#lan-remote-hero'],
     widgets: [{ subview: 'widget', selector: '#widgets-card' }],
     settings: [{ subview: 'general', selector: '#pref-show-tour' }],
   };
@@ -134,7 +133,7 @@ test('guided tour covers every major section and subview on desktop and laptop',
 
     const visitedTitles = [];
     const visitedIcons = [];
-    const expectedCount = hasBattery ? 19 : 17;
+    const expectedCount = hasBattery ? 18 : 16;
     for (let i = 0; i < expectedCount; i++) {
       assert.equal(counter.textContent, `${i + 1} / ${expectedCount}`);
       visitedTitles.push(title.textContent);
@@ -149,10 +148,11 @@ test('guided tour covers every major section and subview on desktop and laptop',
       'tour_nav_title', 'tour_topbar_title', 'tour_tips_title', 'tour_overview_title',
       'tour_monitor_title', 'tour_metrics_title', 'tour_processes_title', 'tour_temperatures_title',
       'tour_storage_title', 'tour_plan_title', 'tour_power_title', 'tour_system_tools_title',
-      'tour_remote_title', 'tour_widgets_title', 'tour_settings_title',
+      'tour_widgets_title', 'tour_settings_title',
     ]) {
       assert.ok(visitedTitles.includes(key), `missing tour section ${key}`);
     }
+    assert.ok(!h.viewActivations.includes('remote-control'));
     assert.equal(visitedTitles.includes('tour_brightness_title'), hasBattery);
     assert.equal(visitedTitles.includes('tour_battery_title'), hasBattery);
     assert.ok(visitedIcons.every(value => typeof value === 'string' && value.length > 0));
@@ -169,7 +169,6 @@ test('guided tour covers every major section and subview on desktop and laptop',
       ['widgets', 'widget'],
       ['settings', 'general'],
     ]);
-    assert.ok(h.viewActivations.includes('remote-control'));
   }
 });
 
@@ -181,7 +180,7 @@ test('every tour target selector resolves in index.html or ui-reorganization.lay
   const ids = [
     'nav-list', 'vm-top-status', 'btn-energy-tips', 'vm-brightness-card',
     'btn-monitoring-toggle', 'dash-taskmanager', 'processes-section',
-    'vm-panel-system-tools-storage', 'vm-panel-monitoring-battery', 'lan-remote-hero', 'widgets-card', 'pref-show-tour',
+    'vm-panel-system-tools-storage', 'vm-panel-monitoring-battery', 'widgets-card', 'pref-show-tour',
   ];
   for (const id of ids) {
     assert.ok(
