@@ -5,6 +5,10 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
 ## [Non rilasciato]
 
+### Rimosso
+
+- **Controllo remoto LAN.** VoltManager non apre più il server di comando sulla rete locale e non espone le relative preferenze. I comandi sul PC, dalla Jump List e dall'area di notifica, le azioni pianificate e i profili energetici restano disponibili.
+
 ### Ottimizzato
 
 - **Interfaccia più reattiva: animazioni accorciate.** Il budget di movimento era tarato su tempi molto lunghi (feedback al passaggio del mouse 320 ms, cambio vista 440 ms di uscita + 680 ms di entrata con ritardo a cascata di 95/190/285 ms), così un clic sembrava fermo per oltre un secondo anche su PC veloci. Ora il feedback è immediato (120 ms), il cambio vista si assesta in circa 350 ms e la cascata usa 30 ms per elemento; restano invariati easing, trasformazioni e rispetto di `prefers-reduced-motion`.

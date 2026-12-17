@@ -131,7 +131,6 @@ test('removed frontend helpers, globals and aliases stay removed', () => {
     }
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/tips.js'), /__loadEnergyTipsFeature/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/tour.js'), /__loadTourFeature/);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/lan-remote-control.js'), /window\.VoltLanRemoteControl\b/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/theme.js'), /\bcolors:/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/font.js'), /\b(fonts|keys):/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/welcome.js'), /welcomeopened/);
@@ -155,7 +154,6 @@ test('removed host members stay removed', () => {
     }
     assert.doesNotMatch(source('src/VoltManager/Services/StartupAppsService.cs'), /PickExecutablePath/);
     assert.doesNotMatch(source('src/VoltManager/Services/WidgetManager.cs'), /HasOpenWindows/);
-    assert.doesNotMatch(source('src/VoltManager/Services/LanRemote/LanRemoteControlService.cs'), /event\s+Action[^;]*StateChanged|inter-latin-ext/);
     assert.doesNotMatch(bridge, /_attachedCore/);
     assert.doesNotMatch(source('src/VoltManager.Supervisor/SupervisorContracts.cs'), /class\s+ProcessChild\b/);
     assert.doesNotMatch(source('src/VoltManager.Setup/Engine/I18n.cs'), /uninst_progress/);

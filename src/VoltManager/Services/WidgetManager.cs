@@ -61,8 +61,11 @@ public sealed class WidgetManager : IDisposable
     private bool _disposing;
     private bool _relayoutQueued;
     private bool _displayInit;
-    internal bool HasVisibleResourceConsumers
-        => _windows.Values.Any(window => window.HasVisibleResourceSurface);
+    internal bool HasVisibleHardwareMetricsConsumers
+        => _windows.Any(entry => RequiresDetailedHardwareSampling(entry.Key, entry.Value.HasVisibleResourceSurface));
+
+    internal static bool RequiresDetailedHardwareSampling(string type, bool surfaceVisible)
+        => surfaceVisible && type is ("usage" or "temps" or "cpuTemp");
 
     public event Action<WidgetStateSnapshot>? StateChanged;
 
@@ -187,14 +190,13 @@ public sealed class WidgetManager : IDisposable
     /// allocations do not burst simultaneously during cold start. Cancellable via
     /// <see cref="HideAll"/>, <see cref="SetMasterEnabled"/>, or <see cref="Dispose"/>.
     /// </summary>
-    public void ShowEnabledStaggered(TimeSpan initialDelay, TimeSpan perWidgetDelay, Task? dashboardReady = null)
-        => _ = ShowEnabledStaggeredAsync(initialDelay, perWidgetDelay, dashboardReady: dashboardReady);
+    public void ShowEnabledStaggered(TimeSpan initialDelay, TimeSpan perWidgetDelay)
+        => _ = ShowEnabledStaggeredAsync(initialDelay, perWidgetDelay);
 
     internal async Task ShowEnabledStaggeredAsync(
         TimeSpan initialDelay,
         TimeSpan perWidgetDelay,
-        CancellationToken cancellationToken = default,
-        Task? dashboardReady = null)
+        CancellationToken cancellationToken = default)
     {
         if (_disposing) return;
 
@@ -205,13 +207,6 @@ public sealed class WidgetManager : IDisposable
         CancellationToken token = ResetStaggerCancellation(cancellationToken);
         try
         {
-            // Foreground startup gives the main WebView the first slot. Tray-only startup
-            // has no dashboard to wait for, and a failed navigation must not strand widgets.
-            if (dashboardReady is not null)
-            {
-                try { await dashboardReady.WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false); }
-                catch (TimeoutException) { /* Continue widget startup if the dashboard never finishes. */ }
-            }
             if (initialDelay > TimeSpan.Zero)
                 await _delayAsync(initialDelay, token).ConfigureAwait(false);
 

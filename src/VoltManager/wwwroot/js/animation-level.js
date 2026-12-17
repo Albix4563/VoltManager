@@ -4,9 +4,7 @@
   if (root) root.VoltAnimationLevel = Object.assign(root.VoltAnimationLevel || {}, api);
 })(typeof window !== 'undefined' ? window : null, function () {
   function recommendedLevel(tier) {
-    if (tier === 'lite') return 'low';
-    if (tier === 'full') return 'high';
-    return 'medium';
+    return tier === 'lite' ? 'low' : 'medium';
   }
 
   function classifyHardwareTier(ramGb, cores) {
@@ -31,11 +29,11 @@
     return -1;
   }
 
-  function exceedsRecommended(level, tier) {
-    if (level === 'auto') return false;
-    const rank = levelRank(level);
-    return rank >= 0 && rank > levelRank(recommendedLevel(tier));
+  function exceedsHardwareLimit(level, tier) {
+    // Auto favors lower rendering cost; full-tier hardware can still opt into High.
+    const ceiling = tier === 'full' ? 'high' : recommendedLevel(tier);
+    return levelRank(level) > levelRank(ceiling);
   }
 
-  return { recommendedLevel, classifyHardwareTier, resolveLevel, levelRank, exceedsRecommended };
+  return { recommendedLevel, classifyHardwareTier, resolveLevel, levelRank, exceedsHardwareLimit };
 });

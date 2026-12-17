@@ -35,8 +35,7 @@ public sealed class BridgeContractInventoryTests
             "purgeStandbyList", "getStandbyAutoCleanSettings", "setStandbyAutoCleanSettings",
             "exportSettings", "exportBatteryHistory", "openLogFolder", "exportDiagnostics",
             "importSettings",
-            "getLanRemoteControlState", "setLanRemoteControlEnabled", "setLanRemoteControlPermissions",
-            "generateLanRemoteControlPin", "setLanRemoteControlPin", "showMainWindow",
+            "showMainWindow",
             "getLaunchers", "refreshLaunchers", "launchApp",
             "addCustomLauncher", "removeCustomLauncher", "setLauncherHidden", "confirmLauncherRemoval",
         ];
@@ -50,7 +49,6 @@ public sealed class BridgeContractInventoryTests
             .. StorageRpcHandler.MethodNames,
             .. UpdateRpcHandler.MethodNames,
             .. ApplicationRpcHandler.MethodNames,
-            .. LanRemoteControlRpcHandler.MethodNames,
             .. LauncherRpcHandler.MethodNames,
         ];
 

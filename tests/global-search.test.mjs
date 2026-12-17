@@ -80,6 +80,12 @@ test('catalog uses stable navigation fields and covers every reorganized main vi
   }
 });
 
+test('search offers only current local destinations', () => {
+  const search = loadSearchModule();
+  assert.deepEqual([...new Set(search.catalog.map(entry => entry.view))].sort(),
+    ['automations', 'monitoring', 'overview', 'power-plans', 'settings', 'system-tools', 'widgets']);
+});
+
 test('new catalog entries have searchable labels and correct routes', () => {
   const search = loadSearchModule();
   for (const [id, view, subview] of [

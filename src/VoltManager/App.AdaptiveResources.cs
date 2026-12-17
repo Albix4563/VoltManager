@@ -46,9 +46,9 @@ public partial class App
         }
 
         bool mainVisible = _mainWindow?.HasVisibleResourceSurface == true;
-        bool widgetsVisible = Widgets?.HasVisibleResourceConsumers == true;
+        bool metricsWidgetVisible = Widgets?.HasVisibleHardwareMetricsConsumers == true;
         bool sessionActive = _sessionStateCoordinator?.IsInactive != true;
-        bool visualDetails = sessionActive && (mainVisible || widgetsVisible);
+        bool visualDetails = sessionActive && (mainVisible || metricsWidgetVisible);
         bool thermalProtection = Settings.Current.ThermalGuard?.Enabled == true;
         bool gpuProcessDetection = Settings.Current.HeavyAppDetection?.Enabled == true && !_deferBackgroundGpuSampling;
 

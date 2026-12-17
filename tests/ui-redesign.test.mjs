@@ -62,7 +62,6 @@ test('tutte le viste condividono la stessa larghezza fluida e centrata', () => {
   assert.match(css, /\.vm-reorg-view\s*\{[^}]*\bwidth:\s*100%;[^}]*max-width:\s*\d+px;[^}]*margin-inline:\s*auto;/);
   assert.doesNotMatch(css, /(?:\.vm-settings-list|#vm-power-active|#vm-power-source|#vm-system-memory\s+#ram-panel|#vm-settings-info\s*>\s*\.glass-panel)[^{}]*\{[^}]*max-width:\s*\d+px/);
   assert.match(css, /#vm-power-active\s*>\s*\*\s*,\s*#vm-power-source\s*>\s*\*\s*,\s*#vm-automation-gaming\s*>\s*\*\s*\{[^}]*max-width:\s*100%;/);
-  assert.match(css, /\.vm-reorg-view\s+\.lan-remote-columns\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*\d+px\),\s*1fr\)\);/);
 });
 
 test('overview status uses unboxed rows instead of nested square tiles', () => {
@@ -358,20 +357,6 @@ test('updates and info prioritize the primary action and compact history', () =>
   assert.match(css, /\.vm-disclosure/);
 });
 
-test('remote control separates disabled, address, technical and security states', () => {
-  const remote = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/lan-remote-control.js', import.meta.url),
-    'utf8'
-  );
-  assert.match(layout, /id="lan-remote-off-state"/);
-  assert.match(layout, /id="lan-remote-active-details"/);
-  assert.match(layout, /class="vm-disclosure vm-tech-details"/);
-  assert.match(layout, /id="lan-remote-permissions-section"/);
-  assert.match(remote, /lan-remote-off-state/);
-  assert.match(remote, /lan-remote-active-details/);
-  assert.match(remote, /lan-remote-permissions-section/);
-});
-
 test('new empty and compact states are localized in every supported locale', () => {
   const catalogs = readFileSync(
     new URL('../src/VoltManager/wwwroot/js/i18n.catalogs.js', import.meta.url),
@@ -387,7 +372,6 @@ test('new empty and compact states are localized in every supported locale', () 
     'advanced_cleanup_title', 'advanced_cleanup_hint', 'power_source_behavior_title',
     'rules_sampling_details', 'profiles_hint', 'protections_hint',
     'scheduled_hint', 'startup_hint', 'memory_hint',
-    'remote_off_hint', 'remote_off_security_hint', 'remote_technical',
     'changelog_compact_hint',
   ];
   for (const locale of ['it', 'en', 'es', 'zh']) {

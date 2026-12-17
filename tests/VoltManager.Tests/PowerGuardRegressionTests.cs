@@ -242,11 +242,10 @@ public sealed class PowerGuardRegressionTests
     }
 
     [Theory]
-    [InlineData(ScheduledPowerActionType.Shutdown, 15, "/s /t 15")]
-    [InlineData(ScheduledPowerActionType.Restart, 0, "/r /t 0")]
+    [InlineData(ScheduledPowerActionType.Shutdown, "/s /t 0")]
+    [InlineData(ScheduledPowerActionType.Restart, "/r /t 0")]
     public void PowerActionExecutor_uses_trusted_system32_shutdown_path_and_preserves_arguments(
         ScheduledPowerActionType action,
-        int delaySeconds,
         string expectedArguments)
     {
         ProcessStartInfo? observed = null;
@@ -256,7 +255,7 @@ public sealed class PowerGuardRegressionTests
             return null;
         });
 
-        Assert.Throws<InvalidOperationException>(() => executor.Execute(action, delaySeconds));
+        Assert.Throws<InvalidOperationException>(() => executor.Execute(action));
         Assert.NotNull(observed);
         Assert.Equal(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "shutdown.exe"),

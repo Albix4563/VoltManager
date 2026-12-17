@@ -1,15 +1,11 @@
-using System.Collections.Concurrent;
 using System.IO;
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
 using System.Text.Json;
 using VoltManager.Bridge;
 using VoltManager.Models;
 using VoltManager.Performance;
 using VoltManager.Services;
-using VoltManager.Services.LanRemote;
 using HardwareHost = VoltManager.HardwareService.HardwareHost;
 using HardwareSampleRequestDto = VoltManager.HardwareService.HardwareSampleRequestDto;
 using SensorReportDto = VoltManager.HardwareService.SensorReportDto;
@@ -458,75 +454,6 @@ public sealed class BackgroundResourceOptimizationTests
         Assert.Empty(report.Readings);
     }
 
-    [Fact]
-    public void LanRemoteControlService_HasNoAspNetCoreTypesInFieldsOrConstructors()
-    {
-        Type serviceType = typeof(LanRemoteControlService);
-        foreach (FieldInfo field in serviceType.GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            Assert.DoesNotContain("Microsoft.AspNetCore", field.FieldType.FullName ?? "", StringComparison.Ordinal);
-            Assert.DoesNotContain("Microsoft.AspNetCore", field.FieldType.Assembly.GetName().Name ?? "", StringComparison.Ordinal);
-        }
-
-        foreach (ConstructorInfo ctor in serviceType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            foreach (ParameterInfo parameter in ctor.GetParameters())
-                Assert.DoesNotContain("Microsoft.AspNetCore", parameter.ParameterType.FullName ?? "", StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void LanRemoteControlService_ColdConstruction_DoesNotLoadAspNetCoreAssemblies()
-    {
-        string tempDir = Path.Combine(Path.GetTempPath(), "vm-lan-alc-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
-        var alc = new TrackingVoltManagerLoadContext(typeof(LanRemoteControlService).Assembly.Location);
-        try
-        {
-            Assembly voltAsm = alc.LoadFromAssemblyPath(typeof(LanRemoteControlService).Assembly.Location);
-            Type settingsType = voltAsm.GetType("VoltManager.Services.SettingsService", throwOnError: true)!;
-            Type actionsType = voltAsm.GetType("VoltManager.Services.LanRemote.LanRemoteControlActions", throwOnError: true)!;
-            Type authType = voltAsm.GetType("VoltManager.Services.LanRemote.LanRemoteAuthStore", throwOnError: true)!;
-            Type serviceType = voltAsm.GetType("VoltManager.Services.LanRemote.LanRemoteControlService", throwOnError: true)!;
-
-            object settings = Activator.CreateInstance(settingsType, Path.Combine(tempDir, "settings.json"))!;
-            object auth = Activator.CreateInstance(authType, Path.Combine(tempDir, "auth.json"))!;
-
-            ConstructorInfo actionsCtor = actionsType.GetConstructors().Single();
-            object?[] actionArgs =
-            [
-                .. actionsCtor.GetParameters().Select(static p =>
-                    p.HasDefaultValue ? p.DefaultValue : CreateStubDelegate(p.ParameterType)),
-            ];
-            object actions = actionsCtor.Invoke(actionArgs);
-
-            ConstructorInfo internalCtor = serviceType
-                .GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
-                .Single(c => c.GetParameters().Length >= 2 && c.GetParameters()[1].ParameterType == actionsType);
-            ParameterInfo[] ctorParams = internalCtor.GetParameters();
-            object?[] ctorArgs = new object?[ctorParams.Length];
-            ctorArgs[0] = settings;
-            ctorArgs[1] = actions;
-            ctorArgs[2] = auth;
-            for (int i = 3; i < ctorParams.Length; i++)
-                ctorArgs[i] = ctorParams[i].HasDefaultValue ? ctorParams[i].DefaultValue : null;
-
-            object service = internalCtor.Invoke(ctorArgs);
-            object? state = serviceType.GetMethod("GetState")!.Invoke(service, null);
-            Assert.NotNull(state);
-            ((IDisposable)service).Dispose();
-
-            Assert.DoesNotContain(
-                alc.RequestedAssemblies,
-                static name => name.StartsWith("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
-        }
-        finally
-        {
-            alc.Unload();
-            try { Directory.Delete(tempDir, recursive: true); } catch { /* best-effort temp cleanup */ }
-        }
-    }
-
     [Theory]
     [InlineData("VoltManager.runtimeconfig.json", 7)]
     [InlineData("VoltManager.HardwareService.runtimeconfig.json", 8)]
@@ -543,40 +470,5 @@ public sealed class BackgroundResourceOptimizationTests
             .GetProperty("System.GC.ConserveMemory")
             .GetInt32();
         Assert.Equal(expectedLevel, actual);
-    }
-
-    private static Delegate CreateStubDelegate(Type delegateType)
-    {
-        MethodInfo invoke = delegateType.GetMethod("Invoke")!;
-        ParameterExpression[] parameters =
-        [
-            .. invoke.GetParameters().Select(static p => Expression.Parameter(p.ParameterType, p.Name)),
-        ];
-        Expression body = invoke.ReturnType == typeof(void)
-            ? Expression.Empty()
-            : Expression.Default(invoke.ReturnType);
-        return Expression.Lambda(delegateType, body, parameters).Compile();
-    }
-
-    private sealed class TrackingVoltManagerLoadContext : AssemblyLoadContext
-    {
-        private readonly string _voltAssemblyPath;
-        public ConcurrentBag<string> RequestedAssemblies { get; } = [];
-
-        public TrackingVoltManagerLoadContext(string voltAssemblyPath)
-            : base(isCollectible: true)
-            => _voltAssemblyPath = voltAssemblyPath;
-
-        protected override Assembly? Load(AssemblyName assemblyName)
-        {
-            string? name = assemblyName.Name;
-            if (!string.IsNullOrEmpty(name))
-                RequestedAssemblies.Add(name);
-
-            if (string.Equals(name, "VoltManager", StringComparison.OrdinalIgnoreCase))
-                return LoadFromAssemblyPath(_voltAssemblyPath);
-
-            return null;
-        }
     }
 }

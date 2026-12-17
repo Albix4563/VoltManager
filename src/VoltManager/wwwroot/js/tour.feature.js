@@ -37,7 +37,6 @@
         { view: 'power-plans',    subview: 'active',              icon: 'bolt',              el: '[data-vm-view="power-plans"] .vm-subnav',  title: 'tour_plan_title',         body: 'tour_plan_body' },
         { view: 'automations',    subview: 'rules',               icon: 'automation',        el: '[data-vm-view="automations"] .vm-subnav',  title: 'tour_power_title',        body: 'tour_power_body' },
         { view: 'system-tools',   subview: 'startup',             icon: 'construction',      el: '[data-vm-view="system-tools"] .vm-subnav', title: 'tour_system_tools_title', body: 'tour_system_tools_body' },
-        { view: 'remote-control',                                 icon: 'devices',           el: '#lan-remote-hero',         title: 'tour_remote_title',       body: 'tour_remote_body' },
         { view: 'widgets',        subview: 'widget',              icon: 'widgets',           el: '#widgets-card',            title: 'tour_widgets_title',      body: 'tour_widgets_body' },
         { view: 'settings',       subview: 'general',             icon: 'settings',          el: '#pref-show-tour',          title: 'tour_settings_title',     body: 'tour_settings_body' },
         { el: null,                                               icon: 'check_circle',      title: 'tour_done_title',         body: 'tour_done_body' },

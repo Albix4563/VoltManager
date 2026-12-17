@@ -236,6 +236,42 @@ namespace VoltManager.Setup.Engine
             }
         }
 
+        internal static bool IsCurrentDesktopUser()
+        {
+            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+            using (Process setup = Process.GetCurrentProcess())
+            {
+                int session = setup.SessionId;
+                Process[] explorers = Process.GetProcessesByName("explorer");
+                try
+                {
+                    // Upgrade cleanup must not pick the first readable owner in an ambiguous desktop.
+                    return IsSoleDesktopOwner(identity.User?.Value, explorers
+                        .Where(explorer => explorer.SessionId == session)
+                        .Select(TryGetProcessUserSid));
+                }
+                finally
+                {
+                    foreach (Process explorer in explorers)
+                        explorer.Dispose();
+                }
+            }
+        }
+
+        internal static bool IsSoleDesktopOwner(string? setupSid, IEnumerable<string?> desktopOwners)
+        {
+            if (string.IsNullOrEmpty(setupSid))
+                return false;
+            bool found = false;
+            foreach (string? owner in desktopOwners)
+            {
+                if (!string.Equals(setupSid, owner, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                found = true;
+            }
+            return found;
+        }
+
         internal static bool IsDifferentUser(string? interactiveSid, string? currentSid)
             => !string.IsNullOrWhiteSpace(interactiveSid) && !string.IsNullOrWhiteSpace(currentSid) &&
                !string.Equals(interactiveSid, currentSid, StringComparison.OrdinalIgnoreCase);

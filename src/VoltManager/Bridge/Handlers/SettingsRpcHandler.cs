@@ -279,7 +279,6 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         settings.Override = current.Override;
         settings.AutostartTaskSchemaVersion = current.AutostartTaskSchemaVersion;
         settings.StandbyAutoCleaner = current.StandbyAutoCleaner;
-        settings.LanRemoteControl = current.LanRemoteControl;
         // Custom launcher paths are only added through the host file dialog.
         settings.Launcher = current.Launcher;
         settings.AutoShutdown ??= new AutoShutdownSettings();

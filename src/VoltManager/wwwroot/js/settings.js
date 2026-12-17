@@ -1439,7 +1439,7 @@
         select.value = setting;
         if (!note) return;
         const hwTier = animationHardwareTier();
-        const exceeds = !!hwTier && window.VoltAnimationLevel.exceedsRecommended(setting, hwTier);
+        const exceeds = !!hwTier && window.VoltAnimationLevel.exceedsHardwareLimit(setting, hwTier);
         note.style.color = exceeds ? '#ffc857' : '';
         if (exceeds) note.textContent = animText('set_animation_over');
         else note.textContent = animText('set_animation_note_' + window.VoltAnimationLevel.resolveLevel(setting, hwTier));
@@ -1459,7 +1459,7 @@
             const next = select.value;
             const hwTier = animationHardwareTier();
 
-            if (hwTier && window.VoltAnimationLevel.exceedsRecommended(next, hwTier)) {
+            if (hwTier && window.VoltAnimationLevel.exceedsHardwareLimit(next, hwTier)) {
                 select.value = previous;
                 const accepted = await showRiskConfirm({
                     title: animText('set_animation_warn_title'),

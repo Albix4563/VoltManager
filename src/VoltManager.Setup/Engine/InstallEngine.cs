@@ -131,6 +131,7 @@ namespace VoltManager.Setup.Engine
             }
 
             string effectiveVersion = version;
+            string? priorLanExecutable = null;
             string? previewPayloadZip = null;
             PreviewReleaseDownload? previewRelease = null;
             var steps = new List<SetupWorkflowStep>
@@ -147,7 +148,7 @@ namespace VoltManager.Setup.Engine
                 {
                     // A forged marker or same-named file must never authorize
                     // process termination or execution of a legacy uninstaller.
-                    InstallManifest.ValidateExistingInstallBeforeSideEffects(
+                    priorLanExecutable = InstallManifest.ValidateExistingInstallBeforeSideEffects(
                         opts.InstallDir, _trustedInstalledPayloadZipPath(), _requireProtectedInstallLocation);
                     // An HKLM uninstall path is not authenticated provenance for
                     // arbitrary legacy code. Require explicit manual migration.
@@ -232,7 +233,7 @@ namespace VoltManager.Setup.Engine
 
             try
             {
-                CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct).ConfigureAwait(false), ct);
+                CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct).ConfigureAwait(false), ct, priorLanExecutable);
             }
             finally
             {
@@ -247,11 +248,12 @@ namespace VoltManager.Setup.Engine
             UpdatePayloadInstalled = false;
             UpdateRelaunchRequested = false;
             string? installDir = null;
+            string? priorLanExecutable = null;
             var steps = new List<SetupWorkflowStep>
             {
                 new SetupWorkflowStep("validate-install-ownership", token =>
                 {
-                    installDir = ResolveValidatedUpdateInstallDirectory();
+                    installDir = ResolveValidatedUpdateInstallDirectory(out _);
                     token.ThrowIfCancellationRequested();
                     return Task.CompletedTask;
                 }),
@@ -268,7 +270,7 @@ namespace VoltManager.Setup.Engine
                 {
                     // Verify again before StopInstalled to narrow the gap from
                     // the earlier read-only preflight. No path snapshot is atomic.
-                    installDir = ResolveValidatedUpdateInstallDirectory();
+                    installDir = ResolveValidatedUpdateInstallDirectory(out priorLanExecutable);
                     token.ThrowIfCancellationRequested();
                     return Task.CompletedTask;
                 }),
@@ -306,7 +308,7 @@ namespace VoltManager.Setup.Engine
             };
 
             CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct,
-                (name, completed) => UpdateStepTransition?.Invoke(name, completed)).ConfigureAwait(false), ct);
+                (name, completed) => UpdateStepTransition?.Invoke(name, completed)).ConfigureAwait(false), ct, priorLanExecutable);
             UpdatePayloadInstalled = true;
         }
 
@@ -318,7 +320,7 @@ namespace VoltManager.Setup.Engine
         {
             if (!UpdatePayloadInstalled)
                 throw new InvalidOperationException("Update payload has not completed installation.");
-            string installDir = ResolveValidatedUpdateInstallDirectory();
+            string installDir = ResolveValidatedUpdateInstallDirectory(out _);
             string exe = Path.Combine(installDir, AppExe);
             if (!File.Exists(exe))
                 throw new FileNotFoundException("Installed VoltManager executable is missing.", exe);
@@ -342,9 +344,9 @@ namespace VoltManager.Setup.Engine
         /// WebView2 cache before UpdateAsync runs. UpdateAsync repeats it.
         /// </summary>
         public void ValidateUpdateTargetBeforeSideEffects()
-            => ResolveValidatedUpdateInstallDirectory();
+            => ResolveValidatedUpdateInstallDirectory(out _);
 
-        private string ResolveValidatedUpdateInstallDirectory()
+        private string ResolveValidatedUpdateInstallDirectory(out string? priorLanExecutable)
         {
             string? installDir = _readInstallLocation();
             if (string.IsNullOrEmpty(installDir) || !Directory.Exists(installDir))
@@ -353,13 +355,15 @@ namespace VoltManager.Setup.Engine
             if (!validation.Ok)
                 throw new InvalidOperationException("Unsafe registered install directory: " + validation.Reason);
             _requireProtectedInstallLocation(installDir!);
-            InstallManifest.ValidateExistingInstallBeforeSideEffects(
+            priorLanExecutable = InstallManifest.ValidateExistingInstallBeforeSideEffects(
                 installDir!, _trustedInstalledPayloadZipPath(), _requireProtectedInstallLocation);
             return installDir!;
         }
 
-        private void CompleteWorkflow(SetupWorkflowResult result, CancellationToken cancellationToken)
+        private void CompleteWorkflow(SetupWorkflowResult result, CancellationToken cancellationToken, string? priorLanExecutable)
         {
+            LegacyLanUpgradeCleanup.AfterSuccessfulInstall(result, cancellationToken, priorLanExecutable,
+                LegacyLanUpgradeCleanup.InstalledHasLan, LegacyLanUpgradeCleanup.Cleanup, _operationWarnings.Add);
             foreach (string warning in _operationWarnings)
                 result.AddWarning(warning);
             LastOperationResult = result;

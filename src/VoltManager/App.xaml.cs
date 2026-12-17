@@ -12,7 +12,6 @@ using VoltManager.Models;
 using VoltManager.Performance;
 using VoltManager.Reliability;
 using VoltManager.Services;
-using VoltManager.Services.LanRemote;
 
 namespace VoltManager;
 
@@ -74,7 +73,6 @@ public partial class App : Application
     public LocalizationService Loc { get; private set; } = null!;
     public WidgetManager Widgets { get; private set; } = null!;
     public ScheduledPowerActionService ScheduledPowerActions { get; private set; } = null!;
-    public LanRemoteControlService LanRemoteControl { get; private set; } = null!;
     internal LauncherDiscoveryService Launchers { get; private set; } = null!;
     /// <summary>Raised with the gaming-mode state after every change, so widget bridges can mirror it.</summary>
     public event Action<object>? GamingModeStateChanged;
@@ -263,13 +261,12 @@ public partial class App : Application
             (manager, item, environment, size, placement) =>
                 new WidgetWindow(widgetRuntime, manager, item, environment, size, placement));
         ScheduledPowerActions = new ScheduledPowerActionService(Settings, new PowerActionExecutor(), new SystemClock());
-        LanRemoteControl = new LanRemoteControlService(Settings, PowerRequests, ScheduledPowerActions);
         _remoteCommands = new RemoteCommandService();
         Services = new AppServiceGraph(
             Settings, Loc, Theme, Power, Awake, HardwareAccess, Monitor, Updates, AutoStart,
             Automation, HeavyApps, FullscreenCoverage, AppProfiles, PowerSourcePlans,
             ThermalGuard, IdlePowerGuard, StandbyAutoCleaner, _powerFlow, BatteryHistory,
-            ScheduledPowerActions, LanRemoteControl, _remoteCommands, PowerRequests, Widgets);
+            ScheduledPowerActions, _remoteCommands, PowerRequests, Widgets);
         _sessionStateCoordinator = new SessionStateCoordinator(
             new SystemSessionSwitchEventSource(),
             OnSessionSamplingStateChanged,
@@ -288,10 +285,7 @@ public partial class App : Application
         try
         {
             if (Settings.Current.Widgets.Enabled)
-                Widgets.ShowEnabledStaggered(
-                    _startupSchedule.WidgetInitialDelay,
-                    _startupSchedule.WidgetStaggerDelay,
-                    dashboardReady: startMinimized ? null : _mainWindow.InitialDashboardNavigation);
+                Widgets.ShowEnabledStaggered(_startupSchedule.WidgetInitialDelay, _startupSchedule.WidgetStaggerDelay);
         }
         catch (Exception ex) { Logger.Error("Widget startup failed", ex); }
 
@@ -582,8 +576,6 @@ public partial class App : Application
         AppProfiles.StartDelayed(_startupSchedule.AppProfilesDelay);
         StandbyAutoCleaner.StartDelayed(_startupSchedule.StandbyCleanerDelay);
         ScheduledPowerActions.Start();
-        try { LanRemoteControl.Start(); }
-        catch (Exception ex) { Logger.Error("LAN remote-control listener failed to start", ex); }
         try { _remoteCommands?.Start(); }
         catch (Exception ex) { Logger.Error("Remote command listener failed to start", ex); }
 
@@ -607,7 +599,6 @@ public partial class App : Application
     {
         SafeCleanup("startup tasks", CancelStartupTasks);
         SafeCleanup("remote commands", () => _remoteCommands?.Stop());
-        SafeCleanup("LAN remote control", LanRemoteControl.Stop);
         SafeCleanup("scheduled power action service", ScheduledPowerActions.Stop);
         SafeCleanup("standby cleaner", StandbyAutoCleaner.Stop);
         SafeCleanup("app profiles", AppProfiles.Stop);
@@ -892,7 +883,6 @@ public partial class App : Application
         SafeCleanup("update coordinator", UpdateCoordinator.Dispose);
         SafeCleanup("update service", Updates.Dispose);
         SafeCleanup("scheduled power action service", ScheduledPowerActions.Dispose);
-        SafeCleanup("LAN remote control", LanRemoteControl.Dispose);
         SafeCleanup("remote commands", () => _remoteCommands?.Dispose());
         SafeCleanup("standby cleaner", StandbyAutoCleaner.Dispose);
         SafeCleanup("app profiles", AppProfiles.Dispose);
