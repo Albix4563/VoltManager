@@ -285,7 +285,10 @@ public partial class App : Application
         try
         {
             if (Settings.Current.Widgets.Enabled)
-                Widgets.ShowEnabledStaggered(_startupSchedule.WidgetInitialDelay, _startupSchedule.WidgetStaggerDelay);
+                Widgets.ShowEnabledStaggered(
+                    _startupSchedule.WidgetInitialDelay,
+                    _startupSchedule.WidgetStaggerDelay,
+                    dashboardReady: startMinimized ? null : _mainWindow.InitialDashboardNavigation);
         }
         catch (Exception ex) { Logger.Error("Widget startup failed", ex); }
 

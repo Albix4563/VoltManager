@@ -27,35 +27,42 @@ public sealed class BridgeLifetimeTests
         Assert.True(lifetime.Token.IsCancellationRequested);
     }
 
-    [Fact]
-    public async Task Dispose_SuppressesReplyFromInflightDispatch()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dispose_SuppressesReplyFromInflightDispatch(bool handlerHonorsCancellation)
     {
-        var handler = new WaitingHandler();
+        var handler = new WaitingHandler(handlerHonorsCancellation);
         var dispatcher = new BridgeRpcDispatcher([handler], method => $"Unknown method: {method}");
-        var lifetime = new BridgeLifetime();
+        using var lifetime = new BridgeLifetime();
 
         Task<BridgeRpcDispatchResult> dispatch = dispatcher.DispatchAsync(
             "{\"id\":\"req-1\",\"method\":\"wait\",\"payload\":{}}",
             lifetime.Token);
 
-        await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        CancellationToken token = await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(dispatch.IsCompleted);
         lifetime.Dispose();
+        Assert.True(token.IsCancellationRequested);
+        handler.Completion.SetResult(new { success = true });
 
         BridgeRpcDispatchResult result = await dispatch.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("req-1", result.Id);
         Assert.Null(result.ReplyJson);
     }
 
-    private sealed class WaitingHandler : IBridgeRpcHandler
+    private sealed class WaitingHandler(bool honorsCancellation) : IBridgeRpcHandler
     {
-        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<CancellationToken> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<object?> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IReadOnlyCollection<string> Methods { get; } = ["wait"];
 
-        public async Task<object?> HandleAsync(string method, System.Text.Json.JsonElement payload, CancellationToken cancellationToken)
+        public Task<object?> HandleAsync(string method, System.Text.Json.JsonElement payload, CancellationToken cancellationToken)
         {
-            Entered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            return new { success = true };
+            Task<object?> reply = honorsCancellation ? Completion.Task.WaitAsync(cancellationToken) : Completion.Task;
+            Entered.SetResult(cancellationToken);
+            return reply;
         }
     }
 }
