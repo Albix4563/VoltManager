@@ -45,42 +45,34 @@ public sealed class ColdStartRamOptimizationTests
             new MonitorService.SystemCpuTimes(Idle: 400, Kernel: 1200, User: 1100)));
     }
 
+    [Theory]
+    [InlineData(3200, 125, 4000)]
+    [InlineData(2400, 50, 1200)]
+    [InlineData(3200, 0, null)]
+    [InlineData(0, 100, null)]
+    [InlineData(3200, 1001, null)]
+    public void Native_cpu_clock_uses_frequency_and_processor_performance(double baseMhz, double performance, double? expected)
+        => Assert.Equal(expected, MonitorService.EffectiveCpuMhz(baseMhz, performance));
+
     [Fact]
-    public void MonitorService_cold_construction_allocates_zero_perf_counters_and_skips_hardware_on_empty_demand()
+    public void MonitorService_cold_construction_allocates_zero_perf_counters_when_parked()
     {
-        int hardwareFactoryCalls = 0;
-        using var deferred = new DeferredHardwareAccess(() =>
-        {
-            Interlocked.Increment(ref hardwareFactoryCalls);
-            throw new InvalidOperationException("Hardware factory must not run on empty demand");
-        });
-        using var monitor = new MonitorService(deferred);
-
+        using var monitor = new MonitorService();
         Assert.False(monitor.HasAnyPerformanceCountersAllocated);
-        Assert.Equal(HardwareSampleRequest.Empty, MonitorService.ResolveHardwareSampleRequest(new(false, false, false)));
-        Assert.Equal(
-            new HardwareSampleRequest(true, false, TimeSpan.FromSeconds(2)),
-            MonitorService.ResolveHardwareSampleRequest(new(false, true, false)));
-        Assert.Equal(
-            new HardwareSampleRequest(true, true, TimeSpan.FromSeconds(2)),
-            MonitorService.ResolveHardwareSampleRequest(new(true, false, false)));
-
-        monitor.SetSamplingDemand(new MonitorSamplingDemand(false, false, false));
+        monitor.SetSamplingDemand(new MonitorSamplingDemand(false, false));
         MethodInfo tick = typeof(MonitorService).GetMethod("Tick", BindingFlags.NonPublic | BindingFlags.Instance)!;
         tick.Invoke(monitor, null);
 
         Assert.False(monitor.HasAnyPerformanceCountersAllocated);
-        Assert.Equal(0, Volatile.Read(ref hardwareFactoryCalls));
-        Assert.False(deferred.IsStarted);
     }
 
     [Fact]
     public void MonitorService_ShouldSampleGpu_defers_cold_background_reads_until_interval_elapses()
     {
         DateTime created = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
-        var backgroundOnly = new MonitorSamplingDemand(VisualDetails: false, ThermalProtection: false, GpuProcessDetection: false);
-        var visual = new MonitorSamplingDemand(VisualDetails: true, ThermalProtection: false, GpuProcessDetection: false);
-        var gameDetect = new MonitorSamplingDemand(VisualDetails: false, ThermalProtection: false, GpuProcessDetection: true);
+        var backgroundOnly = new MonitorSamplingDemand(VisualDetails: false, GpuProcessDetection: false);
+        var visual = new MonitorSamplingDemand(VisualDetails: true, GpuProcessDetection: false);
+        var gameDetect = new MonitorSamplingDemand(VisualDetails: false, GpuProcessDetection: true);
 
         Assert.True(MonitorService.ShouldSampleGpu(visual, created, created));
         Assert.True(MonitorService.ShouldSampleGpu(gameDetect, created, created));
@@ -117,11 +109,13 @@ public sealed class ColdStartRamOptimizationTests
             Assert.False(writerService.IsLoaded);
             bool recorded = writerService.Record(
                 new BatteryPowerState { Available = true, BatteryPercent = 80, PowerWatts = -10.5, OnAc = false },
-                temp: 43.0,
                 nowUtc: DateTimeOffset.FromUnixTimeSeconds(1_700_000_180).UtcDateTime);
             Assert.True(recorded);
             Assert.True(writerService.IsLoaded);
             Assert.Equal(3, writerService.GetHistory().Count);
+            using JsonDocument persisted = JsonDocument.Parse(File.ReadAllText(path));
+            Assert.Equal(41.2, persisted.RootElement[0].GetProperty("temp").GetDouble());
+            Assert.False(persisted.RootElement[2].TryGetProperty("temp", out _));
         }
         finally
         {
@@ -145,7 +139,7 @@ public sealed class ColdStartRamOptimizationTests
         {
             state.Widgets.Enabled = true;
             foreach (WidgetItem item in state.Widgets.Items)
-                item.Enabled = item.Type is "clock" or "usage" or "temps";
+                item.Enabled = item.Type is "clock" or "usage" or "power";
         });
 
         var theme = new ThemeService();

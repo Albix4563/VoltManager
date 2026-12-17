@@ -8,6 +8,8 @@ $supervisorPath = Join-Path $directory 'VoltManager.Supervisor.exe'
 $hardwareServicePath = Join-Path $directory 'VoltManager.HardwareService.exe'
 $otherSupervisorPath = Join-Path $otherDirectory 'VoltManager.Supervisor.exe'
 $otherHardwareServicePath = Join-Path $otherDirectory 'VoltManager.HardwareService.exe'
+$nestedDirectory = Join-Path $directory 'UserTools'
+$nestedHardwarePath = Join-Path $nestedDirectory 'VoltManager.HardwareService.exe'
 $processes = @()
 
 try {
@@ -16,16 +18,17 @@ try {
 
     New-Item -ItemType Directory -Path $directory | Out-Null
     New-Item -ItemType Directory -Path $otherDirectory | Out-Null
+    New-Item -ItemType Directory -Path $nestedDirectory | Out-Null
     $probeExecutable = Join-Path $env:WINDIR 'System32\ping.exe'
     if (-not (Test-Path $probeExecutable -PathType Leaf)) {
         throw "Process probe executable not found: $probeExecutable"
     }
 
-    foreach ($path in @($supervisorPath, $hardwareServicePath, $otherSupervisorPath, $otherHardwareServicePath)) {
+    foreach ($path in @($supervisorPath, $hardwareServicePath, $otherSupervisorPath, $otherHardwareServicePath, $nestedHardwarePath)) {
         Copy-Item $probeExecutable $path
     }
 
-    foreach ($path in @($supervisorPath, $hardwareServicePath, $otherSupervisorPath, $otherHardwareServicePath)) {
+    foreach ($path in @($supervisorPath, $hardwareServicePath, $otherSupervisorPath, $otherHardwareServicePath, $nestedHardwarePath)) {
         $processes += Start-Process $path -ArgumentList @('127.0.0.1', '-t') -WindowStyle Hidden -PassThru
     }
     Start-Sleep -Milliseconds 350
@@ -38,6 +41,7 @@ try {
     $targetHardware = $processes[1]
     $otherSupervisor = $processes[2]
     $otherHardware = $processes[3]
+    $nestedHardware = $processes[4]
     if ($targetSupervisor.ProcessName -ne 'VoltManager.Supervisor' -or
         $targetHardware.ProcessName -ne 'VoltManager.HardwareService' -or
         $otherSupervisor.ProcessName -ne 'VoltManager.Supervisor' -or
@@ -58,14 +62,22 @@ try {
     $stopped = [bool]$method.Invoke($null, $arguments)
     foreach ($process in $processes) { $process.Refresh() }
 
-    if (-not $stopped -or -not $targetSupervisor.HasExited -or -not $targetHardware.HasExited) {
-        throw "Update did not stop target helper processes. stopped=$stopped, supervisorExited=$($targetSupervisor.HasExited), hardwareExited=$($targetHardware.HasExited)"
+    if ($stopped -or -not $targetSupervisor.HasExited -or $targetHardware.HasExited) {
+        throw "Update must stop its supervisor, never kill a same-name legacy executable, and not swap while it is open. stopped=$stopped, supervisorExited=$($targetSupervisor.HasExited), hardwareExited=$($targetHardware.HasExited)"
     }
-    if ($otherSupervisor.HasExited -or $otherHardware.HasExited) {
-        throw 'Updater stopped a helper process from a different installation directory.'
+    if ($otherSupervisor.HasExited -or $otherHardware.HasExited -or $nestedHardware.HasExited) {
+        throw 'Updater stopped a same-name process outside the exact legacy helper path.'
     }
 
-    Write-Host 'PASS: updater stops only supervisor + hardware service from the target payload.' -ForegroundColor Green
+    # Simulate the old child's normal exit after observing its parent.
+    Stop-Process -Id $targetHardware.Id -Force
+    $targetHardware.WaitForExit()
+    if (-not ([bool]$method.Invoke($null, $arguments))) {
+        throw 'Update should proceed after the old child exits.'
+    }
+    $nestedHardware.Refresh()
+    if ($nestedHardware.HasExited) { throw 'An executable in a user subdirectory was stopped.' }
+    Write-Host 'PASS: updater waits for an old child at the exact install path and leaves other processes alone.' -ForegroundColor Green
 }
 finally {
     foreach ($runningProcess in $processes) {

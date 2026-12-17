@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using VoltManager.Setup.Engine;
 
 namespace VoltManager.Setup.Tests
@@ -28,10 +29,13 @@ namespace VoltManager.Setup.Tests
             var widgets = Assert.IsType<Dictionary<string, object?>>(root["widgets"]);
             Assert.Equal(true, widgets["enabled"]);
             var items = Assert.IsType<object?[]>(widgets["items"]);
-            Assert.Equal(6, items.Length);
-            Assert.Equal(true, Assert.IsType<Dictionary<string, object?>>(items[0])["enabled"]);
-            Assert.Equal(false, Assert.IsType<Dictionary<string, object?>>(items[1])["enabled"]);
-            Assert.Equal(true, Assert.IsType<Dictionary<string, object?>>(items[4])["enabled"]);
+            var allowed = items.Select(item => Assert.IsType<Dictionary<string, object?>>(item))
+                .ToDictionary(item => (string)item["type"]!, item => (bool)item["enabled"]!);
+            Assert.Equal(5, allowed.Count);
+            Assert.True(allowed["clock"]);
+            Assert.False(allowed["calendar"]);
+            Assert.True(allowed["power"]);
+            Assert.False(allowed.ContainsKey("temps"));
             Assert.False(widgets.ContainsKey("legacy"));
         }
 

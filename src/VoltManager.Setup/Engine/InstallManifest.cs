@@ -20,7 +20,6 @@ namespace VoltManager.Setup.Engine
             "VoltManager.exe",
             "VoltManager.exe.config",
             "VoltManager.Supervisor.exe",
-            "VoltManager.HardwareService.exe",
             "VoltManagerPlanSwitch.exe",
             "VoltManagerPlanSwitch.exe.config",
             "uninstall.exe",

@@ -26,7 +26,6 @@ public static class BridgeEventNames
     public const string ResourceProfileChanged = "resourceProfileChanged";
     public const string ScheduledPowerActionChanged = "scheduledPowerActionChanged";
     public const string ThemeChanged = "themeChanged";
-    public const string ThermalGuardChanged = "thermalGuardChanged";
     public const string UpdateAvailable = "updateAvailable";
     public const string UpdateDownloadProgress = "updateDownloadProgress";
     public const string WidgetsStateChanged = "widgetsStateChanged";
@@ -40,7 +39,7 @@ public static class BridgeEventNames
         GlobalHotkeysChanged, HeavyAppActivityChanged, IdlePowerGuardChanged, KeepAwakeChanged,
         LanguageChanged, LauncherDropResult, LaunchersChanged, ManualOverrideChanged, Metrics, PlanHistoryChanged,
         PowerPlanConflictDetected, PowerSourcePlanChanged, ResourceProfileChanged,
-        ScheduledPowerActionChanged, ThemeChanged, ThermalGuardChanged,
+        ScheduledPowerActionChanged, ThemeChanged,
         UpdateAvailable, UpdateDownloadProgress, WidgetsStateChanged, WidgetAppearanceChanged, WidgetTopmostChanged,
     });
 }

@@ -20,7 +20,6 @@ function createTourHarness({ hasBattery = false, collapsedSidebar = false } = {}
     monitoring: [
       { subview: 'hardware', selector: '#dash-taskmanager' },
       { subview: 'processes', selector: '#processes-section' },
-      { subview: 'hardware', selector: '.vm-temperatures-card' },
       ...(hasBattery ? [{ subview: 'battery', selector: '#vm-panel-monitoring-battery' }] : []),
     ],
     'power-plans': [{ subview: 'active', selector: '[data-vm-view="power-plans"] .vm-subnav' }],
@@ -133,7 +132,7 @@ test('guided tour covers every major section and subview on desktop and laptop',
 
     const visitedTitles = [];
     const visitedIcons = [];
-    const expectedCount = hasBattery ? 18 : 16;
+    const expectedCount = hasBattery ? 17 : 15;
     for (let i = 0; i < expectedCount; i++) {
       assert.equal(counter.textContent, `${i + 1} / ${expectedCount}`);
       visitedTitles.push(title.textContent);
@@ -146,7 +145,7 @@ test('guided tour covers every major section and subview on desktop and laptop',
     assert.equal(visitedTitles.at(-1), 'tour_done_title');
     for (const key of [
       'tour_nav_title', 'tour_topbar_title', 'tour_tips_title', 'tour_overview_title',
-      'tour_monitor_title', 'tour_metrics_title', 'tour_processes_title', 'tour_temperatures_title',
+      'tour_monitor_title', 'tour_metrics_title', 'tour_processes_title',
       'tour_storage_title', 'tour_plan_title', 'tour_power_title', 'tour_system_tools_title',
       'tour_widgets_title', 'tour_settings_title',
     ]) {
@@ -160,7 +159,6 @@ test('guided tour covers every major section and subview on desktop and laptop',
     assert.deepEqual(h.subviewActivations, [
       ['monitoring', 'hardware'],
       ['monitoring', 'processes'],
-      ['monitoring', 'hardware'],
       ['system-tools', 'storage'],
       ...(hasBattery ? [['monitoring', 'battery']] : []),
       ['power-plans', 'active'],

@@ -25,7 +25,6 @@ public class AppSettings
     [JsonPropertyName("appPowerProfiles")] public AppPowerProfileSettings AppPowerProfiles { get; set; } = new();
     [JsonPropertyName("keepAwake")] public KeepAwakeSettings KeepAwake { get; set; } = new();
     [JsonPropertyName("powerSourcePlan")] public PowerSourcePlanSettings PowerSourcePlan { get; set; } = new();
-    [JsonPropertyName("thermalGuard")] public ThermalGuardSettings ThermalGuard { get; set; } = new();
     [JsonPropertyName("idlePowerGuard")] public IdlePowerGuardSettings IdlePowerGuard { get; set; } = new();
     [JsonPropertyName("cpuAutomation")] public CpuAutomationSettings CpuAutomation { get; set; } = new();
     [JsonPropertyName("globalHotkeys")] public GlobalHotkeySettings GlobalHotkeys { get; set; } = new();

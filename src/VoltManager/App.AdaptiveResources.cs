@@ -25,7 +25,7 @@ public partial class App
 
         // Prime from the latest sample when available; otherwise the first monitor tick
         // establishes the profile. This subscription is additive and never alters the
-        // MonitorService interval used by thermal and power automation.
+        // MonitorService interval used by power automation.
         if (Monitor.Latest.RamTotalGb > 0)
             ResourcePressure.Observe(Monitor.Latest, HeavyApps.Current.GameActive, HeavyApps.Current.WorkloadActive);
 
@@ -49,12 +49,10 @@ public partial class App
         bool metricsWidgetVisible = Widgets?.HasVisibleHardwareMetricsConsumers == true;
         bool sessionActive = _sessionStateCoordinator?.IsInactive != true;
         bool visualDetails = sessionActive && (mainVisible || metricsWidgetVisible);
-        bool thermalProtection = Settings.Current.ThermalGuard?.Enabled == true;
         bool gpuProcessDetection = Settings.Current.HeavyAppDetection?.Enabled == true && !_deferBackgroundGpuSampling;
 
         Monitor.SetSamplingDemand(new MonitorSamplingDemand(
             visualDetails,
-            thermalProtection,
             gpuProcessDetection));
 
         if (requestFresh && visualDetails)

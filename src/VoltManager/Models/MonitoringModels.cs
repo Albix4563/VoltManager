@@ -15,15 +15,8 @@ public record MetricsSnapshot
     [JsonPropertyName("disk")] public double Disk { get; init; }
     [JsonPropertyName("diskAvailable")] public bool DiskAvailable { get; init; }
     [JsonPropertyName("diskSampledAtUtc")] public DateTime? DiskSampledAtUtc { get; init; }
-    [JsonPropertyName("cpuTemp")] public double? CpuTemp { get; init; }
-    [JsonPropertyName("gpuTemp")] public double? GpuTemp { get; init; }
     [JsonPropertyName("cpuClock")] public double? CpuClock { get; init; }
     [JsonPropertyName("ramClock")] public double? RamClock { get; init; }
-    [JsonPropertyName("sensorsAvailable")] public bool SensorsAvailable { get; init; }
-    [JsonPropertyName("sensorSampledAtUtc")] public DateTime? SensorSampledAtUtc { get; init; }
-    [JsonPropertyName("sensorDetailsAvailable")] public bool SensorDetailsAvailable { get; init; }
-    [JsonPropertyName("sensors")] public List<SensorReading> Sensors { get; init; } = new();
-    [JsonPropertyName("cpuCoreTemps")] public List<SensorReading> CpuCoreTemps { get; init; } = new();
     [JsonPropertyName("vram")] public VramMemorySnapshot? Vram { get; init; }
 }
 
@@ -42,16 +35,6 @@ public record VramAdapterMemorySample
     [JsonPropertyName("capacityBytes")] public long CapacityBytes { get; init; }
     [JsonPropertyName("pressurePercent")] public double PressurePercent { get; init; }
     [JsonPropertyName("timestampUtc")] public DateTime TimestampUtc { get; init; }
-}
-
-public record SensorReading
-{
-    [JsonPropertyName("identifier")] public string? Identifier { get; init; }
-    [JsonPropertyName("hardware")] public string Hardware { get; init; } = "";  // device name
-    [JsonPropertyName("category")] public string Category { get; init; } = "";  // cpu|gpu|storage|motherboard
-    [JsonPropertyName("name")] public string Name { get; init; } = "";
-    [JsonPropertyName("type")] public string Type { get; init; } = "";          // temp|clock
-    [JsonPropertyName("value")] public double Value { get; init; }
 }
 
 public record SystemInfo

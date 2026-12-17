@@ -76,7 +76,7 @@ public record BatteryPowerState
 
 /// <summary>
 /// Campione storico della batteria: istante (epoch secondi UTC), percentuale di carica,
-/// potenza con segno (W, + in carica / - in scarica), stato AC e temperatura (°C, opzionale).
+/// potenza con segno (W, + in carica / - in scarica), stato AC.
 /// Chiavi JSON brevi per contenere la dimensione del file di cronologia.
 /// </summary>
 public record BatteryHistorySample
@@ -85,5 +85,7 @@ public record BatteryHistorySample
     [JsonPropertyName("pct")] public int? Pct { get; init; }
     [JsonPropertyName("w")] public double? W { get; init; }
     [JsonPropertyName("ac")] public bool Ac { get; init; }
+    // Read and round-trip existing samples without adding this legacy field to new ones.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("temp")] public double? Temp { get; init; }
 }

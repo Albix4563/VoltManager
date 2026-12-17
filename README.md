@@ -7,7 +7,7 @@
 <p align="center"><strong>Gestisci batteria, prestazioni e consumi del PC Windows in un unico posto.</strong></p>
 
 <p align="center">
-  Cambia piano energetico in un clic, automatizza le situazioni tipiche di un portatile e tieni d’occhio CPU, GPU, temperature e memoria — senza scavare nelle impostazioni avanzate di Windows.
+  Cambia piano energetico in un clic, automatizza le situazioni tipiche di un portatile e tieni d’occhio CPU, GPU e memoria — senza scavare nelle impostazioni avanzate di Windows.
 </p>
 
 <p align="center">
@@ -71,8 +71,8 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 
 **Monitoraggio e desktop**
 
-- **Dashboard hardware** — CPU, GPU, RAM, disco, temperature, frequenze e processi principali (quando i driver espongono i dati necessari).
-- **Widget desktop** — orologio, calendario, utilizzo, temperature, alimentazione e piani energetici.
+- **Dashboard hardware** — CPU, GPU, RAM, disco, frequenze e processi principali (quando i driver espongono i dati necessari).
+- **Widget desktop** — orologio, calendario, utilizzo, alimentazione e piani energetici.
 - **Interfaccia multilingua** — italiano, inglese, spagnolo e cinese semplificato.
 
 **Automazioni e strumenti**
@@ -104,7 +104,7 @@ L’installer include tutto il necessario e, se manca, può preparare anche il r
 ### Versione portable
 
 1. Scarica `VoltManager-portable-*-win-x64.zip` dalla pagina Releases.
-2. Estrai **tutto** l’archivio in una cartella in cui puoi scrivere.
+2. Estrai **tutto** l’archivio in una cartella vuota in cui puoi scrivere, anche quando aggiorni la versione portable. Non serve cancellare le impostazioni personali.
 3. Avvia `VoltManager.exe`.
 
 > Non avviare l’app direttamente dallo ZIP: estraila prima in una cartella.
@@ -183,7 +183,7 @@ Gli installer e i pacchetti ufficiali includono anche un bootstrapper se il runt
 
 ### Una metrica mostra “N/D”
 
-Alcune temperature, frequenze, metriche GPU o dati della batteria non sono disponibili su tutti i PC: dipende da hardware, driver e firmware. Le altre funzioni continuano a funzionare normalmente.
+Alcune frequenze, metriche GPU o dati della batteria non sono disponibili su tutti i PC: dipende da hardware, driver e firmware. Le altre funzioni continuano a funzionare normalmente.
 
 ### Il piano energetico non cambia
 

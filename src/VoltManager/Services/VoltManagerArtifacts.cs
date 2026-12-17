@@ -24,7 +24,6 @@ namespace VoltManager.Services
             "VoltManagerPlanSwitch",
             "VoltManager.Supervisor",
             "VoltManager",
-            "VoltManager.HardwareService",
         };
 
         private static readonly string[] OwnedTempArtifactFileNames =

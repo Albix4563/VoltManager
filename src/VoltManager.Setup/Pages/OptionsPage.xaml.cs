@@ -45,7 +45,6 @@ namespace VoltManager.Setup.Pages
             ChkWClock.Content    = I18n.T("widget_clock");
             ChkWCalendar.Content = I18n.T("widget_calendar");
             ChkWUsage.Content    = I18n.T("widget_usage");
-            ChkWTemps.Content    = I18n.T("widget_temps");
             ChkWPower.Content    = I18n.T("widget_power");
             ChkWPlans.Content    = I18n.T("widget_plans");
 
@@ -64,7 +63,7 @@ namespace VoltManager.Setup.Pages
             WidgetPicker.Visibility = opts.EnableWidgets ? Visibility.Visible : Visibility.Collapsed;
             var selected = opts.EnabledWidgetTypes ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var t in new[] { ("clock",ChkWClock),("calendar",ChkWCalendar),
-                                       ("usage",ChkWUsage),("temps",ChkWTemps),("power",ChkWPower),("plans",ChkWPlans) })
+                                       ("usage",ChkWUsage),("power",ChkWPower),("plans",ChkWPlans) })
                 t.Item2.IsChecked = selected.Contains(t.Item1);
             ChkLaunch.IsChecked    = opts.LaunchAfterInstall;
 
@@ -109,7 +108,6 @@ namespace VoltManager.Setup.Pages
             if (ChkWClock.IsChecked    == true) s.Add("clock");
             if (ChkWCalendar.IsChecked == true) s.Add("calendar");
             if (ChkWUsage.IsChecked    == true) s.Add("usage");
-            if (ChkWTemps.IsChecked    == true) s.Add("temps");
             if (ChkWPower.IsChecked    == true) s.Add("power");
             if (ChkWPlans.IsChecked    == true) s.Add("plans");
             return s;

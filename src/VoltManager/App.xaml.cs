@@ -52,7 +52,6 @@ public partial class App : Application
     public SettingsService Settings { get; private set; } = null!;
     public PowerPlanService Power { get; private set; } = null!;
     public PowerAwakeService Awake { get; private set; } = null!;
-    public IHardwareAccess HardwareAccess { get; private set; } = null!;
     public MonitorService Monitor { get; private set; } = null!;
     public UpdateService Updates { get; private set; } = null!;
     internal UpdateInstallerLauncher UpdateInstallerLauncher { get; private set; } = null!;
@@ -63,7 +62,6 @@ public partial class App : Application
     public ProtectedFullscreenCoverageService FullscreenCoverage { get; private set; } = null!;
     public AppPowerProfileService AppProfiles { get; private set; } = null!;
     public PowerSourcePlanService PowerSourcePlans { get; private set; } = null!;
-    public ThermalGuardService ThermalGuard { get; private set; } = null!;
     public IdlePowerGuardService IdlePowerGuard { get; private set; } = null!;
     public PowerRequestCoordinator PowerRequests { get; private set; } = null!;
     public BatteryHistoryService BatteryHistory { get; private set; } = null!;
@@ -174,19 +172,15 @@ public partial class App : Application
         Theme.SetTheme(Settings.Current.ThemeColor, Settings.Current.CustomThemeColor);
         Power = new PowerPlanService(Settings);
         Awake = new PowerAwakeService(Settings);
-        HardwareAccess = new DeferredHardwareAccess(() =>
-            new BoundedHardwareAccess(
-                (IHardwareAccess?)HardwareServiceClient.TryStart() ?? new HardwareAccessCoordinator()));
         // Launched via jump list while closed: apply the command, stay in tray.
         bool startMinimized = e.Args.Contains("--minimized") || startupCommand != null;
         bool justUpdated    = e.Args.Contains("--updated");
         _startupSchedule = ComputeStartupDelays(startMinimized, Environment.TickCount64);
         _deferBackgroundGpuSampling = startMinimized;
 
-        Monitor = new MonitorService(HardwareAccess);
+        Monitor = new MonitorService();
         Monitor.SetSamplingDemand(new MonitorSamplingDemand(
             VisualDetails: !startMinimized,
-            ThermalProtection: Settings.Current.ThermalGuard?.Enabled == true,
             GpuProcessDetection: !startMinimized && Settings.Current.HeavyAppDetection?.Enabled == true));
         Mark("MonitorService");
         Updates = new UpdateService(Settings);
@@ -202,7 +196,6 @@ public partial class App : Application
         });
         AppProfiles = new AppPowerProfileService(Settings);
         PowerSourcePlans = new PowerSourcePlanService(Settings);
-        ThermalGuard = new ThermalGuardService(Settings);
         IdlePowerGuard = new IdlePowerGuardService(Settings);
         PowerRequests = new PowerRequestCoordinator(
             Settings,
@@ -212,7 +205,6 @@ public partial class App : Application
             AppProfiles,
             HeavyApps,
             PowerSourcePlans,
-            ThermalGuard,
             IdlePowerGuard,
             () => _adaptiveResourcesInitialized ? ResourcePressure.Current : null);
         PowerRequests.ActivePlanChanged += plan =>
@@ -259,9 +251,9 @@ public partial class App : Application
         ScheduledPowerActions = new ScheduledPowerActionService(Settings, new PowerActionExecutor(), new SystemClock());
         _remoteCommands = new RemoteCommandService();
         Services = new AppServiceGraph(
-            Settings, Loc, Theme, Power, Awake, HardwareAccess, Monitor, Updates, AutoStart,
+            Settings, Loc, Theme, Power, Awake, Monitor, Updates, AutoStart,
             Automation, HeavyApps, FullscreenCoverage, AppProfiles, PowerSourcePlans,
-            ThermalGuard, IdlePowerGuard, _powerFlow, BatteryHistory,
+            IdlePowerGuard, _powerFlow, BatteryHistory,
             ScheduledPowerActions, _remoteCommands, PowerRequests, Widgets);
         _sessionStateCoordinator = new SessionStateCoordinator(
             new SystemSessionSwitchEventSource(),
@@ -669,9 +661,8 @@ public partial class App : Application
             try
             {
                 var state = _powerFlow.GetState();
-                double? temp = Monitor.Latest.CpuTemp ?? Monitor.Latest.GpuTemp;
                 if (_applicationLifecycle?.IsCurrent(epoch) == true)
-                    BatteryHistory.Record(state, temp, DateTime.UtcNow);
+                    BatteryHistory.Record(state, DateTime.UtcNow);
             }
             catch (Exception ex)
             {
@@ -826,14 +817,6 @@ public partial class App : Application
     private void OnSystemPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode != PowerModes.Resume) return;
-        try
-        {
-            HardwareAccess.Invalidate();
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn("Hardware resume handling failed: " + ex.Message);
-        }
         try { _resumeRecovery?.SignalResume(); }
         catch (Exception ex) { Logger.Warn("Resume recovery scheduling failed: " + ex.Message); }
     }
@@ -882,7 +865,6 @@ public partial class App : Application
         SafeCleanup("heavy apps", HeavyApps.Dispose);
         SafeCleanup("fullscreen coverage", FullscreenCoverage.Dispose);
         SafeCleanup("monitor", Monitor.Dispose);
-        SafeCleanup("hardware access", HardwareAccess.Dispose);
         SafeCleanup("keep awake", Awake.Dispose);
         SafeCleanup("memory status counters", MemoryStatusService.DisposeStandbyCounters);
     }

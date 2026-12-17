@@ -745,14 +745,12 @@
 
 #vm-monitoring-hardware #dash-taskmanager,
 #vm-monitoring-processes #processes-section,
-#vm-monitoring-temperatures #temp-section,
 #vm-monitoring-battery > section {
     margin-top: 0;
 }
 
 #vm-monitoring-hardware #dash-taskmanager > h3,
 #vm-monitoring-processes #processes-section > h3,
-#vm-monitoring-temperatures #temp-section > h3,
 #vm-monitoring-battery > section > h3 {
     margin-bottom: var(--vm-space-4);
 }
@@ -1772,9 +1770,7 @@ html[data-anim="low"] .vm-subview.active > * {
 #vm-system-startup #startup-search { margin: 0; }
 #vm-system-startup #btn-add-startup-app { width: auto; margin: 0; }
 
-/* Monitoring: sensor and process panels keep natural heights. */
-#vm-monitoring-temperatures .glass-card { padding: var(--vm-space-4); }
-#vm-monitoring-temperatures #sensor-list { gap: var(--vm-space-3) var(--vm-space-5); }
+/* Monitoring: metric and process panels keep natural heights. */
 #vm-monitoring-processes .processes-card { padding: var(--vm-space-4); }
 
 @media (prefers-reduced-motion: reduce) {

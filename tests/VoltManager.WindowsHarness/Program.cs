@@ -86,67 +86,6 @@ internal static partial class Program
             && CommonArgumentsEquivalent(swift, hardware),
             "hardware variant differs only by the SwiftShader/ANGLE selection switches");
 
-        var full = MonitorService.ResolveHardwareSampleRequest(new MonitorSamplingDemand(true, false, false));
-        var thermal = MonitorService.ResolveHardwareSampleRequest(new MonitorSamplingDemand(false, true, false));
-        var parked = MonitorService.ResolveHardwareSampleRequest(new MonitorSamplingDemand(false, false, false));
-        AddCheck(report, "adaptive_hardware_demand", () =>
-            full.Temperatures && full.VisualDetails && full.MinimumInterval == TimeSpan.FromSeconds(2)
-            && thermal.Temperatures && !thermal.VisualDetails && thermal.MinimumInterval == TimeSpan.FromSeconds(2)
-            && parked == HardwareSampleRequest.Empty,
-            "2s visible, 2s thermal-only, no hardware sampling when parked");
-
-        using var release = new ManualResetEventSlim(false);
-        var fake = new HarnessHardwareAccess();
-        using var deferred = new DeferredHardwareAccess(() =>
-        {
-            release.Wait(TimeSpan.FromSeconds(2));
-            return fake;
-        });
-        SensorReport before = deferred.Read(new HardwareSampleRequest(true, false, TimeSpan.Zero));
-        release.Set();
-        bool becameAvailable = SpinWait.SpinUntil(() => deferred.Available, TimeSpan.FromSeconds(2));
-        SensorReport after = deferred.Read(new HardwareSampleRequest(true, false, TimeSpan.Zero));
-        AddCheck(report, "slow_hardware_service_does_not_block_monitor_path", () =>
-            ReferenceEquals(before, SensorReport.Empty) && becameAvailable && ReferenceEquals(after, fake.Report),
-            "deferred hardware source returns immediately while initialization is slow");
-
-        HardwareServiceClient? client = null;
-        try
-        {
-            client = HardwareServiceClient.TryStart();
-            if (client == null)
-            {
-                report.Checks.Add(new HarnessCheck("hardware_service_real", "not_verified",
-                    "isolated hardware service executable was not available in this harness output"));
-            }
-            else
-            {
-                _ = client.Read(new HardwareSampleRequest(true, false, TimeSpan.Zero), force: true);
-                report.Checks.Add(new HarnessCheck("hardware_service_real", "passed",
-                    $"service pid {client.ServiceProcessId?.ToString() ?? "unknown"} responded to a real request"));
-
-                int? servicePid = client.ServiceProcessId;
-                if (servicePid.HasValue)
-                {
-                    using Process service = Process.GetProcessById(servicePid.Value);
-                    service.Kill(entireProcessTree: true);
-                    service.WaitForExit(5000);
-                    _ = client.Read(new HardwareSampleRequest(true, false, TimeSpan.Zero), force: true);
-                    bool fallbackStarted = SpinWait.SpinUntil(() => client.UsingFallback, TimeSpan.FromSeconds(5));
-                    report.Checks.Add(new HarnessCheck("hardware_service_terminated_fallback",
-                        fallbackStarted ? "passed" : "failed",
-                        fallbackStarted
-                            ? "test-owned service was terminated and in-process fallback was activated"
-                            : "in-process fallback did not activate after the test-owned service exited"));
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            report.Checks.Add(new HarnessCheck("hardware_service_real", "not_verified", ex.Message));
-        }
-        finally { client?.Dispose(); }
-
         try
         {
             using var vram = new VramCounterProvider();
@@ -1211,16 +1150,6 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
 
     public void Dispose() => Close();
     public ValueTask DisposeAsync() { Close(); return ValueTask.CompletedTask; }
-}
-
-internal sealed class HarnessHardwareAccess : IHardwareAccess
-{
-    public SensorReport Report { get; } = new() { CpuTemp = 50, SampledAtUtc = DateTime.UtcNow };
-    public bool Available => true;
-    public SensorReport Read(bool force = false) => Report;
-    public SensorReport Read(HardwareSampleRequest request, bool force = false) => Report;
-    public void Invalidate() { }
-    public void Dispose() { }
 }
 
 internal sealed record HarnessCheck(string Name, string Status, string Detail);

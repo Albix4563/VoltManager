@@ -717,7 +717,7 @@ namespace VoltManager.Setup.Engine
 
         internal static bool StopRunningInstalledProcesses(string installDir)
         {
-            foreach (string processName in new[] { "VoltManager.HardwareService", "VoltManager.Supervisor", "VoltManager" })
+            foreach (string processName in new[] { "VoltManager.Supervisor", "VoltManager" })
             {
                 foreach (Process process in Process.GetProcessesByName(processName))
                 {
@@ -742,9 +742,40 @@ namespace VoltManager.Setup.Engine
             }
 
             Thread.Sleep(300);
-            return !AnyProcessRunningFromDirectory("VoltManager", installDir) &&
-                   !AnyProcessRunningFromDirectory("VoltManager.Supervisor", installDir) &&
-                   !AnyProcessRunningFromDirectory("VoltManager.HardwareService", installDir);
+            if (AnyProcessRunningFromDirectory("VoltManager", installDir) ||
+                AnyProcessRunningFromDirectory("VoltManager.Supervisor", installDir)) return false;
+
+            var elapsed = Stopwatch.StartNew();
+            while (LegacyHelperStillExiting(installDir))
+            {
+                if (elapsed.Elapsed >= TimeSpan.FromSeconds(3)) return false;
+                Thread.Sleep(100);
+            }
+            return true;
+        }
+
+        // Old releases launched this child next to VoltManager.exe. It exits when
+        // its parent exits. Never kill a process on the strength of a historical name.
+        internal static bool LegacyHelperStillExiting(string installDir)
+        {
+            const string name = "VoltManager.HardwareService";
+            string expected = Path.GetFullPath(Path.Combine(installDir, name + ".exe"));
+            if (!File.Exists(expected)) return false;
+            bool found = false;
+            foreach (Process process in Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase))
+                            found = true;
+                    }
+                    catch (InvalidOperationException) { } // Already exited.
+                    catch (System.ComponentModel.Win32Exception) { } // Cannot inspect; don't touch it.
+                }
+            }
+            return found;
         }
 
         private static bool AnyProcessRunningFromDirectory(string processName, string directory)

@@ -41,11 +41,10 @@
     const aliases = {
         home: ['power-plans', 'active'], power: ['automations', 'rules'],
         system: ['automations', 'scheduled'], changelog: ['settings', 'updates', 'vm-changelog-disclosure'],
-        'monitoring/temperatures': ['monitoring', 'hardware'],
         'monitoring/storage': ['system-tools', 'storage'],
         'power-plans/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
         'power/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
-        'power/thermal': ['automations', 'gaming'], 'power/idle': ['automations', 'gaming'],
+        'power/idle': ['automations', 'gaming'],
         'automations/protections': ['automations', 'gaming'],
         'system-tools/scheduled': ['automations', 'scheduled'],
         'settings/info': ['settings', 'updates'], 'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure']
@@ -187,7 +186,6 @@
     function relocate() {
         move($('dash-taskmanager'), $('vm-monitoring-hardware'));
         move($('processes-section'), $('vm-monitoring-processes'));
-        move($('temp-section'), $('vm-monitoring-temperatures'), true);
         ['battery-health-section', 'power-flow-section', 'battery-history-section']
             .forEach(id => move($(id), $('vm-monitoring-battery'), true));
 
@@ -259,7 +257,7 @@
     }
 
     function cleanup() {
-        ['dash-taskmanager', 'processes-section', 'temp-section',
+        ['dash-taskmanager', 'processes-section',
             'battery-health-section', 'power-flow-section', 'battery-history-section']
             .forEach(id => $(id)?.classList.remove('mt-8'));
 

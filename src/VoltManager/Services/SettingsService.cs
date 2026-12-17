@@ -165,7 +165,6 @@ public class SettingsService
         settings.KeepAwake ??= new KeepAwakeSettings();
         settings.PowerSourcePlan ??= new PowerSourcePlanSettings();
         settings.GlobalHotkeys ??= new GlobalHotkeySettings();
-        settings.ThermalGuard ??= new ThermalGuardSettings();
         settings.IdlePowerGuard ??= new IdlePowerGuardSettings();
         settings.CpuAutomation ??= new CpuAutomationSettings();
         settings.Widgets ??= new WidgetSettings();
@@ -184,7 +183,6 @@ public class SettingsService
         NormalizeKeepAwakeSettings(settings.KeepAwake);
         NormalizePowerSourcePlanSettings(settings.PowerSourcePlan);
         NormalizeGlobalHotkeySettings(settings.GlobalHotkeys);
-        NormalizeThermalGuardSettings(settings.ThermalGuard);
         NormalizeIdlePowerGuardSettings(settings.IdlePowerGuard);
         NormalizeCpuAutomationSettings(settings.CpuAutomation);
         NormalizeWidgetSettings(settings.Widgets);
@@ -505,7 +503,6 @@ public class SettingsService
         return string.IsNullOrWhiteSpace(value) ? fallback : value;
     }
 
-    private static void NormalizeThermalGuardSettings(ThermalGuardSettings settings) => settings.Normalize();
 
     private static void NormalizeIdlePowerGuardSettings(IdlePowerGuardSettings settings) => settings.Normalize();
 

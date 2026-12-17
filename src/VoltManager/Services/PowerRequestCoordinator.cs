@@ -6,7 +6,6 @@ namespace VoltManager.Services;
 
 internal sealed record PowerPolicyPipeline(
     Func<DateTime, bool> PowerSource,
-    Func<DateTime, MetricsSnapshot, bool> Thermal,
     Func<DateTime, bool> Idle,
     Func<DateTime, bool> AppProfile,
     Func<DateTime, bool> HeavyApp,
@@ -30,7 +29,6 @@ public sealed class PowerRequestCoordinator : IDisposable
     private readonly AppPowerProfileService? _appProfiles;
     private readonly HeavyAppDetectionService? _heavyApps;
     private readonly PowerSourcePlanService? _powerSourcePlans;
-    private readonly ThermalGuardService? _thermalGuard;
     private readonly IdlePowerGuardService? _idlePowerGuard;
     private readonly Func<ResourcePressureState?>? _resourcePressureState;
     private readonly PowerPlanGuardService _planGuard = new();
@@ -38,7 +36,6 @@ public sealed class PowerRequestCoordinator : IDisposable
     private CancellationToken? _epochToken;
     private int _automationTickRunning;
     private double _lastAverageCpu;
-    private MetricsSnapshot _lastMetrics = new();
     private volatile bool _hasMetrics;
     private bool _heavyAppPlanSessionActive;
     private PlanId? _planBeforeHeavyAppSession;
@@ -63,7 +60,6 @@ public sealed class PowerRequestCoordinator : IDisposable
         AppPowerProfileService appProfiles,
         HeavyAppDetectionService heavyApps,
         PowerSourcePlanService powerSourcePlans,
-        ThermalGuardService thermalGuard,
         IdlePowerGuardService idlePowerGuard,
         Func<ResourcePressureState?> resourcePressureState)
     {
@@ -74,12 +70,10 @@ public sealed class PowerRequestCoordinator : IDisposable
         _appProfiles = appProfiles;
         _heavyApps = heavyApps;
         _powerSourcePlans = powerSourcePlans;
-        _thermalGuard = thermalGuard;
         _idlePowerGuard = idlePowerGuard;
         _resourcePressureState = resourcePressureState;
         _pipeline = new PowerPolicyPipeline(
             HandlePowerSourcePlans,
-            HandleThermalGuard,
             HandleIdlePowerGuard,
             HandleAppPowerProfiles,
             HandleHeavyAppDetection,
@@ -102,7 +96,6 @@ public sealed class PowerRequestCoordinator : IDisposable
     private AppPowerProfileService AppProfiles => _appProfiles ?? throw new InvalidOperationException("Policy-test coordinator has no app-profile service.");
     private HeavyAppDetectionService HeavyApps => _heavyApps ?? throw new InvalidOperationException("Policy-test coordinator has no heavy-app service.");
     private PowerSourcePlanService PowerSourcePlans => _powerSourcePlans ?? throw new InvalidOperationException("Policy-test coordinator has no power-source service.");
-    private ThermalGuardService ThermalGuard => _thermalGuard ?? throw new InvalidOperationException("Policy-test coordinator has no thermal service.");
     private IdlePowerGuardService IdlePowerGuard => _idlePowerGuard ?? throw new InvalidOperationException("Policy-test coordinator has no idle service.");
 
     public PowerPlan? ActivePlan { get; private set; }
@@ -154,7 +147,6 @@ public sealed class PowerRequestCoordinator : IDisposable
         if (!TryGetEpoch(out CancellationToken epoch))
             return;
 
-        _lastMetrics = metrics;
         _hasMetrics = true;
 
         if (Interlocked.Exchange(ref _automationTickRunning, 1) == 1)
@@ -176,7 +168,6 @@ public sealed class PowerRequestCoordinator : IDisposable
 
             bool handled =
                 _pipeline.PowerSource(nowUtc) ||
-                _pipeline.Thermal(nowUtc, metrics) ||
                 _pipeline.Idle(nowUtc) ||
                 _pipeline.AppProfile(nowUtc) ||
                 _pipeline.HeavyApp(nowUtc);
@@ -342,13 +333,6 @@ public sealed class PowerRequestCoordinator : IDisposable
         return PowerSourcePlans.Current;
     }
 
-    public ThermalGuardState SetThermalGuardEnabled(bool enabled)
-    {
-        ThermalGuard.SetEnabled(enabled);
-        ReevaluatePolicyPipeline(DateTime.UtcNow);
-        return ThermalGuard.Current;
-    }
-
     public IdlePowerGuardState SetIdlePowerGuardEnabled(bool enabled)
     {
         IdlePowerGuard.SetEnabled(enabled);
@@ -382,7 +366,6 @@ public sealed class PowerRequestCoordinator : IDisposable
 
             _ =
                 _pipeline.PowerSource(nowUtc) ||
-                _pipeline.Thermal(nowUtc, _lastMetrics) ||
                 _pipeline.Idle(nowUtc) ||
                 _pipeline.AppProfile(nowUtc) ||
                 _pipeline.HeavyApp(nowUtc);
@@ -648,40 +631,6 @@ public sealed class PowerRequestCoordinator : IDisposable
         }
 
         return false;
-    }
-
-    private bool HandleThermalGuard(DateTime now, MetricsSnapshot metrics)
-    {
-        if (!CallbackIsCurrent()) return true;
-        bool userOverrideActive = Settings.Current.Override?.IsActive(now) == true;
-        var decision = ThermalGuard.Evaluate(
-            metrics.CpuTemp,
-            metrics.GpuTemp,
-            ActivePlan?.PlanId,
-            userOverrideActive,
-            Settings.Current.MasterAutomationEnabled,
-            now);
-
-        if (decision.State.Active && !userOverrideActive)
-            _planGuard.SetExpected(decision.State.TargetPlan, "thermal", decision.State.Message);
-        else
-            _planGuard.ClearExpected("thermal");
-
-        if (decision.TargetPlan != null && CallbackIsCurrent() && Power.SetActivePlan(
-                decision.TargetPlan.Value,
-                HistoryContext(
-                    PlanHistoryCategory.Automatic,
-                    "thermal",
-                    decision.State.Message,
-                    ("peakTemp", Invariant(decision.State.PeakTemp)),
-                    ("thresholdCelsius", Invariant(decision.State.ThresholdCelsius)),
-                    ("coolThresholdCelsius", Invariant(decision.State.CoolThresholdCelsius)),
-                    ("holdSeconds", decision.State.HoldSeconds.ToString(CultureInfo.InvariantCulture)))))
-            SetActivePlan(Power.GetActivePlan());
-
-        if (decision.BlocksLowerPriority)
-            Automation.Reset();
-        return decision.BlocksLowerPriority;
     }
 
     private bool HandleIdlePowerGuard(DateTime now)

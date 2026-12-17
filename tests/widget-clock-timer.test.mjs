@@ -198,3 +198,11 @@ test('widget fire-and-forget async calls handle Host.call rejections without unh
     'getDisplayBrightness',
   ]);
 });
+
+for (const type of ['temps', 'cpuTemp']) {
+  test(`retired widget link ${type} uses the clock fallback without subscribing to metrics`, () => {
+    const widget = loadWidget(type);
+    assert.match(widget.elements.get('widget-root').innerHTML, /data-widget-type="clock"/);
+    assert.equal(widget.handlers.has('metrics'), false);
+  });
+}

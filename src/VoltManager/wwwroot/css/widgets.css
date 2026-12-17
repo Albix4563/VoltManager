@@ -464,7 +464,6 @@ html[data-size=large] .calendar-day {
   box-shadow: 0 0 18px rgb(var(--vm-accent-rgb) / .28);
 }
 
-.temp-row,
 .power-row {
   min-width: 0;
   max-width: 100%;
@@ -476,22 +475,18 @@ html[data-size=large] .calendar-day {
   border-bottom: 1px solid rgba(255,255,255,.07);
 }
 
-html[data-size=mini] .temp-row,
 html[data-size=mini] .power-row {
   padding: 7px 0;
 }
 
-html[data-size=large] .temp-row,
 html[data-size=large] .power-row {
   padding: 14px 0;
 }
 
-.temp-row:last-child,
 .power-row:last-child {
   border-bottom: 0;
 }
 
-.temp-row strong,
 .power-row strong {
   min-width: 0;
   font-size: 22px;
@@ -500,16 +495,11 @@ html[data-size=large] .power-row {
   text-align: right;
 }
 
-.temp-row > .widget-muted,
 .power-row > .widget-muted {
   flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.temp-row strong {
-  flex: 0 0 auto;
 }
 
 .power-row strong {
@@ -519,12 +509,10 @@ html[data-size=large] .power-row {
   text-overflow: ellipsis;
 }
 
-html[data-size=mini] .temp-row strong,
 html[data-size=mini] .power-row strong {
   font-size: 20px;
 }
 
-html[data-size=large] .temp-row strong,
 html[data-size=large] .power-row strong {
   font-size: 30px;
 }
@@ -655,79 +643,9 @@ html[data-size=large] .plan-option-label {
   align-content: center;
 }
 
-.desktop-widget[data-widget-type=temps] .widget-body,
-.desktop-widget[data-widget-type=cpuTemp] .widget-body,
 .desktop-widget[data-widget-type=power] .widget-body,
 .desktop-widget[data-widget-type=plans] .widget-body {
   justify-content: center;
-}
-
-.desktop-widget[data-widget-type=cpuTemp] .widget-body {
-  align-items: center;
-  text-align: center;
-}
-
-.desktop-widget[data-widget-type=cpuTemp] .widget-value {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.desktop-widget[data-widget-type=cpuTemp] .widget-value.widget-value-unavailable {
-  font-size: 22px;
-  line-height: 1.2;
-}
-
-.desktop-widget[data-widget-type=cpuTemp] .widget-value.has-core-temps {
-  flex-shrink: 0;
-  font-size: 28px;
-  line-height: 1;
-}
-
-.cpu-core-temps {
-  align-self: stretch;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  margin: 6px 0 0;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: left;
-}
-
-.cpu-core-temps[hidden] {
-  display: none;
-}
-
-.cpu-core-temps > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.cpu-core-temps dt {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-.cpu-core-temps dd {
-  flex-shrink: 0;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.cpu-core-temps:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
-
-html[data-size=mini] .desktop-widget[data-widget-type=cpuTemp] .widget-value.has-core-temps {
-  font-size: 20px;
-}
-
-html[data-size=mini] .desktop-widget[data-widget-type=cpuTemp] .widget-body {
-  padding: 0 12px 10px;
 }
 
 html[data-size=mini] .desktop-widget[data-widget-type=clock] .widget-value {
@@ -758,14 +676,6 @@ html[data-size=mini] .desktop-widget[data-widget-type=usage] .widget-stat strong
 html[data-size=mini] .desktop-widget[data-widget-type=usage] .widget-bar {
   height: 4px;
   margin-top: 6px;
-}
-
-html[data-size=mini] .desktop-widget[data-widget-type=temps] .widget-body {
-  padding: 0 12px 10px;
-}
-
-html[data-size=mini] .desktop-widget[data-widget-type=temps] .temp-row {
-  padding: 5px 0;
 }
 
 html[data-size=mini] .desktop-widget[data-widget-type=power] .widget-body {
@@ -838,10 +748,6 @@ html[data-size=medium] .desktop-widget[data-widget-type=usage] .widget-bar {
   margin-top: 7px;
 }
 
-html[data-size=medium] .desktop-widget[data-widget-type=temps] .temp-row {
-  padding: 8px 0;
-}
-
 html[data-size=medium] .desktop-widget[data-widget-type=power] .widget-body {
   padding: 0 14px 10px;
 }
@@ -892,10 +798,6 @@ html[data-size=large] .desktop-widget[data-widget-type=usage] .widget-stat stron
 
 html[data-size=large] .desktop-widget[data-widget-type=usage] .widget-bar {
   margin-top: 8px;
-}
-
-html[data-size=large] .desktop-widget[data-widget-type=temps] .temp-row {
-  padding: 10px 0;
 }
 
 html[data-size=large] .desktop-widget[data-widget-type=power] .widget-body {

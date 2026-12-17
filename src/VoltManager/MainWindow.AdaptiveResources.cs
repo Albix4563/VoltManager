@@ -228,7 +228,6 @@ public partial class MainWindow
         bridge.PushEvent(BridgeEventNames.GamingModeChanged, GetGamingModeState());
         bridge.PushEvent(BridgeEventNames.KeepAwakeChanged, _app.Awake.GetState());
         bridge.PushEvent(BridgeEventNames.PowerSourcePlanChanged, _app.PowerSourcePlans.Current);
-        bridge.PushEvent(BridgeEventNames.ThermalGuardChanged, _app.ThermalGuard.Current);
         bridge.PushEvent(BridgeEventNames.IdlePowerGuardChanged, _app.IdlePowerGuard.Current);
         bridge.PushEvent(BridgeEventNames.ScheduledPowerActionChanged, _app.ScheduledPowerActions.GetState());
         bridge.PushEvent(BridgeEventNames.WidgetsStateChanged, _app.Widgets.GetState());

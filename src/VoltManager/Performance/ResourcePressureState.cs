@@ -13,8 +13,7 @@ public enum ResourceProfile
 }
 
 /// <summary>
-/// Operational resource state for elastic VoltManager work. Safety-critical sampling,
-/// thermal automation does not depend on this profile.
+/// Operational resource state for elastic VoltManager work.
 /// </summary>
 public sealed record ResourcePressureState
 {

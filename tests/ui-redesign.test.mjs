@@ -337,7 +337,8 @@ test('power, automations and system panels separate primary tasks from advanced 
   assert.match(layout, /id="vm-power-advanced"[\s\S]*vm-advanced-cleanup[\s\S]*id="vm-power-advanced-actions"/);
   assert.match(layout, /id="vm-automation-master"/);
   assert.match(layout, /id="vm-rules-sampling"[\s\S]*id="vm-automation-sampling"/);
-  assert.match(layout, /id="vm-sensors-empty"/);
+  assert.match(layout, /id="vm-monitoring-hardware"/);
+  assert.doesNotMatch(layout, /id="vm-sensors-empty"/);
   assert.match(layout, /id="vm-system-scheduled"/);
 });
 
@@ -368,7 +369,6 @@ test('new empty and compact states are localized in every supported locale', () 
   const keys = [
     'tab_widgets_catalog', 'tab_widgets_appearance', 'tab_widgets_launcher',
     'widgets_catalog_hint', 'widget_filter_empty', 'widget_filter_show_all',
-    'sensors_empty', 'sensors_empty_hint',
     'advanced_cleanup_title', 'advanced_cleanup_hint', 'power_source_behavior_title',
     'rules_sampling_details', 'profiles_hint', 'protections_hint',
     'scheduled_hint', 'startup_hint', 'memory_hint',

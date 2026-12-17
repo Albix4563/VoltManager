@@ -6,9 +6,6 @@ using VoltManager.Bridge;
 using VoltManager.Models;
 using VoltManager.Performance;
 using VoltManager.Services;
-using HardwareHost = VoltManager.HardwareService.HardwareHost;
-using HardwareSampleRequestDto = VoltManager.HardwareService.HardwareSampleRequestDto;
-using SensorReportDto = VoltManager.HardwareService.SensorReportDto;
 
 namespace VoltManager.Tests;
 
@@ -58,55 +55,6 @@ public sealed class BackgroundResourceOptimizationTests
 
         bridge.Dispose();
         Assert.False(bridge.IsSurfaceVisible);
-    }
-
-    [Fact]
-    public void HardwareAccessCoordinator_BuildSensorReport_RespectsRequestedFlagsAndPopulatesFields()
-    {
-        var now = new DateTime(2026, 11, 26, 12, 0, 0, DateTimeKind.Utc);
-        var empty = HardwareAccessCoordinator.BuildSensorReport(
-            new HardwareSampleRequest(Temperatures: true, VisualDetails: true, TimeSpan.Zero),
-            [],
-            now);
-        Assert.Null(empty.CpuTemp);
-        Assert.Null(empty.GpuTemp);
-        Assert.Null(empty.CpuClock);
-        Assert.Null(empty.RamClock);
-        Assert.Empty(empty.CpuCoreTemps);
-        Assert.Empty(empty.Readings);
-        Assert.True(empty.DetailsAvailable);
-
-        var readings = new List<SensorReading>
-        {
-            new() { Hardware = "CPU", Category = "cpu", Name = "CPU Package", Type = "temp", Value = 55 },
-            new() { Hardware = "CPU", Category = "cpu", Name = "CPU Core #1", Type = "temp", Value = 52 },
-            new() { Hardware = "CPU", Category = "cpu", Name = "CPU Core #1", Type = "clock", Value = 4200 },
-            new() { Hardware = "GPU", Category = "gpu", Name = "GPU Core", Type = "temp", Value = 48 },
-            new() { Hardware = "RAM", Category = "memory", Name = "Memory Clock", Type = "clock", Value = 1600 },
-        };
-
-        var tempsOnly = HardwareAccessCoordinator.BuildSensorReport(
-            new HardwareSampleRequest(Temperatures: true, VisualDetails: false, TimeSpan.Zero),
-            readings,
-            now);
-        Assert.Equal(55, tempsOnly.CpuTemp);
-        Assert.Equal(48, tempsOnly.GpuTemp);
-        Assert.Null(tempsOnly.CpuClock);
-        Assert.Null(tempsOnly.RamClock);
-        Assert.Empty(tempsOnly.CpuCoreTemps);
-        Assert.False(tempsOnly.DetailsAvailable);
-
-        var full = HardwareAccessCoordinator.BuildSensorReport(
-            new HardwareSampleRequest(Temperatures: true, VisualDetails: true, TimeSpan.Zero),
-            readings,
-            now);
-        Assert.Equal(55, full.CpuTemp);
-        Assert.Equal(48, full.GpuTemp);
-        Assert.Equal(4200, full.CpuClock);
-        Assert.Equal(1600, full.RamClock);
-        Assert.Single(full.CpuCoreTemps);
-        Assert.NotEmpty(full.Readings);
-        Assert.True(full.DetailsAvailable);
     }
 
     [Fact]
@@ -332,18 +280,16 @@ public sealed class BackgroundResourceOptimizationTests
     }
 
     [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, true)]
-    [InlineData(false, false, true, true)]
-    [InlineData(true, true, true, true)]
-    [InlineData(false, true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
     public void MonitorService_ShouldSampleVram_RequiresVisualDetailsOrGpuProcessDetection(
         bool visualDetails,
-        bool thermalProtection,
         bool gpuProcessDetection,
         bool expected)
     {
-        var demand = new MonitorSamplingDemand(visualDetails, thermalProtection, gpuProcessDetection);
+        var demand = new MonitorSamplingDemand(visualDetails, gpuProcessDetection);
         Assert.Equal(expected, MonitorService.ShouldSampleVram(demand));
     }
 
@@ -357,106 +303,12 @@ public sealed class BackgroundResourceOptimizationTests
         bool gpuProcessDetection,
         int expectedSeconds)
     {
-        var demand = new MonitorSamplingDemand(visualDetails, ThermalProtection: false, gpuProcessDetection);
+        var demand = new MonitorSamplingDemand(visualDetails, gpuProcessDetection);
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), MonitorService.ResolveGpuSampleInterval(demand));
-    }
-
-    [Fact]
-    public void HardwareAccessCoordinator_CreateComputer_DisablesControllerSensors()
-    {
-        var computer = HardwareAccessCoordinator.CreateComputer();
-        Assert.True(computer.IsCpuEnabled);
-        Assert.True(computer.IsGpuEnabled);
-        Assert.True(computer.IsMotherboardEnabled);
-        Assert.True(computer.IsStorageEnabled);
-        Assert.True(computer.IsMemoryEnabled);
-        Assert.False(computer.IsControllerEnabled);
-        Assert.False(computer.IsNetworkEnabled);
-        Assert.False(computer.IsPsuEnabled);
-        Assert.False(computer.IsBatteryEnabled);
-    }
-
-    [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public void HardwareAccessCoordinator_ShouldUpdateAny_MatchesRequestedFlags(
-        bool temperatures,
-        bool visualDetails,
-        bool expected)
-    {
-        var request = new HardwareSampleRequest(temperatures, visualDetails, TimeSpan.FromSeconds(2));
-        Assert.Equal(expected, HardwareAccessCoordinator.ShouldUpdateAny(request));
-    }
-
-    [Fact]
-    public void HardwareAccessCoordinator_Read_SkipsHardwareIterationWhenNothingRequested()
-    {
-        var coordinator = (HardwareAccessCoordinator)RuntimeHelpers.GetUninitializedObject(typeof(HardwareAccessCoordinator));
-        typeof(HardwareAccessCoordinator).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, new object());
-        typeof(HardwareAccessCoordinator).GetField("_computer", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, HardwareAccessCoordinator.CreateComputer());
-        typeof(HardwareAccessCoordinator).GetField("_last", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, SensorReport.Empty);
-        typeof(HardwareAccessCoordinator).GetField("_ready", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, true);
-        typeof(HardwareAccessCoordinator).GetField("_lastUpdateUtc", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(coordinator, DateTime.MinValue);
-
-        SensorReport report = coordinator.Read(new HardwareSampleRequest(false, false, TimeSpan.Zero), force: true);
-        Assert.False(report.DetailsAvailable);
-        Assert.Null(report.CpuTemp);
-        Assert.Null(report.GpuTemp);
-        Assert.Null(report.CpuClock);
-        Assert.Null(report.RamClock);
-        Assert.Empty(report.Readings);
-        Assert.NotEqual(DateTime.MinValue, report.SampledAtUtc);
-    }
-
-    [Fact]
-    public void HardwareService_HardwareHost_DisablesControllerAndSkipsEmptyRequests()
-    {
-        var computer = HardwareHost.CreateComputer();
-        Assert.True(computer.IsCpuEnabled);
-        Assert.True(computer.IsGpuEnabled);
-        Assert.True(computer.IsMotherboardEnabled);
-        Assert.True(computer.IsStorageEnabled);
-        Assert.True(computer.IsMemoryEnabled);
-        Assert.False(computer.IsControllerEnabled);
-
-        Assert.False(HardwareHost.ShouldUpdateAny(new HardwareSampleRequestDto { Temperatures = false, VisualDetails = false }));
-        Assert.True(HardwareHost.ShouldUpdateAny(new HardwareSampleRequestDto { Temperatures = true, VisualDetails = false }));
-        Assert.True(HardwareHost.ShouldUpdateAny(new HardwareSampleRequestDto { Temperatures = false, VisualDetails = true }));
-
-        var host = (HardwareHost)RuntimeHelpers.GetUninitializedObject(typeof(HardwareHost));
-        typeof(HardwareHost).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(host, new object());
-        typeof(HardwareHost).GetField("_computer", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(host, computer);
-        typeof(HardwareHost).GetField("_last", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(host, new SensorReportDto());
-        typeof(HardwareHost).GetField("_ready", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(host, true);
-        typeof(HardwareHost).GetField("_lastUpdateUtc", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(host, DateTime.MinValue);
-
-        object result = host.Read(
-            new HardwareSampleRequestDto(false, false, TimeSpan.Zero),
-            force: true);
-        var available = (bool)result.GetType().GetProperty("available")!.GetValue(result)!;
-        var report = (SensorReportDto)result.GetType().GetProperty("report")!.GetValue(result)!;
-        Assert.True(available);
-        Assert.False(report.DetailsAvailable);
-        Assert.Null(report.CpuTemp);
-        Assert.Null(report.GpuTemp);
-        Assert.Empty(report.Readings);
     }
 
     [Theory]
     [InlineData("VoltManager.runtimeconfig.json", 7)]
-    [InlineData("VoltManager.HardwareService.runtimeconfig.json", 8)]
     [InlineData("VoltManager.Supervisor.runtimeconfig.json", 8)]
     public void RuntimeConfig_SetsExpectedGcConserveMemoryLevel(string fileName, int expectedLevel)
     {

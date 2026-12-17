@@ -65,7 +65,7 @@ public sealed class WidgetManager : IDisposable
         => _windows.Any(entry => RequiresDetailedHardwareSampling(entry.Key, entry.Value.HasVisibleResourceSurface));
 
     internal static bool RequiresDetailedHardwareSampling(string type, bool surfaceVisible)
-        => surfaceVisible && type is ("usage" or "temps" or "cpuTemp");
+        => surfaceVisible && type == "usage";
 
     public event Action<WidgetStateSnapshot>? StateChanged;
 
@@ -522,12 +522,6 @@ public sealed class WidgetManager : IDisposable
         ("usage", "mini") => new Size(220, 118),
         ("usage", "medium") => new Size(300, 220),
         ("usage", "large") => new Size(390, 285),
-        ("temps", "mini") => new Size(210, 110),
-        ("temps", "medium") => new Size(280, 180),
-        ("temps", "large") => new Size(360, 235),
-        ("cpuTemp", "mini") => new Size(180, 96),
-        ("cpuTemp", "medium") => new Size(240, 140),
-        ("cpuTemp", "large") => new Size(320, 180),
         ("power", "mini") => new Size(220, 118),
         ("power", "medium") => new Size(300, 230),
         ("power", "large") => new Size(390, 300),

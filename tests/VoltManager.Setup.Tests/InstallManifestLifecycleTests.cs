@@ -144,6 +144,7 @@ public sealed class InstallManifestLifecycleTests
             Assert.True(File.Exists(Path.Combine(destination, "wwwroot", "js", "renamed-new.js")));
             Assert.False(File.Exists(Path.Combine(destination, "wwwroot", "js", "renamed-old.js")));
             Assert.False(File.Exists(Path.Combine(destination, "retired-library.dll")));
+            Assert.False(File.Exists(Path.Combine(destination, "VoltManager.HardwareService.exe")));
             Assert.False(Directory.Exists(Path.Combine(destination, "plugins")));
             Assert.False(File.Exists(Path.Combine(destination, "uninstall.exe")));
             Assert.Equal("user data outside the payload", File.ReadAllText(notes));
@@ -308,6 +309,7 @@ public sealed class InstallManifestLifecycleTests
     {
         string a = CreatePayload(root, name, "version A");
         File.WriteAllText(Path.Combine(a, "retired-library.dll"), "retired in B");
+        File.WriteAllText(Path.Combine(a, "VoltManager.HardwareService.exe"), "previous authenticated helper");
         File.WriteAllText(Path.Combine(a, "wwwroot", "js", "renamed-old.js"), "renamed in B");
         Directory.CreateDirectory(Path.Combine(a, "plugins"));
         File.WriteAllText(Path.Combine(a, "plugins", "legacy.dll"), "plugin only in A");

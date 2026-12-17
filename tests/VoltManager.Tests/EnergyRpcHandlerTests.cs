@@ -34,7 +34,6 @@ public class EnergyRpcHandlerTests
             "getPlanHistory", "clearPlanHistory", "listPowerPlans", "getKeepAwakeState",
             "setKeepAwake", "setKeepAwakeSafety", "getCpuAutomationState", "setManualOverride",
             "clearManualOverride", "getPowerSourcePlanState", "setPowerSourcePlanSwitch",
-            "getThermalGuardState", "setThermalGuardEnabled", "setThermalGuardSettings",
             "getIdlePowerGuardState", "setIdlePowerGuardEnabled", "setIdlePowerGuardSettings",
             "getScheduledPowerAction", "executePowerAction", "schedulePowerAction",
             "cancelScheduledPowerAction", "getPlanTimeouts", "getPlanParameters", "setPlanParameter",
@@ -53,7 +52,7 @@ public class EnergyRpcHandlerTests
             getHistory: () =>
             [
                 new BatteryHistorySample { T = outside, Pct = 20 },
-                new BatteryHistorySample { T = inside, Pct = 30 },
+                new BatteryHistorySample { T = inside, Pct = 30, Temp = 41.5, W = -12.0, Ac = false },
             ]);
 
         object? result = await handler.HandleAsync("getBatteryHistory", default, CancellationToken.None);
@@ -62,6 +61,9 @@ public class EnergyRpcHandlerTests
         JsonElement samples = doc.RootElement.GetProperty("samples");
         Assert.Single(samples.EnumerateArray());
         Assert.Equal(30, samples[0].GetProperty("pct").GetInt32());
+        Assert.Equal(-12.0, samples[0].GetProperty("w").GetDouble());
+        Assert.False(samples[0].GetProperty("ac").GetBoolean());
+        Assert.False(samples[0].TryGetProperty("temp", out _));
     }
 
     [Fact]
@@ -265,9 +267,6 @@ public class EnergyRpcHandlerTests
             GetManualOverride: () => settings.Current.Override,
             GetPowerSourcePlanState: () => new { enabled = true },
             SetPowerSourcePlanSwitch: enabled => new { enabled },
-            GetThermalGuardState: () => new { enabled = false },
-            SetThermalGuardEnabled: enabled => new { enabled },
-            SetThermalGuardSettings: raw => raw,
             GetIdlePowerGuardState: () => new { enabled = false },
             SetIdlePowerGuardEnabled: enabled => new { enabled },
             SetIdlePowerGuardSettings: raw => raw,

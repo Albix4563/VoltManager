@@ -7,9 +7,9 @@ using VoltManager.Models;
 namespace VoltManager.Services;
 
 /// <summary>
-/// Registra una cronologia campionata della batteria (%, potenza con segno, AC, temperatura)
+/// Registra una cronologia campionata della batteria (%, potenza con segno, AC)
 /// in un ring buffer persistito su disco. Il throttle fra i campioni permette al loop di
-/// chiamare Record() a ogni tick senza gonfiare il file. La logica di accodamento (Append)
+/// chiamare Record() a ogni tick senza gonfiare il file.
 /// </summary>
 public sealed class BatteryHistoryService
 {
@@ -71,7 +71,7 @@ public sealed class BatteryHistoryService
 
     public static string ToCsv(IEnumerable<BatteryHistorySample> samples)
     {
-        var sb = new StringBuilder("timestamp_utc,battery_percent,watts,on_ac,temperature_c\r\n");
+        var sb = new StringBuilder("timestamp_utc,battery_percent,watts,on_ac\r\n");
         foreach (var sample in samples)
         {
             string timestamp = DateTimeOffset.FromUnixTimeSeconds(sample.T).UtcDateTime
@@ -79,8 +79,7 @@ public sealed class BatteryHistoryService
             sb.Append(timestamp).Append(',')
                 .Append(sample.Pct?.ToString(CultureInfo.InvariantCulture) ?? "").Append(',')
                 .Append(sample.W?.ToString("0.###", CultureInfo.InvariantCulture) ?? "").Append(',')
-                .Append(sample.Ac ? "true" : "false").Append(',')
-                .Append(sample.Temp?.ToString("0.0", CultureInfo.InvariantCulture) ?? "")
+                .Append(sample.Ac ? "true" : "false")
                 .Append("\r\n");
         }
         return sb.ToString();
@@ -91,7 +90,7 @@ public sealed class BatteryHistoryService
     /// abbastanza tempo dall'ultimo. Ritorna true se il campione è stato registrato.
     /// Stato assente/senza batteria → nessuna registrazione.
     /// </summary>
-    public bool Record(BatteryPowerState? state, double? temp, DateTime nowUtc)
+    public bool Record(BatteryPowerState? state, DateTime nowUtc)
     {
         if (state is not { Available: true }) return false;
 
@@ -101,7 +100,6 @@ public sealed class BatteryHistoryService
             Pct = state.BatteryPercent,
             W = state.PowerWatts,
             Ac = state.OnAc,
-            Temp = temp is > 0 ? Math.Round(temp.Value, 1) : null,
         };
 
         lock (_lock)

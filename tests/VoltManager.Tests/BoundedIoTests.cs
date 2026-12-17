@@ -166,47 +166,6 @@ public sealed class BoundedIoTests
         Assert.False(result.TimedOut);
     }
 
-    [Fact]
-    public void Hardware_timeout_returns_last_sample_and_does_not_stack_reads()
-    {
-        using var release = new ManualResetEventSlim();
-        var inner = new SlowHardwareAccess(release);
-        var executor = new ThreadPoolBoundedOperationExecutor(1);
-        using var access = new BoundedHardwareAccess(inner, executor, TimeSpan.FromMilliseconds(25));
-
-        var stopwatch = Stopwatch.StartNew();
-        SensorReport first = access.Read();
-        SensorReport second = access.Read();
-        stopwatch.Stop();
-
-        Assert.Same(SensorReport.Empty, first);
-        Assert.Same(SensorReport.Empty, second);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2));
-        // The pool may start the timed-out read late; it must still run exactly once.
-        Assert.True(SpinWait.SpinUntil(() => inner.ReadCalls >= 1, TimeSpan.FromSeconds(5)));
-        Thread.Sleep(50);
-        Assert.Equal(1, inner.ReadCalls);
-
-        release.Set();
-        Assert.True(SpinWait.SpinUntil(() => inner.ReadCompleted, TimeSpan.FromSeconds(10)));
-    }
-
-    [Fact]
-    public void Hardware_success_preserves_sensor_report()
-    {
-        var expected = new SensorReport { CpuTemp = 51.5 };
-        var inner = new ImmediateHardwareAccess(expected);
-        using var access = new BoundedHardwareAccess(
-            inner,
-            new ThreadPoolBoundedOperationExecutor(1),
-            TimeSpan.FromSeconds(1));
-
-        SensorReport actual = access.Read();
-
-        Assert.Same(expected, actual);
-        Assert.Equal(1, inner.ReadCalls);
-    }
-
     private sealed class FixedExecutor(bool timedOut, object? value) : IBoundedOperationExecutor
     {
         public int Calls { get; private set; }
@@ -253,36 +212,4 @@ public sealed class BoundedIoTests
         public void Dispose() => Disposed = true;
     }
 
-    private sealed class SlowHardwareAccess(ManualResetEventSlim release) : IHardwareAccess
-    {
-        private int _readCalls;
-        private int _readCompleted;
-        public bool Available => true;
-        public int ReadCalls => Volatile.Read(ref _readCalls);
-        public bool ReadCompleted => Volatile.Read(ref _readCompleted) != 0;
-        public SensorReport Read(bool force = false) => Read(HardwareSampleRequest.Full, force);
-        public SensorReport Read(HardwareSampleRequest request, bool force = false)
-        {
-            Interlocked.Increment(ref _readCalls);
-            release.Wait();
-            Volatile.Write(ref _readCompleted, 1);
-            return new SensorReport { CpuTemp = 42 };
-        }
-        public void Invalidate() { }
-        public void Dispose() { }
-    }
-
-    private sealed class ImmediateHardwareAccess(SensorReport report) : IHardwareAccess
-    {
-        public bool Available => true;
-        public int ReadCalls { get; private set; }
-        public SensorReport Read(bool force = false) => Read(HardwareSampleRequest.Full, force);
-        public SensorReport Read(HardwareSampleRequest request, bool force = false)
-        {
-            ReadCalls++;
-            return report;
-        }
-        public void Invalidate() { }
-        public void Dispose() { }
-    }
 }

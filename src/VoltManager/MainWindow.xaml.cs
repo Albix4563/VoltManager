@@ -333,7 +333,6 @@ public partial class MainWindow : Window
             };
             _app.Awake.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.KeepAwakeChanged, s);
             _app.PowerSourcePlans.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.PowerSourcePlanChanged, s);
-            _app.ThermalGuard.StateChanged += s => { if (_webViewVisible) _bridge?.PushEvent(BridgeEventNames.ThermalGuardChanged, s); };
             _app.IdlePowerGuard.StateChanged += s => { if (_webViewVisible) _bridge?.PushEvent(BridgeEventNames.IdlePowerGuardChanged, s); };
             _app.Widgets.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.WidgetsStateChanged, s);
             _app.ScheduledPowerActions.StateChanged += state =>

@@ -53,7 +53,7 @@ public sealed class FeatureExpansionTests
         Assert.Equal(samples[^1], window[^1]);
 
         string csv = BatteryHistoryService.ToCsv(samples);
-        Assert.StartsWith("timestamp_utc,battery_percent,watts,on_ac,temperature_c", csv);
+        Assert.StartsWith("timestamp_utc,battery_percent,watts,on_ac\r\n", csv);
         Assert.Contains("-12.5", csv);
         Assert.Contains("true", csv);
     }

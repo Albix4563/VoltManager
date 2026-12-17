@@ -134,7 +134,7 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.ok(methods.length >= 103, `expected a broad RPC inventory, got ${methods.length}`);
+  assert.ok(methods.length >= 100, `expected a broad RPC inventory, got ${methods.length}`);
   assert.equal(new Set(methods).size, methods.length, 'duplicate RPC registration would break dispatcher construction');
   for (const method of methods) {
     assert.match(method, /^[a-z][A-Za-z0-9.]*$/, `unexpected RPC method shape: ${method}`);
@@ -163,7 +163,7 @@ test('every published host event is consumed by the frontend', () => {
 
 test('event constants and the All inventory expose the same unique camelCase contract', () => {
   const { constants, allNames } = eventInventory();
-  assert.equal(constants.length, 30);
+  assert.equal(constants.length, 29);
   assert.equal(new Set(constants.map(entry => entry.value)).size, constants.length, 'duplicate event value');
   assert.equal(new Set(constants.map(entry => entry.name)).size, constants.length, 'duplicate constant name');
   assert.deepEqual(

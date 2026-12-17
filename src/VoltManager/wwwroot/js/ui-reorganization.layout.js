@@ -154,7 +154,7 @@
                 { id: 'processes', icon: 'process_chart', label: 'tab_processes' },
                 { id: 'battery', icon: 'battery_horiz_075', label: 'tab_battery' }
             ], `
-                ${panel('monitoring', 'hardware', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-hardware" class="vm-ui-group"></div></section><section class="vm-ui-panel vm-section-card vm-temperatures-card"><h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">device_thermostat</span><span data-vm-i18n="tab_temperatures"></span></h3><div id="vm-monitoring-temperatures" class="vm-ui-group"></div><p class="vm-empty-state hidden" id="vm-sensors-empty" role="status" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">device_thermostat</span><span data-vm-i18n="sensors_empty"></span><small data-vm-i18n="sensors_empty_hint"></small></p></section>', true)}
+                ${panel('monitoring', 'hardware', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-hardware" class="vm-ui-group"></div></section>', true)}
                 ${panel('monitoring', 'processes', '<section class="vm-ui-panel vm-section-card"><div id="vm-monitoring-processes" class="vm-ui-group"></div></section>', false)}
                 ${panel('monitoring', 'battery', '<section class="vm-ui-panel vm-section-card" data-vm-laptop-only><div id="vm-monitoring-battery" class="vm-stack vm-ui-group"></div></section>', false)}
             `));

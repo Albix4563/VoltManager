@@ -5,16 +5,16 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>VOLT MANAGER</title>
-<link href="css/app.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/motion.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/redesign.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/polish.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/effects.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/theme-colors.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/power-features.css?v=20261217-1" rel="stylesheet"/>
-<link href="css/energy-suggestions.css?v=20261217-1" rel="stylesheet"/>
-<script src="js/asset-version.js?v=20261217-1"></script>
-<script src="js/theme.js?v=20261217-1"></script>
+<link href="css/app.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/motion.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/redesign.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/polish.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/effects.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/theme-colors.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/power-features.css?v=20261217-2" rel="stylesheet"/>
+<link href="css/energy-suggestions.css?v=20261217-2" rel="stylesheet"/>
+<script src="js/asset-version.js?v=20261217-2"></script>
+<script src="js/theme.js?v=20261217-2"></script>
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
@@ -183,10 +183,6 @@
               <span class="material-symbols-outlined text-secondary-container text-sm transition-transform duration-300 group-hover:scale-110">developer_board</span>
               <span class="text-label-md text-on-surface uppercase" data-i18n="dash_cpu_core">CPU Core</span>
             </div>
-            <div class="absolute top-4 right-4 flex items-center gap-1 text-label-md text-on-surface-variant hidden" id="cpu-temp-badge">
-              <span class="material-symbols-outlined text-secondary-container text-sm">device_thermostat</span>
-              <span id="cpu-temp">--°</span>
-            </div>
             <div class="w-32 h-32 relative mt-6 transition-transform duration-500 group-hover:scale-105">
               <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                 <circle cx="50" cy="50" fill="transparent" r="40" stroke="#1E2A4A" stroke-width="8"></circle>
@@ -205,10 +201,6 @@
             <div class="absolute top-4 left-4 flex items-center gap-2">
               <span class="material-symbols-outlined text-secondary-container text-sm transition-transform duration-300 group-hover:scale-110">dns</span>
               <span class="text-label-md text-on-surface uppercase" data-i18n="dash_gpu_load">GPU Load</span>
-            </div>
-            <div class="absolute top-4 right-4 flex items-center gap-1 text-label-md text-on-surface-variant hidden" id="gpu-temp-badge">
-              <span class="material-symbols-outlined text-secondary-container text-sm">device_thermostat</span>
-              <span id="gpu-temp">--°</span>
             </div>
             <div class="w-32 h-32 relative mt-6 transition-transform duration-500 group-hover:scale-105">
               <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
@@ -269,17 +261,6 @@
           <div id="processes-list">
             <p class="text-body-md text-on-surface-variant opacity-70" data-i18n="dash_proc_loading">Caricamento…</p>
           </div>
-        </div>
-      </section>
-
-      <!-- Temperatures (hidden until live sensors exist) -->
-      <section class="mt-8 hidden" id="temp-section">
-        <h3 class="text-title-lg text-on-surface mb-4 flex items-center gap-2">
-          <span class="material-symbols-outlined text-secondary-container">device_thermostat</span>
-          <span data-i18n="dash_temps_title">Temperatures</span>
-        </h3>
-        <div class="glass-card rounded-xl p-6">
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-6" id="sensor-list"></div>
         </div>
       </section>
 
@@ -373,13 +354,11 @@
             <path id="battery-history-area" fill="url(#battery-history-fill)" stroke="none" d=""></path>
             <path id="battery-history-line" fill="none" stroke="#00E5FF" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
             <path id="battery-history-watt-line" fill="none" stroke="rgba(211,222,239,.72)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
-            <path id="battery-history-temp-line" fill="none" stroke="#ffb4ab" stroke-width="0.9" stroke-dasharray="2 2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
           </svg>
           <div class="mt-2 flex w-full h-2 rounded-full overflow-hidden bg-surface-container-lowest" id="battery-history-source-strip" aria-label="AC/DC timeline"></div>
           <div class="mt-3 flex items-center gap-4 flex-wrap text-label-sm text-on-surface-variant">
             <span class="flex items-center gap-1"><span class="inline-block w-3 h-0.5 bg-secondary-container"></span><span data-i18n="battery_history_charge">Charge</span></span>
             <span class="flex items-center gap-1"><span class="inline-block w-3 h-0.5 bg-on-surface-variant"></span><span data-i18n="battery_history_power">Power</span></span>
-            <span class="flex items-center gap-1"><span class="inline-block w-3 border-t border-dashed border-[#ffb4ab]"></span><span data-i18n="battery_history_temp">Temperature</span></span>
           </div>
           <p class="text-label-sm text-on-surface-variant mt-4" id="battery-history-stats">--</p>
         </div>
@@ -558,18 +537,6 @@
           </button>
           <div class="vm-acc-body"><div class="vm-acc-body-inner">
             <div id="heavy-app-mount"></div>
-          </div></div>
-        </div>
-
-        <!-- Accordion: thermal guard (hot CPU/GPU → cooler plan) -->
-        <div class="vm-acc-item glass-panel rounded-xl" data-pm="thermal" data-open="false">
-          <button class="vm-acc-header" type="button">
-            <span class="material-symbols-outlined text-secondary-container">device_thermostat</span>
-            <span class="vm-acc-title text-title-lg text-on-surface" data-i18n="power_group_thermal">Thermal guard</span>
-            <span class="material-symbols-outlined vm-acc-chevron">expand_more</span>
-          </button>
-          <div class="vm-acc-body"><div class="vm-acc-body-inner">
-            <div id="thermal-guard-mount"></div>
           </div></div>
         </div>
 
@@ -1505,36 +1472,36 @@
   </section>
 </div>
 
-<script src="js/bridge.js?v=20261217-1"></script>
-<script src="js/bootstrap-loader.js?v=20261217-1"></script>
-<script src="js/font.js?v=20261217-1"></script>
-<script src="js/i18n.catalogs.js?v=20261217-1"></script>
-<script src="js/i18n.js?v=20261217-1"></script>
-<script src="js/view-lifecycle.js?v=20261217-1"></script>
-<script src="js/app.js?v=20261217-1"></script>
-<script src="js/effects.js?v=20261217-1"></script>
-<script src="js/animation-level.js?v=20261217-1"></script>
-<script src="js/perf-guard.js?v=20261217-1"></script>
-<script src="js/battery-history-request.js?v=20261217-1"></script>
-<script src="js/dashboard.js?v=20261217-1"></script>
-<script src="js/brightness.js?v=20261217-1"></script>
-<script src="js/widget-appearance-helpers.js?v=20261217-1"></script>
-<script src="js/settings.js?v=20261217-1"></script>
-<script src="js/settings-preferences-tools.js?v=20261217-1"></script>
-<script src="js/welcome.js?v=20261217-1"></script>
-<script src="js/tour.js?v=20261217-1"></script>
-<script src="js/tips.js?v=20261217-1"></script>
-<script src="js/changelog.js?v=20261217-1"></script>
-<script src="js/setup.js?v=20261217-1"></script>
-<script src="js/setup-extra-plans.js?v=20261217-1"></script>
+<script src="js/bridge.js?v=20261217-2"></script>
+<script src="js/bootstrap-loader.js?v=20261217-2"></script>
+<script src="js/font.js?v=20261217-2"></script>
+<script src="js/i18n.catalogs.js?v=20261217-2"></script>
+<script src="js/i18n.js?v=20261217-2"></script>
+<script src="js/view-lifecycle.js?v=20261217-2"></script>
+<script src="js/app.js?v=20261217-2"></script>
+<script src="js/effects.js?v=20261217-2"></script>
+<script src="js/animation-level.js?v=20261217-2"></script>
+<script src="js/perf-guard.js?v=20261217-2"></script>
+<script src="js/battery-history-request.js?v=20261217-2"></script>
+<script src="js/dashboard.js?v=20261217-2"></script>
+<script src="js/brightness.js?v=20261217-2"></script>
+<script src="js/widget-appearance-helpers.js?v=20261217-2"></script>
+<script src="js/settings.js?v=20261217-2"></script>
+<script src="js/settings-preferences-tools.js?v=20261217-2"></script>
+<script src="js/welcome.js?v=20261217-2"></script>
+<script src="js/tour.js?v=20261217-2"></script>
+<script src="js/tips.js?v=20261217-2"></script>
+<script src="js/changelog.js?v=20261217-2"></script>
+<script src="js/setup.js?v=20261217-2"></script>
+<script src="js/setup-extra-plans.js?v=20261217-2"></script>
 <!-- Settings bootstrap also wires Home, welcome, appearance and widgets. -->
-<script src="js/power-app-profiles.js?v=20261217-1"></script>
-<script src="js/power-detection.js?v=20261217-1"></script>
-<script src="js/power-keep-awake.js?v=20261217-1"></script>
-<script src="js/power-protections.js?v=20261217-1"></script>
-<script src="js/power-history.js?v=20261217-1"></script>
-<script src="js/power.js?v=20261217-1"></script>
-<script src="js/energy-suggestions.js?v=20261217-1"></script>
+<script src="js/power-app-profiles.js?v=20261217-2"></script>
+<script src="js/power-detection.js?v=20261217-2"></script>
+<script src="js/power-keep-awake.js?v=20261217-2"></script>
+<script src="js/power-protections.js?v=20261217-2"></script>
+<script src="js/power-history.js?v=20261217-2"></script>
+<script src="js/power.js?v=20261217-2"></script>
+<script src="js/energy-suggestions.js?v=20261217-2"></script>
 <!-- advanced.js: lazy-loaded on first open of power/settings (app.js) -->
 </body>
 </html>

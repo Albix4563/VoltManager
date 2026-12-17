@@ -98,7 +98,6 @@ internal enum ValidationCounter
     ProcessSnapshots,
     GpuSamples,
     VramSamples,
-    HardwareRpcReads,
     UiMetricPublications,
 }
 

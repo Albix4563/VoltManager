@@ -14,14 +14,8 @@
     const ramDetail = document.getElementById('ram-detail');
     const diskPct = document.getElementById('disk-pct');
     const diskBar = document.getElementById('disk-bar');
-    const cpuTemp = document.getElementById('cpu-temp');
-    const cpuTempBadge = document.getElementById('cpu-temp-badge');
     const cpuClock = document.getElementById('cpu-clock');
-    const gpuTemp = document.getElementById('gpu-temp');
-    const gpuTempBadge = document.getElementById('gpu-temp-badge');
     const ramClock = document.getElementById('ram-clock');
-    const tempSection = document.getElementById('temp-section');
-    const sensorList = document.getElementById('sensor-list');
     const batteryHealthSection = document.getElementById('battery-health-section');
     const batteryHealthRating = document.getElementById('battery-health-rating');
     const batteryHealthPct = document.getElementById('battery-health-pct');
@@ -51,99 +45,11 @@
 
     let gpuUnavailableShown = false;
 
-    // ----- Temperatures -----
-    const CATEGORY_ORDER = ['cpu', 'gpu', 'storage', 'motherboard'];
-
-    // Aggiorna il badge mantenendolo visibile e gestendo valori assenti/non finiti senza forzarli a 0.
-    function setTempBadge(badge, label, value) {
-        if (!badge) return;
-        if (badge.classList.contains('hidden')) badge.classList.remove('hidden');
-        if (Number.isFinite(value)) {
-            setText(label, Math.round(value) + '°C');
-        } else {
-            setText(label, window.I18n && I18n.t ? I18n.t('dash_temp_unavailable') : 'N/D');
-        }
-    }
-
     function setClockText(element, value) {
         const hide = value == null;
         if (element.classList.contains('hidden') !== hide) element.classList.toggle('hidden', hide);
         if (!hide) setText(element, Math.round(value) + ' MHz');
     }
-
-    function formatSensor(s) {
-        if (s.type === 'clock') return Math.round(s.value) + ' MHz';
-        return Math.round(s.value) + '°C';
-    }
-
-    // DOM is rebuilt only when the sensor set changes (cached key); per-tick we
-    // just rewrite the cached value spans to avoid innerHTML churn every second.
-    let sensorKey = '';
-    let sensorValueEls = [];
-
-    function sortSensors(sensors) {
-        return sensors.slice().sort((a, b) =>
-            (CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)) ||
-            a.hardware.localeCompare(b.hardware) ||
-            (a.type === b.type ? 0 : a.type === 'temp' ? -1 : 1));
-    }
-
-    function buildSensorList(sorted) {
-        sensorList.innerHTML = '';
-        sensorValueEls = [];
-        let group = null;
-        let lastGroup = '';
-        sorted.forEach((s) => {
-            const groupKey = s.category + '|' + s.hardware;
-            if (groupKey !== lastGroup) {
-                lastGroup = groupKey;
-                group = document.createElement('div');
-                const header = document.createElement('p');
-                header.className = 'text-label-md text-secondary-container uppercase mb-2';
-                header.textContent = I18n.t('dash_cat_' + s.category) + ' · ' + s.hardware;
-                group.appendChild(header);
-                sensorList.appendChild(group);
-            }
-            const row = document.createElement('div');
-            row.className = 'flex items-center justify-between py-1 border-b border-white/5 last:border-0';
-            const name = document.createElement('span');
-            name.className = 'text-body-md text-on-surface-variant truncate pr-4';
-            name.textContent = s.name;
-            const value = document.createElement('span');
-            value.className = 'text-body-md font-semibold text-on-surface whitespace-nowrap';
-            row.appendChild(name);
-            row.appendChild(value);
-            group.appendChild(row);
-            sensorValueEls.push(value);
-        });
-    }
-
-    function renderSensors(m) {
-        const sensors = m.sensorsAvailable && m.sensors ? m.sensors : [];
-        // Nothing live to show -> whole section disappears.
-        if (tempSection.classList.contains('hidden') !== (sensors.length === 0))
-            tempSection.classList.toggle('hidden', sensors.length === 0);
-        const sensorsEmpty = document.getElementById('vm-sensors-empty');
-        if (sensorsEmpty) {
-            sensorsEmpty.classList.toggle('hidden', sensors.length !== 0);
-            sensorsEmpty.setAttribute('aria-hidden', sensors.length === 0 ? 'false' : 'true');
-        }
-        if (sensors.length === 0) {
-            sensorKey = '';
-            return;
-        }
-        const sorted = sortSensors(sensors);
-        const key = sorted.map(s => s.category + '|' + s.hardware + '|' + s.name + '|' + s.type).join(';');
-        if (key !== sensorKey) {
-            sensorKey = key;
-            buildSensorList(sorted);
-        }
-        sorted.forEach((s, i) => { setText(sensorValueEls[i], formatSensor(s)); });
-    }
-
-    document.addEventListener('langchanged', () => {
-        sensorKey = ''; // force rebuild on next tick so group headers translate
-    });
 
     // ----- Battery health (wear level) -----
     let lastBatteryHealth = null;
@@ -286,7 +192,6 @@
     const batteryHistoryLine = document.getElementById('battery-history-line');
     const batteryHistoryArea = document.getElementById('battery-history-area');
     const batteryHistoryWattLine = document.getElementById('battery-history-watt-line');
-    const batteryHistoryTempLine = document.getElementById('battery-history-temp-line');
     const batteryHistorySourceStrip = document.getElementById('battery-history-source-strip');
     const batteryHistoryExport = document.getElementById('battery-history-export');
     const batteryHistoryRangeButtons = Array.from(document.querySelectorAll('.battery-history-range-btn'));
@@ -338,19 +243,6 @@
         });
         batteryHistoryWattLine?.setAttribute('d', wattPath.trim());
 
-        let tempPath = '';
-        let tempStarted = false;
-        pts.forEach(s => {
-            if (s.temp == null) { tempStarted = false; return; }
-            const value = Number(s.temp);
-            if (!Number.isFinite(value)) { tempStarted = false; return; }
-            const normalized = Math.max(0, Math.min(1, (value - 20) / 80));
-            const yTemp = H - padY - normalized * (H - padY * 2);
-            tempPath += (tempStarted ? 'L' : 'M') + x(s.t).toFixed(2) + ' ' + yTemp.toFixed(2) + ' ';
-            tempStarted = true;
-        });
-        batteryHistoryTempLine?.setAttribute('d', tempPath.trim());
-
         if (batteryHistorySourceStrip) {
             const sourceHtml = pts.map(s =>
                 '<span class="battery-source-seg ' + (s.ac ? 'is-ac' : 'is-dc') + '" title="' +
@@ -371,10 +263,8 @@
         let min = raw[0].pct, max = raw[0].pct;
         for (const s of raw) { if (s.pct < min) min = s.pct; if (s.pct > max) max = s.pct; }
         const discharge = watts.filter(w => w < 0).map(Math.abs);
-        const temps = pts.filter(s => s.temp != null).map(s => Number(s.temp)).filter(Number.isFinite);
         const extras = [];
         if (discharge.length) extras.push(I18n.t('battery_history_avg_power') + ' ' + (discharge.reduce((a, b) => a + b, 0) / discharge.length).toFixed(1) + ' W');
-        if (temps.length) extras.push(I18n.t('battery_history_avg_temp') + ' ' + (temps.reduce((a, b) => a + b, 0) / temps.length).toFixed(1) + ' °C');
         batteryHistoryStats.textContent =
             I18n.t('battery_history_min') + ' ' + min + '% · ' +
             I18n.t('battery_history_max') + ' ' + max + '% · ' +
@@ -448,11 +338,8 @@
         const full = legacyVisible || (reorgActive?.id === 'view-monitoring' &&
             !!reorgActive.querySelector('.vm-subview.active[data-vm-panel-group="monitoring"][data-vm-panel="hardware"]'));
         if (full) {
-            setTempBadge(cpuTempBadge, cpuTemp, m.cpuTemp);
-            setTempBadge(gpuTempBadge, gpuTemp, m.gpuTemp);
             setClockText(cpuClock, m.cpuClock);
             setClockText(ramClock, m.ramClock);
-            renderSensors(m);
             setRing(cpuRing, cpuPct, m.cpu);
             if (m.gpuAvailable) {
                 setRing(gpuRing, gpuPct, m.gpu);
@@ -817,7 +704,6 @@
         const map = {
             manualOverride: ['lock', 'plan_reason_manual'],
             powerSource: [detail.startsWith('low_battery') ? 'battery_alert' : 'power', detail.startsWith('low_battery') ? 'plan_reason_low_battery' : 'plan_reason_power_source'],
-            thermal: ['device_thermostat', 'plan_reason_thermal'],
             idle: ['bedtime', 'plan_reason_idle'],
             appProfile: ['app_shortcut', 'plan_reason_app_profile'],
             heavyApp: ['sports_esports', 'plan_reason_heavy_app'],

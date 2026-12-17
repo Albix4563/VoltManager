@@ -7,7 +7,6 @@ namespace VoltManager.Services;
 
 public readonly record struct MonitorSamplingDemand(
     bool VisualDetails,
-    bool ThermalProtection,
     bool GpuProcessDetection);
 
 /// <summary>Configurable metrics loop on a background timer. Degrades per-metric on counter failure.</summary>
@@ -21,7 +20,6 @@ public partial class MonitorService : IDisposable
     private readonly DateTime _createdUtc = DateTime.UtcNow;
     private readonly GpuCounterProvider _gpu;
     private readonly VramCounterProvider _vram;
-    private readonly HardwareSensorProvider _sensors;
     private readonly double _ramTotalGb;
     private readonly TimeSpan _processPollingInterval;
     private readonly ProcessMetricsSampler _processMetrics = new(
@@ -43,7 +41,6 @@ public partial class MonitorService : IDisposable
     private SystemCpuTimes _lastCpuTimes;
     private bool _hasLastCpuTimes;
     private int _visualDetailsRequested = 1;
-    private int _thermalProtectionRequested;
     private int _gpuProcessDetectionRequested = 1;
     private int _foregroundRefreshRequested;
     private bool _disposed;
@@ -53,15 +50,14 @@ public partial class MonitorService : IDisposable
     private static readonly TimeSpan CpuClockRefreshInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RamClockRefreshInterval = TimeSpan.FromMinutes(5);
 
-    // Under memory pressure keep the last display-only process list. Safety and
-    // game detection retain their independent sensor/process sampling.
+    // Under memory pressure keep the last display-only process list. Game detection keeps
+    // its independent process sampling.
     private const double ProcessScanRamCutoffPct = 92;
 
     // Snapshots older than this force a fresh capture. Kept just under the shortest
     // scanner cadence so the heavy-app and app-profile loops ride along on the same
     // capture instead of enumerating the system again.
     private static readonly TimeSpan ProcessSnapshotMaxAge = TimeSpan.FromMilliseconds(2500);
-    private static readonly List<SensorReading> EmptySensorReadings = new(0);
 
     private TimeSpan _interval = TimeSpan.FromSeconds(1);
 
@@ -69,7 +65,6 @@ public partial class MonitorService : IDisposable
     public MetricsSnapshot Latest { get; private set; } = new();
     public MonitorSamplingDemand SamplingDemand => new(
         Volatile.Read(ref _visualDetailsRequested) != 0,
-        Volatile.Read(ref _thermalProtectionRequested) != 0,
         Volatile.Read(ref _gpuProcessDetectionRequested) != 0);
 
     internal bool HasAnyPerformanceCountersAllocated
@@ -97,7 +92,7 @@ public partial class MonitorService : IDisposable
             : snapshot.ByPid;
     }
 
-    public MonitorService(IHardwareAccess? hardwareAccess = null)
+    public MonitorService()
     {
         // No WMI/GetSystemInfo on the startup path: cores + RAM from free OS APIs.
         _ramTotalGb = HardwareInfoService.ReadInstalledRamGb();
@@ -107,7 +102,6 @@ public partial class MonitorService : IDisposable
             : _ramTotalGb < 16 || cores <= 4 ? 6 : 3);
         _gpu = new GpuCounterProvider();
         _vram = new VramCounterProvider();
-        _sensors = new HardwareSensorProvider(hardwareAccess);
         // Prime lightweight Win32 GetSystemTimes snapshot (zero PERFLIB overhead).
         // PhysicalDisk and Processor Information counters are initialized lazily on first demand.
         _hasLastCpuTimes = TryReadSystemCpuTimes(out _lastCpuTimes);
@@ -279,7 +273,6 @@ public partial class MonitorService : IDisposable
     {
         bool wasVisual = Volatile.Read(ref _visualDetailsRequested) != 0;
         Volatile.Write(ref _visualDetailsRequested, demand.VisualDetails ? 1 : 0);
-        Volatile.Write(ref _thermalProtectionRequested, demand.ThermalProtection ? 1 : 0);
         Volatile.Write(ref _gpuProcessDetectionRequested, demand.GpuProcessDetection ? 1 : 0);
         if (demand.VisualDetails && !wasVisual) RequestForegroundRefresh();
     }
@@ -301,15 +294,6 @@ public partial class MonitorService : IDisposable
         => demand.VisualDetails
            || demand.GpuProcessDetection
            || nowUtc - createdUtc >= ResolveGpuSampleInterval(demand);
-
-    internal static HardwareSampleRequest ResolveHardwareSampleRequest(MonitorSamplingDemand demand)
-    {
-        if (demand.VisualDetails)
-            return new HardwareSampleRequest(true, true, TimeSpan.FromSeconds(2));
-        if (demand.ThermalProtection)
-            return new HardwareSampleRequest(true, false, TimeSpan.FromSeconds(2));
-        return HardwareSampleRequest.Empty;
-    }
 
     /// <summary>
     /// Computes total CPU utilization percentage in [0, 100] from two GetSystemTimes snapshots.
@@ -375,13 +359,12 @@ public partial class MonitorService : IDisposable
                 ? _vram.Read(forceAccessoryRefresh)
                 : null;
             var (usedGb, pct) = ReadRam();
-            var sensors = _sensors.Read(ResolveHardwareSampleRequest(demand), forceAccessoryRefresh);
 
             double? finalCpuClock = demand.VisualDetails
-                ? sensors.CpuClock ?? ReadCpuClockFallback()
+                ? ReadCpuClock()
                 : null;
             double? finalRamClock = demand.VisualDetails
-                ? sensors.RamClock ?? ReadRamClockWmi()
+                ? ReadRamClockWmi()
                 : null;
 
             Latest = new MetricsSnapshot
@@ -397,15 +380,8 @@ public partial class MonitorService : IDisposable
                 Disk = Math.Round(disk, 1),
                 DiskAvailable = diskAvailable,
                 DiskSampledAtUtc = _lastDiskSampleUtc,
-                CpuTemp = sensors.CpuTemp,
-                GpuTemp = sensors.GpuTemp,
                 CpuClock = finalCpuClock,
                 RamClock = finalRamClock,
-                SensorsAvailable = _sensors.Available,
-                SensorSampledAtUtc = sensors.SampledAtUtc,
-                SensorDetailsAvailable = demand.VisualDetails && sensors.DetailsAvailable,
-                Sensors = demand.VisualDetails ? sensors.Readings : EmptySensorReadings,
-                CpuCoreTemps = demand.VisualDetails ? (sensors.CpuCoreTemps ?? EmptySensorReadings) : EmptySensorReadings,
                 Vram = vram,
             };
             MetricsUpdated?.Invoke(Latest);
@@ -491,7 +467,7 @@ public partial class MonitorService : IDisposable
     /// 1) Processor Information effective MHz (base × % performance)
     /// 2) WMI CurrentClockSpeed (base-only, last resort)
     /// </summary>
-    private double? ReadCpuClockFallback()
+    private double? ReadCpuClock()
     {
         var now = DateTime.UtcNow;
         if (now < _nextCpuClockRefreshUtc) return _cachedCpuClock;
@@ -526,6 +502,15 @@ public partial class MonitorService : IDisposable
         return _cachedCpuClock;
     }
 
+    /// <summary>Effective MHz from base frequency and % Processor Performance.</summary>
+    internal static double? EffectiveCpuMhz(double baseMhz, double processorPerformancePct)
+    {
+        if (baseMhz <= 0 || processorPerformancePct <= 0) return null;
+        double mhz = baseMhz * (processorPerformancePct / 100.0);
+        if (mhz < 100 || mhz > baseMhz * 10) return null;
+        return Math.Round(mhz, 0);
+    }
+
     private double? ReadCpuClockFromPerf()
     {
         if (!_cpuInfoReady)
@@ -543,7 +528,7 @@ public partial class MonitorService : IDisposable
             {
                 double baseMhz = freq.NextValue();
                 double perfPct = perf.NextValue();
-                return SensorAggregation.EffectiveCpuMhz(baseMhz, perfPct);
+                return EffectiveCpuMhz(baseMhz, perfPct);
             }
             catch (Exception ex)
             {
@@ -659,7 +644,6 @@ public partial class MonitorService : IDisposable
         }
         _gpu.Dispose();
         _vram.Dispose();
-        _sensors.Dispose();
         GC.SuppressFinalize(this);
     }
 }

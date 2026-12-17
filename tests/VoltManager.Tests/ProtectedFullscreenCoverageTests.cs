@@ -107,25 +107,6 @@ public sealed class ProtectedFullscreenCoverageTests
             new IntPtr(999), windows, new HashSet<int> { 42 }));
     }
 
-    [Theory]
-    [InlineData(true, true, 2, true, true)]
-    [InlineData(false, true, 2, true, false)]
-    [InlineData(false, false, 0, false, false)]
-    public void Hardware_sample_demand_preserves_thermal_reads_and_slows_accessories(
-        bool visual,
-        bool thermal,
-        int expectedSeconds,
-        bool expectedTemperatures,
-        bool expectedDetails)
-    {
-        HardwareSampleRequest request = MonitorService.ResolveHardwareSampleRequest(
-            new MonitorSamplingDemand(visual, thermal, GpuProcessDetection: false));
-
-        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), request.MinimumInterval);
-        Assert.Equal(expectedTemperatures, request.Temperatures);
-        Assert.Equal(expectedDetails, request.VisualDetails);
-    }
-
     private static ProtectedFullscreenCoverageService.CoverageWindow Window(
         IntPtr hwnd,
         int z,

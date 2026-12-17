@@ -10,7 +10,6 @@ public sealed class AppServiceGraph
         ThemeService theme,
         PowerPlanService power,
         PowerAwakeService awake,
-        IHardwareAccess hardwareAccess,
         MonitorService monitor,
         UpdateService updates,
         StartupService autoStart,
@@ -19,7 +18,6 @@ public sealed class AppServiceGraph
         ProtectedFullscreenCoverageService fullscreenCoverage,
         AppPowerProfileService appProfiles,
         PowerSourcePlanService powerSourcePlans,
-        ThermalGuardService thermalGuard,
         IdlePowerGuardService idlePowerGuard,
         PowerFlowService powerFlow,
         BatteryHistoryService batteryHistory,
@@ -33,7 +31,6 @@ public sealed class AppServiceGraph
         Theme = theme;
         Power = power;
         Awake = awake;
-        HardwareAccess = hardwareAccess;
         Monitor = monitor;
         Updates = updates;
         AutoStart = autoStart;
@@ -42,7 +39,6 @@ public sealed class AppServiceGraph
         FullscreenCoverage = fullscreenCoverage;
         AppProfiles = appProfiles;
         PowerSourcePlans = powerSourcePlans;
-        ThermalGuard = thermalGuard;
         IdlePowerGuard = idlePowerGuard;
         PowerFlow = powerFlow;
         BatteryHistory = batteryHistory;
@@ -57,7 +53,6 @@ public sealed class AppServiceGraph
     public ThemeService Theme { get; }
     public PowerPlanService Power { get; }
     public PowerAwakeService Awake { get; }
-    public IHardwareAccess HardwareAccess { get; }
     public MonitorService Monitor { get; }
     public UpdateService Updates { get; }
     public StartupService AutoStart { get; }
@@ -66,7 +61,6 @@ public sealed class AppServiceGraph
     public ProtectedFullscreenCoverageService FullscreenCoverage { get; }
     public AppPowerProfileService AppProfiles { get; }
     public PowerSourcePlanService PowerSourcePlans { get; }
-    public ThermalGuardService ThermalGuard { get; }
     public IdlePowerGuardService IdlePowerGuard { get; }
     public PowerFlowService PowerFlow { get; }
     public BatteryHistoryService BatteryHistory { get; }

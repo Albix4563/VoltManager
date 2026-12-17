@@ -41,7 +41,6 @@ public sealed class ApplicationOrchestrationContractTests
             "_fallbackPlanReason",
             "private void PublishCpuAutomationState",
             "private bool HandlePowerSourcePlans",
-            "private bool HandleThermalGuard",
             "private bool HandleIdlePowerGuard",
             "private bool HandleAppPowerProfiles",
             "private bool HandleHeavyAppDetection",

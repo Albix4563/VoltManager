@@ -127,7 +127,6 @@
                                             <CheckBox x:Name="ChkWClock" Margin="0,0,14,8"/>
                                             <CheckBox x:Name="ChkWCalendar" Margin="0,0,14,8"/>
                                             <CheckBox x:Name="ChkWUsage" Margin="0,0,14,8"/>
-                                            <CheckBox x:Name="ChkWTemps" Margin="0,0,14,8"/>
                                             <CheckBox x:Name="ChkWPower" Margin="0,0,14,8"/>
                                             <CheckBox x:Name="ChkWPlans" Margin="0,0,0,8"/>
                                         </WrapPanel>

@@ -16,10 +16,7 @@ public sealed class WidgetSamplingDemandTests
         }
     }
 
-    [Theory]
-    [InlineData("usage")]
-    [InlineData("temps")]
-    [InlineData("cpuTemp")]
-    public void HiddenMetricsWidgetDoesNotRequestDetailedHardware(string type)
-        => Assert.False(WidgetManager.RequiresDetailedHardwareSampling(type, surfaceVisible: false));
+    [Fact]
+    public void HiddenUsageWidgetDoesNotRequestDetailedHardware()
+        => Assert.False(WidgetManager.RequiresDetailedHardwareSampling("usage", surfaceVisible: false));
 }

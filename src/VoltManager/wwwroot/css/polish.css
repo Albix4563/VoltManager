@@ -41,10 +41,10 @@
    changed. Lock figure advance so the numbers hold still. */
 #cpu-pct, #gpu-pct, #ram-pct, #disk-pct,
 #ov-metric-cpu, #ov-metric-gpu, #ov-metric-ram, #ov-metric-disk,
-#vm-top-battery, #schedule-active-countdown, #keep-awake-status, #thermal-peak-line,
+#vm-top-battery, #schedule-active-countdown, #keep-awake-status,
 #battery-health-pct, #battery-history-current,
 #power-flow-watts, #power-flow-percent, #power-flow-voltage,
-#power-flow-time, #cpu-temp, #gpu-temp,
+#power-flow-time,
 #cpu-clock, #ram-clock, #ram-detail{
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
@@ -183,10 +183,6 @@ button,
 #power-flow-watts,
 #vm-top-plan{
   color: var(--vm-accent);
-}
-#cpu-temp,
-#gpu-temp{
-  color: #ffb86c;
 }
 #cpu-pct,
 #gpu-pct,

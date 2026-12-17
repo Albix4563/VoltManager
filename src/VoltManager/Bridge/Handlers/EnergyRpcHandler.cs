@@ -20,7 +20,6 @@ public sealed class EnergyRpcHandler : IBridgeRpcHandler
         "getPlanHistory", "clearPlanHistory", "listPowerPlans", "getKeepAwakeState",
         "setKeepAwake", "setKeepAwakeSafety", "getCpuAutomationState", "setManualOverride",
         "clearManualOverride", "getPowerSourcePlanState", "setPowerSourcePlanSwitch",
-        "getThermalGuardState", "setThermalGuardEnabled", "setThermalGuardSettings",
         "getIdlePowerGuardState", "setIdlePowerGuardEnabled", "setIdlePowerGuardSettings",
         "getScheduledPowerAction", "executePowerAction", "schedulePowerAction",
         "cancelScheduledPowerAction", "getPlanTimeouts", "getPlanParameters", "setPlanParameter",
@@ -120,19 +119,6 @@ public sealed class EnergyRpcHandler : IBridgeRpcHandler
                 bool enabled = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
                 return await Task.Run(() => _actions.SetPowerSourcePlanSwitch(enabled), cancellationToken);
             }
-            case "getThermalGuardState":
-                return await Task.Run(_actions.GetThermalGuardState, cancellationToken);
-            case "setThermalGuardEnabled":
-            {
-                bool enabled = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
-                return await Task.Run(() => _actions.SetThermalGuardEnabled(enabled), cancellationToken);
-            }
-            case "setThermalGuardSettings":
-            {
-                ThermalGuardSettings raw = BridgePayload.Deserialize<ThermalGuardSettings>(
-                    payload, "Invalid thermal guard settings");
-                return await Task.Run(() => _actions.SetThermalGuardSettings(raw), cancellationToken);
-            }
             case "getIdlePowerGuardState":
                 return await Task.Run(_actions.GetIdlePowerGuardState, cancellationToken);
             case "setIdlePowerGuardEnabled":
@@ -170,7 +156,8 @@ public sealed class EnergyRpcHandler : IBridgeRpcHandler
         int hours = BridgePayload.OptionalInt32(payload, "hours", 48);
         IReadOnlyList<BatteryHistorySample> all =
             await Task.Run(_actions.GetBatteryHistory, cancellationToken);
-        return new { samples = BatteryHistoryService.SelectWindow(all, _actions.UtcNow(), hours) };
+        return new { samples = BatteryHistoryService.SelectWindow(all, _actions.UtcNow(), hours)
+            .Select(s => new { s.T, s.Pct, s.W, s.Ac }) };
     }
 
     private async Task<object> SetKeepAwakeSafetyAsync(JsonElement payload, CancellationToken cancellationToken)

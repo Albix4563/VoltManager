@@ -17,7 +17,6 @@ namespace VoltManager.Setup.Engine
     public sealed class HardenedInstallEngine : InstallEngine
     {
         private static readonly TimeSpan GracefulShutdownTimeout = TimeSpan.FromSeconds(6);
-        private static readonly TimeSpan HardwareParentExitTimeout = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan ForcedShutdownVerificationTimeout = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan ProcessPollInterval = TimeSpan.FromMilliseconds(150);
 
@@ -268,36 +267,12 @@ namespace VoltManager.Setup.Engine
             }
 
             // Fallback ordering matters: stop launch/restart sources first, then
-            // the UI process. HardwareService is left alive briefly so its parent
-            // watcher can observe the UI exit and terminate naturally.
+            // the UI process. Legacy sensor helpers observe the parent exit themselves.
             ForceStopProcess("VoltManagerPlanSwitch", installDir);
             ForceStopProcess("VoltManager.Supervisor", installDir);
             ForceStopProcess("VoltManager", installDir);
 
-            if (await WaitForProcessToExitAsync("VoltManager.HardwareService", installDir, HardwareParentExitTimeout, ct).ConfigureAwait(false) &&
-                !AnyOwnedProcessRunningFromDirectory(installDir))
-            {
-                return true;
-            }
-
-            ForceStopProcess("VoltManager.HardwareService", installDir);
             return await WaitForNoOwnedProcessesAsync(installDir, ForcedShutdownVerificationTimeout, ct).ConfigureAwait(false);
-        }
-
-        private static async Task<bool> WaitForProcessToExitAsync(
-            string processName,
-            string installDir,
-            TimeSpan timeout,
-            CancellationToken ct)
-        {
-            var stopwatch = Stopwatch.StartNew();
-            while (stopwatch.Elapsed < timeout)
-            {
-                if (!AnyProcessRunningFromDirectory(processName, installDir))
-                    return true;
-                await Task.Delay(ProcessPollInterval, ct).ConfigureAwait(false);
-            }
-            return !AnyProcessRunningFromDirectory(processName, installDir);
         }
 
         private static async Task<bool> WaitForNoOwnedProcessesAsync(
@@ -322,7 +297,7 @@ namespace VoltManager.Setup.Engine
                 if (AnyProcessRunningFromDirectory(processName, installDir))
                     return true;
             }
-            return false;
+            return InstallEngine.LegacyHelperStillExiting(installDir);
         }
 
         private static bool AnyProcessRunningFromDirectory(string processName, string installDir)

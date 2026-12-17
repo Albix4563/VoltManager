@@ -297,27 +297,56 @@ public sealed class WidgetCustomizationTests
     }
 
     [Fact]
-    public void CpuTemp_widget_is_registered_with_correct_presets_and_payload()
+    public void Loading_legacy_settings_discards_only_retired_features()
     {
-        // Verifica registrazione tipo e persistenza
-        Assert.Contains("cpuTemp", WidgetSettings.Types);
-        Assert.True(WidgetSettings.IsKnownType("cpuTemp"));
-        Assert.Contains(WidgetSettings.DefaultItems(), item => item.Type == "cpuTemp");
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "voltmanager-upgrade-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            string path = System.IO.Path.Combine(dir, "settings.json");
+            const string original = """
+                {"themeColor":"blue","language":"es","closeToTray":false,"thermalGuard":{"enabled":true},
+                 "idlePowerGuard":{"enabled":true,"idleMinutes":17},"widgets":{"enabled":true,"items":[
+                 {"type":"temps","enabled":true},{"type":"cpuTemp","enabled":true},
+                 {"type":"usage","enabled":true,"pinned":true,"size":"large"}]}}
+                """;
+            System.IO.File.WriteAllText(path, original);
+            var service = new SettingsService(path);
+            var saved = service.Current;
+            Assert.Equal(original, System.IO.File.ReadAllText(path)); // No destructive migration on opening.
+            Assert.Equal("es", saved.Language);
+            Assert.False(saved.CloseToTray);
+            Assert.True(saved.IdlePowerGuard.Enabled);
+            Assert.Equal(17, saved.IdlePowerGuard.IdleMinutes);
+            var usage = Assert.Single(saved.Widgets.Items, item => item.Type == "usage");
+            Assert.True(usage.Enabled && usage.Pinned);
+            Assert.Equal("large", usage.Size);
+            Assert.DoesNotContain(saved.Widgets.Items, item => item.Type == "temps" || item.Type == "cpuTemp");
+            service.Save();
+            using var json = JsonDocument.Parse(System.IO.File.ReadAllText(path));
+            Assert.False(json.RootElement.TryGetProperty("thermalGuard", out _));
+            Assert.Equal("es", json.RootElement.GetProperty("language").GetString());
+        }
+        finally { System.IO.Directory.Delete(dir, true); }
+    }
 
-        // Verifica dimensioni standard per presets
-        Assert.Equal(new Size(180, 96), WidgetManager.GetWidgetSize("cpuTemp", "mini"));
-        Assert.Equal(new Size(240, 140), WidgetManager.GetWidgetSize("cpuTemp", "medium"));
-        Assert.Equal(new Size(320, 180), WidgetManager.GetWidgetSize("cpuTemp", "large"));
-
-        // Normalizzazione preserva widget cpuTemp
+    [Fact]
+    public void Legacy_widgets_do_not_reappear_or_change_other_widget_settings()
+    {
         var settings = new WidgetSettings
         {
-            Items = [new WidgetItem { Type = "cpuTemp", Size = "medium", Pinned = true }]
+            Enabled = true,
+            Items = [
+                new WidgetItem { Type = "temps", Enabled = true },
+                new WidgetItem { Type = "cpuTemp", Enabled = true },
+                new WidgetItem { Type = "usage", Enabled = true, Pinned = true, Size = "large" },
+            ],
         };
         settings.Normalize();
-        var cpuItem = settings.Items.Single(x => x.Type == "cpuTemp");
-        Assert.Equal("cpuTemp", cpuItem.Type);
-        Assert.True(cpuItem.Pinned);
-        Assert.Equal(WidgetSettings.Types.Length, settings.Items.Count);
+        var remaining = Assert.Single(settings.Items.Where(i => i.Enabled));
+        Assert.Equal("usage", remaining.Type);
+        Assert.True(remaining.Pinned);
+        Assert.Equal("large", remaining.Size);
+        Assert.DoesNotContain(settings.Items, i => i.Type is "temps" or "cpuTemp");
     }
 }

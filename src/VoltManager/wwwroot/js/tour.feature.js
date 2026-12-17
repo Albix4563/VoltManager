@@ -31,7 +31,6 @@
         { el: '#btn-monitoring-toggle',                           icon: 'monitor_heart',     title: 'tour_monitor_title',      body: 'tour_monitor_body',      placement: 'right' },
         { view: 'monitoring',     subview: 'hardware',            icon: 'memory',            el: '#dash-taskmanager',        title: 'tour_metrics_title',      body: 'tour_metrics_body' },
         { view: 'monitoring',     subview: 'processes',           icon: 'process_chart',     el: '#processes-section',       title: 'tour_processes_title',    body: 'tour_processes_body' },
-        { view: 'monitoring',     subview: 'hardware',            icon: 'device_thermostat', el: '.vm-temperatures-card', title: 'tour_temperatures_title', body: 'tour_temperatures_body' },
         { view: 'system-tools',   subview: 'storage',             icon: 'hard_drive',        el: '#vm-panel-system-tools-storage',      title: 'tour_storage_title',      body: 'tour_storage_body' },
         { view: 'monitoring',     subview: 'battery',             icon: 'battery_horiz_075', el: '#vm-panel-monitoring-battery',      title: 'tour_battery_title',      body: 'tour_battery_body',      laptopOnly: true },
         { view: 'power-plans',    subview: 'active',              icon: 'bolt',              el: '[data-vm-view="power-plans"] .vm-subnav',  title: 'tour_plan_title',         body: 'tour_plan_body' },

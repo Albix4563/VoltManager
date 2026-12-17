@@ -32,7 +32,7 @@ const widgetWindowCs = readFileSync(
   'utf8'
 );
 
-const widgetTypes = ['clock', 'calendar', 'usage', 'temps', 'cpuTemp', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
+const widgetTypes = ['clock', 'calendar', 'usage', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
 
 test('desktop widgets expose their type and keep fixed chrome shrink-safe', () => {
   assert.match(
@@ -63,7 +63,6 @@ test('all widget types have size-aware layout rules inside the existing window s
   assert.match(widgetsCss, /html\[data-size=medium\][^\{]*data-widget-type=power[^\{]*\.power-row\s*\{[^}]*padding:/s);
   assert.match(widgetsCss, /html\[data-size=large\][^\{]*data-widget-type=power[^\{]*\.power-row\s*\{[^}]*padding:/s);
   assert.match(widgetsCss, /html\[data-size=medium\][^\{]*data-widget-type=usage[^\{]*\.widget-stat\s*\{[^}]*padding:/s);
-  assert.match(widgetsCss, /html\[data-size=mini\][^\{]*data-widget-type=temps[^\{]*\.temp-row\s*\{[^}]*padding:/s);
   assert.match(widgetsCss, /data-widget-type=calendar[^\{]*\.calendar-grid/s);
   assert.match(widgetsCss, /data-widget-type=plans[^\{]*\.plan-selector/s);
 });

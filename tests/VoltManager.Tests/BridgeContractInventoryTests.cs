@@ -24,8 +24,8 @@ public sealed class BridgeContractInventoryTests
             "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks", "setSilentAutoUpdates",
             "setUpdateChannel", "snoozeUpdate", "skipUpdateVersion", "getHeavyAppStatus",
             "refreshHeavyAppDetection", "getAppPowerProfileStatus", "getPowerSourcePlanState",
-            "setPowerSourcePlanSwitch", "getThermalGuardState", "setThermalGuardEnabled",
-            "setThermalGuardSettings", "getIdlePowerGuardState", "setIdlePowerGuardEnabled",
+            "setPowerSourcePlanSwitch",
+            "getIdlePowerGuardState", "setIdlePowerGuardEnabled",
             "setIdlePowerGuardSettings", "pickAppPowerProfileExecutable", "getTopProcesses",
             "getStartupApps", "pickStartupExecutable", "addStartupApp", "setStartupAppEnabled",
             "removeStartupApp", "checkForUpdates", "getReleaseHistory", "downloadUpdate",
@@ -51,7 +51,7 @@ public sealed class BridgeContractInventoryTests
             .. LauncherRpcHandler.MethodNames,
         ];
 
-        Assert.Equal(101, actual.Length);
+        Assert.Equal(98, actual.Length);
         Assert.Equal(actual.Length, actual.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
     }
@@ -67,11 +67,11 @@ public sealed class BridgeContractInventoryTests
             "idlePowerGuardChanged", "keepAwakeChanged", "languageChanged", "launcherDropResult", "launchersChanged", "manualOverrideChanged",
             "metrics", "planHistoryChanged", "powerPlanConflictDetected", "powerSourcePlanChanged",
             "resourceProfileChanged", "scheduledPowerActionChanged",
-            "themeChanged", "thermalGuardChanged", "updateAvailable", "updateDownloadProgress",
+            "themeChanged", "updateAvailable", "updateDownloadProgress",
             "widgetsStateChanged", "widgetAppearanceChanged", "widgetTopmostChanged",
         ];
 
-        Assert.Equal(30, BridgeEventNames.All.Count);
+        Assert.Equal(29, BridgeEventNames.All.Count);
         Assert.Equal(expected.Order(StringComparer.Ordinal), BridgeEventNames.All.Order(StringComparer.Ordinal));
     }
 }

@@ -9,7 +9,7 @@ namespace VoltManager.Setup.Engine
     // so NuGet JSON libraries (and their dependency DLLs) would not be deployed with it.
     internal static class SettingsJsonUpdater
     {
-        private static readonly string[] WidgetTypes = { "clock", "calendar", "usage", "temps", "power", "plans" };
+        private static readonly string[] WidgetTypes = { "clock", "calendar", "usage", "power", "plans" };
 
         internal static JavaScriptSerializer CreateSerializer()
             => new JavaScriptSerializer { MaxJsonLength = int.MaxValue };

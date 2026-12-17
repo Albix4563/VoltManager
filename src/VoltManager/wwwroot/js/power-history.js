@@ -96,12 +96,10 @@
                     duration: historyNumber(d.durationMinutes),
                     average: historyNumber(d.averageCpu)
                 });
-            case 'tripped': return entry.source === 'idle' ? ht('idleTrip') : ht('thermalTrip');
+            case 'tripped': return entry.source === 'idle' ? ht('idleTrip') : ht('generic');
             case 'active_no_input': return ht('idleKeep');
-            case 'active_no_sensors': return ht('thermalKeep');
-            case 'active_switch': return entry.source === 'idle' ? ht('idleKeep') : ht('thermalKeep');
-            case 'cooled': return ht('thermalRestore');
-            case 'disabled': return ht(entry.source === 'idle' ? 'idleDisabled' : 'thermalDisabled');
+            case 'active_switch': return entry.source === 'idle' ? ht('idleKeep') : ht('generic');
+            case 'disabled': return ht(entry.source === 'idle' ? 'idleDisabled' : 'generic');
             case 'resumed': return ht('idleRestore');
             case 'battery_skip': return ht('idleBatterySkip');
             case 'plugged_switch': return ht('plugged');

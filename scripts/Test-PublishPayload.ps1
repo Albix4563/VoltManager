@@ -44,22 +44,15 @@ try {
         throw "Required supervisor artifact not found: $supervisor"
     }
 
-    $hardwareService = Join-Path $publishDir 'VoltManager.HardwareService.exe'
-    if (-not (Test-Path $hardwareService -PathType Leaf)) {
-        throw "Required hardware service artifact not found: $hardwareService"
-    }
-    foreach ($frameworkDependentArtifact in @(
-        'VoltManager.HardwareService.dll',
-        'VoltManager.HardwareService.deps.json',
-        'VoltManager.HardwareService.runtimeconfig.json'
-    )) {
-        $unexpected = Join-Path $publishDir $frameworkDependentArtifact
-        if (Test-Path $unexpected -PathType Leaf) {
-            throw "Framework-dependent hardware service artifact should not remain in final payload: $unexpected"
+    foreach ($artifact in @('VoltManager.HardwareService.*', 'LibreHardwareMonitorLib.dll')) {
+        if (Get-ChildItem -LiteralPath $publishDir -Filter $artifact -File -Recurse) {
+            throw "Retired artifact present in published payload: $artifact"
         }
     }
-
-    Write-Host 'PASS: application runtime preserved and supervisor + isolated hardware service included.' -ForegroundColor Green
+    if (-not (Test-Path (Join-Path $publishDir 'VoltManagerPlanSwitch.exe') -PathType Leaf)) {
+        throw 'PlanSwitch is missing from published payload.'
+    }
+    Write-Host 'PASS: runtime preserved; supervisor and plan switcher included without legacy hardware payload.' -ForegroundColor Green
 }
 finally {
     if (Test-Path $referenceDir) {

@@ -25,7 +25,7 @@ public sealed class UninstallLifecycleContractTests
 
         Assert.Contains("VoltManager", processNames);
         Assert.Contains("VoltManager.Supervisor", processNames);
-        Assert.Contains("VoltManager.HardwareService", processNames);
+        Assert.DoesNotContain("VoltManager.HardwareService", processNames);
         Assert.Contains("VoltManagerPlanSwitch", processNames);
 
         Assert.Contains("VoltManagerUninstall.exe", tempNames);

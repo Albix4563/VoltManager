@@ -103,26 +103,13 @@ public sealed class ResourceOptimizationTests
     [Fact]
     public void Widget_payloads_only_contain_the_metrics_the_widget_renders()
     {
-        var metrics = new MetricsSnapshot { Cpu = 50, GpuAvailable = false, CpuTemp = null, GpuTemp = 60 };
-        foreach (string type in new[] { "clock", "calendar", "power", "plans" })
+        var metrics = new MetricsSnapshot { Cpu = 50, GpuAvailable = false };
+        foreach (string type in new[] { "clock", "calendar", "power", "plans", "temps", "cpuTemp" })
             Assert.Null(WidgetWindow.MetricsPayload(type, metrics));
         using var usage = JsonDocument.Parse(JsonSerializer.Serialize(WidgetWindow.MetricsPayload("usage", metrics)));
         Assert.Equal(5, usage.RootElement.EnumerateObject().Count());
         Assert.Equal(50, usage.RootElement.GetProperty("cpu").GetDouble());
         Assert.False(usage.RootElement.GetProperty("gpuAvailable").GetBoolean());
-        using var temps = JsonDocument.Parse(JsonSerializer.Serialize(WidgetWindow.MetricsPayload("temps", metrics)));
-        Assert.Equal(2, temps.RootElement.EnumerateObject().Count());
-        Assert.Equal(JsonValueKind.Null, temps.RootElement.GetProperty("cpuTemp").ValueKind);
-        Assert.Equal(60, temps.RootElement.GetProperty("gpuTemp").GetDouble());
-
-        using var cpuTemp = JsonDocument.Parse(JsonSerializer.Serialize(WidgetWindow.MetricsPayload("cpuTemp", metrics)));
-        Assert.Equal(2, cpuTemp.RootElement.EnumerateObject().Count());
-        Assert.Empty(cpuTemp.RootElement.GetProperty("cpuCoreTemps").EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, cpuTemp.RootElement.GetProperty("cpuTemp").ValueKind);
-
-        var validMetrics = new MetricsSnapshot { CpuTemp = 58.5 };
-        using var cpuTempValid = JsonDocument.Parse(JsonSerializer.Serialize(WidgetWindow.MetricsPayload("cpuTemp", validMetrics)));
-        Assert.Equal(58.5, cpuTempValid.RootElement.GetProperty("cpuTemp").GetDouble());
     }
 
     private static ProcessSample Process(int pid, string name, int cpuSeconds) =>

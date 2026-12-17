@@ -407,6 +407,6 @@ test('metrics query the active view once and limit monitoring rendering to hardw
   assert.equal((metrics.match(/querySelector\('\.vm-reorg-view:not\(\.hidden\)'\)/g) || []).length, 1);
   assert.match(metrics, /data-vm-panel="hardware"/);
   assert.doesNotMatch(metrics, /data-vm-panel="temperatures"/);
-  assert.match(metrics, /if \(full\) \{[\s\S]*renderSensors\(m\)/);
+  assert.match(metrics, /if \(full\) \{[\s\S]*setClockText\(cpuClock, m\.cpuClock\)/);
   assert.match(metrics, /setText\(cpuPct, Math\.round\(m\.cpu\)/);
 });

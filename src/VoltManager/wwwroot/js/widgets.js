@@ -1,5 +1,5 @@
 (function () {
-    const TYPES = ['clock', 'calendar', 'usage', 'temps', 'cpuTemp', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
+    const TYPES = ['clock', 'calendar', 'usage', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
     const SIZES = ['mini', 'medium', 'large'];
     const APPEARANCE_MATERIALS = ['solid', 'acrylic', 'transparent'];
     const APPEARANCE_TINTS = ['theme', 'midnight', 'graphite', 'aurora', 'ember', 'neutral'];
@@ -50,8 +50,6 @@
         clock: ['schedule', 'widget_clock'],
         calendar: ['calendar_month', 'widget_calendar'],
         usage: ['monitor_heart', 'widget_usage'],
-        temps: ['device_thermostat', 'widget_temps'],
-        cpuTemp: ['device_thermostat', 'widget_cpu_temp'],
         power: ['bolt', 'widget_power'],
         plans: ['tune', 'widget_plans'],
         launcher: ['apps', 'widget_launcher'],
@@ -195,10 +193,6 @@
         return Math.max(0, Math.min(100, value));
     }
 
-    function temp(value) {
-        return Number.isFinite(value) ? Math.round(value) + '\u00b0C' : t('widget_temp_unavailable', 'N/D');
-    }
-
     function planName(plan) {
         const key = {
             powerSaver: 'dash_plan_saver',
@@ -322,61 +316,6 @@
         const width = v + '%';
         if (valueEl.textContent !== text) valueEl.textContent = text;
         if (bar.style.width !== width) bar.style.width = width;
-    }
-
-    function startTemps() {
-        shell(
-            '<div class="temp-row"><span class="widget-muted">CPU</span><strong id="temp-cpu">--</strong></div>' +
-            '<div class="temp-row"><span class="widget-muted">GPU</span><strong id="temp-gpu">--</strong></div>');
-        Host.on('metrics', (m) => {
-            const cpu = document.getElementById('temp-cpu');
-            const gpu = document.getElementById('temp-gpu');
-            const cpuValue = temp(m.cpuTemp);
-            const gpuValue = temp(m.gpuTemp);
-            if (cpu && cpu.textContent !== cpuValue) cpu.textContent = cpuValue;
-            if (gpu && gpu.textContent !== gpuValue) gpu.textContent = gpuValue;
-        });
-    }
-
-    function startCpuTemp() {
-        shell('<div class="widget-value" id="temp-cpu">--</div>' +
-            '<dl class="cpu-core-temps" id="cpu-core-temps" tabindex="0" hidden></dl>');
-        const list = document.getElementById('cpu-core-temps');
-        list.setAttribute('aria-label', t('widget_cpu_cores', 'Temperature dei core'));
-        let rows = [];
-        let previousCores = [];
-        Host.on('metrics', (m) => {
-            const el = document.getElementById('temp-cpu');
-            if (!el || !m) return;
-            const val = temp(m.cpuTemp);
-            if (el.textContent !== val) el.textContent = val;
-            el.classList.toggle('widget-value-unavailable', !Number.isFinite(m.cpuTemp));
-            const cores = Array.isArray(m.cpuCoreTemps) ? m.cpuCoreTemps.filter(core =>
-                core && typeof core.name === 'string' && core.name.trim() &&
-                Number.isFinite(core.value) && core.value > 0) : [];
-            if (cores.length !== previousCores.length || cores.some((core, index) =>
-                core.identifier !== previousCores[index].identifier || core.hardware !== previousCores[index].hardware ||
-                core.name !== previousCores[index].name)) {
-                rows = cores.map(core => {
-                    const row = document.createElement('div');
-                    const label = document.createElement('dt');
-                    const value = document.createElement('dd');
-                    label.textContent = core.name;
-                    if (typeof core.hardware === 'string') label.title = core.hardware;
-                    row.append(label, value);
-                    return row;
-                });
-                list.replaceChildren(...rows);
-                previousCores = cores;
-            }
-            cores.forEach((core, index) => {
-                const value = temp(core.value);
-                if (rows[index].lastElementChild.textContent !== value)
-                    rows[index].lastElementChild.textContent = value;
-            });
-            list.hidden = cores.length === 0;
-            el.classList.toggle('has-core-temps', cores.length > 0);
-        });
     }
 
     function startPower() {
@@ -1251,7 +1190,7 @@
     });
 
     ({
-        clock: startClock, calendar: startCalendar, usage: startUsage, temps: startTemps, cpuTemp: startCpuTemp, power: startPower, plans: startPlans,
+        clock: startClock, calendar: startCalendar, usage: startUsage, power: startPower, plans: startPlans,
         launcher: startLauncher, apps: startLauncher, actions: startActions, brightness: startBrightness, processes: startProcesses, memory: startMemory,
     }[type] || startClock)();
 

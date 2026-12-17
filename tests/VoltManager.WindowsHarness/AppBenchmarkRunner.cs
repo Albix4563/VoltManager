@@ -161,7 +161,6 @@ internal static partial class AppBenchmarkRunner
         settings.AutoUpdates.Enabled = false;
         settings.AppPowerProfiles.Enabled = false;
         settings.PowerSourcePlan.Enabled = false;
-        settings.ThermalGuard.Enabled = false;
         settings.IdlePowerGuard.Enabled = false;
         settings.HeavyAppDetection.Enabled = false;
         settings.HeavyAppDetection.PriorityApplicationPaths = options.Scenario.Equals("protected-cpu", StringComparison.OrdinalIgnoreCase)
@@ -509,7 +508,7 @@ internal static partial class AppBenchmarkRunner
 
     private static string ToCsv(BenchmarkRun run)
     {
-        string Header = "label,scenario,iteration,renderer,commit,supervisor_path,supervisor_commit,machine,os,runtime,webview_runtime,cpu_avg_pct,cpu_p95_pct,gpu_avg_pct,gpu_p95_pct,gpu_status,vram_pct,vram_status,group_vram_bytes_avg,group_vram_bytes_max,group_vram_status,private_bytes_avg,private_bytes_max,working_set_avg,private_working_set_avg,max_process_count,sample_count,settled_seconds,measured_seconds,restore_latency_ms,fresh_data_latency_ms,synthetic_ops_per_sec,protected_workload_observed,provider_monitor_ticks,provider_process_snapshots,provider_gpu_samples,provider_vram_samples,provider_hardware_rpc_reads,provider_ui_metric_publications";
+        string Header = "label,scenario,iteration,renderer,commit,supervisor_path,supervisor_commit,machine,os,runtime,webview_runtime,cpu_avg_pct,cpu_p95_pct,gpu_avg_pct,gpu_p95_pct,gpu_status,vram_pct,vram_status,group_vram_bytes_avg,group_vram_bytes_max,group_vram_status,private_bytes_avg,private_bytes_max,working_set_avg,private_working_set_avg,max_process_count,sample_count,settled_seconds,measured_seconds,restore_latency_ms,fresh_data_latency_ms,synthetic_ops_per_sec,protected_workload_observed,provider_monitor_ticks,provider_process_snapshots,provider_gpu_samples,provider_vram_samples,provider_ui_metric_publications";
         string Row = string.Join(',', new[]
         {
             Csv(run.Label), Csv(run.Scenario), run.Iteration.ToString(), Csv(run.Renderer), Csv(run.Commit),
@@ -534,7 +533,7 @@ internal static partial class AppBenchmarkRunner
             run.SyntheticOperationsPerSecond?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             run.ProtectedWorkloadObserved?.ToString() ?? "",
             Provider(run, "MonitorTicks"), Provider(run, "ProcessSnapshots"), Provider(run, "GpuSamples"),
-            Provider(run, "VramSamples"), Provider(run, "HardwareRpcReads"), Provider(run, "UiMetricPublications"),
+            Provider(run, "VramSamples"), Provider(run, "UiMetricPublications"),
         });
         return Header + Environment.NewLine + Row + Environment.NewLine;
     }
