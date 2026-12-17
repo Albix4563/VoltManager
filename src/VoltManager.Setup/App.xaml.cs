@@ -278,9 +278,7 @@ namespace VoltManager.Setup
             Resources["C.Accent.Glow"] = ParseColor(colors[4]);
             Resources["C.Accent.Deep"] = ParseColor(colors[5]);
             Resources["AccentBrush"] = Brush(colors[3]);
-            // PrimaryBtn uses this brush as its hover fill. Slot 4 is link text;
-            // slot 5 is the host hover background paired with the button foreground.
-            Resources["AccentDimBrush"] = Brush(colors[5]);
+            Resources["AccentDimBrush"] = Brush(colors[4]);
             Resources["TextPrimaryBrush"] = Brush(colors[6]);
             Resources["TextSecondaryBrush"] = Brush(colors[7]);
             Resources["TextMutedBrush"] = Brush(colors[7]);

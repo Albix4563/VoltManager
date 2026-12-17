@@ -4,45 +4,37 @@ namespace VoltManager.Tests;
 
 public class ThemeStartupThemeContrastTests
 {
-    [Theory]
-    [InlineData("MainWindow.xaml.cs", "index.html")]
-    [InlineData("WidgetWindow.xaml.cs", "widgets.html")]
-    public void Every_host_navigation_bootstraps_the_persisted_mode(string file, string document)
+    [Fact]
+    public void Main_webview_registers_saved_theme_before_first_app_navigation()
     {
-        string host = LocateRepoFile("src", "VoltManager", file);
-        Assert.Contains("appearanceMode=", host);
-        Assert.Contains("Settings.CurrentAppearanceMode", host);
-        string html = LocateRepoFile("src", "VoltManager", "wwwroot", document);
-        Assert.Contains("js/theme.js", html[..html.IndexOf("</head>", StringComparison.Ordinal)]);
-        Assert.Contains("data-appearance-mode=\"dark\"", html);
+        string source = LocateRepoFile("src", "VoltManager", "MainWindow.ThemeBootstrap.cs");
+
+        Assert.Contains("CoreWebView2InitializationCompleted", source);
+        Assert.Contains("JsonSerializer.Serialize(_app.Theme.GetWebTheme())", source);
+        Assert.Contains("AddScriptToExecuteOnDocumentCreatedAsync", source);
+        Assert.Contains("core.NavigationStarting += OnThemeBootstrapNavigationStarting", source);
+        Assert.Contains("e.Cancel = true;", source);
+        Assert.Contains("await registration;", source);
     }
 
     [Fact]
-    public void Covered_widget_replays_latest_mode_and_material_on_resume_without_navigation()
+    public void Theme_script_prefers_preinjected_native_state_over_html_blue_default()
     {
-        var host = LocateRepoFile("src", "VoltManager", "WidgetWindow.xaml.cs");
-        int visible = host.IndexOf("_bridge?.SetSurfaceVisible(active)", StringComparison.Ordinal);
-        Assert.True(visible >= 0 && visible < host.IndexOf("ResumeWebView();", visible, StringComparison.Ordinal));
-        int start = host.IndexOf("private void ResumeWebView()", StringComparison.Ordinal);
-        var resume = host[start..host.IndexOf("private void OnCpuAutomationStateChanged", start, StringComparison.Ordinal)];
-        Assert.Contains("BridgeEventNames.ThemeChanged, _context.Theme.GetWebTheme()", resume);
-        Assert.Contains("PushAppearanceEvent();", resume);
-        Assert.DoesNotContain(".Navigate(", resume);
+        string source = LocateRepoFile("src", "VoltManager", "wwwroot", "js", "theme.js");
+
+        Assert.Contains("const bootstrapState = window.__voltThemeState", source);
+        Assert.Contains("bootstrapState && bootstrapState.themeColor", source);
+        Assert.Contains("bootstrapState && bootstrapState.palette", source);
     }
 
     [Fact]
-    public void Theme_retry_publishes_final_material_once_if_solid_fallback_changes()
+    public void Theme_bootstrap_refreshes_when_native_theme_changes_for_future_reloads()
     {
-        string host = LocateRepoFile("src", "VoltManager", "WidgetWindow.xaml.cs");
-        int start = host.IndexOf("internal void ApplyTheme(ThemeWebState", StringComparison.Ordinal);
-        var retry = host[start..host.IndexOf("private void SetWebViewBackgroundForAppearance", start, StringComparison.Ordinal)];
-        int before = retry.IndexOf("previousMaterial = _appearance.Material;", StringComparison.Ordinal);
-        int apply = retry.IndexOf("ApplyNativeAppearanceSafe(pushFallbackToWeb: false);", StringComparison.Ordinal);
-        int compare = retry.IndexOf("if (_appearance.Material != previousMaterial)", StringComparison.Ordinal);
-        int publish = retry.IndexOf("PushAppearanceEvent();", StringComparison.Ordinal);
-        Assert.True(before >= 0 && before < apply && apply < compare && compare < publish,
-            "Compare both outcomes after the DWM retry: solid-to-acrylic recovery and acrylic-to-solid fallback.");
-        Assert.Equal(publish, retry.LastIndexOf("PushAppearanceEvent();", StringComparison.Ordinal));
+        string source = LocateRepoFile("src", "VoltManager", "MainWindow.ThemeBootstrap.cs");
+
+        Assert.Contains("_app.Theme.ThemeChanged += OnThemeBootstrapThemeChanged", source);
+        Assert.Contains("RegisterCurrentThemeBootstrapAsync(core)", source);
+        Assert.Contains("RemoveScriptToExecuteOnDocumentCreated", source);
     }
 
     private static string LocateRepoFile(params string[] pathParts)

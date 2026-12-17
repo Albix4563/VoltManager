@@ -17,7 +17,7 @@
     padding: 0 4px;
     border-radius: 999px;
     background: var(--vm-accent);
-    color: var(--vm-on-accent);
+    color: var(--vm-on-accent, #06262c);
     font-size: 10px;
     font-weight: 800;
     line-height: 1;
@@ -69,13 +69,13 @@
     border-radius: 11px;
     border: 1px solid rgb(var(--vm-accent-rgb) / .22);
     background: rgb(var(--vm-accent-rgb) / .1);
-    color: var(--vm-accent-dim);
+    color: var(--vm-accent);
 }
 
 .vm-suggestion[data-tone="critical"] .vm-suggestion__icon {
     border-color: rgba(255, 180, 171, .3);
     background: rgba(255, 180, 171, .1);
-    color: var(--vm-load-high);
+    color: #ffb4ab;
 }
 
 .vm-suggestion__copy {
@@ -90,11 +90,11 @@
     font-weight: 700;
     letter-spacing: .08em;
     text-transform: uppercase;
-    color: var(--vm-accent-dim);
+    color: var(--vm-accent);
 }
 
 .vm-suggestion[data-tone="critical"] .vm-suggestion__meta {
-    color: var(--vm-load-high);
+    color: #ffb4ab;
 }
 
 .vm-suggestion__title {
@@ -120,7 +120,7 @@
     border-radius: 9px;
     border: 1px solid rgb(var(--vm-accent-rgb) / .28);
     background: rgb(var(--vm-accent-rgb) / .1);
-    color: var(--vm-accent-dim);
+    color: var(--vm-accent);
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
@@ -146,7 +146,7 @@
 .vm-suggestion[data-tone="critical"] .vm-suggestion__action {
     border-color: rgba(255, 180, 171, .34);
     background: rgba(255, 180, 171, .12);
-    color: var(--vm-load-high);
+    color: #ffd8d3;
 }
 
 .vm-suggestion[data-tone="critical"] .vm-suggestion__action:hover {

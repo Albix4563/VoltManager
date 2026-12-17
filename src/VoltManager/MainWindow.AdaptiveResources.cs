@@ -239,6 +239,7 @@ public partial class MainWindow
             language = _app.Loc.CurrentLanguage,
             locale = _app.Loc.CurrentCulture.Name
         });
+        bridge.PushEvent(BridgeEventNames.FontChanged, new { font = settings.Font });
         bridge.PushEvent(BridgeEventNames.GlobalHotkeysChanged, new { registrations = _lastHotkeyRegistrations });
     }
 

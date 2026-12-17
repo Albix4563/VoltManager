@@ -38,7 +38,9 @@
             button.dataset.active === 'true');
         if (active) return active.textContent.trim();
 
-        return $('plan-control')?.dataset?.nativeName || '--';
+        const settings = window.__voltSettings?.get?.();
+        if (settings?.override?.plan) return String(settings.override.plan);
+        return '--';
     }
 
     function powerSource() {
@@ -171,7 +173,6 @@
             ? ($('manual-override-label')?.textContent.trim() || api.t('state_active'))
             : api.t('state_none');
         set('ov-status-plan', plan);
-        set('ov-plan-reason', $('active-plan-reason-text')?.textContent.trim() || '--');
         set('ov-status-power', powerSource());
         set('ov-status-monitoring', monitoring());
         set('ov-status-override', override);
@@ -204,7 +205,7 @@
     function observe() {
         wireBridgeState();
         const ids = [
-            'plan-control', 'active-plan-reason-text', 'manual-override-chip', 'monitoring-label',
+            'plan-control', 'manual-override-chip', 'monitoring-label',
             'power-flow-percent', 'power-flow-status', 'schedule-active',
             'master-toggle'
         ];
@@ -216,17 +217,34 @@
             characterData: true
         }));
         // ponytail: metric events replace four high-frequency subtree observers.
-        if (window.Host?.on) {
-            Host.on('metrics', () => { if (api.state?.view === 'overview') queue(); });
-            Host.on('automationStateChanged', queue);
-        }
+        if (window.Host?.on) Host.on('metrics', queue);
         document.addEventListener('change', queue);
         document.addEventListener('gamingmodechanged', queue);
         document.addEventListener('settingsloaded', queue);
         document.addEventListener('voltuiviewchanged', queue);
         document.addEventListener('voltuisubviewchanged', queue);
         document.addEventListener('voltuistranslated', queue);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) queue(); });
+        let statusInterval = null;
+        function startStatusInterval() {
+            if (document.hidden || statusInterval != null) return;
+            statusInterval = setInterval(() => {
+                if (!document.hidden) queue();
+            }, 5000);
+        }
+        function stopStatusInterval() {
+            if (statusInterval == null) return;
+            if (typeof clearInterval === 'function') clearInterval(statusInterval);
+            statusInterval = null;
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                stopStatusInterval();
+            } else {
+                startStatusInterval();
+                queue();
+            }
+        });
+        startStatusInterval();
         queue();
     }
 

@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 const read = file => readFileSync(new URL(`../src/VoltManager/wwwroot/${file}`, import.meta.url), 'utf8');
 
-test('le impostazioni CPU, tema e lingua hanno etichette localizzate', () => {
+test('le impostazioni CPU, animazioni e lingua hanno etichette localizzate', () => {
     const html = read('index.html');
     const context = { window: {} };
     runInNewContext(read('js/i18n.catalogs.js'), context);
@@ -15,7 +15,7 @@ test('le impostazioni CPU, tema e lingua hanno etichette localizzate', () => {
         assert.ok(catalogs.length > 0 && catalogs.every(catalog => catalog[key]?.trim()), key);
     };
 
-    for (const id of ['cpu-sample-interval', 'appearance-mode', 'lang-select', 'welcome-lang-select']) {
+    for (const id of ['cpu-sample-interval', 'animation-level-select', 'lang-select', 'welcome-lang-select']) {
         const label = html.match(new RegExp(`<label\\b[^>]*\\bfor="${id}"[^>]*>`))?.[0];
         localized(label?.match(/data-i18n="([^"]+)"/)?.[1]);
     }

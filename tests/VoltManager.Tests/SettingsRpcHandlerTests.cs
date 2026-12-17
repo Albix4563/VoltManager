@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using VoltManager.Bridge;
 using VoltManager.Bridge.Handlers;
@@ -11,6 +10,7 @@ namespace VoltManager.Tests;
 
 public class SettingsRpcHandlerTests
 {
+    private static readonly string[] DefaultWebThemeCatalog = ["blue"];
     private static readonly string[] ExpectedDismissedExtraPlanGuids = ["dismissed-guid"];
     private static readonly string[] ExpectedHiddenLauncherIds = ["steam"];
 
@@ -37,6 +37,8 @@ public class SettingsRpcHandlerTests
     {
         var loc = new LocalizationService();
         var actions = new SettingsRpcActions(
+            GetWebTheme: () => new { color = "blue" },
+            GetWebThemeCatalog: () => DefaultWebThemeCatalog,
             RefreshAppPowerProfiles: refreshProfiles ?? (() => { }),
             RefreshHeavyAppDetection: refreshHeavy ?? (() => { }),
             RebuildJumpList: () => { },
@@ -52,7 +54,7 @@ public class SettingsRpcHandlerTests
         var handler = CreateHandler(TestSettings.Create());
         string[] expected =
         [
-            "getSettings", "setAppearanceMode", "saveSettings", "setLanguage",
+            "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
             "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks",
             "setSilentAutoUpdates", "setUpdateChannel", "snoozeUpdate",
             "skipUpdateVersion", "exportSettings", "importSettings",
@@ -61,83 +63,53 @@ public class SettingsRpcHandlerTests
         Assert.Equal(expected.OrderBy(x => x), handler.Methods.OrderBy(x => x));
     }
 
-    [Theory]
-    [InlineData("{}","dark")]
-    [InlineData("{\"appearanceMode\":\"light\"}","light")]
-    [InlineData("{\"appearanceMode\":[\"blue\"]}","dark")]
-    [InlineData("{\"appearanceMode\":true}","dark")]
-    public void Read_legacy_and_invalid_mode_never_discards_unrelated_preferences(string json, string expected)
-    {
-        _ = TestSettings.Create(out string path);
-        var fixture = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
-        fixture["startMaximized"] = Payload(true);
-        File.WriteAllText(path, JsonSerializer.Serialize(fixture));
-        var settings = new SettingsService(path);
-        Assert.Equal(expected, settings.Current.AppearanceMode);
-        Assert.True(settings.Current.StartMaximized);
-    }
-
     [Fact]
-    public async Task Appearance_mode_is_explicit_and_stale_general_saves_cannot_revert_it()
+    public async Task CustomTheme_preview_is_non_persistent_and_apply_persists_normalized_color()
     {
-        SettingsService settings = TestSettings.Create(out string path);
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.ThemeColor = AppThemeColor.Red);
         var handler = CreateHandler(settings);
-        var stale = Payload(settings.Current);
-        await handler.HandleAsync("setAppearanceMode", Payload(new { appearanceMode = "light" }), default);
-        await handler.HandleAsync("saveSettings", stale, default);
-        using var saved = JsonDocument.Parse(File.ReadAllText(path));
-        Assert.Equal("light", saved.RootElement.GetProperty("appearanceMode").GetString());
-        await Assert.ThrowsAsync<ArgumentException>(() => handler.HandleAsync("setAppearanceMode", Payload(new { appearanceMode = "orange" }), default));
-        Assert.DoesNotContain("setThemeColor", handler.Methods);
-    }
 
-    [Fact]
-    public async Task Concurrent_stale_saves_cannot_overwrite_an_explicit_mode_change()
-    {
-        var settings = TestSettings.Create(out string path);
-        var handler = CreateHandler(settings);
-        var stale = Payload(settings.Current);
-        using var start = new ManualResetEventSlim(false);
-        var requests = Enumerable.Range(0, 8).Select(i => Task.Run(async () =>
+        object? preview = await handler.HandleAsync(
+            "previewThemeColor",
+            Payload(new { themeColor = "custom", customColor = "#F008" }),
+            CancellationToken.None);
+
+        Assert.Null(settings.Current.CustomThemeColor);
+        using (var previewDoc = JsonDocument.Parse(JsonSerializer.Serialize(preview, BridgeRpc.JsonOpts)))
         {
-            start.Wait();
-            if (i == 3) await handler.HandleAsync("setAppearanceMode", Payload(new { appearanceMode = "light" }), default);
-            else await handler.HandleAsync("saveSettings", stale, default);
-        })).ToArray();
-        start.Set();
-        await Task.WhenAll(requests);
-        Assert.Equal("light", new SettingsService(path).Current.AppearanceMode);
+            Assert.Equal("custom", previewDoc.RootElement.GetProperty("themeColor").GetString());
+            Assert.Equal("#8D080F", previewDoc.RootElement.GetProperty("customColor").GetString());
+        }
+
+        object? applied = await handler.HandleAsync(
+            "setThemeColor",
+            Payload(new { themeColor = "custom", customColor = "#F008" }),
+            CancellationToken.None);
+
+        Assert.Equal(AppThemeColor.Red, settings.Current.ThemeColor);
+        Assert.Equal("#8D080F", settings.Current.CustomThemeColor);
+        using var appliedDoc = JsonDocument.Parse(JsonSerializer.Serialize(applied, BridgeRpc.JsonOpts));
+        Assert.Equal("custom", appliedDoc.RootElement.GetProperty("themeColor").GetString());
+        Assert.Equal("#8D080F", appliedDoc.RootElement.GetProperty("customColor").GetString());
     }
 
-    [Theory]
-    [InlineData("{}", "light")]
-    [InlineData("{\"appearanceMode\":null}", "light")]
-    [InlineData("{\"appearanceMode\":{\"bad\":2}}", "light")]
-    [InlineData("{\"appearanceMode\":17}", "light")]
-    [InlineData("{\"appearanceMode\":\"purple\"}", "light")]
-    [InlineData("{\"appearanceMode\":\"dark\"}", "dark")]
-    public async Task Import_restores_only_valid_explicit_modes_and_imports_other_preferences(string json, string expected)
+    [Fact]
+    public async Task CustomTheme_rejects_invalid_hex()
     {
-        SettingsService settings = TestSettings.Create(out string path);
-        string backup = Path.Combine(Path.GetDirectoryName(path)!, "mode-import.json");
-        using var source = JsonDocument.Parse(json);
-        var body = source.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
-        body["startMaximized"] = Payload(true);
-        await File.WriteAllTextAsync(backup, JsonSerializer.Serialize(body));
-        var handler = CreateHandler(settings, new FakeDialogs { OpenPath = backup });
-        await handler.HandleAsync("setAppearanceMode", Payload(new { appearanceMode = "light" }), default);
-        var result = await handler.HandleAsync("importSettings", default, default);
-        Assert.Equal(expected, Payload(result!).GetProperty("appearanceMode").GetString());
-        Assert.True(settings.Current.StartMaximized);
-        using var saved = JsonDocument.Parse(File.ReadAllText(path));
-        Assert.Equal(expected, saved.RootElement.GetProperty("appearanceMode").GetString());
+        var handler = CreateHandler(TestSettings.Create());
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            handler.HandleAsync(
+                "setThemeColor",
+                Payload(new { themeColor = "custom", customColor = "#12" }),
+                CancellationToken.None));
     }
 
     [Fact]
     public async Task SaveSettings_preserves_runtime_owned_state_and_refreshes_profiles()
     {
         SettingsService settings = TestSettings.Create();
-        string localLauncherPath = Path.Combine(Path.GetTempPath(), "Games", "tool.exe");
         settings.Update(s =>
         {
             s.PlanGuidMap["Balanced"] = "machine-guid";
@@ -146,7 +118,7 @@ public class SettingsRpcHandlerTests
             s.Language = "it";
             s.Widgets.Enabled = false;
             s.AutoUpdates.SnoozedUntilUtc = new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc);
-            s.Launcher.CustomApps.Add(new CustomLauncherApp { Path = localLauncherPath });
+            s.Launcher.CustomApps.Add(new CustomLauncherApp { Path = @"D:\Games\tool.exe" });
             s.Launcher.HiddenIds.Add("steam");
         });
         int profiles = 0, heavy = 0;
@@ -171,7 +143,7 @@ public class SettingsRpcHandlerTests
         Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
         Assert.Equal("it", settings.Current.Language);
         Assert.False(settings.Current.Widgets.Enabled);
-        Assert.Equal(localLauncherPath, Assert.Single(settings.Current.Launcher.CustomApps).Path);
+        Assert.Equal(@"D:\Games\tool.exe", Assert.Single(settings.Current.Launcher.CustomApps).Path);
         Assert.Equal(ExpectedHiddenLauncherIds, settings.Current.Launcher.HiddenIds);
         Assert.Equal(new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc),
             settings.Current.AutoUpdates.SnoozedUntilUtc);
@@ -297,7 +269,7 @@ public class SettingsRpcHandlerTests
             object? response = await responseTask.WaitAsync(TimeSpan.FromSeconds(5));
             using var doc = JsonDocument.Parse(JsonSerializer.Serialize(response, BridgeRpc.JsonOpts));
             Assert.True(doc.RootElement.GetProperty("startWithWindows").GetBoolean());
-            Assert.Equal("dark", doc.RootElement.GetProperty("theme").GetProperty("appearanceMode").GetString());
+            Assert.Equal("blue", doc.RootElement.GetProperty("theme").GetProperty("color").GetString());
             Assert.False(settings.Current.StartWithWindows);
             Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
         }

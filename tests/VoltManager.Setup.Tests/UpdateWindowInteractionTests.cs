@@ -358,7 +358,6 @@ namespace VoltManager.Setup.Tests
 
                 UpdateWindow darkWindow = CreateWindow();
                 Assert.Equal(Color.FromRgb(0x12, 0x34, 0x56), ColorOf(ResourceBrush("AccentBrush")));
-                Assert.Equal(Color.FromRgb(0xAB, 0xCD, 0xEF), ColorOf(ResourceBrush("AccentDimBrush")));
                 Assert.Equal(Color.FromRgb(0xF8, 0xFA, 0xFC),
                     ColorOf(((TextBlock)darkWindow.FindName("HeadingText")).Foreground));
                 Assert.Equal(Color.FromRgb(0x0B, 0x11, 0x20), ColorOf(darkWindow.Background));
@@ -370,7 +369,6 @@ namespace VoltManager.Setup.Tests
 
                 UpdateWindow lightWindow = CreateWindow();
                 Assert.Equal(Color.FromRgb(0x1D, 0x4E, 0xD8), ColorOf(ResourceBrush("AccentBrush")));
-                Assert.Equal(Color.FromRgb(0x1E, 0x40, 0xAF), ColorOf(ResourceBrush("AccentDimBrush")));
                 Assert.Equal(Color.FromRgb(0x0F, 0x17, 0x2A),
                     ColorOf(((TextBlock)lightWindow.FindName("HeadingText")).Foreground));
                 Assert.Equal(Color.FromRgb(0xFF, 0xFF, 0xFF), ColorOf(lightWindow.Background));

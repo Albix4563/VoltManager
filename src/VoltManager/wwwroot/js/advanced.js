@@ -325,9 +325,8 @@
   </div>
   <div class="adv-status-bar opacity-0" id="adv-status-bar"></div>
   <p class="text-label-sm text-on-surface-variant mt-1 mb-md hidden" id="adv-status-msg"></p>
-  <div id="adv-loading" role="status" class="text-body-md text-on-surface-variant opacity-70 py-6 text-center">
-    <span class="material-symbols-outlined text-secondary-container inline-block" aria-hidden="true">hourglass_empty</span>
-    <span id="adv-loading-text"></span>
+  <div id="adv-loading" class="text-body-md text-on-surface-variant opacity-70 py-6 text-center">
+    <span class="material-symbols-outlined text-secondary-container animate-spin inline-block">refresh</span>
   </div>
   <div class="hidden" id="adv-rows">
     ${buildAdvGroup('developer_board','adv_group_cpu','adv_group_cpu_sub', `
@@ -402,7 +401,7 @@
 
     function refreshAdvLabels() {
         const map = {
-            'adv-sub-text': 'adv_sub', 'adv-loading-text': 'plancia_loading',
+            'adv-sub-text': 'adv_sub',
             'adv-plan-label': 'adv_plan_editing',
             'adv-show-dc-label': 'adv_show_dc',
             'adv-lbl-processorMin': 'adv_proc_min', 'adv-sub-processorMin': 'adv_proc_min_sub',

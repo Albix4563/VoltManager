@@ -24,9 +24,17 @@ test('launcher toast cancels a pending fade hide before showing a new result', (
   assert.match(widgets, /showLauncherToast\.hideTimer = setTimeout\(\(\) => \{/);
 });
 
-test('widgets start with basic feedback for every hardware profile and do not enumerate hardware for decoration', () => {
-  assert.match(widgetHtml,/data-anim="low"/); assert.match(widgetHtml,/data-animation-level="low"/);
-  assert.doesNotMatch(widgetHtml+widgets,/animation-level\.js|VoltAnimationLevel|animationLevelChanged|getSystemInfo/);
-  assert.doesNotMatch(widgetManager+bridgeEvents,/AnimationLevelChanged|FontChanged/);
-  assert.match(widgetManager,/ThemeChanged/);
+test('widgets resolve auto animation level and receive live setting changes', () => {
+  const helperIndex = widgetHtml.indexOf('js/animation-level.js');
+  const widgetsIndex = widgetHtml.indexOf('js/widgets.js');
+  assert.ok(helperIndex >= 0 && helperIndex < widgetsIndex);
+  assert.match(widgets, /VoltAnimationLevel\.classifyHardwareTier\(info\.ramTotalGb, info\.logicalCores\)/);
+  assert.match(widgets, /VoltAnimationLevel\.resolveLevel\(animationSetting, animationHardwareTier\)/);
+  assert.match(widgets, /Host\.call\('getSystemInfo'\)\.then\(applyAnimationHardware\)/);
+  assert.match(widgets, /Host\.on\('animationLevelChanged'/);
+  // motion.css (shared timing tokens) keys off data-anim, widgets.css off data-animation-level.
+  assert.match(widgets, /dataset\.anim = resolved/);
+  assert.match(widgets, /dataset\.animationLevel = resolved/);
+  assert.match(widgetManager, /PushEvent\(BridgeEventNames\.AnimationLevelChanged, data\)/);
+  assert.match(bridgeEvents, /AnimationLevelChanged = "animationLevelChanged"/);
 });

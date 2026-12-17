@@ -66,7 +66,7 @@
     }
 
     function positionIndicator(link) {
-        if (!link || !navIndicator || navIndicator.hidden) return;
+        if (!link || !navIndicator) return;
         // Rect-based so the indicator stays aligned even with the new
         // grouped section-label rows between nav items.
         const parent = navIndicator.offsetParent || navIndicator.parentElement;
@@ -793,7 +793,7 @@
 
     let resizeIndicatorRaf = 0;
     window.addEventListener('resize', () => {
-        if (!navIndicator || navIndicator.hidden || resizeIndicatorRaf) return;
+        if (resizeIndicatorRaf) return;
         resizeIndicatorRaf = requestAnimationFrame(() => {
             resizeIndicatorRaf = 0;
             const activeLink = document.querySelector('#nav-list a.text-secondary-container[data-view]');

@@ -86,11 +86,11 @@ test('fresh WebView state replays all stateful bridge snapshots', () => {
     'HeavyAppActivityChanged',
     'ThemeChanged',
     'LanguageChanged',
+    'FontChanged',
     'GlobalHotkeysChanged',
   ]) {
     assert.match(publish, new RegExp(`BridgeEventNames\\.${eventName}`), `missing ${eventName}`);
   }
-  assert.doesNotMatch(publish, /BridgeEventNames\.(?:FontChanged|AnimationLevelChanged)/);
   assert.match(publish, /PushAdaptiveResourceProfile\(/);
 });
 

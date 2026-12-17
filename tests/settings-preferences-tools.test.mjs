@@ -279,13 +279,3 @@ test('dispose removes preference click listeners cleanly', async () => {
 
   assert.equal(h.calls.length, 0);
 });
-
-test('successful import reconciles the navigation URL mode before reloading even when the host broadcast is delayed', async () => {
-  for (const appearanceMode of ['light','dark']) {
-    const h=createHarness({callHandler:async()=>({success:true,appearanceMode})}), order=[];
-    h.window.VoltTheme={receive:response=>order.push(response.appearanceMode)};
-    h.window.location.reload=()=>order.push('reload');
-    await h.elements.get('btn-import-settings').trigger('click');
-    assert.deepEqual(order,[appearanceMode,'reload']);
-  }
-});

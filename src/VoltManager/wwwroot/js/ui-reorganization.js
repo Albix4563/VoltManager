@@ -227,9 +227,9 @@
 
         const updateButton = $('btn-check-updates');
         move(updateButton && updateButton.closest('.glass-panel'), $('vm-settings-updates'));
-        ['pref-autostart', 'pref-start-maximized', 'pref-tray', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
+        ['pref-autostart', 'pref-start-maximized', 'pref-tray', 'pref-animation-level', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
             .forEach(id => move($(id), $('vm-settings-general')));
-        ['pref-theme', 'pref-lang']
+        ['pref-theme', 'pref-lang', 'pref-font', 'font-specimen-preview']
             .forEach(id => move($(id), $('vm-settings-appearance')));
         move($('pref-backup'), $('vm-settings-maintenance'));
         const diagnosticsButton = $('btn-export-diagnostics');
@@ -315,8 +315,8 @@
         });
     }
 
-    api.activateView = function (name, updateHash, panel) {
-        const route = resolveRoute(name, panel);
+    api.activateView = function (name, updateHash) {
+        const route = resolveRoute(name);
         if (!route) return;
         name = route[0];
         if (route[2] && $(route[2])) $(route[2]).open = true;
@@ -343,8 +343,6 @@
         document.querySelectorAll('#nav-list .nav-item[data-view]').forEach(link => {
             const active = link.dataset.view === name;
             link.classList.toggle('text-secondary-container', active);
-            if (active) link.setAttribute('aria-current', 'page');
-            else link.removeAttribute('aria-current');
             link.classList.toggle('font-bold', active);
             link.classList.toggle('bg-surface-container-high/50', active);
             link.classList.toggle('text-on-surface-variant', !active);
@@ -511,7 +509,7 @@
             const go = event.target.closest('[data-vm-go]');
             if (go) {
                 event.preventDefault();
-                api.activateView(go.dataset.vmGo, true, go.dataset.vmGoPanel);
+                api.activateView(go.dataset.vmGo, true);
                 return;
             }
             const action = event.target.closest('[data-vm-action]');
@@ -579,7 +577,7 @@
         document.addEventListener('langchanged', applyLanguage);
         let resizeRaf = 0;
         window.addEventListener('resize', () => {
-            if (document.getElementById('nav-indicator')?.hidden || resizeRaf) return;
+            if (resizeRaf) return;
             const reposition = () => {
                 resizeRaf = 0;
                 api.positionIndicator?.(

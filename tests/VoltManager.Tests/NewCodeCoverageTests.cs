@@ -13,6 +13,7 @@ namespace VoltManager.Tests;
 
 public sealed class NewCodeCoverageTests
 {
+    private static readonly string[] EmptyThemeCatalog = ["blue"];
 
     [Fact]
     public void PeriodicScanRunner_catches_scan_exception_and_recovers_on_next_run()
@@ -149,7 +150,7 @@ public sealed class NewCodeCoverageTests
     }
 
     [Fact]
-    public async Task SettingsRpcHandler_rejects_retired_color_rpc_without_altering_backup_data()
+    public async Task SettingsRpcHandler_setThemeColor_falls_back_to_blue_for_unknown_color()
     {
         SettingsService settings = TestSettings.Create(out string settingsPath);
         string root = Path.GetDirectoryName(settingsPath)!;
@@ -160,6 +161,8 @@ public sealed class NewCodeCoverageTests
                 settings,
                 new LocalizationService(),
                 new SettingsRpcActions(
+                    GetWebTheme: () => new { color = "blue" },
+                    GetWebThemeCatalog: () => EmptyThemeCatalog,
                     RefreshAppPowerProfiles: () => { },
                     RefreshHeavyAppDetection: () => { },
                     RebuildJumpList: () => { },
@@ -172,8 +175,10 @@ public sealed class NewCodeCoverageTests
                 new { themeColor = "unknown-theme" },
                 BridgeRpc.JsonOpts);
 
-            await Assert.ThrowsAsync<ArgumentException>(() => handler.HandleAsync("setThemeColor", payload, CancellationToken.None));
-            Assert.Equal(AppThemeColor.Red, settings.Current.ThemeColor);
+            object? response = await handler.HandleAsync("setThemeColor", payload, CancellationToken.None);
+
+            Assert.NotNull(response);
+            Assert.Equal(AppThemeColor.Blue, settings.Current.ThemeColor);
         }
         finally
         {

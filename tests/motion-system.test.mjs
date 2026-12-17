@@ -8,7 +8,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const motion = read('../src/VoltManager/wwwroot/css/motion.css');
 const redesign = read('../src/VoltManager/wwwroot/css/redesign.css');
 const polish = read('../src/VoltManager/wwwroot/css/polish.css');
-const effects = read('../src/VoltManager/wwwroot/css/plancia.css');
+const effects = read('../src/VoltManager/wwwroot/css/effects.css');
 const reorg = read('../src/VoltManager/wwwroot/css/ui-reorganization.css');
 const app = read('../src/VoltManager/wwwroot/js/app.js');
 const power = read('../src/VoltManager/wwwroot/js/power.js');
@@ -74,9 +74,17 @@ test('structural motion is relaxed while click feedback remains faster', () => {
   assert.match(reorg, /animation-delay:\s*calc\(var\(--vm-motion-stagger\)\s*\*\s*1\)/);
 });
 
-test('Plancia disables decorative CSS motion independently of OS and hardware settings', () => {
-  assert.match(effects,/body \*, body \*::before, body \*::after\s*\{[^}]*animation:\s*none\s*!important;[^}]*transition:\s*none\s*!important/);
-  assert.doesNotMatch(effects,/@keyframes|data-anim="high"|fx-spot/);
+test('decorative motion is slower and reduced-motion/performance tiers remain intact', () => {
+  assert.match(effects, /vmSheen\s+1\.25s/);
+  assert.match(effects, /vmRipple\s+\.8s/);
+  assert.doesNotMatch(effects, /vmNavPulse/);
+  assert.match(effects, /\.nav-indicator\s*\{[\s\S]*animation:\s*none/s);
+  assert.doesNotMatch(effects, /@keyframes\s+(?:vmPing|vmTitleSheen|vmOrb1|vmOrb2)\b/);
+  assert.match(effects, /#monitoring-dot\.animate-pulse::after\s*\{[\s\S]*animation:\s*none/s);
+  assert.match(effects, /\.fx-title\s*\{[\s\S]*animation:\s*none/s);
+  assert.match(effects, /prefers-reduced-motion:\s*reduce/);
+  assert.match(effects, /data-perf-tier="balanced"/);
+  assert.match(effects, /data-perf-tier="lite"/);
 });
 
 test('welcome-adjacent toast and tour motion use relaxed timings', () => {
@@ -163,10 +171,116 @@ test('navigation and card polish use compositor-friendly restrained feedback', (
   assert.match(reorg, /\.vm-divider\s*\{[^}]*linear-gradient/s);
 });
 
-test('scrolling does not arm a halo, force layout or promote a decorative compositor layer', () => {
-  const script = read('../src/VoltManager/wwwroot/js/effects.js');
-  assert.match(polish,/scrollbar-gutter:\s*stable/);
-  assert.doesNotMatch(script,/pointermove|pointerleave|addEventListener|requestAnimationFrame|getBoundingClientRect|offsetWidth|will-change/);
+test('card spotlight dissolves at card edges instead of clipping flat', () => {
+  const spot = effects.match(/\.glass-card::after, \.glass-panel::after\{[\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(spot, 'spotlight ::after rule must exist');
+  assert.match(spot, /radial-gradient\(130px circle at var\(--mx,50%\)/);
+  assert.match(spot, /radial-gradient\(280px circle at var\(--mx,50%\)/);
+  assert.match(spot, /--vm-accent-rgb/);
+  assert.match(spot, /transition:\s*opacity\s+var\(--vm-motion-slow/);
+  assert.match(spot, /mask-image:[\s\S]*to right[\s\S]*to bottom/);
+  assert.match(spot, /mask-composite:\s*intersect/);
+  assert.match(effects, /\.glass-card\.fx-spot::after,\s*\.glass-panel\.fx-spot::after\s*\{[\s\S]*transition:\s*opacity\s+var\(--vm-motion-enter/);
+});
+
+test('cursor halo uses damped micro-glide, initial snap and pointerleave cleanup', () => {
+  const effectsJs = read('../src/VoltManager/wwwroot/js/effects.js');
+  assert.match(effectsJs, /SPOT_HALF_LIFE\s*=\s*28/);
+  assert.match(effectsJs, /SPOT_EPS\s*=\s*0\.08/);
+  assert.match(effectsJs, /flushSpot\(0\);\s*\n\s*spotEl\.classList\.add\('fx-spot'\)/);
+  assert.match(effectsJs, /addEventListener\('pointerleave',\s*clearSpot/);
+  assert.match(effectsJs, /removeEventListener\('pointerleave',\s*clearSpot/);
+
+  const docListeners = new Map();
+  const rootListeners = new Map();
+  let rafQueue = [];
+  let nextRafId = 1;
+  const classes = new Set(['glass-card']);
+  const styles = new Map();
+  const card = {
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
+    style: { setProperty: (k, v) => styles.set(k, v) },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const documentElement = {
+    dataset: { perfTier: 'full', fx: 'rich' },
+    addEventListener: (type, fn) => rootListeners.set(type, fn),
+    removeEventListener: (type) => rootListeners.delete(type),
+  };
+  const document = {
+    readyState: 'complete',
+    hidden: false,
+    documentElement,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: (type, fn) => docListeners.set(type, fn),
+    removeEventListener: (type) => docListeners.delete(type),
+  };
+  const window = {
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({ getPropertyValue: () => '#3b82f6' }),
+  };
+  vm.runInNewContext(effectsJs, {
+    window,
+    document,
+    getComputedStyle: window.getComputedStyle,
+    requestAnimationFrame: (cb) => { const id = nextRafId++; rafQueue.push({ id, cb }); return id; },
+    cancelAnimationFrame: (id) => { rafQueue = rafQueue.filter((item) => item.id !== id); },
+    setTimeout,
+    clearTimeout,
+  });
+
+  const onPointerMove = docListeners.get('pointermove');
+  assert.ok(onPointerMove, 'pointermove listener should be mounted in rich mode');
+
+  // First entry snaps immediately to cursor coordinates before fade-in
+  onPointerMove({ clientX: 50, clientY: 25, target: { closest: () => card } });
+  assert.equal(styles.get('--mx'), '25.0%');
+  assert.equal(styles.get('--my'), '25.0%');
+  assert.equal(classes.has('fx-spot'), true);
+  assert.equal(rafQueue.length, 0, 'settled entry snap should not queue extra frames');
+
+  // Subsequent move smoothly glides toward target and parks once settled
+  onPointerMove({ clientX: 150, clientY: 75, target: { closest: () => card } });
+  assert.equal(rafQueue.length, 1);
+  let ts = 16;
+  let ticks = 0;
+  while (rafQueue.length > 0 && ticks < 30) {
+    const next = rafQueue.shift();
+    next.cb(ts);
+    ts += 16;
+    ticks++;
+  }
+  assert.ok(ticks > 1, 'micro-glide should ease across multiple frames');
+  assert.equal(rafQueue.length, 0, 'loop must park once settled at target');
+  assert.equal(styles.get('--mx'), '75.0%');
+  assert.equal(styles.get('--my'), '75.0%');
+
+  // Leaving window clears active spotlight
+  rootListeners.get('pointerleave')();
+  assert.equal(classes.has('fx-spot'), false);
+});
+
+test('slower decorative loops keep the ambient glow restrained', () => {
+  assert.match(effects, /\.vm-aurora__orb\s*\{[\s\S]*opacity:\s*\.34/s);
+  assert.match(effects, /\.nav-indicator\s*\{[\s\S]*0 0 18px[^;]*\/ \.28\)/s);
+});
+
+test('scroll containers stabilize layout gutter and suppress spotlight churn while scrolling', () => {
+  const effectsJs = read('../src/VoltManager/wwwroot/js/effects.js');
+  assert.match(polish, /#main-content\s*\{[^}]*overscroll-behavior-y:\s*contain[^}]*scrollbar-gutter:\s*stable\s+both-edges\s*;/s);
+  assert.match(effects, /html\[data-scrolling="true"\]\s+\.glass-card\.fx-spot::after[\s\S]*opacity:\s*0\s*!important/);
+  assert.match(effectsJs, /document\.addEventListener\('scroll',\s*onScroll,\s*\{\s*capture:\s*true,\s*passive:\s*true\s*\}\)/);
+  assert.match(effectsJs, /if\s*\(!spotRect\)\s*spotRect\s*=\s*spotEl\.getBoundingClientRect\(\)/);
+  assert.doesNotMatch(effectsJs, /void\s+spotEl\.offsetWidth/);
 });
 
 test('entrance keyframes release transform layers once settled', () => {
@@ -177,5 +291,5 @@ test('entrance keyframes release transform layers once settled', () => {
   assert.match(reorg, /@keyframes\s+vmReorgGroupIn\s*\{[\s\S]*to\s*\{[^}]*transform:\s*none/);
   assert.match(polish, /@keyframes\s+startupCardIn\{from\{[^}]*\}to\{opacity:1;transform:none\}\}/);
   assert.match(powerFeatures, /@keyframes\s+advSlideIn\{from\{[^}]*\}to\{opacity:1;transform:none\}\}/);
-  assert.match(effectsJs, /if\s*\(el\.textContent\s*!==\s*text\)\s*el\.textContent\s*=\s*text/);
+  assert.match(effectsJs, /if\s*\(el\.textContent\s*!==\s*nextText\)\s*el\.textContent\s*=\s*nextText/);
 });

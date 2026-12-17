@@ -15,7 +15,7 @@ test('status projection listens for host metrics without observing metric text n
     for (const id of ['plan-control', 'manual-override-chip', 'monitoring-label', 'cpu-pct', 'gpu-pct', 'ram-pct', 'disk-pct', 'power-flow-percent', 'power-flow-status', 'schedule-active', 'master-toggle']) {
         ids.set(id, { id, classList: { contains: () => false }, textContent: '--', getAttribute: () => null });
     }
-    const api = { ready: true, state: { view: "overview" }, t: value => value, activateView() {}, activateSubview() {} };
+    const api = { ready: true, t: value => value, activateView() {}, activateSubview() {} };
     const context = vm.createContext({
         window: { VoltUiReorg: api, Host: { available: false, on: (name, handler) => subscriptions.set(name, handler) } },
         Host: { available: false, on: (name, handler) => subscriptions.set(name, handler) },
@@ -34,7 +34,7 @@ test('status projection listens for host metrics without observing metric text n
             disconnect() {}
         },
         requestAnimationFrame: callback => { frames++; callback(); },
-        setInterval: () => assert.fail("status must not poll"),
+        setInterval: () => 1,
         getComputedStyle: () => ({ display: 'block' }),
     });
     vm.runInContext(status, context);
@@ -50,14 +50,13 @@ test('status projection listens for host metrics without observing metric text n
     assert.equal(frames, before, 'metric DOM mutation must not enqueue rendering');
     subscriptions.get('metrics')({ cpu: 20 });
     assert.equal(frames, before + 1);
-    api.state.view = 'settings'; subscriptions.get('metrics')({cpu: 21}); assert.equal(frames,before + 1);
-    api.state.view = 'overview'; context.document.hidden = true;
-    subscriptions.get('metrics')({cpu: 22}); assert.equal(frames,before + 1);
-    context.document.hidden = false; listeners.get('visibilitychange')(); assert.equal(frames,before + 2);
+    assert.equal(typeof listeners.get('visibilitychange'), 'function');
 });
 
-test('desktop mode has no decorative pulses even on fast machines', () => {
-    const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/plancia.css', import.meta.url),'utf8');
-    assert.match(css,/body \*::after\s*\{[^}]*animation:\s*none\s*!important/);
-    assert.doesNotMatch(css,/prefers-reduced-motion:\s*no-preference|data-perf-tier="full"|@keyframes/);
+test('decorative theme pulse follows the reduced-motion and performance tiers', () => {
+    const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/effects.css', import.meta.url), 'utf8');
+    for (const selector of ['html:not([data-fx="rich"]) .theme-pulse-dot', 'html[data-perf="lite"] .theme-pulse-dot', 'html[data-perf-tier="balanced"] .theme-pulse-dot', 'html[data-perf-tier="lite"] .theme-pulse-dot']) {
+        assert.ok(css.includes(selector), selector);
+    }
+    assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.theme-pulse-dot,[\s\S]*?animation:\s*none\s*!important/);
 });

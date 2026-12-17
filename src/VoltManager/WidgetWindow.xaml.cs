@@ -62,6 +62,7 @@ public partial class WidgetWindow : Window
     private int _suspendRunning;
     private int _suspendGeneration;
     private readonly UiMetricsPublisher _metricsPublisher = new();
+    private static readonly string DocumentVersion = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
 
     internal WidgetWindow(WidgetRuntimeContext context, WidgetManager manager, WidgetItem item,
         Task<CoreWebView2Environment> envTask, Size size, WidgetPlacement placement)
@@ -223,6 +224,7 @@ public partial class WidgetWindow : Window
         // Initialize this document only: broadcasting on every widget load was O(n²).
         _bridge?.PushEvent(BridgeEventNames.ThemeChanged, _context.Theme.GetWebTheme());
         _bridge?.PushEvent(BridgeEventNames.LanguageChanged, new { language = _context.Loc.CurrentLanguage, locale = _context.Loc.CurrentCulture.Name });
+        _bridge?.PushEvent(BridgeEventNames.FontChanged, new { font = _context.Settings.Current.Font });
         PushAppearanceEvent();
         PushResourceProfile(_context.ResourcePressureState());
     }
@@ -404,23 +406,10 @@ public partial class WidgetWindow : Window
         "solid",
         StringComparison.OrdinalIgnoreCase);
 
-    internal void ApplyTheme(ThemeWebState state)
-    {
-        if (_closed) return;
-        string previousMaterial = _appearance.Material;
-        _requestedAppearanceHwnd = IntPtr.Zero;
-        SetPresentationBackgrounds();
-        ApplyNativeAppearanceSafe(pushFallbackToWeb: false);
-        _bridge?.PushEvent(BridgeEventNames.ThemeChanged, state);
-        // DWM can recover from a previous solid fallback, or newly require one.
-        if (_appearance.Material != previousMaterial) PushAppearanceEvent();
-    }
-
     private void SetWebViewBackgroundForAppearance()
     {
-        var color = _context.Theme.Background;
         WebView.DefaultBackgroundColor = IsEffectiveSolid
-            ? Drawing.Color.FromArgb(255, color.R, color.G, color.B)
+            ? Drawing.Color.FromArgb(255, 14, 26, 46)
             : Drawing.Color.Transparent;
     }
 
@@ -487,7 +476,7 @@ public partial class WidgetWindow : Window
         }
     }
 
-    private bool TryApplyNativeAppearance(HwndSource source, string material, ResourceProfile profile = ResourceProfile.Full)
+    private static bool TryApplyNativeAppearance(HwndSource source, string material, ResourceProfile profile = ResourceProfile.Full)
     {
         string effectiveMaterial = ResolveEffectiveAppearanceMaterial(material, profile);
         IntPtr hwnd = source.Handle;
@@ -495,7 +484,7 @@ public partial class WidgetWindow : Window
 
         if (string.Equals(effectiveMaterial, "solid", StringComparison.OrdinalIgnoreCase))
         {
-            source.CompositionTarget.BackgroundColor = _context.Theme.Background;
+            source.CompositionTarget.BackgroundColor = Color.FromRgb(14, 26, 46);
             var opaqueMargins = new MARGINS();
             return DwmExtendFrameIntoClientArea(hwnd, ref opaqueMargins) == 0;
         }
@@ -514,9 +503,9 @@ public partial class WidgetWindow : Window
         if (!string.Equals(effectiveMaterial, "acrylic", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        int dark = _context.Theme.Mode == "dark" ? 1 : 0;
+        int dark = 1;
         _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
-        // Near-zero native tint: the fixed palette and selected material gradient are painted by CSS.
+        // Near-zero native tint: the user-selected tint/gradient is painted by the page CSS.
         // Alpha must stay > 0, Windows 10 acrylic glitches with a fully transparent gradient.
         if (TrySetAccent(hwnd, AccentEnableAcrylicBlurBehind, 0x01000000)) return true;
         return TrySetAccent(hwnd, AccentEnableBlurBehind, 0);
@@ -672,10 +661,7 @@ public partial class WidgetWindow : Window
         "https://app.local/widgets.html?w=" + Uri.EscapeDataString(_type) +
         "&s=" + Uri.EscapeDataString(_size) +
         "&o=" + Uri.EscapeDataString(_orientation) +
-        "&v=" + WebUiVersion.Value + "&appearanceMode=" + _context.Settings.CurrentAppearanceMode +
-        "&material=" + Uri.EscapeDataString(_appearance.Material) +
-        "&gradient=" + Uri.EscapeDataString(_appearance.Gradient) +
-        "&intensity=" + _appearance.Intensity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        "&v=" + DocumentVersion;
 
     private void ConfigureResizeBounds(DisplayInfo display)
     {
@@ -808,10 +794,6 @@ public partial class WidgetWindow : Window
         {
             WebView.Visibility = Visibility.Visible;
             WebView.CoreWebView2?.Resume();
-            // A covered/suspended surface drops bridge events; replay current appearance
-            // after visibility is restored, without navigating or replacing its HWND.
-            _bridge?.PushEvent(BridgeEventNames.ThemeChanged, _context.Theme.GetWebTheme());
-            PushAppearanceEvent();
             _metricsPublisher.ResetCadence();
             OnMetricsUpdated(_context.Monitor.Latest);
             PushResourceProfile(_context.ResourcePressureState());

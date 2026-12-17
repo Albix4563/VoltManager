@@ -16,7 +16,7 @@ const effectsJs = readFileSync(
   'utf8'
 );
 const effectsCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/plancia.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/effects.css', import.meta.url),
   'utf8'
 );
 const mainWindowHost = readFileSync(
@@ -66,8 +66,9 @@ test('gaming workload and critical profiles reuse the proven lite rendering path
   assert.match(perfGuard, /state\.reducedEffects/);
   assert.match(perfGuard, /profile === 'gaming' \|\| profile === 'workload' \|\| profile === 'critical'/);
   assert.match(perfGuard, /dataset\.perf\s*=\s*effectiveLite \? 'lite'/);
-  assert.doesNotMatch(effectsJs,/requestAnimationFrame|setInterval|dataset\.perf/);
-  assert.match(effectsCss,/transition:\s*none\s*!important/);
+  assert.match(effectsJs, /dataset\.perf === 'lite'/);
+  assert.match(effectsCss, /data-perf="lite"/);
+  assert.match(perfGuard, /VoltFx\.stopMotion/);
 });
 
 test('top-process RPC is elastic while safety RPCs remain ungated', () => {
@@ -101,9 +102,9 @@ test('tray lifecycle keeps the dashboard loaded and restores WebView before show
   assert.doesNotMatch(webViewTrayCoordinator, /NavigateBlank|ScheduleTrayTeardown|about:blank/);
 });
 
-test('idle views do not animate and async native work retains a readable progress status', () => {
-  assert.match(effectsCss,/body \*::after\s*\{[^}]*animation:\s*none\s*!important/);
-  const advanced = readFileSync(new URL('../src/VoltManager/wwwroot/js/advanced.js',import.meta.url),'utf8');
-  assert.match(advanced,/id="adv-loading" role="status"/);
-  assert.match(advanced,/plancia_loading/);
+test('idle decorative animations require rich effects, while progress animations stay independent', () => {
+  for (const selector of ['.fx-title', '.nav-indicator', '#monitoring-dot', '#monitoring-dot::after'])
+    assert.ok(effectsCss.includes(`html:not([data-fx="rich"]) ${selector}`));
+  assert.match(effectsCss, /html\[data-perf-tier="lite"\] #monitoring-dot \{ animation: none !important; \}/);
+  assert.doesNotMatch(effectsCss, /html:not\(\[data-fx="rich"\]\)\s+\.animate-spin/);
 });

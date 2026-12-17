@@ -29,7 +29,7 @@ public sealed class WidgetManagerDisposeTests
         AssertNoSubscriberTarget(theme, "ThemeChanged", manager);
 
         settings.Update(state => state.Font = "Segoe UI");
-        theme.SetMode("light");
+        theme.SetTheme(AppThemeColor.Green);
     }
 
     [Theory]

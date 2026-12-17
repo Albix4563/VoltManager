@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    window.VM_ASSET_VERSION = '20261217-4';
+    window.VM_ASSET_VERSION = '20261217-3';
     window.VM_ASSET_URL = function (path) {
         return path + '?v=' + encodeURIComponent(window.VM_ASSET_VERSION);
     };

@@ -5,9 +5,6 @@ namespace VoltManager.Models;
 public class AppSettings
 {
     public const string DefaultUpdateRepo = "Albix4563/VoltManager";
-    // Missing or malformed in an old backup is distinct from an explicit dark choice.
-    [JsonPropertyName("appearanceMode"), JsonConverter(typeof(AppearanceModeJsonConverter))]
-    public string? AppearanceMode { get; set; }
     [JsonPropertyName("themeColor")]
     [JsonConverter(typeof(AppThemeColorJsonConverter))]
     public AppThemeColor ThemeColor { get; set; } = AppThemeColor.Blue;

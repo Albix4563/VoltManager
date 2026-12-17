@@ -53,8 +53,18 @@ test('process meter refreshes do not run long compositor transitions', () => {
   assert.match(body, /will-change\s*:\s*auto/);
 });
 
-test('process cards never trigger pointer tracking, spotlight or sheen repaints', () => {
-  assert.doesNotMatch(effectsJs,/pointermove|pointerdown|requestAnimationFrame|getBoundingClientRect|fx-spot|fx-sheen/);
+test('process card is excluded from pointer-tracking spotlight and sheen repaints', () => {
+  const pointerSection = sourceSection(
+    effectsJs,
+    'function onPointerMove(e)',
+    '// ---- Button ripple ----'
+  );
+
+  assert.match(
+    pointerSection,
+    /processes-card/,
+    'pointermove must explicitly exclude the high-churn process card'
+  );
 });
 
 test('process row hover does not create a moving compositor layer', () => {

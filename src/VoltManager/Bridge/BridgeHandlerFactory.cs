@@ -42,6 +42,8 @@ internal static class BridgeHandlerFactory
             settings,
             loc,
             new SettingsRpcActions(
+                () => app.Theme.GetWebTheme(),
+                () => ThemeService.GetWebThemeCatalog(),
                 () => { app.RefreshAppPowerProfiles(); },
                 () => { app.RefreshHeavyAppDetection(); },
                 () => app.Dispatcher.Invoke(app.SetupJumpListPublic),

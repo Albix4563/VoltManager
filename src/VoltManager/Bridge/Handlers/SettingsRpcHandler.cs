@@ -9,6 +9,8 @@ using VoltManager.Services;
 namespace VoltManager.Bridge.Handlers;
 
 public sealed record SettingsRpcActions(
+    Func<object> GetWebTheme,
+    Func<object> GetWebThemeCatalog,
     Action RefreshAppPowerProfiles,
     Action RefreshHeavyAppDetection,
     Action RebuildJumpList,
@@ -26,7 +28,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
 
     private static readonly string[] RegisteredMethods =
     [
-        "getSettings", "setAppearanceMode", "saveSettings", "setLanguage",
+        "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
         "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks",
         "setSilentAutoUpdates", "setUpdateChannel", "snoozeUpdate",
         "skipUpdateVersion", "exportSettings", "importSettings",
@@ -57,33 +59,40 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         switch (method)
         {
             case "getSettings":
-                AppSettings snapshot = _settings.Current;
                 return new
                 {
-                    settings = snapshot,
+                    settings = _settings.Current,
                     startWithWindows = await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken),
-                    theme = ThemeService.ForMode(snapshot.AppearanceMode),
+                    theme = _actions.GetWebTheme(),
+                    themeCatalog = _actions.GetWebThemeCatalog(),
                     resolvedLanguage = _loc.CurrentLanguage,
                     resolvedLocale = _loc.CurrentCulture.Name,
                 };
 
-            case "setAppearanceMode":
+            case "previewThemeColor":
             {
-                string mode = BridgePayload.RequiredString(payload, "appearanceMode", "Missing display mode");
-                if (mode is not ("light" or "dark")) throw new ArgumentException("Invalid display mode");
-                _settings.Update(state => state.AppearanceMode = mode);
-                return ThemeService.ForMode(mode);
+                var selection = ReadThemeSelection(payload);
+                return ThemeService.CreateWebTheme(selection.ThemeColor, selection.CustomColor);
+            }
+
+            case "setThemeColor":
+            {
+                var selection = ReadThemeSelection(payload);
+                _settings.Update(state =>
+                {
+                    state.ThemeColor = selection.ThemeColor;
+                    state.CustomThemeColor = selection.CustomColor;
+                });
+                AppSettings saved = _settings.Current;
+                return ThemeService.CreateWebTheme(saved.ThemeColor, saved.CustomThemeColor);
             }
 
             case "saveSettings":
             {
                 AppSettings settings = BridgePayload.Deserialize<AppSettings>(
                     payload, _loc.T("Error_InvalidSettings"));
-                _settings.Update(settings, (next, current) =>
-                {
-                    PreserveRuntimeOwnedSettings(next, current);
-                    next.AppearanceMode = current.AppearanceMode;
-                });
+                PreserveRuntimeOwnedSettings(settings, _settings.Current);
+                _settings.Update(settings);
                 _actions.RefreshAppPowerProfiles();
                 _actions.RefreshHeavyAppDetection();
                 return new { success = true };
@@ -188,6 +197,32 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         }
     }
 
+    private (AppThemeColor ThemeColor, string? CustomColor) ReadThemeSelection(JsonElement payload)
+    {
+        string? requested = payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty("themeColor", out JsonElement themeColorElement)
+            && themeColorElement.ValueKind == JsonValueKind.String
+                ? themeColorElement.GetString()
+                : null;
+
+        if (string.Equals(requested, "custom", StringComparison.OrdinalIgnoreCase))
+        {
+            string? customColor = payload.ValueKind == JsonValueKind.Object
+                && payload.TryGetProperty("customColor", out JsonElement customColorElement)
+                && customColorElement.ValueKind == JsonValueKind.String
+                    ? customColorElement.GetString()
+                    : null;
+            if (!ThemeService.TryNormalizeCustomColor(customColor, out string normalizedCustom))
+                throw new ArgumentException("Invalid custom theme color");
+
+            return (_settings.Current.ThemeColor, normalizedCustom);
+        }
+
+        return AppThemeColorExtensions.TryParse(requested, out AppThemeColor themeColor)
+            ? (themeColor, null)
+            : (AppThemeColor.Blue, null);
+    }
+
     private async Task<object> ExportSettingsAsync(CancellationToken cancellationToken)
     {
         DateTime now = _actions.UtcNow().ToLocalTime();
@@ -218,16 +253,11 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         string json = await File.ReadAllTextAsync(path, cancellationToken);
         AppSettings imported = JsonSerializer.Deserialize<AppSettings>(json, BackupJsonOpts)
             ?? throw new ArgumentException(_loc.T("Error_InvalidBackupFile"));
-        _settings.Update(imported, (next, current) =>
-        {
-            PreserveRuntimeOwnedSettings(next, current);
-            next.AppearanceMode ??= current.AppearanceMode;
-        });
+        PreserveRuntimeOwnedSettings(imported, _settings.Current);
+        _settings.Update(imported);
         _actions.RefreshAppPowerProfiles();
         _actions.RefreshHeavyAppDetection();
-        // The importer reloads the existing document. Return the actual committed
-        // mode so first paint does not depend on a later async bridge event.
-        return new { success = true, path, appearanceMode = _settings.CurrentAppearanceMode };
+        return new { success = true, path };
     }
 
     internal static void PreserveRuntimeOwnedSettings(AppSettings settings, AppSettings current)
