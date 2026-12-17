@@ -669,7 +669,11 @@
     let pendingHours = null;
     let activePlanReasonState = null;
 
-    function reflectPlan(plan) {
+    let planRevision = 0, reasonRevision = 0;
+    function reflectPlan(plan, nativeName) {
+        const control = document.getElementById('plan-control');
+        if (control) control.dataset.nativeName = typeof nativeName === 'string' ? nativeName : '';
+
         const index = planOrder.indexOf(plan);
         planButtons.forEach((b) => {
             b.classList.remove('text-secondary-container', 'font-semibold');
@@ -697,8 +701,8 @@
     }
 
     function renderActivePlanReason(state) {
-        activePlanReasonState = state || { source: 'system', detail: '' };
-        if (!activePlanReasonText) return;
+        activePlanReasonState = state;
+        if (!activePlanReasonText || !state?.source) return;
         const source = activePlanReasonState.source || 'system';
         const detail = String(activePlanReasonState.detail || '');
         const map = {
@@ -954,10 +958,11 @@
     });
 
     Host.on('activePlanChanged', (data) => {
-        reflectPlan(data.plan ? data.plan : null);
+        planRevision++;
+        reflectPlan(data.plan || null, data.name);
     });
 
-    Host.on('activePlanReasonChanged', renderActivePlanReason);
+    Host.on('activePlanReasonChanged', state => { reasonRevision++; renderActivePlanReason(state); });
 
     Host.on('automationStateChanged', (data) => {
         renderOverrideStatus(data.override);
@@ -1046,10 +1051,13 @@
     // Initial active plan.
     if (Host.available) {
         checkBatteryPresence();
+        const [planAtRequest, reasonAtRequest] = [planRevision, reasonRevision];
         Host.call('getActivePlan').then(p => {
-            if (p && p.planId) reflectPlan(p.planId);
+            if (p && planRevision === planAtRequest) reflectPlan(p.planId, p.name);
         }).catch(() => {});
-        Host.call('getActivePlanReason').then(renderActivePlanReason).catch(() => renderActivePlanReason(null));
+        Host.call('getActivePlanReason').then(state => {
+            if (reasonRevision === reasonAtRequest) renderActivePlanReason(state);
+        }).catch(() => {});
         Host.call('getBatteryHealth').then(renderBatteryHealth).catch(() => {});
         syncDashboardVisibility();
     }

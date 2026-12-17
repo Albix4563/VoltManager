@@ -88,11 +88,35 @@
 
     function overview() {
         return view('overview', 'overview_title', 'overview_subtitle', `
+            <section class="plancia-hero">
+                <div class="plancia-hero__copy">
+                    <div class="plancia-hero__label"><span aria-hidden="true"></span><span data-vm-i18n="status_plan"></span></div>
+                    <h3 id="ov-status-plan">--</h3>
+                    <p class="plancia-reason"><span data-vm-i18n="overview_controlled_by"></span>: <strong id="ov-plan-reason">--</strong></p>
+                    <button type="button" class="plancia-open" data-vm-go="power-plans" data-vm-go-panel="active"><span data-vm-i18n="nav_power_plans"></span><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+                </div>
+                <svg class="plancia-circuit" aria-hidden="true" focusable="false" viewBox="0 0 220 110" fill="none" stroke="currentColor" stroke-width="2">
+                    <g opacity=".28" stroke-width="1"><path d="M0 23h40l15 15h34M126 4v15l19 19h65M0 87h30l20-20h35M130 94l22-22h64"/><circle cx="92" cy="38" r="3"/><circle cx="88" cy="67" r="3"/></g>
+                    <path d="M4 54h52l14-14h28m29 30h25l16-16h44"/><circle cx="4" cy="54" r="3"/><circle cx="216" cy="54" r="3"/>
+                    <path fill="currentColor" stroke="none" d="M126 13 93 58h20l-7 39 34-51h-20z"/>
+                </svg>
+            </section>
+            <section class="vm-ui-panel vm-section-card">
+                <div class="vm-section-title-row">
+                    <h3 class="vm-section-title"><span class="material-symbols-outlined">memory</span><span data-vm-i18n="overview_metrics"></span></h3>
+                    <button type="button" class="btn-ghost vm-ui-control vm-section-action" data-vm-go="monitoring"><span data-vm-i18n="open_monitoring"></span></button>
+                </div>
+                <div class="vm-compact-metrics">
+                    ${metric('developer_board', 'metric_cpu', 'ov-metric-cpu', 'ov-meter-cpu')}
+                    ${metric('dns', 'metric_gpu', 'ov-metric-gpu', 'ov-meter-gpu')}
+                    ${metric('memory_alt', 'metric_ram', 'ov-metric-ram', 'ov-meter-ram')}
+                    ${metric('hard_drive', 'metric_disk', 'ov-metric-disk', 'ov-meter-disk')}
+                </div>
+            </section>
             <div class="vm-overview-grid">
                 <section class="vm-ui-panel vm-section-card">
                     <h3 class="vm-section-title"><span class="material-symbols-outlined">info</span><span data-vm-i18n="overview_current_state"></span></h3>
                     <div class="vm-status-grid">
-                        ${statusCard('electric_bolt', 'status_plan', 'ov-status-plan')}
                         ${statusCard('power', 'status_power', 'ov-status-power', true)}
                         ${statusCard('monitor_heart', 'status_monitoring', 'ov-status-monitoring')}
                         ${statusCard('lock_clock', 'status_override', 'ov-status-override')}
@@ -119,18 +143,6 @@
                     <input id="vm-brightness-range" type="range" min="0" max="100" step="1" value="50" aria-label="Screen brightness">
                     <button type="button" id="vm-brightness-increase" class="vm-brightness-button" aria-label="Increase brightness"><span class="material-symbols-outlined" aria-hidden="true">brightness_high</span></button>
                     <output id="vm-brightness-value" for="vm-brightness-range">--%</output>
-                </div>
-            </section>
-            <section class="vm-ui-panel vm-section-card">
-                <div class="vm-section-title-row">
-                    <h3 class="vm-section-title"><span class="material-symbols-outlined">memory</span><span data-vm-i18n="overview_metrics"></span></h3>
-                    <button type="button" class="btn-ghost vm-ui-control vm-section-action" data-vm-go="monitoring"><span data-vm-i18n="open_monitoring"></span></button>
-                </div>
-                <div class="vm-compact-metrics">
-                    ${metric('developer_board', 'metric_cpu', 'ov-metric-cpu', 'ov-meter-cpu')}
-                    ${metric('dns', 'metric_gpu', 'ov-metric-gpu', 'ov-meter-gpu')}
-                    ${metric('memory_alt', 'metric_ram', 'ov-metric-ram', 'ov-meter-ram')}
-                    ${metric('hard_drive', 'metric_disk', 'ov-metric-disk', 'ov-meter-disk')}
                 </div>
             </section>
             <section class="vm-ui-panel vm-section-card">
@@ -327,7 +339,7 @@
         const nav = api.el('nav-list');
         if (!nav) return;
         const item = (id, icon, label, footer = false) => `<li${footer ? ' class="vm-nav-footer-item"' : ''}><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]"
-            data-view="${id}" href="#${id}"><span class="material-symbols-outlined">${icon}</span><span class="text-body-md" data-vm-i18n="${label}"></span></a></li>`;
+            data-view="${id}" href="#${id}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span class="text-body-md" data-vm-i18n="${label}"></span></a></li>`;
         nav.innerHTML = `
             <li class="nav-section-label is-first" aria-hidden="true" data-vm-i18n="nav_main"></li>
             ${item('overview', 'dashboard', 'nav_overview')}${item('monitoring', 'monitoring', 'nav_monitoring')}
@@ -362,13 +374,19 @@
 
     api.applyTranslations = function () {
         document.querySelectorAll('[data-vm-i18n]').forEach(node => {
-            node.textContent = api.t(node.dataset.vmI18n);
+            const text = api.t(node.dataset.vmI18n);
+            node.textContent = text;
+            const parent = node.parentElement;
+            if (parent?.classList.contains('nav-item')) {
+                parent.setAttribute('aria-label', text);
+                parent.title = text;
+            }
         });
     };
 
     api.positionIndicator = function (link) {
         const indicator = api.el('nav-indicator');
-        if (!indicator || !link) return;
+        if (!indicator || indicator.hidden || !link) return;
         const parent = indicator.offsetParent || indicator.parentElement;
         if (!parent) return;
         const parentRect = parent.getBoundingClientRect();

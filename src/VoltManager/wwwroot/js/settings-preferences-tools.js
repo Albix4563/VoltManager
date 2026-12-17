@@ -97,7 +97,10 @@
     async function onImportSettings() {
         try {
             const res = await Host.call('importSettings');
-            if (res && res.success) location.reload();
+            if (res && res.success) {
+                window.VoltTheme?.receive(res);
+                location.reload();
+            }
         } catch (err) {
             Host.fail(err, msg => core.setStatus(core.tr('msg_err', core.lt('err')) + msg, true));
         }

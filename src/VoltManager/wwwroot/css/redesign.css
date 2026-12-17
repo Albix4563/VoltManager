@@ -103,7 +103,7 @@ html[data-anim="high"]:not([data-perf="lite"]) .vm-stagger > *{
 .pm-seg.active{
   background: var(--vm-control-active-bg);
   border-color: var(--vm-control-active-border);
-  color: var(--vm-accent);
+  color: var(--vm-accent-dim);
   box-shadow: var(--vm-control-active-shadow);
 }
 
@@ -308,7 +308,6 @@ html[data-perf-tier="balanced"] .vm-scrim{
 .side-nav #sidebar-version{
   padding-left: 14px;
   padding-right: 14px;
-  opacity: .6;
   overflow: hidden;
   white-space: nowrap;
   transition: opacity var(--vm-motion-sidebar) var(--vm-ease-standard);

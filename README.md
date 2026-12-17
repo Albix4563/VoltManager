@@ -133,7 +133,7 @@ L’interfaccia si adatta da sola: su macchine con poca RAM o pochi core riduce 
 
 ## Primo avvio
 
-1. Scegli **lingua** e **tema**.
+1. Scegli la **lingua**. La Plancia parte in modalità scura; puoi passare al tema chiaro da **Impostazioni → Aspetto e lingua**. Entrambi usano il blu originale anche nei widget.
 2. Controlla i **piani energetici** rilevati (se ne manca qualcuno, VoltManager può provarne a ripristinare i predefiniti di Windows).
 3. Imposta cosa fare **con alimentatore** e **a batteria**.
 4. Lascia attiva la **modalità automatica**, oppure scegli un piano a mano.
@@ -144,6 +144,8 @@ Suggerimento: inizia con le impostazioni base. Le automazioni avanzate si posson
 ---
 
 ## Uso quotidiano
+
+La Plancia mostra il piano attivo, il motivo della scelta e CPU, GPU, RAM e disco dai sensori già disponibili. I controlli rapidi aprono o comandano le stesse funzioni dell’app. Il carattere è fisso e le letture cambiano senza animazioni decorative.
 
 ### Area di notifica
 

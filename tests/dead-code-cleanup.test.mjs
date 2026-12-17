@@ -132,7 +132,7 @@ test('removed frontend helpers, globals and aliases stay removed', () => {
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/tips.js'), /__loadEnergyTipsFeature/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/tour.js'), /__loadTourFeature/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/theme.js'), /\bcolors:/);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/font.js'), /\b(fonts|keys):/);
+    assert.equal(existsSync(new URL('../src/VoltManager/wwwroot/js/font.js', import.meta.url)), false);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/welcome.js'), /welcomeopened/);
     assert.doesNotMatch(settings, /upd_modal_snooze|upd_modal_skip|msg_update_snoozed|msg_update_skipped/);
 });

@@ -75,7 +75,8 @@ test('bootstrap dependencies load before their consumers', () => {
   assert.ok(position('js/i18n.catalogs.js') < position('js/i18n.js'));
   assert.ok(position('js/i18n.js') < position('js/app.js'));
   assert.ok(position('js/view-lifecycle.js') < position('js/app.js'));
-  assert.ok(position('js/animation-level.js') < position('js/perf-guard.js'));
+  assert.ok(position('js/perf-guard.js') < position('js/dashboard.js'));
+  assert.ok(!scripts.includes('js/animation-level.js') && !scripts.includes('js/font.js'));
   assert.ok(position('js/bridge.js') < position('js/bootstrap-loader.js'));
 });
 
@@ -141,10 +142,8 @@ test('the widget page loads only widget-safe modules', () => {
     'js/asset-version.js',
     'js/theme.js',
     'js/bridge.js',
-    'js/font.js',
     'js/i18n.catalogs.js',
     'js/i18n.js',
-    'js/animation-level.js',
     'js/widget-plan-override.js',
     'js/widgets.js',
   ]);

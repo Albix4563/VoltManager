@@ -27,7 +27,9 @@ test('widget frontend supports solid, acrylic and transparent appearances', () =
   assert.doesNotMatch(css, /--widget-tint(?:-2)?-rgb/);
   assert.doesNotMatch(css, /rgba\(34\s*,\s*50\s*,\s*86/);
   assert.match(js, /--vm-widget-acrylic-alpha',\s*String\(0\.06 \+ level \* 0\.40\)/);
-  assert.match(js, /Host\.on\('themeChanged',[\s\S]*?VoltTheme\.apply\(data\.themeColor, data\.palette\)/);
+  assert.match(read('src/VoltManager/wwwroot/widgets.html'), /js\/theme\.js/);
+  assert.doesNotMatch(css, /data-tint="(?:aurora|graphite|ember|midnight)"/);
+  assert.doesNotMatch(js, /themeColor|setThemeColor/);
 });
 
 test('widget appearance preview mirrors theme tint and acrylic opacity', () => {

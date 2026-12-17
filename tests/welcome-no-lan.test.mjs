@@ -56,10 +56,10 @@ function openWelcome(welcomeCompleted = false) {
   };
 }
 
-test('first-run preferences are the last of four navigable steps and Start persists completion', () => {
+test('first-run preferences are the last of three navigable steps and Start persists completion', () => {
   const h = openWelcome();
   assert.equal(h.window.__welcome.isOpen(), true);
-  assert.equal(h.steps.length, 4);
+  assert.equal(h.steps.length, 3);
   assert.equal(h.dots.length, h.steps.length);
 
   const current = () => h.steps.filter(step => !step.classList.contains('hidden')).map(step => step.dataset.step);
@@ -71,8 +71,6 @@ test('first-run preferences are the last of four navigable steps and Start persi
   assert.deepEqual(current(), ['1']);
   h.click('welcome-btn-next');
   assert.deepEqual(current(), ['2']);
-  h.click('welcome-btn-next');
-  assert.deepEqual(current(), ['3']);
   assert.equal(hidden('welcome-btn-start'), false);
   assert.equal(hidden('welcome-btn-next'), true);
 
@@ -84,9 +82,9 @@ test('first-run preferences are the last of four navigable steps and Start persi
   assert.equal(h.settings.masterAutomationEnabled, false);
   assert.equal(h.saves(), 1);
   h.click('welcome-btn-back');
-  assert.deepEqual(current(), ['2']);
+  assert.deepEqual(current(), ['1']);
   h.dots.at(-1).dispatchEvent(event('click'));
-  assert.deepEqual(current(), ['3']);
+  assert.deepEqual(current(), ['2']);
   h.click('welcome-btn-start');
   assert.equal(h.settings.welcomeCompleted, true);
   assert.equal(h.saves(), 2);

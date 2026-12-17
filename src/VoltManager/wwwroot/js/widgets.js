@@ -2,7 +2,6 @@
     const TYPES = ['clock', 'calendar', 'usage', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
     const SIZES = ['mini', 'medium', 'large'];
     const APPEARANCE_MATERIALS = ['solid', 'acrylic', 'transparent'];
-    const APPEARANCE_TINTS = ['theme', 'midnight', 'graphite', 'aurora', 'ember', 'neutral'];
     const APPEARANCE_GRADIENTS = ['vertical', 'diagonal', 'radial', 'flat'];
     const MAX_CUSTOM_PER_CATEGORY = 10;
     const LAUNCHER_ICON_RETRY_DELAYS = [300, 900, 1800, 4000, 8000, 16000];
@@ -39,9 +38,11 @@
     let brightnessDragging = false;
     let resourceProfile = 'full';
     let resourceReducedEffects = false;
-    let animationSetting = 'auto';
-    let animationHardwareTier = null;
-    let widgetAppearance = normalizeAppearance(null);
+    // Effective native material is known before this document paints (including fallbacks).
+    let hasNativeAppearance = params.has('material');
+    let widgetAppearance = normalizeAppearance({
+        material: params.get('material'), gradient: params.get('gradient'), intensity: params.get('intensity') ?? undefined,
+    });
     let locale = (window.I18n && I18n.getLocale ? I18n.getLocale() : 'it-IT');
     document.documentElement.dataset.size = size;
     if (isLauncherWidget) document.documentElement.dataset.layout = orientation;
@@ -71,7 +72,7 @@
         const intensity = Number(value.intensity);
         return {
             material: APPEARANCE_MATERIALS.includes(value.material) ? value.material : 'solid',
-            tint: APPEARANCE_TINTS.includes(value.tint) ? value.tint : 'theme',
+            tint: 'theme',
             gradient: APPEARANCE_GRADIENTS.includes(value.gradient) ? value.gradient : 'vertical',
             intensity: Number.isFinite(intensity) ? Math.max(0, Math.min(100, Math.round(intensity))) : 60,
         };
@@ -1074,64 +1075,20 @@
 
     const POLLERS = { power: pollPower, processes: pollProcesses, memory: pollMemory };
 
-    function setResolvedAnimationLevel(resolved) {
-        // widgets.css keys off data-animation-level; the shared motion.css tokens off data-anim.
-        document.documentElement.dataset.animationLevel = resolved;
-        document.documentElement.dataset.anim = resolved;
-    }
-
-    function applyAnimationLevel(level) {
-        animationSetting = ['auto', 'low', 'medium', 'high'].includes(level) ? level : 'auto';
-        if (animationSetting !== 'auto') {
-            setResolvedAnimationLevel(animationSetting);
-            return;
-        }
-        if (!animationHardwareTier || !window.VoltAnimationLevel) return;
-        setResolvedAnimationLevel(VoltAnimationLevel.resolveLevel(animationSetting, animationHardwareTier));
-    }
-
-    function applyAnimationHardware(info) {
-        if (!info || !window.VoltAnimationLevel || !VoltAnimationLevel.classifyHardwareTier) return;
-        animationHardwareTier = VoltAnimationLevel.classifyHardwareTier(info.ramTotalGb, info.logicalCores);
-        document.documentElement.dataset.hwTier = animationHardwareTier;
-        applyAnimationLevel(animationSetting);
-    }
-
     function applySettings(res) {
         if (!res || !res.settings) return;
-        applyAnimationLevel(res.settings.animationLevel || 'auto');
-        if (window.VoltFont && VoltFont.apply) {
-            VoltFont.apply(res.settings.font || 'inter');
-        }
-        locale = (window.I18n && I18n.getLocale ? I18n.getLocale() : locale);
-        window.__voltThemeCatalog = res.themeCatalog || {};
-        if (res.theme && window.VoltTheme) {
-            VoltTheme.apply(res.theme.themeColor || res.settings.themeColor, res.theme.palette);
-        }
+        locale = window.I18n?.getLocale?.() || locale;
+        window.VoltTheme?.snapshot?.(res.settings);
         const item = res.settings.widgets && Array.isArray(res.settings.widgets.items)
             ? res.settings.widgets.items.find(i => i.type === type)
             : null;
         const globalAppearance = res.settings.widgets && res.settings.widgets.appearance;
-        applyWidgetAppearance(item && item.appearance ? item.appearance : globalAppearance);
+        if (!hasNativeAppearance) applyWidgetAppearance(item && item.appearance ? item.appearance : globalAppearance);
         pinned = !!(item && item.pinned);
         reflectPin();
     }
 
-    Host.on('themeChanged', (data) => {
-        if (!data || !data.themeColor || !data.palette || !window.VoltTheme) return;
-        window.__voltThemeCatalog = window.__voltThemeCatalog || {};
-        window.__voltThemeCatalog[data.themeColor] = data.palette;
-        VoltTheme.apply(data.themeColor, data.palette);
-    });
-    Host.on('fontChanged', (data) => {
-        if (window.VoltFont && VoltFont.apply && data && data.font) {
-            VoltFont.apply(data.font);
-        }
-    });
-    Host.on('animationLevelChanged', (data) => {
-        applyAnimationLevel(data && data.level);
-    });
-    Host.on('widgetAppearanceChanged', applyWidgetAppearance);
+    Host.on('widgetAppearanceChanged', state => { hasNativeAppearance = true; applyWidgetAppearance(state); });
     Host.on('widgetTopmostChanged', (data) => {
         pinned = !!(data && data.topmost);
         reflectPin();
@@ -1195,7 +1152,6 @@
     }[type] || startClock)();
 
     if (Host.available) {
-        Host.call('getSystemInfo').then(applyAnimationHardware).catch(() => {});
         Host.call('getSettings').then(applySettings).catch(() => {});
     }
 })();

@@ -1,60 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-
-const require = createRequire(import.meta.url);
-const animationLevel = require('../src/VoltManager/wwwroot/js/animation-level.js');
-const indexHtml = readFileSync(
-  new URL('../src/VoltManager/wwwroot/index.html', import.meta.url),
-  'utf8');
-
-test('Auto avoids rich motion even on capable PCs', () => {
-  assert.equal(animationLevel.recommendedLevel('lite'), 'low');
-  assert.equal(animationLevel.recommendedLevel('balanced'), 'medium');
-  assert.equal(animationLevel.recommendedLevel('full'), 'medium');
-});
-
-test('classifyHardwareTier matches the main UI hardware thresholds', () => {
-  assert.equal(animationLevel.classifyHardwareTier(4, 8), 'lite');
-  assert.equal(animationLevel.classifyHardwareTier(16, 2), 'lite');
-  assert.equal(animationLevel.classifyHardwareTier(8, 4), 'balanced');
-  assert.equal(animationLevel.classifyHardwareTier(16, 5), 'full');
-  assert.equal(animationLevel.classifyHardwareTier(undefined, 8), 'full');
-});
-
-test('resolveLevel keeps explicit levels and treats every other setting as auto', () => {
-  for (const level of ['low', 'medium', 'high']) {
-    assert.equal(animationLevel.resolveLevel(level, 'balanced'), level);
+import { runInNewContext } from 'node:vm';
+const src = p => readFileSync(new URL('../src/VoltManager/wwwroot/'+p,import.meta.url),'utf8');
+test('hardware tiers still classify real sampling hardware but cannot raise effects, including legacy high settings', () => {
+  const dataset={anim:'low',perfTier:'lite'}, event=new Map(), pushed=[];
+  const document={documentElement:{dataset},addEventListener:(k,fn)=>event.set(k,fn),dispatchEvent:e=>pushed.push(e)};
+  const window={__voltSettings:{get:()=>({animationLevel:'high'})}};
+  runInNewContext(src('js/perf-guard.js'),{document,window,console,CustomEvent:class {constructor(type,{detail}){Object.assign(this,{type,detail});}}});
+  for (const [ramTotalGb,logicalCores,expected] of [[4,8,'lite'],[32,2,'lite'],[12,12,'balanced'],[32,4,'balanced'],[32,12,'full']]) {
+    event.get('systeminfoloaded')({detail:{ramTotalGb,logicalCores}});
+    assert.equal(dataset.hwTier,expected); assert.equal(pushed.at(-1).detail.hwTier,expected);
+    assert.equal(dataset.anim,'low'); assert.equal(dataset.perfTier,'lite'); assert.equal(dataset.fx,undefined);
   }
-
-  assert.equal(animationLevel.resolveLevel('auto', 'lite'), 'low');
-  assert.equal(animationLevel.resolveLevel(undefined, 'balanced'), 'medium');
-  assert.equal(animationLevel.resolveLevel('garbage', 'full'), 'medium');
-  assert.equal(animationLevel.resolveLevel('high', 'full'), 'high');
-});
-
-test('levelRank and exceedsHardwareLimit only warn beyond the hardware ceiling, not Auto', () => {
-  assert.equal(animationLevel.levelRank('low'), 0);
-  assert.equal(animationLevel.levelRank('medium'), 1);
-  assert.equal(animationLevel.levelRank('high'), 2);
-  assert.equal(animationLevel.levelRank('garbage'), -1);
-
-  assert.equal(animationLevel.exceedsHardwareLimit('high', 'lite'), true);
-  assert.equal(animationLevel.exceedsHardwareLimit('medium', 'lite'), true);
-  assert.equal(animationLevel.exceedsHardwareLimit('low', 'lite'), false);
-  assert.equal(animationLevel.exceedsHardwareLimit('medium', 'balanced'), false);
-  assert.equal(animationLevel.exceedsHardwareLimit('auto', 'lite'), false);
-  assert.equal(animationLevel.exceedsHardwareLimit('high', 'balanced'), true);
-  assert.equal(animationLevel.exceedsHardwareLimit('high', 'full'), false);
-});
-
-test('index loads the animation-level helper before perf-guard and exposes its select', () => {
-  const helperIndex = indexHtml.indexOf('js/animation-level.js');
-  const perfGuardIndex = indexHtml.indexOf('js/perf-guard.js');
-
-  assert.ok(helperIndex >= 0, 'animation-level.js should be loaded');
-  assert.ok(perfGuardIndex >= 0, 'perf-guard.js should be loaded');
-  assert.ok(helperIndex < perfGuardIndex, 'animation-level.js should load before perf-guard.js');
-  assert.match(indexHtml, /id=["']animation-level-select["']/);
+  assert.equal(event.has('animationlevelchange'),false);
 });

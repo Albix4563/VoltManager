@@ -1,7 +1,7 @@
 /**
  * Welcome / onboarding overlay.
  * Multi-step carousel shown only on first launch (settings.welcomeCompleted !== true).
- * Lets the user pick theme, language and local preferences up-front.
+ * Lets the user pick language and local preferences up-front.
  * Re-openable from Settings via window.__welcome.open().
  */
 (function () {
@@ -103,43 +103,6 @@
 
     // ---- Control wiring (reuses existing mechanisms) ----
 
-    function normThemeColor(val) {
-        return window.VoltTheme && VoltTheme.normalize ? VoltTheme.normalize(val) : 'blue';
-    }
-
-    function updateThemeCards(themeColor) {
-        themeColor = normThemeColor(themeColor);
-        overlay.querySelectorAll('.welcome-theme-card').forEach(card => {
-            const selected = card.dataset.welcomeTheme === themeColor;
-            card.dataset.selected = selected ? 'true' : 'false';
-            card.setAttribute('aria-pressed', selected ? 'true' : 'false');
-        });
-    }
-
-    function applyTheme(val) {
-        const themeColor = normThemeColor(val);
-        if (window.VoltTheme && VoltTheme.apply) VoltTheme.apply(themeColor);
-        updateThemeCards(themeColor);
-        const settingsSelect = document.getElementById('theme-select');
-        if (settingsSelect) settingsSelect.value = themeColor;
-    }
-
-    function setTheme(val) {
-        const themeColor = normThemeColor(val);
-        applyTheme(themeColor);
-        const settings = getSettings();
-        if (settings) {
-            settings.themeColor = themeColor;
-            Host.call('setThemeColor', { themeColor })
-                .then(data => {
-                    if (data && data.themeColor && data.palette && window.VoltTheme) {
-                        VoltTheme.apply(data.themeColor, data.palette);
-                    }
-                })
-                .catch(error => console.error('setThemeColor failed', error));
-        }
-    }
-
     function normalizeAutoUpdates(settings) {
         if (!settings.autoUpdates) {
             settings.autoUpdates = { enabled: true, silentInstallEnabled: true, updateChannel: 'stable', intervalMinutes: 30, snoozedUntilUtc: null, skippedVersion: null };
@@ -152,9 +115,6 @@
 
     function syncControlsFromSettings() {
         const settings = getSettings();
-
-        // Theme color
-        updateThemeCards(settings ? normThemeColor(settings.themeColor) : 'blue');
 
         // Language
         const langSelect = document.getElementById('welcome-lang-select');
@@ -187,11 +147,6 @@
         btnSkip?.addEventListener('click', complete);
         dots.forEach((d) => {
             d.addEventListener('click', () => goto(Number(d.dataset.go)));
-        });
-
-        // Theme
-        overlay.querySelectorAll('.welcome-theme-card').forEach(card => {
-            card.addEventListener('click', () => setTheme(card.dataset.welcomeTheme));
         });
 
         // Language

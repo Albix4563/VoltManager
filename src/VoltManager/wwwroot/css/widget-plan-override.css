@@ -138,13 +138,13 @@
 .widget-override-close:hover {
   border-color: rgb(var(--vm-accent-rgb) / .36);
   background: rgb(var(--vm-accent-rgb) / .11);
-  color: var(--vm-accent);
+  color: var(--vm-accent-dim);
 }
 
 .widget-override-option-primary {
   border-color: rgb(var(--vm-accent-rgb) / .34);
   background: rgb(var(--vm-accent-rgb) / .13);
-  color: var(--vm-accent);
+  color: var(--vm-accent-dim);
 }
 
 .widget-override-option:active,

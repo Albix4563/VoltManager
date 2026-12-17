@@ -51,7 +51,7 @@ public sealed class WidgetManager : IDisposable
     private readonly Action<Action> _dispatchToUi;
     private readonly Action<WidgetItem, WidgetPlacement>? _showWidgetOverride;
     private readonly Action<AppSettings> _settingsChangedHandler;
-    private readonly Action<AppThemeColor> _themeChangedHandler;
+    private readonly Action _themeChangedHandler;
     private readonly Dictionary<string, WidgetWindow> _windows = new(StringComparer.OrdinalIgnoreCase);
     private DisplayService? _displays;
     private readonly Dictionary<string, WidgetPlacement> _lastPlacements = new(StringComparer.OrdinalIgnoreCase);
@@ -115,13 +115,10 @@ public sealed class WidgetManager : IDisposable
     private void OnSettingsChanged(AppSettings _)
     {
         if (_disposing) return;
-        PushTheme();
-        PushFont();
-        PushAnimationLevel();
-        PushAppearance();
+        _dispatchToUi(() => { if (!_disposing) PushAppearance(); });
     }
 
-    private void OnThemeChanged(AppThemeColor _)
+    private void OnThemeChanged()
     {
         if (_disposing) return;
         PushTheme();
@@ -314,11 +311,12 @@ public sealed class WidgetManager : IDisposable
         appearance.Normalize();
         _settings.Update(state =>
         {
-            state.Widgets.Appearance = appearance.CloneNormalized();
+            var next = appearance.CloneNormalized();
+            next.Tint = state.Widgets.Appearance.Tint; // legacy backup data, never rendered
+            state.Widgets.Appearance = next;
             foreach (var item in state.Widgets.Items.Where(item => item.Appearance != null))
             {
-                item.Appearance!.Tint = appearance.Tint;
-                item.Appearance.Gradient = appearance.Gradient;
+                item.Appearance!.Gradient = appearance.Gradient;
                 item.Appearance.Intensity = appearance.Intensity;
                 item.Appearance.Normalize();
             }
@@ -334,7 +332,12 @@ public sealed class WidgetManager : IDisposable
         if (_disposing || !WidgetSettings.IsKnownType(type)) return GetSnapshot();
         appearance?.Normalize();
         _settings.Update(state =>
-            state.Widgets.GetOrAdd(type).Appearance = appearance?.CloneNormalized());
+        {
+            var item = state.Widgets.GetOrAdd(type);
+            var next = appearance?.CloneNormalized();
+            if (next != null) next.Tint = item.Appearance?.Tint ?? state.Widgets.Appearance.Tint;
+            item.Appearance = next;
+        });
 
         var snapshot = BuildSnapshotFromCurrent();
         StateChanged?.Invoke(snapshot);
@@ -463,7 +466,7 @@ public sealed class WidgetManager : IDisposable
     {
         var data = _theme.GetWebTheme();
         foreach (var window in _windows.Values.ToList())
-            window.PushEvent(BridgeEventNames.ThemeChanged, data);
+            window.ApplyTheme(data);
     }
 
     internal void PushLanguage()
@@ -473,22 +476,9 @@ public sealed class WidgetManager : IDisposable
             window.PushEvent(BridgeEventNames.LanguageChanged, data);
     }
 
-    internal void PushFont()
-    {
-        var data = new { font = _settings.Current.Font };
-        foreach (var window in _windows.Values.ToList())
-            window.PushEvent(BridgeEventNames.FontChanged, data);
-    }
-
-    internal void PushAnimationLevel()
-    {
-        var data = new { level = _settings.Current.AnimationLevel };
-        foreach (var window in _windows.Values.ToList())
-            window.PushEvent(BridgeEventNames.AnimationLevelChanged, data);
-    }
-
     internal void PushAppearance()
     {
+        if (_windows.Count == 0) return;
         var widgets = GetSettings();
         foreach (var pair in _windows.ToList())
         {

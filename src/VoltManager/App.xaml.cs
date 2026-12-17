@@ -168,8 +168,7 @@ public partial class App : Application
         Mark("SettingsService");
         Loc = new LocalizationService();
         Loc.Initialize(Settings.Current);
-        Theme = new ThemeService();
-        Theme.SetTheme(Settings.Current.ThemeColor, Settings.Current.CustomThemeColor);
+        Theme = new ThemeService(Settings.CurrentAppearanceMode);
         Power = new PowerPlanService(Settings);
         Awake = new PowerAwakeService(Settings);
         // Launched via jump list while closed: apply the command, stay in tray.

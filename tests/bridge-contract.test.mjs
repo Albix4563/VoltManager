@@ -37,7 +37,10 @@ function frontendCalls() {
 function frontendSubscriptions() {
   const direct = [...frontend.matchAll(/Host\.on\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]);
   const viaHelper = [...frontend.matchAll(/\bonHost\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]);
-  return [...new Set([...direct, ...viaHelper])];
+  const names = new Set(eventInventory().constants.map(event => event.value));
+  const forwarded = [...frontend.matchAll(/document\.addEventListener\??\.?\(\s*['"]([^'"]+)['"]/g)]
+    .map(match => match[1]).filter(name => names.has(name));
+  return [...new Set([...direct, ...viaHelper, ...forwarded])];
 }
 
 function eventInventory() {
@@ -134,11 +137,11 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.equal(methods.length, 99, '97 feature methods plus 2 bridge probes');
-  for (const retired of ['openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings']) {
+  assert.equal(methods.length, 98, '96 feature methods plus 2 bridge probes');
+  for (const retired of ['previewThemeColor', 'setThemeColor', 'openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings']) {
     assert.ok(!methods.includes(retired), `retired method still registered: ${retired}`);
   }
-  for (const retained of ['getStorageDrives', 'getStorageAnalysis', 'getIdlePowerGuardState', 'getBatteryHistory']) {
+  for (const retained of ['setAppearanceMode', 'getStorageDrives', 'getStorageAnalysis', 'getIdlePowerGuardState', 'getBatteryHistory']) {
     assert.ok(methods.includes(retained), `retained method missing: ${retained}`);
   }
   assert.equal(new Set(methods).size, methods.length, 'duplicate RPC registration would break dispatcher construction');
@@ -169,7 +172,7 @@ test('every published host event is consumed by the frontend', () => {
 
 test('event constants and the All inventory expose the same unique camelCase contract', () => {
   const { constants, allNames } = eventInventory();
-  assert.equal(constants.length, 29);
+  assert.equal(constants.length, 27);
   assert.equal(new Set(constants.map(entry => entry.value)).size, constants.length, 'duplicate event value');
   assert.equal(new Set(constants.map(entry => entry.name)).size, constants.length, 'duplicate constant name');
   assert.deepEqual(

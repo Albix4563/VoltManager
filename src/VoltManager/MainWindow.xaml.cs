@@ -45,9 +45,6 @@ public partial class MainWindow : Window
     private readonly SlidingFailureWindow _gpuFailureWindow = new(3, TimeSpan.FromMinutes(10));
     private bool _startupToastDone;
     private int _runtimeStopped;
-    // Stable document version for HTTP/V8 code cache across tray reopens (not wall-clock).
-    private static readonly string AppDocumentVersion =
-        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
     private readonly Stopwatch _navStopwatch = new();
     private readonly TaskCompletionSource _initialDashboardNavigation =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -107,12 +104,10 @@ public partial class MainWindow : Window
             TrayIcon.ToolTipText = "VoltManager – " + PlanDisplayName(p));
         _app.Settings.SettingsChanged += s => Dispatcher.BeginInvoke(() =>
         {
-            _app.Theme.SetTheme(s.ThemeColor, s.CustomThemeColor);
-            // Keep the main WebView font in sync with disk (import/other writers).
-            _bridge?.PushEvent(BridgeEventNames.FontChanged, new { font = s.Font });
+            _app.Theme.SetMode(_app.Settings.CurrentAppearanceMode);
             BindGlobalHotkeys();
         });
-        _app.Theme.ThemeChanged += _ => Dispatcher.Invoke(() =>
+        _app.Theme.ThemeChanged += () => Dispatcher.Invoke(() =>
         {
             ApplyHostTheme();
             _bridge?.PushEvent(BridgeEventNames.ThemeChanged, _app.Theme.GetWebTheme());
@@ -424,7 +419,7 @@ public partial class MainWindow : Window
         _dashboardNavigationGuard.BeginAppNavigation();
         StartupValidationProbe.Mark("navigation_started");
         _navStopwatch.Restart();
-        core.Navigate("https://app.local/index.html?v=" + AppDocumentVersion);
+        core.Navigate("https://app.local/index.html?v=" + WebUiVersion.Value + "&appearanceMode=" + _app.Settings.CurrentAppearanceMode);
     }
 
     private static void LoadUpdateSuspensionUi(CoreWebView2 core)
@@ -492,10 +487,8 @@ public partial class MainWindow : Window
         };
         RootGrid.Children.Insert(0, replacement);
         WebView = replacement;
-        // Theme bootstrap and adaptive wiring hook the control, not the core: move them over.
-        previous.CoreWebView2InitializationCompleted -= OnThemeBootstrapCoreInitialized;
+        // Adaptive wiring hooks the control, not the core: move it over.
         previous.CoreWebView2InitializationCompleted -= OnAdaptiveCoreWebViewInitialized;
-        replacement.CoreWebView2InitializationCompleted += OnThemeBootstrapCoreInitialized;
         replacement.CoreWebView2InitializationCompleted += OnAdaptiveCoreWebViewInitialized;
 
         try
@@ -681,7 +674,7 @@ public partial class MainWindow : Window
 
     private void ApplyHostTheme()
     {
-        var color = _app.Theme.CurrentPalette.Background;
+        var color = _app.Theme.Background;
         Background = new Media.SolidColorBrush(color);
         WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(color.R, color.G, color.B);
     }

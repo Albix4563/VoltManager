@@ -187,6 +187,7 @@ public class SettingsService
         NormalizeCpuAutomationSettings(settings.CpuAutomation);
         NormalizeWidgetSettings(settings.Widgets);
         settings.Launcher.Normalize();
+        settings.AppearanceMode = settings.AppearanceMode == "light" ? "light" : "dark";
         NormalizeThemeColor(settings);
         NormalizeLanguage(settings);
         NormalizeFont(settings);
@@ -610,14 +611,21 @@ public class SettingsService
             && performance is { Enabled: true, Comparison: "gt", ThresholdPct: 50, DurationMinutes: 1, TargetPlan: PlanId.Performance };
     }
 
-    public void Update(AppSettings settings)
+    internal string CurrentAppearanceMode { get { lock (_lock) return _current.AppearanceMode ?? "dark"; } }
+
+    public void Update(AppSettings settings) => Update(settings, null);
+
+    // Reconcile host-owned fields with the latest state under the same lock as persistence.
+    internal void Update(AppSettings settings, Action<AppSettings, AppSettings>? merge)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
         AppSettings notification;
         lock (_lock)
         {
-            var next = NormalizeSettings(CloneSettings(settings));
+            var next = CloneSettings(settings);
+            if (merge != null) merge(next, CloneSettings(_current));
+            NormalizeSettings(next);
             Persist(next);
             _current = next;
             notification = CloneSettings(next);

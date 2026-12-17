@@ -9,7 +9,7 @@
         Icon="pack://application:,,,/Assets/voltmanager.ico"
         Background="{DynamicResource ThemeBackgroundBrush}">
     <Grid x:Name="RootGrid" Background="{DynamicResource ThemeBackgroundBrush}">
-        <wv2:WebView2 x:Name="WebView" DefaultBackgroundColor="#0B1120" />
+        <wv2:WebView2 x:Name="WebView" DefaultBackgroundColor="#080A0F" />
         <Grid x:Name="DashboardStatusPanel"
               Panel.ZIndex="10"
               Background="{DynamicResource ThemeBackgroundBrush}"

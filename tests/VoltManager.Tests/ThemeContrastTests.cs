@@ -19,44 +19,33 @@ public class ThemeContrastTests
         Assert.DoesNotContain("<Style TargetType=\"{x:Type Separator}\">", appXaml);
     }
 
-    [Fact]
-    public void Accent_text_meets_contrast_for_primary_and_hover_in_every_theme()
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void Both_fixed_palettes_meet_AA_for_text_buttons_and_links(string mode)
     {
-        foreach (var theme in Enum.GetValues<AppThemeColor>())
-        {
-            var palette = ThemeService.GetPalette(theme);
-
-            AssertContrast(theme, "Primary/OnPrimary", palette.Primary, palette.OnPrimary);
-            AssertContrast(theme, "Hover/OnPrimary", palette.Hover, palette.OnPrimary);
-        }
+        var p = ThemeService.ForMode(mode).Palette;
+        Color ColorOf(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+        foreach (var surface in new[] { p.Background, p.Surface, p.SurfaceElevated })
+            foreach (var ink in new[] { p.Text, p.MutedText, p.Secondary })
+                AssertContrast(mode, "Surface/foreground", ColorOf(surface), ColorOf(ink));
+        AssertContrast(mode, "Primary/button text", ColorOf(p.Primary), ColorOf(p.OnPrimary));
+        AssertContrast(mode, "Hover/button text", ColorOf(p.Hover), ColorOf(p.OnPrimary));
+        Assert.Equal("#3B82F6", p.Primary);
     }
 
     [Fact]
-    public void Surface_text_meets_contrast_in_every_theme()
+    public void Both_native_modes_notify_once_even_though_the_blue_accent_is_unchanged()
     {
-        foreach (var theme in Enum.GetValues<AppThemeColor>())
-        {
-            var palette = ThemeService.GetPalette(theme);
-
-            AssertContrast(theme, "Background/Text", palette.Background, palette.Text);
-            AssertContrast(theme, "Surface/Text", palette.Surface, palette.Text);
-            AssertContrast(theme, "SurfaceElevated/Text", palette.SurfaceElevated, palette.Text);
-            AssertContrast(theme, "Background/MutedText", palette.Background, palette.MutedText);
-            AssertContrast(theme, "Surface/MutedText", palette.Surface, palette.MutedText);
-            AssertContrast(theme, "SurfaceElevated/MutedText", palette.SurfaceElevated, palette.MutedText);
-        }
-    }
-
-    [Fact]
-    public void Every_theme_has_distinct_tinted_surfaces()
-    {
-        var palettes = Enum.GetValues<AppThemeColor>()
-            .Select(ThemeService.GetPalette)
-            .ToArray();
-
-        Assert.Equal(palettes.Length, palettes.Select(p => p.Background).Distinct().Count());
-        Assert.Equal(palettes.Length, palettes.Select(p => p.Surface).Distinct().Count());
-        Assert.Equal(palettes.Length, palettes.Select(p => p.SurfaceElevated).Distinct().Count());
+        var theme = new ThemeService();
+        int events = 0;
+        theme.ThemeChanged += () => events++;
+        theme.SetMode("light");
+        theme.SetMode("light");
+        Assert.Equal("#FFFFFF", theme.GetWebTheme().Palette.Background);
+        theme.SetMode("dark");
+        Assert.Equal("#080A0F", theme.GetWebTheme().Palette.Background);
+        Assert.Equal(2, events);
     }
 
     [Theory]
@@ -79,18 +68,6 @@ public class ThemeContrastTests
         Assert.False(ThemeService.TryNormalizeCustomColor(input, out _));
     }
 
-    [Theory]
-    [InlineData("#000000")]
-    [InlineData("#777777")]
-    [InlineData("#FFFFFF")]
-    [InlineData("#0F0")]
-    public void Custom_theme_accent_and_hover_keep_accessible_on_accent_text(string input)
-    {
-        var palette = ThemeService.GetPalette(AppThemeColor.Blue, input);
-        AssertContrast(AppThemeColor.Blue, "Custom Primary/OnPrimary", palette.Primary, palette.OnPrimary);
-        AssertContrast(AppThemeColor.Blue, "Custom Hover/OnPrimary", palette.Hover, palette.OnPrimary);
-    }
-
     [Fact]
     public void Web_theme_bridges_legacy_material_tokens_to_the_active_palette()
     {
@@ -111,27 +88,6 @@ public class ThemeContrastTests
 
         foreach (string mapping in expectedMappings)
             Assert.Contains(mapping, css);
-    }
-
-    [Fact]
-    public void Theme_runtime_updates_legacy_material_tokens_with_each_palette()
-    {
-        string js = LocateWebAsset("js", "theme.js");
-
-        string[] expectedRuntimeTokens =
-        {
-            "root.setProperty('--md-sys-color-background', palette.background);",
-            "root.setProperty('--md-sys-color-surface-container-low', palette.surface);",
-            "root.setProperty('--md-sys-color-surface-container-high', palette.surfaceElevated);",
-            "root.setProperty('--md-sys-color-on-surface', palette.text);",
-            "root.setProperty('--md-sys-color-on-surface-variant', palette.mutedText);",
-            "root.setProperty('--md-sys-color-outline', palette.border);",
-            "root.setProperty('--md-sys-color-secondary-container', palette.primary);",
-            "root.setProperty('--md-sys-color-on-secondary-container', palette.onPrimary);",
-        };
-
-        foreach (string token in expectedRuntimeTokens)
-            Assert.Contains(token, js);
     }
 
     [Fact]
@@ -159,7 +115,7 @@ public class ThemeContrastTests
             ".process-meter {",
             "#update-status.ok {",
             "#lang-select,",
-            "#font-select,",
+            "#appearance-mode,",
             "#welcome-lang-select {",
         };
 
@@ -203,7 +159,7 @@ public class ThemeContrastTests
     }
 
     private static void AssertContrast(
-        AppThemeColor theme,
+        string theme,
         string pair,
         Color background,
         Color foreground)
