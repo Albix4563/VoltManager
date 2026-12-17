@@ -138,7 +138,7 @@ public sealed class BackgroundResourceOptimizationTests
                     // Exercise native DWM/SetWindowCompositionAttribute transitions on a headless hidden HwndSource
                     MethodInfo tryApplyNative = typeof(WidgetWindow).GetMethod(
                         "TryApplyNativeAppearance",
-                        BindingFlags.NonPublic | BindingFlags.Static)!;
+                        BindingFlags.NonPublic | BindingFlags.Instance)!;
                     using var headlessSource = new System.Windows.Interop.HwndSource(
                         new System.Windows.Interop.HwndSourceParameters("vm-widget-test")
                         {
@@ -146,10 +146,10 @@ public sealed class BackgroundResourceOptimizationTests
                             Height = 100,
                             WindowStyle = 0,
                         });
-                    Assert.True((bool)tryApplyNative.Invoke(null, [headlessSource, "solid", ResourceProfile.Full])!);
-                    Assert.True((bool)tryApplyNative.Invoke(null, [headlessSource, "transparent", ResourceProfile.Full])!);
-                    Assert.True((bool)tryApplyNative.Invoke(null, [headlessSource, "acrylic", ResourceProfile.Full])!);
-                    Assert.True((bool)tryApplyNative.Invoke(null, [headlessSource, "acrylic", ResourceProfile.Gaming])!);
+                    Assert.True((bool)tryApplyNative.Invoke(window, [headlessSource, "solid", ResourceProfile.Full])!);
+                    Assert.True((bool)tryApplyNative.Invoke(window, [headlessSource, "transparent", ResourceProfile.Full])!);
+                    Assert.True((bool)tryApplyNative.Invoke(window, [headlessSource, "acrylic", ResourceProfile.Full])!);
+                    Assert.True((bool)tryApplyNative.Invoke(window, [headlessSource, "acrylic", ResourceProfile.Gaming])!);
 
                     // Exercise cross-thread PushResourceProfile dispatch path and hidden bridge sync
                     var bridge = (HostBridge)RuntimeHelpers.GetUninitializedObject(typeof(HostBridge));
