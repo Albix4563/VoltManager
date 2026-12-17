@@ -46,8 +46,8 @@ public sealed class ColdStartRamOptimizationTests
     }
 
     [Theory]
-    [InlineData(3200, 125, 4000)]
-    [InlineData(2400, 50, 1200)]
+    [InlineData(3200, 125, 4000d)]
+    [InlineData(2400, 50, 1200d)]
     [InlineData(3200, 0, null)]
     [InlineData(0, 100, null)]
     [InlineData(3200, 1001, null)]

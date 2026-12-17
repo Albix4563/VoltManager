@@ -771,8 +771,8 @@ namespace VoltManager.Setup.Engine
                         if (string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase))
                             found = true;
                     }
-                    catch (InvalidOperationException) { } // Already exited.
-                    catch (System.ComponentModel.Win32Exception) { } // Cannot inspect; don't touch it.
+                    catch (InvalidOperationException) { continue; } // Already exited.
+                    catch (System.ComponentModel.Win32Exception) { continue; } // Cannot inspect; don't touch it.
                 }
             }
             return found;
