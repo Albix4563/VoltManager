@@ -233,7 +233,7 @@ internal static partial class Program
 
         string theme = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "theme.js");
         string search = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "global-search.js");
-        string html = "<!doctype html><html data-theme-color=\"blue\"><head><meta charset=\"utf-8\"></head><body>" +
+        string html = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" +
             "<button id=\"vm-global-search-button\" type=\"button\">Search</button>" +
             "<script>window.__voltSmokeErrors=[];" +
             "window.addEventListener('error',e=>window.__voltSmokeErrors.push(String(e.message||e.error||'error')));" +
@@ -253,16 +253,8 @@ internal static partial class Program
               const accessible = !!dialog?.querySelector('[role="dialog"]') && !!dialog?.querySelector('[role="listbox"]');
               document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
               const closed = !!dialog && dialog.classList.contains('hidden') && dialog.getAttribute('aria-hidden') === 'true';
-              const palette = {
-                background:'#101010', surface:'#202020', surfaceElevated:'#303030', border:'#404040',
-                text:'#ffffff', mutedText:'#aaaaaa', primary:'#ff0000', secondary:'#cc0000',
-                hover:'#ee0000', onPrimary:'#000000'
-              };
-              const applied = window.VoltTheme.apply('red', palette);
               return {
-                opened, closed, accessible, applied,
-                theme: document.documentElement.dataset.themeColor,
-                accent: getComputedStyle(document.documentElement).getPropertyValue('--vm-accent').trim(),
+                opened, closed, accessible,
                 errors: window.__voltSmokeErrors.slice()
               };
             })()
@@ -271,13 +263,12 @@ internal static partial class Program
         var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json, CaseInsensitiveJsonOptions);
         bool passed = probe is not null
             && probe.Opened && probe.Closed && probe.Accessible
-            && probe.Applied == "red" && probe.Theme == "red" && probe.Accent == "#ff0000"
             && probe.Errors.Length == 0;
         report.Checks.Add(new HarnessCheck("ui_smoke_webview", passed ? "passed" : "failed",
             probe is null
                 ? "WebView2 returned no probe result"
                 : $"search={probe.Opened}/{probe.Closed}; accessible={probe.Accessible}; " +
-                  $"theme={probe.Theme}; accent={probe.Accent}; errors={probe.Errors.Length}"));
+                  $"errors={probe.Errors.Length}"));
 
         string wwwroot = Path.Combine(Directory.GetCurrentDirectory(), "src", "VoltManager", "wwwroot");
         if (!Directory.Exists(wwwroot))
@@ -308,6 +299,7 @@ internal static partial class Program
                 cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
             if (page == "index.html")
             {
+                await CheckAppearanceModesAsync(surface, report);
                 try { await CheckSidebarResizeAsync(surface, report); }
                 finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
             }
@@ -320,6 +312,33 @@ internal static partial class Program
         report.Checks.Add(new HarnessCheck("ui_smoke_csp", cspPassed ? "passed" : "failed",
             $"violations={cspViolations.Count}; metaMissing={(cspMetaMissing.Count == 0 ? "none" : string.Join(",", cspMetaMissing))}; " +
             $"first={firstViolations}"));
+    }
+
+    private static async Task CheckAppearanceModesAsync(WebViewSurface surface, HarnessReport report)
+    {
+        foreach (var (mode, background) in new[] { ("light", "rgb(255, 255, 255)"), ("dark", "rgb(8, 10, 15)") })
+        {
+            string json = await surface.ExecuteAsync($$"""
+                (() => {
+                  document.dispatchEvent(new CustomEvent('themeChanged', { detail: { appearanceMode: '{{mode}}' } }));
+                  const root = document.documentElement;
+                  return {
+                    mode: root.dataset.appearanceMode ?? null,
+                    urlMode: new URL(location.href).searchParams.get('appearanceMode'),
+                    background: getComputedStyle(document.body).backgroundColor,
+                    accent: getComputedStyle(root).getPropertyValue('--vm-accent').trim().toUpperCase()
+                  };
+                })()
+                """).WaitAsync(TimeSpan.FromSeconds(10));
+            using var result = JsonDocument.Parse(json);
+            var state = result.RootElement;
+            bool passed = state.ValueKind == JsonValueKind.Object
+                && state.GetProperty("mode").GetString() == mode
+                && state.GetProperty("urlMode").GetString() == mode
+                && state.GetProperty("background").GetString() == background
+                && state.GetProperty("accent").GetString() == "#3B82F6";
+            report.Checks.Add(new HarnessCheck($"ui_smoke_appearance_{mode}", passed ? "passed" : "failed", json));
+        }
     }
 
     private static async Task CheckSidebarResizeAsync(WebViewSurface surface, HarnessReport report)
@@ -1159,9 +1178,6 @@ internal sealed class UiSmokeProbe
     public bool Opened { get; set; }
     public bool Closed { get; set; }
     public bool Accessible { get; set; }
-    public string Applied { get; set; } = "";
-    public string Theme { get; set; } = "";
-    public string Accent { get; set; } = "";
     public string[] Errors { get; set; } = Array.Empty<string>();
 }
 
