@@ -16,7 +16,6 @@
  */
 (function () {
     if (!window.Host || !Host.available) return;
-    const TOUR_TRANSITION_SETTLE_MS = 680;
 
     // step.view: app view to switch to before showing (home|power|settings).
     // step.el: CSS selector of the element to spotlight (null = centered card).
@@ -50,7 +49,7 @@
     let step = 0;
     let curView = null;
     let curSubview = null;
-    let settleTimer = 0;
+    let placementRaf = 0;
     let active = false;
     let autoStarted = false;
 
@@ -258,8 +257,8 @@
         if (el && document.getElementById('main-content')?.contains(el)) {
             try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch {}
         }
-        requestAnimationFrame(() => {
-            if (!active) return;
+        placementRaf = requestAnimationFrame(() => {
+            if (!active || steps[step] !== s) return;
             place(el, s.placement);
             pop.setAttribute('data-show', 'true');
         });
@@ -272,7 +271,7 @@
         const s = steps[step];
         renderControls();
         pop.setAttribute('data-show', 'false');
-        clearTimeout(settleTimer);
+        cancelAnimationFrame(placementRaf);
 
         const targetView = s.view || curView;
         const targetSubview = s.subview || null;
@@ -282,11 +281,9 @@
             curView = targetView;
             curSubview = targetSubview;
             switchView(targetView, targetSubview, s.subviewGroup);
-            // Let the relaxed view-swap animation settle before measuring.
-            settleTimer = setTimeout(() => measureAndPlace(s), TOUR_TRANSITION_SETTLE_MS);
-        } else {
-            requestAnimationFrame(() => measureAndPlace(s));
         }
+        // The route is now visible. Scroll its actual target, then measure after layout.
+        measureAndPlace(s);
     }
 
     function open() {
@@ -306,7 +303,7 @@
     function teardown() {
         if (!root) return;
         active = false;
-        clearTimeout(settleTimer);
+        cancelAnimationFrame(placementRaf);
         cancelAnimationFrame(repositionRaf);
         root.hidden = true;
         pop.setAttribute('data-show', 'false');

@@ -1438,8 +1438,8 @@
         const hwTier = animationHardwareTier();
         const exceeds = !!hwTier && window.VoltAnimationLevel.exceedsHardwareLimit(setting, hwTier);
         note.style.color = exceeds ? '#ffc857' : '';
-        if (exceeds) note.textContent = animText('set_animation_over');
-        else note.textContent = animText('set_animation_note_' + window.VoltAnimationLevel.resolveLevel(setting, hwTier));
+        note.textContent = exceeds ? animText('set_animation_over')
+            : animText('nav_widgets') + ' · ' + animationLevelText(window.VoltAnimationLevel.resolveLevel(setting, hwTier));
     }
 
     function wireAnimationLevelUi() {
@@ -1786,12 +1786,12 @@
         setThemeChooserValidation(true, state.customColor || null, '');
         syncThemeChooserSelection();
         overlay.hidden = false;
-        requestAnimationFrame(() => overlay.classList.add('is-open'));
+        overlay.classList.add('is-open');
 
         const focusTarget = state.themeColor === 'custom'
             ? input
             : overlay.querySelector('[data-theme-choice="' + state.themeColor + '"]');
-        requestAnimationFrame(() => (focusTarget || overlay.querySelector('.theme-chooser-close'))?.focus());
+        (focusTarget || overlay.querySelector('.theme-chooser-close'))?.focus();
     }
 
     function applyThemeChooser(settings) {

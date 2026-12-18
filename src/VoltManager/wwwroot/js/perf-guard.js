@@ -1,8 +1,8 @@
 /**
  * Perf guard: (1) hardware tier at boot from RAM+cores → data-perf-tier;
  * (2) RAM-pressure lite at runtime; (3) host resource profile → one semantic
- * data-resource-profile signal. effects.css/js continue to consume data-perf=lite,
- * so gaming/critical reuse the same proven low-cost rendering path.
+ * data-resource-profile signal. data-perf=lite is independent of the
+ * saved level used by desktop widgets.
  */
 (function () {
   const ON = 85;  // enter RAM-pressure lite mode at/above this system RAM %
@@ -52,7 +52,6 @@
     if (next === effectiveLite) return;
     effectiveLite = next;
     document.documentElement.dataset.perf = effectiveLite ? 'lite' : '';
-    if (effectiveLite && window.VoltFx && window.VoltFx.stopMotion) window.VoltFx.stopMotion();
     document.dispatchEvent(new CustomEvent('perfmodechange', {
       detail: { lite: effectiveLite, ramLite, resourceLite }
     }));
@@ -76,7 +75,6 @@
 
     resourceLite = !!state.reducedEffects || profile === 'gaming' || profile === 'workload' || profile === 'critical';
     syncEffectiveLite();
-    if (resourceLite && window.VoltFx && window.VoltFx.stopMotion) window.VoltFx.stopMotion();
 
     if (!previous || ['profile', 'uiVisible', 'uiActive', 'reducedEffects',
       'allowProcessPolling', 'processPollingIntervalMs', 'metricsIntervalMs']
@@ -106,9 +104,6 @@
     const html = document.documentElement;
     html.dataset.perfTier = tier;
     html.dataset.anim = level;
-    if (level === 'high') html.dataset.fx = 'rich';
-    else delete html.dataset.fx;
-    if (tier === 'lite' && window.VoltFx && window.VoltFx.stopMotion) window.VoltFx.stopMotion();
     document.dispatchEvent(new CustomEvent('perftierchange', {
       detail: { tier, hwTier, animationLevel: level }
     }));
@@ -150,7 +145,6 @@
     const isHidden = !!document.hidden;
     if (isHidden) {
       document.documentElement.dataset.hidden = 'true';
-      if (window.VoltFx && window.VoltFx.stopMotion) window.VoltFx.stopMotion();
     } else {
       delete document.documentElement.dataset.hidden;
     }

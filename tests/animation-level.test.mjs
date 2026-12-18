@@ -58,3 +58,10 @@ test('index loads the animation-level helper before perf-guard and exposes its s
   assert.ok(helperIndex < perfGuardIndex, 'animation-level.js should load before perf-guard.js');
   assert.match(indexHtml, /id=["']animation-level-select["']/);
 });
+
+test('motion caption identifies the widgets without changing the saved animation-level contract', () => {
+  const caption = indexHtml.match(/<label[^>]*for="animation-level-select"[^>]*>([\s\S]*?)<\/label>/)?.[1];
+  assert.ok(caption);
+  assert.match(caption, /data-i18n="nav_widgets"/);
+  assert.match(caption, /data-i18n="set_animation_label"/);
+});

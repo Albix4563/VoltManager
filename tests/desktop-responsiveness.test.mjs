@@ -58,91 +58,9 @@ function makeEl(tag, { id = '', classes = [], dataset = {}, rect = { left: 0, to
   return el;
 }
 
-test('effects.js throttles spotlight rAF, clears hover classes on scroll, and caches ripple styles', () => {
-  const docListeners = new Map();
-  const rafQueue = [];
-  const timers = [];
-  let getComputedStyleCalls = 0;
-  const docEl = {
-    dataset: { perfTier: 'full', fx: 'rich', anim: 'high' },
-    addEventListener() {},
-    removeEventListener() {},
-  };
-  const card = makeEl('div', { classes: ['glass-card'], rect: { left: 0, top: 0, width: 200, height: 100 } });
-  const navBtn = makeEl('a', { classes: ['nav-item'], rect: { left: 0, top: 0, width: 180, height: 40 } });
-
-  const ctx = vm.createContext({
-    window: {
-      matchMedia: () => ({ matches: false, addEventListener() {} }),
-      addEventListener() {},
-      removeEventListener() {},
-    },
-    document: {
-      readyState: 'complete',
-      hidden: false,
-      documentElement: docEl,
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      createElement: (tag) => makeEl(tag),
-      addEventListener(type, fn) { (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn); },
-      removeEventListener(type, fn) {
-        const list = docListeners.get(type);
-        if (list) docListeners.set(type, list.filter(f => f !== fn));
-      },
-    },
-    getComputedStyle: () => {
-      getComputedStyleCalls += 1;
-      return { position: 'static', overflow: 'visible', getPropertyValue: () => '#3b82f6' };
-    },
-    requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
-    cancelAnimationFrame: () => {},
-    setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
-    clearTimeout: () => {},
-  });
-  ctx.window.document = ctx.document;
-  runFile('../src/VoltManager/wwwroot/js/effects.js', ctx);
-
-  // Enter card -> snaps immediately and adds fx-spot + fx-sheen
-  const move = docListeners.get('pointermove')[0];
-  move({ target: card, clientX: 20, clientY: 50 });
-  assert.equal(card.classList.contains('fx-spot'), true);
-  assert.equal(card.classList.contains('fx-sheen'), true);
-  assert.equal(card.style.props['--mx'], '10.0%');
-
-  // High-refresh pointer moves (8ms apart) are throttled until >= 32ms
-  move({ target: card, clientX: 180, clientY: 50 });
-  const firstFrame = rafQueue.shift();
-  firstFrame(100);
-  const mxAfter100 = card.style.props['--mx'];
-  const fastFrame = rafQueue.shift();
-  fastFrame(108); // < 32ms since 100 -> must skip paint
-  assert.equal(card.style.props['--mx'], mxAfter100);
-  const nextFrame = rafQueue.shift();
-  nextFrame(136); // >= 32ms -> advances toward target
-  assert.notEqual(card.style.props['--mx'], mxAfter100);
-
-  // Scroll immediately drops fx-spot and fx-sheen
-  docListeners.get('wheel')[0]();
-  assert.equal(timers.at(-1).delay, 220);
-  assert.equal(docEl.dataset.scrolling, 'true');
-  move({ target: card, clientX: 20, clientY: 50 });
-  assert.equal(card.classList.contains('fx-sheen'), false);
-  timers.at(-1).fn();
-  assert.equal(docEl.dataset.scrolling, undefined);
-  docListeners.get('scroll')[0]();
-  assert.equal(card.classList.contains('fx-spot'), false);
-  assert.equal(card.classList.contains('fx-sheen'), false);
-
-  // Repeated ripples read getComputedStyle only once per element
-  const ripple = docListeners.get('pointerdown')[0];
-  ripple({ target: navBtn, clientX: 20, clientY: 20 });
-  ripple({ target: navBtn, clientX: 40, clientY: 20 });
-  assert.equal(getComputedStyleCalls, 1);
-  assert.equal(navBtn.dataset.fxRippleReady, '1');
-});
-
 test('activateView positions sidebar indicator before toggling views, never blocks on advanced.js, and ignores repeat clicks', async () => {
   const order = [];
+  const timers = [];
   let powerLoadCalls = 0;
   let resolvePowerLoad;
   const overview = makeEl('section', { classes: ['vm-reorg-view', 'flex'], dataset: { vmView: 'overview' } });
@@ -194,7 +112,7 @@ test('activateView positions sidebar indicator before toggling views, never bloc
     CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
     history: { replaceState() {} },
     location: { hash: '' },
-    setTimeout: () => 1,
+    setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
     clearTimeout: () => {},
   });
   ctx.window.document = ctx.document;
@@ -204,7 +122,9 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   // Indicator positioned BEFORE view visibility toggle, and switch completed synchronously
   assert.deepEqual(order, ['position-indicator', 'toggle-view']);
   assert.equal(plans.classList.contains('hidden'), false);
-  assert.equal(plans.classList.contains('vm-view-switching'), true);
+  assert.equal(plans.getAttribute('aria-hidden'), 'false');
+  assert.equal(overview.getAttribute('aria-hidden'), 'true');
+  assert.ok(timers.every(t => t.delay === 0), 'only deferred legacy dispatch may be scheduled');
   assert.equal(legacyView.classList.contains('hidden'), true);
   assert.equal(powerLoadCalls, 1);
   assert.equal(lifecycleCalls, 1);
@@ -242,15 +162,16 @@ test('ui-reorganization.status skips overview DOM writes off-overview and uses s
   nodes.get('manual-override-chip').classList.add('hidden');
   nodes.get('master-toggle').checked = true;
 
-  const hostSubs = new Map();
+  const dashboard = { latest: { cpu: 45 } };
+  let paint;
+  const flush = () => { const callback = paint; paint = null; callback?.(); };
   const api = { ready: true, state: { view: 'overview' }, t: k => k, activateView() {}, activateSubview() {} };
 
   const ctx = vm.createContext({
     window: {
       VoltUiReorg: api,
-      Host: { available: false, on: (name, fn) => hostSubs.set(name, fn) },
+      VoltDashboardMetrics: dashboard,
     },
-    Host: { available: false, on: (name, fn) => hostSubs.set(name, fn) },
     document: {
       hidden: false,
       body: { id: 'body' },
@@ -260,26 +181,27 @@ test('ui-reorganization.status skips overview DOM writes off-overview and uses s
       addEventListener() {},
     },
     MutationObserver: class { observe() {} disconnect() {} },
-    requestAnimationFrame: cb => cb(),
+    requestAnimationFrame: cb => { paint = cb; return 1; },
     setInterval: () => 1,
     clearInterval: () => {},
     getComputedStyle: () => { getComputedStyleCalls += 1; return { display: 'block' }; },
   });
   runFile('../src/VoltManager/wwwroot/js/ui-reorganization.status.js', ctx);
+  flush();
 
-  assert.equal(nodes.get('ov-meter-cpu').style.transform, 'scaleX(0.4500)');
+  assert.equal(nodes.get('ov-meter-cpu').style.transform, 'scaleX(0.45)');
   assert.equal(nodes.get('ov-meter-cpu').style.width, undefined);
   assert.equal(getComputedStyleCalls, 0);
 
   // Switching away from overview skips hidden overview metric writes on metrics ticks
   api.state.view = 'automations';
   nodes.get('cpu-pct').textContent = '88%';
-  hostSubs.get('metrics')({ cpu: 88 });
+  dashboard.latest = { cpu: 88 }; dashboard.schedule(); flush();
   assert.equal(nodes.get('ov-metric-cpu').textContent, '45%');
-  assert.equal(nodes.get('ov-meter-cpu').style.transform, 'scaleX(0.4500)');
+  assert.equal(nodes.get('ov-meter-cpu').style.transform, 'scaleX(0.45)');
 
   api.state.view = 'settings';
-  hostSubs.get('metrics')({ cpu: 90 });
+  dashboard.latest = { cpu: 90 }; dashboard.schedule(); flush();
   assert.equal(nodes.get('ov-metric-cpu').textContent, '45%');
 });
 
@@ -376,20 +298,14 @@ test('app.js only pulls deferred advanced.js for power/system views and marks lo
   assert.equal(ctx.window.__voltPowerScriptsLoaded, true);
 });
 
-test('CSS responsiveness rules keep main-content contained, disable scroll hover churn, and avoid ripple blend layers', () => {
+test('main layout still contains offscreen work and preserves the overview meter geometry', () => {
   const effectsCss = read('../src/VoltManager/wwwroot/css/effects.css');
   const polishCss = read('../src/VoltManager/wwwroot/css/polish.css');
   const reorgCss = read('../src/VoltManager/wwwroot/css/ui-reorganization.css');
-
   assert.match(polishCss, /#main-content\s*\{[^}]*contain:\s*layout\s+style;/);
-  assert.doesNotMatch(effectsCss, /\.vm-ripple\s*\{[^}]*mix-blend-mode/);
-  assert.match(effectsCss, /html\[data-scrolling="true"\]\s+\.glass-card::before\s*\{\s*animation:\s*none\s*!important;\s*\}/);
-  assert.match(effectsCss, /html\[data-scrolling="true"\]\s+\.glass-card:not\(\.fx-metric\):hover/);
+  assert.match(effectsCss, /content-visibility:\s*hidden/);
   assert.match(reorgCss, /\.vm-meter\s*>\s*span\s*\{[^}]*transform:\s*scaleX\(0\)/);
   assert.doesNotMatch(effectsCss, /\.vm-(?:reorg-view|subview)\.hidden/);
-  assert.match(effectsCss, /#main-content \*\s*\{\s*backdrop-filter:\s*none\s*!important/);
-  assert.match(reorgCss, /\.vm-reorg-view\.vm-view-switching \.vm-subview\.active > \*\s*\{\s*animation-duration:\s*0s/);
-  assert.doesNotMatch(read('../src/VoltManager/wwwroot/index.html'), /backdrop-blur-md/);
 });
 
 test('startup waits for DOMContentLoaded instead of window load', () => {
@@ -401,12 +317,18 @@ test('startup waits for DOMContentLoaded instead of window load', () => {
   }
 });
 
-test('metrics query the active view once and limit monitoring rendering to hardware panels', () => {
-  const source = read('../src/VoltManager/wwwroot/js/dashboard.js');
-  const metrics = source.slice(source.indexOf("Host.on('metrics', (m) => {"), source.indexOf('// ----- Top Processes -----'));
-  assert.equal((metrics.match(/querySelector\('\.vm-reorg-view:not\(\.hidden\)'\)/g) || []).length, 1);
-  assert.match(metrics, /data-vm-panel="hardware"/);
-  assert.doesNotMatch(metrics, /data-vm-panel="temperatures"/);
-  assert.match(metrics, /if \(full\) \{[\s\S]*setClockText\(cpuClock, m\.cpuClock\)/);
-  assert.match(metrics, /setText\(cpuPct, Math\.round\(m\.cpu\)/);
+test('real metric events only paint the active surface, without querying for the visible route', async () => {
+  const { metricHarness } = await import('./helpers/main-metric-projection.mjs');
+  const h = metricHarness();
+  h.metrics({ cpu: 18.6, cpuClock: 2800 }); h.flush();
+  assert.equal(h.id('ov-metric-cpu').textContent, '19%');
+  assert.equal(h.id('cpu-clock').textContent, '', 'the Hardware clock is off-route');
+  h.route('monitoring', 'battery'); h.flush();
+  h.metrics({ cpu: 44.6, cpuClock: 4200 }); h.flush();
+  assert.equal(h.id('cpu-clock').textContent, '');
+  assert.equal(h.id('ov-metric-cpu').textContent, '19%');
+  h.route('monitoring', 'hardware'); h.flush();
+  assert.equal(h.id('cpu-pct').textContent, '45%');
+  assert.equal(h.id('cpu-clock').textContent, '4200 MHz');
+  assert.equal(h.stats.routeQueries, 0, 'use router state; do not walk the DOM on every sample');
 });

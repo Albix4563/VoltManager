@@ -1,54 +1,8 @@
 /* ============================================================
    VoltManager — Redesign layer (hand-written, no Tailwind build).
-   Loaded AFTER app.css. Scope: tab organization + inter-tab motion.
+   Loaded AFTER app.css. Scope: tab organization and sidebar layout.
    Does not touch card/component visuals or the accent-on-surface identity.
    ============================================================ */
-
-/* ---------- 1. Inter-tab transition engine (cinematic + stagger) ---------- */
-
-/* Outgoing view: scale down + blur + fade. Plays on the live DOM so the
-   sequence is always visible (a View-Transitions snapshot would hide the
-   incoming stagger). */
-.view.vm-leaving{
-  animation: vmLeave var(--vm-motion-exit) var(--vm-ease-exit) both;
-  pointer-events: none;
-}
-@keyframes vmLeave{
-  to{ opacity: 0; transform: scale(.985) translateY(-3px); }
-}
-
-/* Incoming view/panel wrapper: soft scale/fade in under cascading children. */
-.vm-enter{
-  animation: vmEnter var(--vm-motion-enter) var(--vm-ease-emphasized) both;
-}
-@keyframes vmEnter{
-  from{ opacity: 0; transform: scale(1.008); }
-  to{ opacity: 1; transform: none; }
-}
-
-/* Staggered child cascade. --vm-i is set per child in JS. */
-.vm-stagger > *{
-  animation: vmRise var(--vm-motion-slow) var(--vm-ease-emphasized) both;
-  animation-delay: calc(var(--vm-i, 0) * var(--vm-motion-stagger));
-}
-@keyframes vmRise{
-  from{ opacity: 0; transform: translateY(10px); }
-  to{ opacity: 1; transform: none; }
-}
-
-html[data-anim="high"]:not([data-perf="lite"]) .vm-stagger > *{
-  animation-name: vmRiseHigh;
-}
-@keyframes vmRiseHigh{
-  from{ opacity: 0; transform: translateY(14px); }
-  to{ opacity: 1; transform: none; }
-}
-
-@media (prefers-reduced-motion: reduce){
-  .view.vm-leaving,
-  .vm-enter,
-  .vm-stagger > *{ animation: none !important; }
-}
 
 /* ---------- 2. Sidebar section labels (grouped nav) ---------- */
 
@@ -91,15 +45,9 @@ html[data-anim="high"]:not([data-perf="lite"]) .vm-stagger > *{
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--vm-motion-exit) var(--vm-ease-standard),
-              border-color var(--vm-motion-exit) var(--vm-ease-standard),
-              color var(--vm-motion-fast) var(--vm-ease-standard),
-              box-shadow var(--vm-motion-exit) var(--vm-ease-standard),
-              transform var(--vm-motion-fast) var(--vm-ease-standard);
 }
 .pm-seg .material-symbols-outlined{ font-size: 20px; flex: 0 0 auto; }
 .pm-seg:hover{ background: rgba(255, 255, 255, .05); color: var(--vm-control-text); }
-.pm-seg:active{ transform: scale(.985); }
 .pm-seg.active{
   background: var(--vm-control-active-bg);
   border-color: var(--vm-control-active-border);
@@ -144,16 +92,10 @@ html[data-perf-tier="balanced"] .vm-scrim{
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
-  transition:
-    width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    background-color var(--vm-motion-sidebar) var(--vm-ease-standard),
-    border-color var(--vm-motion-sidebar) var(--vm-ease-standard),
-    box-shadow var(--vm-motion-sidebar) var(--vm-ease-standard);
 }
 .app-main{
   margin-left: var(--side-nav-w);
   min-width: 0;
-  transition: margin-left var(--vm-motion-sidebar) var(--vm-ease-emphasized);
 }
 .side-nav__header{
   padding-left: 6px;
@@ -173,13 +115,9 @@ html[data-perf-tier="balanced"] .vm-scrim{
   padding: 0;
   border: 0;
   border-radius: 12px;
-  transition:
-    background-color var(--vm-motion-fast) var(--vm-ease-standard),
-    color var(--vm-motion-fast) var(--vm-ease-standard);
 }
 .side-nav__toggle-glyph{
   grid-area: 1 / 1;
-  transition: opacity var(--vm-motion-sidebar) var(--vm-ease-standard);
   pointer-events: none;
 }
 .side-nav__toggle-glyph--collapse{
@@ -192,11 +130,6 @@ html[data-perf-tier="balanced"] .vm-scrim{
   margin-left: 8px;
   max-width: 40px;
   opacity: 1;
-  transition:
-    opacity var(--vm-motion-sidebar) var(--vm-ease-standard),
-    max-width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    margin-left var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    border-width var(--vm-motion-sidebar) var(--vm-ease-standard);
 }
 .side-nav__brand{
   margin-left: 10px;
@@ -204,18 +137,12 @@ html[data-perf-tier="balanced"] .vm-scrim{
   opacity: 1;
   overflow: hidden;
   white-space: nowrap;
-  transition:
-    opacity var(--vm-motion-sidebar) var(--vm-ease-standard),
-    max-width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    margin-left var(--vm-motion-sidebar) var(--vm-ease-emphasized);
 }
 .side-nav__title{
   font-size: 1rem;
   line-height: 1.25;
 }
-.nav-indicator{
-  transition: top var(--vm-motion-base) var(--vm-ease-emphasized), height var(--vm-motion-base) var(--vm-ease-emphasized);
-}
+.nav-indicator{ transition: none; }
 .vm-nav-wrap{
   /* Keep the list and its indicator in the same scrolling layout. */
   flex: 1 0 auto;
@@ -241,22 +168,14 @@ html[data-perf-tier="balanced"] .vm-scrim{
   max-width: 100%;
   min-height: 48px;
   gap: 12px;
-  transition:
-    width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    gap var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    transform var(--vm-motion-fast) var(--vm-ease-standard),
-    opacity var(--vm-motion-fast) var(--vm-ease-standard);
 }
-/* Keep nav labels single-line so item height and #nav-indicator never drift mid-transition. */
+/* Keep nav labels single-line so item height and #nav-indicator stay aligned. */
 .side-nav .nav-item span:not(.material-symbols-outlined){
   min-width: 0;
   max-width: 190px;
   opacity: 1;
   overflow: hidden;
   white-space: nowrap;
-  transition:
-    opacity var(--vm-motion-sidebar) var(--vm-ease-standard),
-    max-width var(--vm-motion-sidebar) var(--vm-ease-emphasized);
 }
 .side-nav .nav-section-label{
   padding-left: 14px;
@@ -264,7 +183,6 @@ html[data-perf-tier="balanced"] .vm-scrim{
   opacity: 1;
   overflow: hidden;
   white-space: nowrap;
-  transition: color var(--vm-motion-sidebar) var(--vm-ease-standard);
 }
 .side-nav .nav-section-label:not(.is-first){
   background: linear-gradient(var(--vm-nav-group-divider), var(--vm-nav-group-divider)) top / 100% 1px no-repeat;
@@ -283,12 +201,6 @@ html[data-perf-tier="balanced"] .vm-scrim{
   min-height: 48px;
   gap: 12px;
   overflow: hidden;
-  transition:
-    width var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    gap var(--vm-motion-sidebar) var(--vm-ease-emphasized),
-    transform var(--vm-motion-fast) var(--vm-ease-standard),
-    border-color var(--vm-motion-fast) var(--vm-ease-standard),
-    background-color var(--vm-motion-fast) var(--vm-ease-standard);
 }
 .side-nav #monitoring-dot{
   flex: 0 0 8px;
@@ -301,9 +213,6 @@ html[data-perf-tier="balanced"] .vm-scrim{
   opacity: 1;
   overflow: hidden;
   white-space: nowrap;
-  transition:
-    opacity var(--vm-motion-sidebar) var(--vm-ease-standard),
-    max-width var(--vm-motion-sidebar) var(--vm-ease-emphasized);
 }
 .side-nav #sidebar-version{
   padding-left: 14px;
@@ -311,14 +220,12 @@ html[data-perf-tier="balanced"] .vm-scrim{
   opacity: .6;
   overflow: hidden;
   white-space: nowrap;
-  transition: opacity var(--vm-motion-sidebar) var(--vm-ease-standard);
 }
 .side-nav .mt-sm{
   padding-left: 14px;
   padding-right: 14px;
   opacity: .7;
   overflow: hidden;
-  transition: opacity var(--vm-motion-sidebar) var(--vm-ease-standard);
 }
 body:not(.sidebar-collapsed) .side-nav .mt-sm:hover{
   opacity: 1;
@@ -327,7 +234,7 @@ body:not(.sidebar-collapsed) .side-nav .mt-sm:hover{
   flex-shrink: 0;
 }
 
-/* Collapsed rail: icons stay pinned in place while labels and chrome fade out */
+/* Collapsed rail: icons stay pinned in place when labels and chrome are hidden */
 body.sidebar-collapsed .side-nav{
   width: var(--side-nav-w-collapsed);
   border-right: 0;

@@ -38,12 +38,11 @@
 
     function setRing(circle, label, pct) {
         if (window.VoltFx) { window.VoltFx.animateRing(circle, label, pct); return; }
-        const nextOff = (CIRC * (1 - pct / 100)).toFixed(1);
-        if (circle.style.strokeDashoffset !== nextOff) circle.style.strokeDashoffset = nextOff;
+        circle.style.strokeDashoffset = (CIRC * (1 - pct / 100)).toFixed(1);
         setText(label, Math.round(pct) + '%');
     }
 
-    let gpuUnavailableShown = false;
+    const initialGpuName = gpuName?.textContent || '';
 
     function setClockText(element, value) {
         const hide = value == null;
@@ -328,56 +327,66 @@
         }
     });
 
+    // The eager dashboard owns the last raw sample, including while hidden or before
+    // the reorganized shell loads. A route change can therefore paint immediately.
     const viewHome = document.getElementById('view-home');
-    Host.on('metrics', (m) => {
-        if (document.hidden) return;
-        const reorgActive = document.querySelector('.vm-reorg-view:not(.hidden)');
-        const legacyVisible = !reorgActive && viewHome && !viewHome.classList.contains('hidden');
-        if (!legacyVisible && reorgActive?.id !== 'view-overview' && reorgActive?.id !== 'view-monitoring') return;
-        // Keep the text mirrors current even when the hardware panels are hidden.
-        const full = legacyVisible || (reorgActive?.id === 'view-monitoring' &&
-            !!reorgActive.querySelector('.vm-subview.active[data-vm-panel-group="monitoring"][data-vm-panel="hardware"]'));
-        if (full) {
-            setClockText(cpuClock, m.cpuClock);
-            setClockText(ramClock, m.ramClock);
-            setRing(cpuRing, cpuPct, m.cpu);
+    const hardwareFields = ['cpu', 'gpuAvailable', 'ramPct', 'disk', 'cpuClock', 'ramClock', 'ramUsedGb', 'ramTotalGb'];
+    const drawnHardware = {};
+    const metrics = window.VoltDashboardMetrics = { latest: null, schedule: null, needsHardware, renderHardware };
+
+    function needsHardware() {
+        const m = metrics.latest;
+        return m && (hardwareFields.some(key => drawnHardware[key] !== m[key]) ||
+            (m.gpuAvailable && drawnHardware.gpu !== m.gpu));
+    }
+
+    function renderHardware(force = false) {
+        const m = metrics.latest;
+        if (!m) return;
+        const changed = key => force || m[key] !== drawnHardware[key];
+        if (changed('cpuClock')) setClockText(cpuClock, m.cpuClock);
+        if (changed('ramClock')) setClockText(ramClock, m.ramClock);
+        if (changed('cpu')) setRing(cpuRing, cpuPct, m.cpu);
+        if (changed('gpuAvailable') || (m.gpuAvailable && changed('gpu'))) {
             if (m.gpuAvailable) {
                 setRing(gpuRing, gpuPct, m.gpu);
+                setText(gpuName, window.VoltSystemInfo?.gpuName || initialGpuName);
             } else {
-                const nextOff = String(CIRC);
-                if (gpuRing.style.strokeDashoffset !== nextOff) gpuRing.style.strokeDashoffset = nextOff;
+                setRing(gpuRing, null, 0);
                 setText(gpuPct, 'N/D');
-                if (!gpuUnavailableShown) {
-                    setText(gpuName, I18n.t('dash_gpu_unavailable'));
-                    gpuUnavailableShown = true;
-                }
-            }
-            if (window.VoltFx) {
-                window.VoltFx.animateNumber(ramPct, m.ramPct, { suffix: '%' });
-                window.VoltFx.animateBar(ramBar, m.ramPct);
-                window.VoltFx.animateNumber(diskPct, m.disk, { suffix: '%' });
-                window.VoltFx.animateBar(diskBar, m.disk);
-            } else {
-                setText(ramPct, Math.round(m.ramPct) + '%');
-                ramBar.style.width = m.ramPct + '%';
-                setText(diskPct, Math.round(m.disk) + '%');
-                diskBar.style.width = m.disk + '%';
-            }
-            setText(ramDetail, m.ramUsedGb.toFixed(1) + ' GB / ' + m.ramTotalGb.toFixed(1) + ' GB In Use');
-            return;
-        }
-        // Lightweight path for overview KPI mirror.
-        setText(cpuPct, Math.round(m.cpu) + '%');
-        if (m.gpuAvailable) setText(gpuPct, Math.round(m.gpu) + '%');
-        else {
-            setText(gpuPct, 'N/D');
-            if (!gpuUnavailableShown) {
                 setText(gpuName, I18n.t('dash_gpu_unavailable'));
-                gpuUnavailableShown = true;
             }
         }
-        setText(ramPct, Math.round(m.ramPct) + '%');
-        setText(diskPct, Math.round(m.disk) + '%');
+        if (changed('ramPct')) renderUsage(ramPct, ramBar, m.ramPct);
+        if (changed('disk')) renderUsage(diskPct, diskBar, m.disk);
+        if (changed('ramUsedGb') || changed('ramTotalGb')) {
+            setText(ramDetail, m.ramUsedGb.toFixed(1) + ' GB / ' + m.ramTotalGb.toFixed(1) + ' GB In Use');
+        }
+        for (const key of hardwareFields) drawnHardware[key] = m[key];
+        drawnHardware.gpu = m.gpu;
+    }
+
+    function renderUsage(label, bar, pct) {
+        if (window.VoltFx) {
+            window.VoltFx.animateNumber(label, pct, { suffix: '%' });
+            window.VoltFx.animateBar(bar, pct);
+        } else {
+            setText(label, Math.round(pct) + '%');
+            bar.style.width = pct + '%';
+        }
+    }
+
+    Host.on('metrics', m => {
+        if (!m) return;
+        metrics.latest = m;
+        if (metrics.schedule) { metrics.schedule(); return; }
+        // Keep Hardware usable until the lazy projection actually attaches.
+        if (document.hidden || window.VoltResourceProfile?.uiVisible === false) return;
+        const shell = window.VoltUiReorg;
+        const hardwareVisible = shell?.ready
+            ? shell.state?.view === 'monitoring' && shell.state.subviews?.monitoring === 'hardware'
+            : viewHome && !viewHome.classList.contains('hidden');
+        if (hardwareVisible && needsHardware()) renderHardware();
     });
 
     // ----- Top Processes -----

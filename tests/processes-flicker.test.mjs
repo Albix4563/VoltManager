@@ -26,14 +26,6 @@ function rule(css, selector) {
   return match[1];
 }
 
-function sourceSection(source, startMarker, endMarker) {
-  const start = source.indexOf(startMarker);
-  assert.notEqual(start, -1, `${startMarker} section must exist`);
-  const end = source.indexOf(endMarker, start);
-  assert.notEqual(end, -1, `${endMarker} section boundary must exist`);
-  return source.slice(start, end);
-}
-
 test('process subview does not animate the whole live panel when it becomes active', () => {
   assert.match(
     reorgLayoutJs,
@@ -53,18 +45,8 @@ test('process meter refreshes do not run long compositor transitions', () => {
   assert.match(body, /will-change\s*:\s*auto/);
 });
 
-test('process card is excluded from pointer-tracking spotlight and sheen repaints', () => {
-  const pointerSection = sourceSection(
-    effectsJs,
-    'function onPointerMove(e)',
-    '// ---- Button ripple ----'
-  );
-
-  assert.match(
-    pointerSection,
-    /processes-card/,
-    'pointermove must explicitly exclude the high-churn process card'
-  );
+test('no card, including Processes, registers pointer-tracking effects', () => {
+  assert.doesNotMatch(effectsJs, /(?:addEventListener\(['"]pointermove|requestAnimationFrame)\b/);
 });
 
 test('process row hover does not create a moving compositor layer', () => {

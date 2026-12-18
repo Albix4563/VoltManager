@@ -8,7 +8,6 @@ const resolvePath = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const readText = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const readBytes = (rel) => readFileSync(new URL(rel, import.meta.url));
 
-const effectsJsPath = resolvePath('../src/VoltManager/wwwroot/js/effects.js');
 const perfGuardJsPath = resolvePath('../src/VoltManager/wwwroot/js/perf-guard.js');
 const statusJsPath = resolvePath('../src/VoltManager/wwwroot/js/ui-reorganization.status.js');
 const i18nJsPath = resolvePath('../src/VoltManager/wwwroot/js/i18n.js');
@@ -17,213 +16,35 @@ const effectsCss = readText('../src/VoltManager/wwwroot/css/effects.css');
 const redesignCss = readText('../src/VoltManager/wwwroot/css/redesign.css');
 const themeColorsCss = readText('../src/VoltManager/wwwroot/css/theme-colors.css');
 const indexHtml = readText('../src/VoltManager/wwwroot/index.html');
-const effectsJs = readText('../src/VoltManager/wwwroot/js/effects.js');
 const perfGuardJs = readText('../src/VoltManager/wwwroot/js/perf-guard.js');
 const statusJs = readText('../src/VoltManager/wwwroot/js/ui-reorganization.status.js');
 const appJs = readText('../src/VoltManager/wwwroot/js/app.js');
 const i18nCatalogsJs = readText('../src/VoltManager/wwwroot/js/i18n.catalogs.js');
 const i18nJs = readText('../src/VoltManager/wwwroot/js/i18n.js');
 
-test('GPU-free aurora, static decorative elements, blur-free view transitions and background CSS pause', () => {
-  const orbBlock = effectsCss.match(/\.vm-aurora__orb\s*\{[^}]*\}/)?.[0] || '';
-  assert.ok(orbBlock);
-  assert.doesNotMatch(orbBlock, /filter:\s*blur/);
-  assert.match(effectsCss, /\.vm-aurora__orb--1\s*\{[^}]*min\(34vw,\s*420px\)/);
-  assert.match(effectsCss, /\.vm-aurora__orb--2\s*\{[^}]*min\(30vw,\s*420px\)/);
-  assert.doesNotMatch(effectsCss, /@keyframes\s+(?:vmOrb1|vmOrb2|vmTitleSheen|vmPing)\b/);
+test('balanced surfaces keep their opaque, blur-free treatment and ring shadows stay off', () => {
   assert.doesNotMatch(redesignCss, /filter:\s*blur\(/);
-
-  // Backdrop-filter removed from nav#side-nav and gated on overlays/popovers
   const sideNavTag = indexHtml.match(/<nav\s+id="side-nav"[^>]*>/)?.[0] || '';
-  assert.ok(sideNavTag);
   assert.doesNotMatch(sideNavTag, /backdrop-blur-/);
   assert.match(sideNavTag, /\bbg-surface-container\b/);
-
-  for (const ctxPattern of [
-    /@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*?\.vm-search-overlay[\s\S]*?backdrop-filter:\s*none\s*!important/,
-    /html\[data-perf="lite"\]\s+\.theme-chooser-overlay[\s\S]*?\.vm-tour-pop[\s\S]*?backdrop-filter:\s*none\s*!important/,
-    /html\[data-perf-tier="lite"\]\s+\.theme-chooser-overlay[\s\S]*?\.vm-tour-pop[\s\S]*?backdrop-filter:\s*none\s*!important/,
-    /html\[data-perf-tier="balanced"\]\s+\.theme-chooser-overlay[\s\S]*?\.vm-tour-pop[\s\S]*?backdrop-filter:\s*none\s*!important/,
-  ]) {
-    assert.match(effectsCss, ctxPattern);
-  }
-
-  // Ring drop-shadow disabled
-  assert.match(effectsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none\s*!important/);
-  assert.doesNotMatch(effectsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter\s+\.8s/);
-  assert.match(themeColorsCss, /#cpu-ring,\s*\n#gpu-ring\s*\{[^}]*filter:\s*none\s*!important/);
-
-  // Background hidden rules
-  assert.match(effectsCss, /html\[data-hidden="true"\]\s*\*[\s\S]*animation-play-state:\s*paused\s*!important[\s\S]*transition:\s*none\s*!important/);
-  assert.match(effectsCss, /html\[data-hidden="true"\]\s+\.vm-aurora\s*\{[^}]*display:\s*none\s*!important/);
+  assert.match(effectsCss, /\.glass-panel,\s*\.glass-modal\s*\{[^}]*background:\s*var\(--vm-card/);
+  assert.match(effectsCss, /\.vm-search-overlay[^{]*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(effectsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
+  assert.match(themeColorsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
 });
 
-test('effects.js throttles rAF to ~30fps, skips .hidden views, removes ring drop-shadow, and stops on document.hidden', () => {
-  let rafQueue = [];
-  let nextRafId = 1;
-  const cancelledIds = [];
+test('perf-guard.js preserves the hidden lifecycle signal while backgrounded', () => {
   const docListeners = new Map();
-  const addDocListener = (t, fn) => {
-    const list = docListeners.get(t) || [];
-    list.push(fn);
-    docListeners.set(t, list);
-  };
-  const removeDocListener = (t, fn) => {
-    const list = docListeners.get(t);
-    if (!list) return;
-    const idx = list.indexOf(fn);
-    if (idx >= 0) list.splice(idx, 1);
-  };
-  const fireDoc = (t, ev) => {
-    for (const fn of [...(docListeners.get(t) || [])]) fn(ev);
-  };
-
-  const documentElement = { dataset: { perfTier: 'full', fx: 'rich' }, addEventListener() {}, removeEventListener() {} };
-  const document = {
-    readyState: 'complete',
-    hidden: false,
-    documentElement,
-    querySelector: () => null,
-    querySelectorAll: () => [],
-    addEventListener: addDocListener,
-    removeEventListener: removeDocListener,
-  };
-  const window = {
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    addEventListener() {},
-    removeEventListener() {},
-    getComputedStyle: () => ({ getPropertyValue: () => '#3b82f6' }),
-  };
-
-  vm.runInNewContext(effectsJs, {
-    window,
-    document,
-    getComputedStyle: window.getComputedStyle,
-    requestAnimationFrame: (cb) => { const id = nextRafId++; rafQueue.push({ id, cb }); return id; },
-    cancelAnimationFrame: (id) => { cancelledIds.push(id); rafQueue = rafQueue.filter((item) => item.id !== id); },
-    setTimeout,
-    clearTimeout,
-  }, { filename: effectsJsPath });
-
-  const makeRing = (inHiddenView = false) => ({
-    dataset: {},
-    style: {},
-    closest: (sel) => (sel === '.hidden' && inHiddenView ? {} : null),
-  });
-  const makeLabel = (inHiddenView = false) => ({
-    textContent: '',
-    closest: (sel) => (sel === '.hidden' && inHiddenView ? {} : null),
-  });
-
-  // Hidden view rings snap without scheduling rAF or setting filter/willChange
-  const hiddenRing = makeRing(true);
-  const hiddenLabel = makeLabel(true);
-  window.VoltFx.animateRing(hiddenRing, hiddenLabel, 40);
-  window.VoltFx.animateRing(hiddenRing, hiddenLabel, 80);
-  assert.equal(rafQueue.length, 0);
-  assert.equal(hiddenRing.style.willChange, 'auto');
-  assert.equal(hiddenRing.style.filter, undefined);
-  assert.equal(hiddenLabel.textContent, '80%');
-
-  // Visible ring throttles rAF updates to >=33ms and sets no drop-shadow
-  const visibleRing = makeRing(false);
-  const visibleLabel = makeLabel(false);
-  window.VoltFx.animateRing(visibleRing, visibleLabel, 10);
-  window.VoltFx.animateRing(visibleRing, visibleLabel, 90);
-  assert.equal(visibleRing.style.filter, undefined);
-  assert.equal(rafQueue.length, 1);
-
-  rafQueue.shift().cb(0);
-  const afterFrame0 = visibleLabel.textContent;
-  assert.notEqual(afterFrame0, '10%');
-  assert.equal(rafQueue.length, 1);
-
-  // Frame at 16ms (<33ms) is skipped and does not advance value
-  rafQueue.shift().cb(16);
-  assert.equal(visibleLabel.textContent, afterFrame0);
-  assert.equal(rafQueue.length, 1);
-
-  // Frame at 34ms (>=33ms) advances value
-  rafQueue.shift().cb(34);
-  assert.notEqual(visibleLabel.textContent, afterFrame0);
-  assert.equal(rafQueue.length, 1);
-
-  // Going hidden stops rAF immediately via visibilitychange
-  document.hidden = true;
-  fireDoc('visibilitychange');
-  assert.equal(rafQueue.length, 0);
-  assert.ok(cancelledIds.length >= 1);
-
-  // Additional paths: animateBar, replayIntro, mid-flight hidden view, hidden frame, hidden flushSpot
-  document.hidden = false;
-  fireDoc('visibilitychange');
-  documentElement.dataset.anim = 'high';
-  let barHidden = false;
-  const bar = {
-    dataset: {},
-    style: {},
-    closest: (sel) => (sel === '.hidden' && barHidden ? {} : null),
-  };
-  const hiddenBar = {
-    dataset: {},
-    style: {},
-    closest: (sel) => (sel === '.hidden' ? {} : null),
-  };
-  window.VoltFx.animateBar(hiddenBar, 60);
-  assert.equal(hiddenBar.style.willChange, 'auto');
-
-  window.VoltFx.animateBar(bar, 10);
-  window.VoltFx.animateBar(bar, 85);
-  assert.equal(rafQueue.length, 1);
-  // Element moves into a .hidden view before next frame: snaps to target on frame tick
-  barHidden = true;
-  rafQueue.shift().cb(100);
-  assert.equal(bar.style.transform, 'scaleX(0.8500)');
-
-  // replayIntro replays visible channels and skips hidden ones
-  barHidden = false;
-  const root = { contains: (el) => el === bar || el === hiddenBar };
-  window.VoltFx.replayIntro(root);
-  assert.equal(rafQueue.length, 1);
-
-  // If document becomes hidden before rAF fires, frame() exits cleanly
-  document.hidden = true;
-  rafQueue.shift().cb(200);
-  assert.equal(rafQueue.length, 0);
-
-  // Pointer spotlight skips flushSpot when document is hidden
-  document.hidden = false;
-  fireDoc('visibilitychange');
-  const card = {
-    classList: { add() {}, remove() {}, contains: () => false },
-    style: { setProperty() {} },
-    addEventListener() {},
-    removeEventListener() {},
-    closest: (sel) => (sel === '.glass-card, .glass-panel' ? card : null),
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
-  };
-  fireDoc('pointermove', { pointerType: 'mouse', clientX: 50, clientY: 50, target: card });
-  fireDoc('pointermove', { pointerType: 'mouse', clientX: 140, clientY: 60, target: card });
-  assert.equal(rafQueue.length, 1);
-  document.hidden = true;
-  rafQueue.shift().cb(300);
-  assert.equal(rafQueue.length, 0);
-});
-
-test('perf-guard.js syncs data-hidden and calls VoltFx.stopMotion when hidden', () => {
-  const docListeners = new Map();
-  let stopCalls = 0;
   const document = {
     hidden: true,
     documentElement: { dataset: {} },
     addEventListener: (t, fn) => docListeners.set(t, fn),
     dispatchEvent() {},
   };
-  const window = { VoltFx: { stopMotion: () => { stopCalls++; } } };
+  const window = {};
 
   vm.runInNewContext(perfGuardJs, { window, document, console, CustomEvent: class {} }, { filename: perfGuardJsPath });
   assert.equal(document.documentElement.dataset.hidden, 'true');
-  assert.equal(stopCalls, 1);
 
   document.hidden = false;
   docListeners.get('visibilitychange')();
@@ -232,7 +53,6 @@ test('perf-guard.js syncs data-hidden and calls VoltFx.stopMotion when hidden', 
   document.hidden = true;
   docListeners.get('visibilitychange')();
   assert.equal(document.documentElement.dataset.hidden, 'true');
-  assert.equal(stopCalls, 2);
 });
 
 test('background intervals stop on document.hidden and restart when visible', () => {

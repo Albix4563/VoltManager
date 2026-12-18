@@ -291,14 +291,6 @@
     }
 
     let renderedView = null;
-    let switchingView = null;
-    let switchingTimer = 0;
-
-    function clearViewSwitch() {
-        clearTimeout(switchingTimer);
-        switchingView?.classList.remove('vm-view-switching');
-        switchingView = null;
-    }
 
     function applySubviewDom(group, name) {
         state.subviews[group] = name;
@@ -330,10 +322,6 @@
             }
             return;
         }
-        clearViewSwitch();
-        switchingView = target;
-        target.classList.add('vm-view-switching');
-        switchingTimer = setTimeout(clearViewSwitch, 260);
         state.view = name;
         renderedView = name;
 
@@ -393,7 +381,6 @@
         [group, name] = route;
         if (group !== previousGroup) api.activateView(group, true);
         if (route[2] && $(route[2])) $(route[2]).open = true;
-        clearViewSwitch();
         applySubviewDom(group, name);
         if (group === 'settings' && name === 'updates') loadChangelog();
         if (group === 'system-tools' && name === 'startup') dispatchView('system');

@@ -1,5 +1,5 @@
 /**
- * Tab router + nav indicator animation + shared boot.
+ * Tab router, sidebar selection and shared boot.
  * System tab: scheduled shutdown/restart/sleep and Windows startup apps.
  */
 (function () {
@@ -89,32 +89,6 @@
         positionIndicator(link);
     }
 
-    function prefersReducedMotion() {
-        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    }
-
-    // Cascade a container's direct children in via the .vm-stagger keyframe.
-    function playStagger(container) {
-        if (!container) return;
-        Array.from(container.children).forEach((el, i) => el.style.setProperty('--vm-i', i));
-        container.classList.remove('vm-stagger');
-        void container.offsetWidth;
-        container.classList.add('vm-stagger');
-    }
-
-    // Soft scale/fade the whole view in, then cascade its real row group.
-    function staggerIn(view) {
-        if (!view) return;
-        view.classList.remove('vm-enter');
-        void view.offsetWidth;
-        view.classList.add('vm-enter');
-        let c = view;
-        while (c.children.length === 1 && c.firstElementChild && c.firstElementChild.children.length > 1) {
-            c = c.firstElementChild;
-        }
-        playStagger(c);
-    }
-
     // Settings bootstrap is eager; only the advanced editor waits for navigation.
     const deferredPowerScripts = ['js/advanced.js'];
     const loadedScripts = new Map();
@@ -156,76 +130,27 @@
 
     let viewTransitionEpoch = 0;
 
-    function cssTimeListMax(value) {
-        return String(value || '')
-            .split(',')
-            .map(part => {
-                const text = part.trim();
-                const amount = Number.parseFloat(text);
-                if (!Number.isFinite(amount)) return 0;
-                return text.endsWith('ms') ? amount : amount * 1000;
-            })
-            .reduce((max, value) => Math.max(max, value), 0);
-    }
-
     function showView(name) {
         const requestId = ++viewTransitionEpoch;
         const views = getViews();
-        const next = views[name];
-        const current = Object.values(views).find(el => !el.classList.contains('hidden'));
-        const reduce = prefersReducedMotion();
-
-        const swap = () => {
+        if (!views[name]) return;
+        const show = () => {
             if (requestId !== viewTransitionEpoch) return;
             Object.entries(views).forEach(([key, el]) => el.classList.toggle('hidden', key !== name));
-            if (!reduce) staggerIn(next);
             const route = window.VoltViewLifecycle?.route?.() || { subviews: {} };
             window.VoltViewLifecycle?.transition({ view: name, subviews: route.subviews || {} });
             document.dispatchEvent(new CustomEvent('viewchange', { detail: { view: name } }));
         };
-
-        // Ensure deferred tab code is present before the first paint of that tab.
-        const afterScripts = () => {
-            if (requestId !== viewTransitionEpoch) return;
-            if (reduce || !current || current === next) {
-                swap();
-                return;
-            }
-            current.classList.add('vm-leaving');
-            let settled = false;
-            let fallback = 0;
-            const finishLeave = () => {
-                if (settled) return;
-                settled = true;
-                current.removeEventListener('animationend', onLeaveEnd);
-                clearTimeout(fallback);
-                current.classList.remove('vm-leaving');
-                swap();
-            };
-            const onLeaveEnd = (event) => {
-                if (event.target !== current || event.animationName !== 'vmLeave') return;
-                finishLeave();
-            };
-            current.addEventListener('animationend', onLeaveEnd);
-
-            const style = getComputedStyle(current);
-            const animationMs = cssTimeListMax(style.animationDuration)
-                + cssTimeListMax(style.animationDelay);
-            fallback = setTimeout(finishLeave, Math.max(animationMs + 60, 200));
-        };
-
+        // The fallback shell still initializes its legacy controls before showing them.
         if (needsPowerScripts(name)) {
-            ensurePowerScripts().then(afterScripts).catch((err) => {
-                console.error(err);
-                afterScripts();
-            });
-            return;
+            ensurePowerScripts().then(show).catch(err => { console.error(err); show(); });
+        } else {
+            show();
         }
-        afterScripts();
     }
 
     // Power Management sub-nav: switch which .vm-acc-item panel is shown.
-    function activatePowerPanel(key, animate) {
+    function activatePowerPanel(key) {
         const view = document.getElementById('view-power');
         if (!view || !key) return;
         view.querySelectorAll('.pm-seg').forEach(seg => {
@@ -233,19 +158,11 @@
             seg.classList.toggle('active', on);
             seg.setAttribute('aria-selected', on ? 'true' : 'false');
         });
-        let active = null;
         view.querySelectorAll('.vm-acc-item[data-pm]').forEach(item => {
             const on = item.dataset.pm === key;
             item.classList.toggle('pm-active', on);
             item.dataset.open = on ? 'true' : 'false';
-            if (on) active = item;
         });
-        if (animate && active && !prefersReducedMotion()) {
-            active.classList.remove('vm-enter');
-            void active.offsetWidth;
-            active.classList.add('vm-enter');
-            playStagger(active.querySelector('.vm-acc-body-inner'));
-        }
         const route = window.VoltViewLifecycle?.route?.() || { view: 'power', subviews: {} };
         window.VoltViewLifecycle?.transition({
             view: route.view || 'power',
@@ -763,12 +680,6 @@
         }).join('');
     }
 
-    if (mainContent) {
-        mainContent.addEventListener('animationend', (e) => {
-            if (e.target === mainContent) mainContent.classList.remove('animate-in');
-        }, { once: true });
-    }
-
     navList.addEventListener('click', (e) => {
         const link = e.target.closest('a[data-view]');
         if (!link || !navList.contains(link)) return;
@@ -780,7 +691,7 @@
     document.addEventListener('click', (e) => {
         const seg = e.target.closest('#view-power .pm-seg');
         if (!seg) return;
-        activatePowerPanel(seg.dataset.pm, true);
+        activatePowerPanel(seg.dataset.pm);
     });
 
     const initialLink = getNavLinks()[0];
@@ -869,7 +780,7 @@
         if (!window.__voltSettings || !btnMonitoring) return;
         const settings = window.__voltSettings.get();
         if (gamingModeActive) {
-            monitoringDot.className = 'w-2 h-2 rounded-full bg-secondary-container animate-pulse shadow-[0_0_8px_var(--vm-accent)]';
+            monitoringDot.className = 'w-2 h-2 rounded-full bg-secondary-container monitoring-live shadow-[0_0_8px_var(--vm-accent)]';
             monitoringLabel.dataset.i18n = 'nav_gaming_mode';
             monitoringLabel.textContent = I18n.t('nav_gaming_mode');
             return;
@@ -879,7 +790,7 @@
         const isPaused = !settings.masterAutomationEnabled || !!settings.override;
         
         if (!isPaused) {
-            monitoringDot.className = 'w-2 h-2 rounded-full bg-secondary-container animate-pulse shadow-[0_0_8px_var(--vm-accent)]';
+            monitoringDot.className = 'w-2 h-2 rounded-full bg-secondary-container monitoring-live shadow-[0_0_8px_var(--vm-accent)]';
             monitoringLabel.dataset.i18n = 'nav_monitoring';
             monitoringLabel.textContent = I18n.t('nav_monitoring');
         } else {

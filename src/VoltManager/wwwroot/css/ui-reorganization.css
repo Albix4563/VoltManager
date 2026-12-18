@@ -524,7 +524,6 @@
     background: color-mix(in srgb, var(--md-sys-color-surface-container-low, #10192c) 66%, transparent);
     cursor: pointer;
     text-align: left;
-    transition: transform var(--vm-motion-fast) var(--vm-ease-standard), border-color var(--vm-motion-fast) var(--vm-ease-standard), background var(--vm-motion-fast) var(--vm-ease-standard), color var(--vm-motion-fast) var(--vm-ease-standard);
 }
 
 .vm-quick-action:hover,
@@ -535,7 +534,6 @@
 }
 
 .vm-quick-action:hover {
-    transform: translateY(-1px);
 }
 
 .vm-quick-action .material-symbols-outlined {
@@ -602,7 +600,6 @@
     box-shadow: 0 0 10px color-mix(in srgb, var(--vm-metric-accent) 38%, transparent);
     transform: scaleX(0);
     transform-origin: left center;
-    transition: transform var(--vm-motion-base) var(--vm-ease-standard);
 }
 
 .vm-automation-summary {
@@ -683,7 +680,6 @@
     background: transparent;
     cursor: pointer;
     font-weight: 600;
-    transition: color var(--vm-motion-fast) var(--vm-ease-standard), background var(--vm-motion-fast) var(--vm-ease-standard), box-shadow var(--vm-motion-fast) var(--vm-ease-standard);
 }
 
 .vm-subnav__item .material-symbols-outlined {
@@ -710,19 +706,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--vm-section-gap);
-    animation: vmReorgPanelIn var(--vm-motion-enter) var(--vm-ease-emphasized) both;
 }
 
-@keyframes vmReorgPanelIn {
-    from { opacity: 0; transform: translateY(5px); }
-    to { opacity: 1; transform: none; }
-}
-
-/* The process panel is a live surface: eight rows refresh together and each
-   row owns two animated meters. Keeping the entire subview in a transform
-   animation while those child transforms update can trigger transient WebView2
-   compositor invalidation. Keep other tab transitions intact, but make this
-   high-churn panel stable. */
+/* A live process row must not move while its meter changes. */
 .vm-subview[data-vm-panel-group="monitoring"][data-vm-panel="processes"].active {
     animation: none;
     transform: none;
@@ -865,7 +851,6 @@
     font-weight: 650;
     line-height: 1.2;
     text-align: center;
-    transition: color var(--vm-motion-fast) var(--vm-ease-standard), background var(--vm-motion-fast) var(--vm-ease-standard);
 }
 
 .schedule-mode-tab:hover {
@@ -1021,17 +1006,12 @@
     background: transparent;
     cursor: pointer;
     font: inherit;
-    transition: color .2s ease, background-color .2s ease, transform .2s ease;
 }
 
 .vm-search-trigger:hover,
 .vm-search-trigger:focus-visible {
     color: var(--vm-accent);
     background: color-mix(in srgb, var(--md-sys-color-on-surface, #fff) 5%, transparent);
-}
-
-.vm-search-trigger:hover {
-    transform: scale(1.08);
 }
 
 .vm-search-trigger:focus-visible {
@@ -1457,7 +1437,6 @@
     padding: var(--vm-space-2) var(--vm-space-3);
     border-radius: var(--vm-radius-card) !important;
     text-align: center;
-    transition: color var(--vm-motion-fast) var(--vm-ease-standard), background var(--vm-motion-fast) var(--vm-ease-standard), border-color var(--vm-motion-fast) var(--vm-ease-standard);
 }
 
 .vm-dense-shell .vm-subnav__item::before {
@@ -1469,76 +1448,21 @@
     border-radius: var(--vm-radius-control);
     background: var(--vm-accent);
     opacity: 0;
-    transform: scaleX(.35);
-    transition: opacity var(--vm-motion-base) var(--vm-ease-standard), transform var(--vm-motion-base) var(--vm-ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vm-dense-shell .vm-subnav__item::before {
+        transition: opacity 120ms var(--vm-ease-standard);
+    }
 }
 
 .vm-dense-shell .vm-subnav__item.active::before {
     opacity: 1;
-    transform: scaleX(1);
 }
 
 .vm-dense-shell__content {
     min-width: 0;
     max-width: 100%;
-}
-
-.vm-reorg-view:not(.hidden) {
-    animation: vmReorgViewIn var(--vm-motion-enter) var(--vm-ease-standard) both;
-}
-
-.vm-subview.active {
-    animation: vmReorgPanelIn var(--vm-motion-enter) var(--vm-ease-emphasized) both;
-}
-
-.vm-subview.active > * {
-    animation: vmReorgGroupIn var(--vm-motion-slow) var(--vm-ease-emphasized) both;
-}
-
-.vm-subview.active > *:nth-child(2) { animation-delay: calc(var(--vm-motion-stagger) * 1); }
-.vm-subview.active > *:nth-child(3) { animation-delay: calc(var(--vm-motion-stagger) * 2); }
-.vm-subview.active > *:nth-child(4) { animation-delay: calc(var(--vm-motion-stagger) * 3); }
-
-.vm-reorg-view.vm-view-switching .vm-subview.active,
-.vm-reorg-view.vm-view-switching .vm-subview.active > * { animation-duration: 0s !important; animation-delay: 0s !important; }
-
-@keyframes vmReorgViewIn {
-    from { opacity: 0; transform: translateY(var(--vm-space-2)); }
-    to { opacity: 1; transform: none; }
-}
-
-@keyframes vmReorgGroupIn {
-    from { opacity: 0; transform: translateY(var(--vm-space-2)); }
-    to { opacity: 1; transform: none; }
-}
-
-html[data-perf-tier="balanced"] .vm-reorg-view:not(.hidden),
-body[data-perf-tier="balanced"] .vm-reorg-view:not(.hidden),
-html[data-perf-tier="balanced"] .vm-subview.active,
-body[data-perf-tier="balanced"] .vm-subview.active {
-    animation-duration: .48s;
-}
-
-html[data-perf-tier="balanced"] .vm-subview.active > *,
-body[data-perf-tier="balanced"] .vm-subview.active > * {
-    animation-duration: .5s;
-    animation-delay: 0s;
-}
-
-html[data-perf-tier="lite"] .vm-reorg-view:not(.hidden),
-body[data-perf-tier="lite"] .vm-reorg-view:not(.hidden),
-html[data-perf="lite"] .vm-reorg-view:not(.hidden),
-html[data-anim="low"] .vm-reorg-view:not(.hidden),
-html[data-perf-tier="lite"] .vm-subview.active,
-body[data-perf-tier="lite"] .vm-subview.active,
-html[data-perf="lite"] .vm-subview.active,
-html[data-anim="low"] .vm-subview.active,
-html[data-perf-tier="lite"] .vm-subview.active > *,
-body[data-perf-tier="lite"] .vm-subview.active > *,
-html[data-perf="lite"] .vm-subview.active > *,
-html[data-anim="low"] .vm-subview.active > * {
-    animation-duration: .16s;
-    animation-delay: 0s;
 }
 
 .vm-compact-metric,

@@ -16,8 +16,10 @@ test('le impostazioni CPU, animazioni e lingua hanno etichette localizzate', () 
     };
 
     for (const id of ['cpu-sample-interval', 'animation-level-select', 'lang-select', 'welcome-lang-select']) {
-        const label = html.match(new RegExp(`<label\\b[^>]*\\bfor="${id}"[^>]*>`))?.[0];
-        localized(label?.match(/data-i18n="([^"]+)"/)?.[1]);
+        const label = html.match(new RegExp(`<label\\b[^>]*\\bfor="${id}"[^>]*>[\\s\\S]*?<\\/label>`))?.[0];
+        const keys = [...(label || '').matchAll(/data-i18n="([^"]+)"/g)].map(match => match[1]);
+        assert.ok(keys.length > 0, id);
+        for (const key of keys) localized(key);
     }
 
     for (const plan of ['saver', 'balanced', 'performance']) {

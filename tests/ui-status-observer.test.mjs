@@ -5,10 +5,11 @@ import vm from 'node:vm';
 
 const status = readFileSync(new URL('../src/VoltManager/wwwroot/js/ui-reorganization.status.js', import.meta.url), 'utf8');
 
-test('status projection listens for host metrics without observing metric text nodes', () => {
+test('status projection consumes the dashboard sample without observing metric text nodes', () => {
     const observed = [];
     const listeners = new Map();
-    const subscriptions = new Map();
+    const dashboard = { latest: null };
+    let pendingFrame;
     const observers = [];
     let frames = 0;
     const ids = new Map();
@@ -17,8 +18,7 @@ test('status projection listens for host metrics without observing metric text n
     }
     const api = { ready: true, t: value => value, activateView() {}, activateSubview() {} };
     const context = vm.createContext({
-        window: { VoltUiReorg: api, Host: { available: false, on: (name, handler) => subscriptions.set(name, handler) } },
-        Host: { available: false, on: (name, handler) => subscriptions.set(name, handler) },
+        window: { VoltUiReorg: api, VoltDashboardMetrics: dashboard },
         document: {
             hidden: false,
             body: { id: 'body' },
@@ -33,12 +33,12 @@ test('status projection listens for host metrics without observing metric text n
             fire(records) { this.callback(records); }
             disconnect() {}
         },
-        requestAnimationFrame: callback => { frames++; callback(); },
+        requestAnimationFrame: callback => { pendingFrame = callback; return ++frames; },
         setInterval: () => 1,
         getComputedStyle: () => ({ display: 'block' }),
     });
     vm.runInContext(status, context);
-    assert.equal(typeof subscriptions.get('metrics'), 'function');
+    pendingFrame();
     assert.equal(observed.filter(({ node }) => /^(cpu|gpu|ram|disk)-pct$/.test(node.id)).length, 0);
     assert.equal(observers.length, 1, 'status retains a non-metric observer');
     assert.equal(observed.some(({ node }) => node.id === 'body'), false);
@@ -48,15 +48,14 @@ test('status projection listens for host metrics without observing metric text n
         if (observer.nodes.some(node => node === ids.get('cpu-pct'))) observer.fire([{ target: ids.get('cpu-pct') }]);
     }
     assert.equal(frames, before, 'metric DOM mutation must not enqueue rendering');
-    subscriptions.get('metrics')({ cpu: 20 });
+    dashboard.latest = { cpu: 20 };
+    dashboard.schedule();
     assert.equal(frames, before + 1);
     assert.equal(typeof listeners.get('visibilitychange'), 'function');
 });
 
-test('decorative theme pulse follows the reduced-motion and performance tiers', () => {
+test('the update version dot stays static without suppressing actual loading indicators', () => {
     const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/effects.css', import.meta.url), 'utf8');
-    for (const selector of ['html:not([data-fx="rich"]) .theme-pulse-dot', 'html[data-perf="lite"] .theme-pulse-dot', 'html[data-perf-tier="balanced"] .theme-pulse-dot', 'html[data-perf-tier="lite"] .theme-pulse-dot']) {
-        assert.ok(css.includes(selector), selector);
-    }
-    assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.theme-pulse-dot,[\s\S]*?animation:\s*none\s*!important/);
+    assert.match(css, /(?:^|\n)\.theme-pulse-dot\s*\{[^}]*animation:\s*none/);
+    assert.doesNotMatch(css, /\.(?:animate-spin|spinning)\s*\{[^}]*animation:\s*none/);
 });

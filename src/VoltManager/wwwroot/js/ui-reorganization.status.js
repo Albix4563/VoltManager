@@ -1,13 +1,19 @@
 /**
  * Overview and top-bar status projection.
- * Projects live DOM metrics plus stateful bridge snapshots without adding polling.
+ * Projects the latest dashboard sample separately from DOM and bridge state.
  */
 (function () {
     'use strict';
 
     const api = window.VoltUiReorg = window.VoltUiReorg || {};
     const $ = id => document.getElementById(id);
-    let queued = false;
+    let frameId = null;
+    let statusDirty = true;
+    let refreshHardware = true;
+    const dashboard = window.VoltDashboardMetrics;
+    const overviewMeters = ['cpu', 'gpu', 'ram', 'disk'].map(name => ({
+        name, key: name === 'ram' ? 'ramPct' : name, value: undefined, fill: undefined
+    }));
     let keepAwakeState = null;
     let appProfileStatus = null;
     let keepAwakeEventRevision = 0;
@@ -25,22 +31,15 @@
         if (node && node.textContent !== value) node.textContent = value;
     }
 
-    function percentage(value) {
-        const match = String(value || '').replace(',', '.').match(/-?\d+(?:\.\d+)?/);
-        return match ? Math.max(0, Math.min(100, Number(match[0]))) : 0;
-    }
-
-    function planName() {
+    function activePlan() {
         const buttons = Array.from(document.querySelectorAll('#plan-control [data-plan]'));
         const active = buttons.find(button =>
             button.classList.contains('text-secondary-container') ||
             button.getAttribute('aria-pressed') === 'true' ||
             button.dataset.active === 'true');
-        if (active) return active.textContent.trim();
-
-        const settings = window.__voltSettings?.get?.();
-        if (settings?.override?.plan) return String(settings.override.plan);
-        return '--';
+        if (active) return { id: active.dataset.plan, label: active.textContent.trim() };
+        const id = window.__voltSettings?.get?.()?.override?.plan;
+        return { id, label: id ? String(id) : '--' };
     }
 
     function powerSource() {
@@ -61,13 +60,45 @@
         return $('master-toggle')?.checked ? api.t('state_active') : api.t('state_inactive');
     }
 
-    function metric(source, target, meter) {
-        const value = $(source)?.textContent.trim() || '--';
-        set(target, value);
-        const meterNode = $(meter);
-        if (meterNode) {
-            const nextTransform = 'scaleX(' + (percentage(value) / 100).toFixed(4) + ')';
-            if (meterNode.style.transform !== nextTransform) meterNode.style.transform = nextTransform;
+    function overviewValue(m, key) {
+        if (!m) return '--%';
+        if (key === 'gpu' && !m.gpuAvailable) return 'N/D';
+        return Number.isFinite(m[key]) ? Math.round(m[key]) : '--%';
+    }
+
+    function onOverview() {
+        return !api.state?.view || api.state.view === 'overview';
+    }
+
+    function onHardware() {
+        return api.state?.view === 'monitoring' && api.state.subviews?.monitoring === 'hardware';
+    }
+
+    function metricsChanged() {
+        if (onOverview()) return overviewMeters.some(meter => meter.value !== overviewValue(dashboard?.latest, meter.key));
+        return onHardware() && dashboard?.latest && (refreshHardware || dashboard.needsHardware());
+    }
+
+    function syncMetrics() {
+        if (!onOverview()) {
+            if (onHardware() && dashboard?.latest && (refreshHardware || dashboard.needsHardware())) {
+                dashboard.renderHardware(refreshHardware);
+                refreshHardware = false;
+            }
+            return;
+        }
+        for (const meter of overviewMeters) {
+            const value = overviewValue(dashboard?.latest, meter.key);
+            if (meter.value === value) continue;
+            const numeric = typeof value === 'number';
+            set('ov-metric-' + meter.name, numeric ? value + '%' : value);
+            const fill = numeric ? Math.max(0, Math.min(100, value)) / 100 : 0;
+            if (meter.fill !== fill) {
+                const node = $('ov-meter-' + meter.name);
+                if (node) node.style.transform = 'scaleX(' + fill + ')';
+                meter.fill = fill;
+            }
+            meter.value = value;
         }
     }
 
@@ -91,12 +122,12 @@
         Host.call('getKeepAwakeState').then(state => {
             if (keepRevision !== keepAwakeEventRevision) return;
             keepAwakeState = state;
-            queue();
+            if (onOverview()) queueStatus();
         }).catch(error => console.error('getKeepAwakeState failed', error));
         Host.call('getAppPowerProfileStatus').then(status => {
             if (profileRevision !== appProfileEventRevision) return;
             appProfileStatus = status;
-            queue();
+            if (onOverview()) queueStatus();
         }).catch(error => console.error('getAppPowerProfileStatus failed', error));
     }
 
@@ -106,26 +137,22 @@
         Host.on('keepAwakeChanged', state => {
             keepAwakeEventRevision += 1;
             keepAwakeState = state;
-            queue();
+            if (onOverview()) queueStatus();
         });
         Host.on('appPowerProfileActivityChanged', status => {
             appProfileEventRevision += 1;
             appProfileStatus = status;
-            queue();
+            if (onOverview()) queueStatus();
         });
         refreshBridgeState();
     }
 
-    function syncQuickButtons(plan) {
-        const value = plan.toLowerCase();
-        let planAction = null;
-        if (/saver|risparm|ahorro|节能/.test(value)) planAction = 'saver';
-        else if (/balanc|equilibr|平衡/.test(value)) planAction = 'balanced';
-        else if (/perform|prestaz|rendimiento|高性能/.test(value)) planAction = 'performance';
+    function syncQuickButtons(planId) {
+        const planAction = planId === 'powerSaver' ? 'saver' : planId;
         const gaming = !!window.__voltGamingMode?.isActive?.();
         const keepAwake = keepAwakeActive();
 
-        document.querySelectorAll('[data-vm-action]').forEach(button => {
+        document.querySelectorAll('#view-overview [data-vm-action]').forEach(button => {
             const kind = button.dataset.vmAction;
             const active = kind === 'gaming' ? gaming
                 : kind === 'keep-awake' ? keepAwake
@@ -136,16 +163,14 @@
         });
     }
 
-    function sync() {
-        if (!api.ready) return;
-
-        const plan = planName();
+    function syncStatus() {
+        const plan = activePlan();
         const overrideChip = $('manual-override-chip');
         const overrideHidden = hidden(overrideChip);
         const automation = $('master-toggle')?.checked && overrideHidden
             ? api.t('state_active') : api.t('state_inactive');
 
-        set('vm-top-plan', plan);
+        set('vm-top-plan', plan.label);
         set('vm-top-automation', automation);
 
         const battery = $('power-flow-percent')?.textContent.trim() || '';
@@ -157,31 +182,25 @@
             batteryChip.classList.add('hidden');
         }
 
-        const currentView = api.state?.view;
-        const onOverview = !currentView || currentView === 'overview';
-        if (onOverview || currentView === 'automations') {
+        const overview = onOverview();
+        const rulePanel = api.state?.view === 'automations' && api.state.subviews?.automations === 'rules';
+        if (overview || rulePanel) {
             const rules = activeRules();
             const rulesLabel = rules === 1
                 ? api.t('rules_count_one')
                 : api.t('rules_count', { count: rules });
-            set('vm-rules-count', rulesLabel);
-            if (onOverview) set('ov-auto-rules', rulesLabel);
+            set(overview ? 'ov-auto-rules' : 'vm-rules-count', rulesLabel);
         }
-        if (!onOverview) return;
+        if (!overview) return;
 
         const override = overrideChip && !overrideHidden
             ? ($('manual-override-label')?.textContent.trim() || api.t('state_active'))
             : api.t('state_none');
-        set('ov-status-plan', plan);
+        set('ov-status-plan', plan.label);
         set('ov-status-power', powerSource());
         set('ov-status-monitoring', monitoring());
         set('ov-status-override', override);
         set('ov-status-automation', automation);
-
-        metric('cpu-pct', 'ov-metric-cpu', 'ov-meter-cpu');
-        metric('gpu-pct', 'ov-metric-gpu', 'ov-meter-gpu');
-        metric('ram-pct', 'ov-metric-ram', 'ov-meter-ram');
-        metric('disk-pct', 'ov-metric-disk', 'ov-meter-disk');
 
         set('ov-auto-profile', appProfileActive()
             ? api.t('profile_detected') : api.t('no_profile'));
@@ -190,62 +209,80 @@
         set('ov-auto-scheduled', $('schedule-active') && !hidden($('schedule-active'))
             ? api.t('scheduled_yes') : api.t('scheduled_no'));
 
-        syncQuickButtons(plan);
+        syncQuickButtons(plan.id);
+    }
+
+    function visible() {
+        return !document.hidden && window.VoltResourceProfile?.uiVisible !== false;
     }
 
     function queue() {
-        if (queued || document.hidden) return;
-        queued = true;
-        requestAnimationFrame(() => {
-            queued = false;
-            sync();
+        if (frameId !== null || !visible() || (!statusDirty && !metricsChanged())) return;
+        frameId = requestAnimationFrame(() => {
+            frameId = null;
+            if (!visible()) return;
+            if (statusDirty) {
+                statusDirty = false;
+                syncStatus();
+            }
+            syncMetrics();
         });
+    }
+
+    function queueStatus() {
+        statusDirty = true;
+        queue();
+    }
+
+    function refreshPresentation() {
+        refreshHardware = true;
+        queueStatus();
     }
 
     function observe() {
         wireBridgeState();
         const ids = [
             'plan-control', 'manual-override-chip', 'monitoring-label',
-            'power-flow-percent', 'power-flow-status', 'schedule-active',
-            'master-toggle'
+            'power-flow-percent', 'power-flow-status', 'power-flow-status-icon', 'master-toggle'
         ];
-        const observer = new MutationObserver(queue);
+        const observer = new MutationObserver(queueStatus);
         ids.map($).filter(Boolean).forEach(node => observer.observe(node, {
-            attributes: true,
-            childList: true,
-            subtree: true,
-            characterData: true
+            attributes: true, childList: true, subtree: true, characterData: true
         }));
-        // ponytail: metric events replace four high-frequency subtree observers.
-        if (window.Host?.on) Host.on('metrics', queue);
-        document.addEventListener('change', queue);
-        document.addEventListener('gamingmodechanged', queue);
-        document.addEventListener('settingsloaded', queue);
-        document.addEventListener('voltuiviewchanged', queue);
-        document.addEventListener('voltuisubviewchanged', queue);
-        document.addEventListener('voltuistranslated', queue);
-        let statusInterval = null;
-        function startStatusInterval() {
-            if (document.hidden || statusInterval != null) return;
-            statusInterval = setInterval(() => {
-                if (!document.hidden) queue();
-            }, 5000);
-        }
-        function stopStatusInterval() {
-            if (statusInterval == null) return;
-            if (typeof clearInterval === 'function') clearInterval(statusInterval);
-            statusInterval = null;
-        }
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) {
-                stopStatusInterval();
-            } else {
-                startStatusInterval();
-                queue();
+        // Overview only projects whether a schedule is active, not its ticking countdown.
+        const schedule = $('schedule-active');
+        if (schedule) observer.observe(schedule, { attributes: true, attributeFilter: ['class', 'style', 'aria-hidden'] });
+
+        // One eager host listener always stores the raw sample before requesting a paint.
+        if (dashboard) dashboard.schedule = queue;
+        document.addEventListener('change', queueStatus);
+        document.addEventListener('gamingmodechanged', queueStatus);
+        document.addEventListener('settingsloaded', refreshPresentation);
+        document.addEventListener('voltuiviewchanged', queueStatus);
+        document.addEventListener('voltuisubviewchanged', queueStatus);
+        document.addEventListener('voltuistranslated', refreshPresentation);
+        document.addEventListener('themeChanged', refreshPresentation);
+        document.addEventListener('systeminfoloaded', refreshPresentation);
+
+        // Programmatic .checked writes do not fire change or notify MutationObserver.
+        // Keep one visible-only fallback for those legacy producers.
+        let watchdog = null;
+        function syncVisibility() {
+            if (!visible()) {
+                if (watchdog !== null) clearInterval(watchdog);
+                watchdog = null;
+                if (frameId !== null && typeof cancelAnimationFrame === 'function') {
+                    cancelAnimationFrame(frameId);
+                    frameId = null;
+                }
+            } else if (watchdog === null) {
+                watchdog = setInterval(queueStatus, 5000);
+                refreshPresentation();
             }
-        });
-        startStatusInterval();
-        queue();
+        }
+        document.addEventListener('visibilitychange', syncVisibility);
+        document.addEventListener('resourceprofilechange', syncVisibility);
+        syncVisibility();
     }
 
     if (api.ready) observe();

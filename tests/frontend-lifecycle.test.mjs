@@ -118,7 +118,7 @@ test('advanced and read-only RAM lazy views are lifecycle-owned instead of route
   assert.match(advanced, /VoltViewLifecycle\.register\('power-timeouts'/);
   assert.match(advanced, /getElementById\('vm-power-advanced'\) \|\| document\.getElementById\('advanced-params-mount'\)/);
   assert.match(advanced, /getElementById\('vm-system-memory'\) \|\| document\.getElementById\('ram-status-mount'\)/);
-  assert.match(advanced, /if \(!ramAutoRefresh\) ramAutoRefresh = setInterval\(\(\) => \{\s*if \(!document\.hidden\) loadRamStatus\(\);\s*\}, 5000\)/);
+  // The actual 5 s cadence, single owner and pause/resume are exercised in memory-panel-lifecycle.test.mjs.
   assert.doesNotMatch(advanced, /addEventListener\('viewchange'/);
   assert.doesNotMatch(advanced, /addEventListener\('voltuiviewchanged'/);
   assert.doesNotMatch(advanced, /addEventListener\('voltuisubviewchanged'/);

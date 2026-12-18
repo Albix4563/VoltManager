@@ -12,7 +12,9 @@ param(
     [ValidateRange(0, 100)] [int] $UnstableExtraRepetitions = 2,
     [switch] $Resume,
     [switch] $StartupComparison,
-    [ValidateRange(10, 1000)] [int] $StartupPairs = 10
+    [ValidateRange(10, 1000)] [int] $StartupPairs = 10,
+    [ValidateSet('swiftshader','hardware')] [string] $AppRenderer = 'swiftshader',
+    [switch] $DashboardScenarios
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +46,7 @@ $Output = [IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
 
 $scenarios = @('dashboard-active', 'dashboard-inactive', 'tray-no-widgets', 'tray-widget', 'protected-cpu', 'restore')
+if ($DashboardScenarios) { $scenarios += @('dashboard-navigation', 'tray-warm-memory') }
 $runs = [System.Collections.Generic.List[object]]::new()
 
 function Get-AppProductVersion([string] $App) {
@@ -282,8 +285,9 @@ function Try-LoadExistingAppRun(
         $minimumSettledSeconds = [Math]::Max(1, $StabilizationSeconds * 0.95)
         $minimumMeasuredSeconds = [Math]::Max(1, $MeasurementSeconds * 0.95)
         if ($run.Label -ne $Label -or $run.Scenario -ne $Scenario -or [int]$run.Iteration -ne $Iteration) { return $null }
-        if ($run.Renderer -ne 'swiftshader' -or $run.Commit -ne $expectedCommit) { return $null }
+        if ($run.Renderer -ne $AppRenderer -or $run.Commit -ne $expectedCommit -or $run.Machine -ne [Environment]::MachineName) { return $null }
         if ($run.SupervisorCommit -ne $expectedSupervisorCommit) { return $null }
+        if ($DashboardScenarios -and $null -eq $run.PSObject.Properties['LiveTargetSampleCount']) { return $null }
         if ([double]$run.SettledSeconds -lt $minimumSettledSeconds) { return $null }
         if ([double]$run.MeasuredSeconds -lt $minimumMeasuredSeconds) { return $null }
         return $run
@@ -306,9 +310,12 @@ function Invoke-AppRun([string] $Label, [string] $App, [string] $Scenario, [int]
     }
     & $Harness --mode app-benchmark --app $App --supervisor $supervisorPath --scenario $Scenario `
         --label $Label --iteration $Iteration --settle-seconds $StabilizationSeconds `
-        --measure-seconds $MeasurementSeconds --renderer swiftshader --output $dir
+        --measure-seconds $MeasurementSeconds --renderer $AppRenderer --output $dir
     if ($LASTEXITCODE -ne 0) { throw "App benchmark failed: $Label/$Scenario/$Iteration" }
     $json = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json
+    if ($json.Label -ne $Label -or $json.Scenario -ne $Scenario -or $json.Iteration -ne $Iteration -or $json.Renderer -ne $AppRenderer) {
+        throw "Harness returned a different app run than requested: $Label/$Scenario/$Iteration"
+    }
     $runs.Add($json)
 }
 
@@ -328,27 +335,130 @@ function Get-Mean($values) {
     return [double](($array | Measure-Object -Average).Average)
 }
 
+function Test-Number($value) {
+    if ($value -isnot [double] -and $value -isnot [long] -and $value -isnot [int] -and $value -isnot [decimal] -and $value -isnot [float]) { return $false }
+    return $value -ge 0 -and -not [double]::IsInfinity($value) -and -not [double]::IsNaN($value)
+}
+
+function Test-Count($value) {
+    return (Test-Number $value) -and [Math]::Truncate($value) -eq $value
+}
+
+function Get-CompleteMean($group, [string]$metric) {
+    if ($group.Count -eq 0) { return $null }
+    $values = foreach ($run in $group) {
+        if (-not (Test-Number $run.$metric)) { return $null }
+        $run.$metric
+    }
+    return Get-Mean $values
+}
+
 function Test-Unstable($group) {
-    if ($group.Count -lt 2) { return $false }
-    $cpu = @($group | ForEach-Object { [double]$_.CpuAveragePercent })
-    $cpuMean = Get-Mean $cpu
-    $cpuSpread = ($cpu | Measure-Object -Maximum).Maximum - ($cpu | Measure-Object -Minimum).Minimum
-    if ($cpuSpread -gt [Math]::Max($cpuMean * 0.20, 0.2)) { return $true }
-
-    $mem = @($group | ForEach-Object { [double]$_.PrivateBytesAverage })
-    $memMean = Get-Mean $mem
-    $memSpread = ($mem | Measure-Object -Maximum).Maximum - ($mem | Measure-Object -Minimum).Minimum
-    if ($memSpread -gt [Math]::Max($memMean * 0.20, 20MB)) { return $true }
-
-    foreach ($metric in @('SyntheticOperationsPerSecond', 'DrawsPerSecond')) {
-        $throughput = @($group | Where-Object { $null -ne $_.$metric } | ForEach-Object { [double]$_.$metric })
-        if ($throughput.Count -ge 2) {
-            $mean = Get-Mean $throughput
-            $spread = ($throughput | Measure-Object -Maximum).Maximum - ($throughput | Measure-Object -Minimum).Minimum
-            if ($spread -gt $mean * 0.10) { return $true }
+    foreach ($metric in @('CpuAveragePercent', 'PrivateBytesAverage', 'SyntheticOperationsPerSecond', 'DrawsPerSecond')) {
+        $values = @($group | ForEach-Object { if (Test-Number $_.$metric) { $_.$metric } })
+        if ($values.Count -lt 2) { continue }
+        $stats = $values | Measure-Object -Minimum -Maximum -Average
+        $limit = switch ($metric) {
+            'CpuAveragePercent' { [Math]::Max($stats.Average * 0.20, 0.2) }
+            'PrivateBytesAverage' { [Math]::Max($stats.Average * 0.20, 20MB) }
+            default { $stats.Average * 0.10 }
         }
+        if (($stats.Maximum - $stats.Minimum) -gt $limit) { return $true }
     }
     return $false
+}
+
+# One acquisition attempt per approximately one-second sample. Timing/dose are
+# separate from whether a particular counter was available at those attempts.
+function Test-RunWindow($run) {
+    if (-not (Test-Count $run.SampleCount) -or $run.SampleCount -lt 1 -or
+        -not (Test-Count $run.MaxProcessCount) -or $run.MaxProcessCount -lt 1) { return $false }
+    if (-not $DashboardScenarios) { return $true }
+    return (Test-Number $run.SettledSeconds) -and $run.SettledSeconds -ge $StabilizationSeconds * 0.95 -and
+        (Test-Number $run.MeasuredSeconds) -and $run.MeasuredSeconds -ge $MeasurementSeconds * 0.95 -and
+        $run.MeasuredSeconds -le ($MeasurementSeconds * 1.05 + 1) -and
+        $run.SampleCount -ge [Math]::Max(1,[Math]::Ceiling($run.MeasuredSeconds * 0.8)) -and
+        $run.SampleCount -le [Math]::Ceiling($run.MeasuredSeconds) -and
+        (Test-Count $run.LiveTargetSampleCount) -and $run.LiveTargetSampleCount -eq $run.SampleCount -and
+        (Test-Count $run.RootProcessId) -and $run.RootProcessId -gt 0 -and
+        (Test-Count $run.AppProcessId) -and $run.AppProcessId -gt 0 -and
+        $run.SampledProcessIds -contains $run.RootProcessId -and $run.SampledProcessIds -contains $run.AppProcessId
+}
+
+function Get-MetricEvidence($group, [string]$metric, [string]$counter) {
+    $values = [System.Collections.Generic.List[double]]::new()
+    $valid = 0; $attempts = 0
+    $gpuStatus = switch ($counter) {
+        'GpuSampleCount' { 'GpuMeasurementStatus' }
+        'GroupVramSampleCount' { 'GroupVramMeasurementStatus' }
+    }
+    foreach ($run in $group) {
+        if (Test-Count $run.SampleCount) { $attempts += $run.SampleCount }
+        if (-not (Test-Count $run.SampleCount) -or $run.SampleCount -lt 1 -or
+            -not (Test-Count $run.MaxProcessCount) -or $run.MaxProcessCount -lt 1) { continue }
+        $count = $run.$counter
+        # Older supported legacy reports had only SampleCount for CPU/private bytes.
+        # Dashboard evidence always requires explicit metric-specific counts.
+        if (-not $DashboardScenarios -and $null -eq $run.PSObject.Properties[$counter]) { $count = $run.SampleCount }
+        if (-not (Test-Count $count) -or $count -gt $run.SampleCount) { continue }
+        if ($DashboardScenarios -and (-not (Test-Count $run.LiveTargetSampleCount) -or $run.LiveTargetSampleCount -gt $run.SampleCount -or $count -gt $run.LiveTargetSampleCount)) { continue }
+        if ($null -ne $gpuStatus -and $count -gt 0) {
+            $expected = if ($count -eq $run.SampleCount) { 'observed_instances' } else { 'partial_observed_instances' }
+            if ($run.$gpuStatus -ne $expected) { continue }
+        }
+        if ($count -eq $run.SampleCount) {
+            if (-not (Test-Number $run.$metric)) { continue }
+            if (Test-RunWindow $run) { $values.Add($run.$metric) }
+        }
+        # Preserve readable observations even if another interval lost its target or the run was too short.
+        $valid += $count
+    }
+    return [pscustomobject]@{
+        CompleteRuns=$values.Count; Runs=$group.Count; ValidSamples=$valid; AttemptedSamples=$attempts
+        Mean=if ($values.Count -gt 0 -and $values.Count -eq $group.Count) { Get-Mean $values } else { $null }
+    }
+}
+
+function Test-MemoryReadings($values) {
+    return @($values | Where-Object { $_ -is [string] -and $_ -match '^\d+(?:\.\d+)? GB$' }).Count -ge 4
+}
+
+function Get-WorkloadEvidence($baseline, $candidate, [string]$scenario) {
+    $issues = [System.Collections.Generic.List[string]]::new()
+    $matched = 0
+    $iterations = @( (@($baseline) + @($candidate)) | ForEach-Object Iteration | Sort-Object -Unique )
+    foreach ($iteration in $iterations) {
+        $a = @($baseline | Where-Object Iteration -eq $iteration)
+        $b = @($candidate | Where-Object Iteration -eq $iteration)
+        if ($a.Count -ne 1 -or $b.Count -ne 1) { $issues.Add("pair ${iteration}: missing or duplicate side"); continue }
+        $before = $issues.Count
+        foreach ($run in @($a[0],$b[0])) {
+            $id = "$($run.Label)/$iteration"
+            if (-not (Test-RunWindow $run)) { $issues.Add("${id}: insufficient sample window or live process evidence") }
+            if (-not (Test-MemoryReadings $run.MemoryValuesBeforeMeasurement)) { $issues.Add("${id}: missing initial memory readings") }
+            if ($scenario -eq 'tray-warm-memory') {
+                if (-not (Test-MemoryReadings $run.MemoryValuesAfterRestore)) { $issues.Add("${id}: missing restored memory readings") }
+                if (-not (Test-Count $run.ReplayedTabChanges) -or $run.ReplayedTabChanges -ne 0) { $issues.Add("${id}: unexpected hidden-tab activity") }
+            } elseif (-not (Test-Count $run.ReplayedTabChanges) -or $run.ReplayedTabChanges -lt 1 -or
+                $run.ReplayedTabChanges -ne $run.SampleCount) {
+                $issues.Add("${id}: insufficient or wrong tab-change dose (one verified switch per sample required)")
+            }
+        }
+        if ($scenario -eq 'dashboard-navigation' -and $a[0].ReplayedTabChanges -ne $b[0].ReplayedTabChanges) {
+            $issues.Add("pair ${iteration}: tab-change dose mismatch")
+        }
+        if ((Test-Number $a[0].MeasuredSeconds) -and (Test-Number $b[0].MeasuredSeconds) -and
+            [Math]::Abs($a[0].MeasuredSeconds - $b[0].MeasuredSeconds) -gt [Math]::Max(1,$MeasurementSeconds * 0.05)) {
+            $issues.Add("pair ${iteration}: duration/cadence mismatch")
+        }
+        if ($issues.Count -eq $before) { $matched++ }
+    }
+    return [pscustomobject]@{MatchedPairs=$matched; ExpectedPairs=$iterations.Count; Issues=$issues}
+}
+
+function Format-Metric($value, [double]$unit, [int]$decimals, [string]$suffix = '') {
+    if ($null -eq $value) { return 'n/a' }
+    return ([Math]::Round($value / $unit, $decimals)).ToString() + $suffix
 }
 
 foreach ($scenario in $scenarios) {
@@ -369,6 +479,7 @@ function Try-LoadExistingGraphicsRun([string] $JsonPath, [string] $Renderer, [in
         $minimumSettledSeconds = [Math]::Max(1, $StabilizationSeconds * 0.95)
         $minimumMeasuredSeconds = [Math]::Max(1, $MeasurementSeconds * 0.95)
         if ($run.Renderer -ne $Renderer -or [int]$run.Iteration -ne $Iteration) { return $null }
+        if ($Renderer -eq 'hardware' -and $run.HardwareAdapterVerified -isnot [bool]) { return $null }
         if ([double]$run.SettledSeconds -lt $minimumSettledSeconds) { return $null }
         if ([double]$run.MeasuredSeconds -lt $minimumMeasuredSeconds) { return $null }
         return $run
@@ -413,10 +524,10 @@ if ($graphicsUnstable -and $UnstableExtraRepetitions -gt 0) {
 
 $appCsv = Join-Path $Output 'app-benchmark-all.csv'
 $runs | Select-Object Label, Scenario, Iteration, Renderer, Commit, SupervisorPath, SupervisorCommit, Machine, Os, Runtime, WebViewRuntime,
-    CpuAveragePercent, CpuP95Percent, GpuAveragePercent, GpuP95Percent, GpuMeasurementStatus,
-    VramPressurePercent, VramMeasurementStatus, PrivateBytesAverage, PrivateBytesMax, WorkingSetAverage,
-    PrivateWorkingSetAverage, MaxProcessCount, SampleCount, SettledSeconds, MeasuredSeconds, RestoreLatencyMs,
-    FreshDataLatencyMs, SyntheticOperationsPerSecond, ProtectedWorkloadObserved | Export-Csv -NoTypeInformation -Encoding UTF8 $appCsv
+    CpuAveragePercent, CpuP95Percent, CpuSampleCount, PrivateBytesSampleCount, WorkingSetSampleCount, GpuAveragePercent, GpuP95Percent, GpuMeasurementStatus, GpuSampleCount,
+    VramPressurePercent, VramMeasurementStatus, GroupVramBytesAverage, GroupVramBytesMax, GroupVramMeasurementStatus, GroupVramSampleCount, PrivateBytesAverage, PrivateBytesMax, WorkingSetAverage,
+    PrivateWorkingSetAverage, PrivateWorkingSetSampleCount, LiveTargetSampleCount, MaxProcessCount, SampleCount, SettledSeconds, MeasuredSeconds, RestoreLatencyMs,
+    FreshDataLatencyMs, RestoreVisibleMarkerLatencyMs, ReplayedTabChanges, SyntheticOperationsPerSecond, ProtectedWorkloadObserved | Export-Csv -NoTypeInformation -Encoding UTF8 $appCsv
 
 $graphicsCsv = Join-Path $Output 'graphics-benchmark-all.csv'
 $graphicsRuns | Export-Csv -NoTypeInformation -Encoding UTF8 $graphicsCsv
@@ -425,63 +536,86 @@ $comparisons = [System.Collections.Generic.List[object]]::new()
 foreach ($scenario in $scenarios) {
     $baseline = @($runs | Where-Object { $_.Scenario -eq $scenario -and $_.Label -eq 'baseline' })
     $candidate = @($runs | Where-Object { $_.Scenario -eq $scenario -and $_.Label -eq 'candidate' })
-    $bCpu = Get-Mean ($baseline | ForEach-Object CpuAveragePercent)
-    $cCpu = Get-Mean ($candidate | ForEach-Object CpuAveragePercent)
-    $bMem = Get-Mean ($baseline | ForEach-Object PrivateBytesAverage)
-    $cMem = Get-Mean ($candidate | ForEach-Object PrivateBytesAverage)
-    $bThroughput = Get-Mean ($baseline | ForEach-Object SyntheticOperationsPerSecond)
-    $cThroughput = Get-Mean ($candidate | ForEach-Object SyntheticOperationsPerSecond)
-    $freshData = @($candidate | Where-Object { $null -ne $_.FreshDataLatencyMs } | ForEach-Object { [double]$_.FreshDataLatencyMs })
+    $extendedScenario = $scenario -in @('dashboard-navigation','tray-warm-memory')
+    $metrics = [ordered]@{CpuAveragePercent='CpuSampleCount'; PrivateBytesAverage='PrivateBytesSampleCount'}
+    if ($DashboardScenarios) {
+        $metrics.CpuP95Percent='CpuSampleCount'; $metrics.PrivateBytesMax='PrivateBytesSampleCount'
+        $metrics.WorkingSetAverage='WorkingSetSampleCount'; $metrics.PrivateWorkingSetAverage='PrivateWorkingSetSampleCount'
+        $metrics.GpuAveragePercent='GpuSampleCount'; $metrics.GpuP95Percent='GpuSampleCount'
+        $metrics.GroupVramBytesAverage='GroupVramSampleCount'; $metrics.GroupVramBytesMax='GroupVramSampleCount'
+    }
+    $evidence = [ordered]@{}
+    foreach ($metric in $metrics.Keys) {
+        $evidence[$metric] = [ordered]@{Baseline=(Get-MetricEvidence $baseline $metric $metrics[$metric]); Candidate=(Get-MetricEvidence $candidate $metric $metrics[$metric])}
+    }
+    $bCpu = $evidence.CpuAveragePercent.Baseline.Mean; $cCpu = $evidence.CpuAveragePercent.Candidate.Mean
+    $bMem = $evidence.PrivateBytesAverage.Baseline.Mean; $cMem = $evidence.PrivateBytesAverage.Candidate.Mean
+    $cpuComparable = $null -ne $bCpu -and $null -ne $cCpu -and -not $extendedScenario
+    $memComparable = $null -ne $bMem -and $null -ne $cMem -and -not $extendedScenario
+    $bThroughput = Get-CompleteMean $baseline 'SyntheticOperationsPerSecond'
+    $cThroughput = Get-CompleteMean $candidate 'SyntheticOperationsPerSecond'
+    # Older harnesses called a window-visibility marker "fresh data". Only use it as visibility evidence.
+    $visibleMarker = @($candidate | ForEach-Object {
+        if ($null -ne $_.RestoreVisibleMarkerLatencyMs) { [double]$_.RestoreVisibleMarkerLatencyMs }
+        elseif ($null -ne $_.FreshDataLatencyMs) { [double]$_.FreshDataLatencyMs }
+    })
     $protectedObserved = @($candidate | Where-Object { $null -ne $_.ProtectedWorkloadObserved } | ForEach-Object { [bool]$_.ProtectedWorkloadObserved })
-    $cpuRegressionLimit = [Math]::Max($bCpu * 0.10, 0.2)
-    $memRegressionLimit = [Math]::Max($bMem * 0.10, 20MB)
     $persistentInstability = (Test-Unstable $baseline) -or (Test-Unstable $candidate)
     $comparisons.Add([pscustomobject]@{
         Scenario = $scenario
+        MetricEvidence = $evidence
+        WorkloadEvidence = if ($extendedScenario) { Get-WorkloadEvidence $baseline $candidate $scenario } else { $null }
         BaselineCpuAvg = $bCpu
         CandidateCpuAvg = $cCpu
-        CpuDelta = $cCpu - $bCpu
-        CpuRegression = (($cCpu - $bCpu) -gt $cpuRegressionLimit)
-        BaselinePrivateBytes = [long]$bMem
-        CandidatePrivateBytes = [long]$cMem
-        PrivateBytesDelta = [long]($cMem - $bMem)
-        MemoryRegression = (($cMem - $bMem) -gt $memRegressionLimit)
+        CpuDelta = if ($cpuComparable) { $cCpu - $bCpu } else { $null }
+        CpuRegression = if ($cpuComparable) { ($cCpu - $bCpu) -gt [Math]::Max($bCpu * 0.10, 0.2) } else { $null }
+        BaselinePrivateBytes = $bMem
+        CandidatePrivateBytes = $cMem
+        PrivateBytesDelta = if ($memComparable) { $cMem - $bMem } else { $null }
+        MemoryRegression = if ($memComparable) { ($cMem - $bMem) -gt [Math]::Max($bMem * 0.10, 20MB) } else { $null }
         BaselineSyntheticOpsPerSec = $bThroughput
         CandidateSyntheticOpsPerSec = $cThroughput
-        ThroughputRegression = ($null -ne $bThroughput -and $null -ne $cThroughput -and $cThroughput -lt $bThroughput * 0.95)
-        CandidateFreshDataMaxMs = if ($scenario -eq 'restore' -and $freshData.Count -gt 0) { ($freshData | Measure-Object -Maximum).Maximum } else { $null }
-        FreshDataWithin2s = if ($scenario -eq 'restore') { $freshData.Count -eq $candidate.Count -and $freshData.Count -gt 0 -and (($freshData | Measure-Object -Maximum).Maximum -le 2000) } else { $null }
+        ThroughputRegression = if (-not $extendedScenario -and $null -ne $bThroughput -and $null -ne $cThroughput) { $cThroughput -lt $bThroughput * 0.95 } else { $null }
+        # Reserved compatibility keys; only the separate WebView2 replay checks a changed DOM value.
+        CandidateFreshDataMaxMs = $null
+        FreshDataWithin2s = $null
+        CandidateVisibleMarkerMaxMs = if ($scenario -eq 'restore' -and $visibleMarker.Count -gt 0) { ($visibleMarker | Measure-Object -Maximum).Maximum } else { $null }
+        VisibleMarkerWithin2s = if ($scenario -eq 'restore') { $visibleMarker.Count -eq $candidate.Count -and $visibleMarker.Count -gt 0 -and (($visibleMarker | Measure-Object -Maximum).Maximum -le 2000) } else { $null }
         ProtectedWorkloadObserved = if ($scenario -eq 'protected-cpu') { $protectedObserved.Count -eq $candidate.Count -and $protectedObserved.Count -gt 0 -and -not ($protectedObserved -contains $false) } else { $null }
-        Inconclusive = $persistentInstability
+        Inconclusive = $extendedScenario -or $persistentInstability -or -not $cpuComparable -or -not $memComparable
         Repetitions = [Math]::Min($baseline.Count, $candidate.Count)
     })
 }
 
 $swift = @($graphicsRuns | Where-Object Renderer -eq 'swiftshader')
 $hardware = @($graphicsRuns | Where-Object Renderer -eq 'hardware')
-$swiftCpu = Get-Mean ($swift | ForEach-Object CpuAveragePercent)
-$hardwareCpu = Get-Mean ($hardware | ForEach-Object CpuAveragePercent)
-$swiftDraws = Get-Mean ($swift | ForEach-Object DrawsPerSecond)
-$hardwareDraws = Get-Mean ($hardware | ForEach-Object DrawsPerSecond)
-$swiftPrivate = Get-Mean ($swift | ForEach-Object PrivateBytesAverage)
-$hardwarePrivate = Get-Mean ($hardware | ForEach-Object PrivateBytesAverage)
-$swiftVramMax = if (@($swift | Where-Object { $null -ne $_.VramBytesMax }).Count -gt 0) { [double](($swift | Measure-Object VramBytesMax -Maximum).Maximum) } else { $null }
-$hardwareVramMax = if (@($hardware | Where-Object { $null -ne $_.VramBytesMax }).Count -gt 0) { [double](($hardware | Measure-Object VramBytesMax -Maximum).Maximum) } else { $null }
-$hardwareVerified = -not ($hardware.Status -contains 'not_verified') -and -not ($hardware.Status -contains 'failed')
-$vramVerified = -not ($swift.VramStatus -contains 'not_verified') -and -not ($hardware.VramStatus -contains 'not_verified') -and $null -ne $swiftVramMax -and $null -ne $hardwareVramMax
+$swiftCpu = Get-CompleteMean $swift 'CpuAveragePercent'
+$hardwareCpu = Get-CompleteMean $hardware 'CpuAveragePercent'
+$swiftDraws = Get-CompleteMean $swift 'DrawsPerSecond'
+$hardwareDraws = Get-CompleteMean $hardware 'DrawsPerSecond'
+$swiftPrivate = Get-CompleteMean $swift 'PrivateBytesAverage'
+$hardwarePrivate = Get-CompleteMean $hardware 'PrivateBytesAverage'
+$swiftVramMax = if ($swift.Count -gt 0 -and @($swift | Where-Object { -not (Test-Number $_.VramBytesMax) }).Count -eq 0) { [double](($swift | Measure-Object VramBytesMax -Maximum).Maximum) } else { $null }
+$hardwareVramMax = if ($hardware.Count -gt 0 -and @($hardware | Where-Object { -not (Test-Number $_.VramBytesMax) }).Count -eq 0) { [double](($hardware | Measure-Object VramBytesMax -Maximum).Maximum) } else { $null }
+$hardwareVerified = $hardware.Count -ge $Repetitions -and @($hardware | Where-Object {
+    $_.Status -ne 'passed' -or $_.HardwareAdapterVerified -isnot [bool] -or -not $_.HardwareAdapterVerified
+}).Count -eq 0
+$vramVerified = @($swift | Where-Object VramStatus -ne 'measured').Count -eq 0 -and @($hardware | Where-Object VramStatus -ne 'measured').Count -eq 0 -and $null -ne $swiftVramMax -and $null -ne $hardwareVramMax
 $rendererBenefit = (($hardwareCpu -le $swiftCpu * 0.90) -or ($hardwareDraws -ge $swiftDraws * 1.10))
 $rendererPrivateLimit = [Math]::Max($swiftPrivate * 0.10, 20MB)
 $rendererMemoryOk = (($hardwarePrivate - $swiftPrivate) -le $rendererPrivateLimit)
 $rendererVramLimit = if ($null -ne $swiftVramMax) { [Math]::Max($swiftVramMax * 0.10, 32MB) } else { 32MB }
 $rendererVramOk = $vramVerified -and (($hardwareVramMax - $swiftVramMax) -le $rendererVramLimit)
-$rendererInconclusive = (Test-Unstable $swift) -or (Test-Unstable $hardware)
+$rendererInconclusive = $null -in @($swiftCpu,$hardwareCpu,$swiftDraws,$hardwareDraws,$swiftPrivate,$hardwarePrivate) -or (Test-Unstable $swift) -or (Test-Unstable $hardware)
 $protocolQualifies = $StabilizationSeconds -ge 30 -and $MeasurementSeconds -ge 120 -and $Repetitions -ge 5
 $rendererCpuOk = ($hardwareCpu - $swiftCpu) -le [Math]::Max($swiftCpu * 0.10, 0.2)
 $rendererThroughputOk = $hardwareDraws -ge $swiftDraws * 0.95
-$appRegressions = @($comparisons | Where-Object { $_.CpuRegression -or $_.MemoryRegression -or $_.ThroughputRegression -or $_.FreshDataWithin2s -eq $false -or $_.ProtectedWorkloadObserved -eq $false })
+$appRegressions = @($comparisons | Where-Object { $_.CpuRegression -or $_.MemoryRegression -or $_.ThroughputRegression -or $_.VisibleMarkerWithin2s -eq $false -or $_.ProtectedWorkloadObserved -eq $false })
 $appInconclusive = @($comparisons | Where-Object Inconclusive).Count -gt 0
-$rendererDecision = if ($protocolQualifies -and $hardwareVerified -and $vramVerified -and $rendererBenefit -and $rendererCpuOk -and $rendererThroughputOk -and $rendererMemoryOk -and $rendererVramOk -and -not $rendererInconclusive -and -not $appInconclusive -and $appRegressions.Count -eq 0) { 'use_hardware' } else { 'keep_swiftshader' }
-$rendererReason = if (-not $protocolQualifies) {
+$rendererDecision = if (-not $DashboardScenarios -and $protocolQualifies -and $hardwareVerified -and $vramVerified -and $rendererBenefit -and $rendererCpuOk -and $rendererThroughputOk -and $rendererMemoryOk -and $rendererVramOk -and -not $rendererInconclusive -and -not $appInconclusive -and $appRegressions.Count -eq 0) { 'use_hardware' } else { 'keep_swiftshader' }
+$rendererReason = if ($DashboardScenarios) {
+    'Evidence-collection mode does not select a renderer or evaluate paired dashboard gains.'
+} elseif (-not $protocolQualifies) {
     'Benchmark protocol is shorter than the 30s stabilization / 120s measurement / 5-repetition acceptance protocol.'
 } elseif (-not $hardwareVerified) {
     'Hardware backend was not verified in every run.'
@@ -506,7 +640,7 @@ $rendererReason = if (-not $protocolQualifies) {
 $hardwareInfo = [ordered]@{}
 try { $hardwareInfo.Cpu = (Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Name) -join '; ' } catch { $hardwareInfo.Cpu = 'unavailable' }
 try { $hardwareInfo.Gpu = (Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join '; ' } catch { $hardwareInfo.Gpu = 'unavailable' }
-try { $hardwareInfo.MemoryBytes = [long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory } catch { $hardwareInfo.MemoryBytes = 0 }
+try { $hardwareInfo.MemoryBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory } catch { $hardwareInfo.MemoryBytes = $null }
 $firstRun = @($runs | Select-Object -First 1)[0]
 $hardwareInfo.WebViewRuntime = if ($firstRun.PSObject.Properties.Name -contains 'WebViewRuntime') { $firstRun.WebViewRuntime } else { 'unavailable' }
 $hardwareInfo.DotNetRuntime = if ($firstRun.PSObject.Properties.Name -contains 'Runtime') { $firstRun.Runtime } else { [Environment]::Version.ToString() }
@@ -529,9 +663,13 @@ foreach ($scenario in $scenarios) {
 $providerSummary | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $Output 'provider-activity.csv')
 
 $summary = [ordered]@{
-    status = if ($appRegressions.Count -gt 0) { 'failed' } elseif (-not $protocolQualifies -or $appInconclusive -or $rendererInconclusive) { 'inconclusive' } else { 'passed' }
+    appRendererRequested = $AppRenderer
+    appAdapterVerification = 'Not evaluated by this sampler; corroborate the actual app using the documented adapter preflight and ETW.'
+    appGpuScope = 'Observed matching process-tree 3D engine and dedicated-memory instances only. Full temporal coverage does not establish all PID/engine coverage. Corroborate the actual adapter and all engines with ETW.'
+    dashboardInference = if ($DashboardScenarios) { 'not_evaluated' } else { 'not_requested' }
+    status = if ($appRegressions.Count -gt 0) { 'failed' } elseif ($DashboardScenarios) { 'not_evaluated' } elseif (-not $protocolQualifies -or $appInconclusive -or $rendererInconclusive) { 'inconclusive' } else { 'passed' }
     generatedAtUtc = [DateTime]::UtcNow.ToString('o')
-    protocol = [ordered]@{ stabilizationSeconds=$StabilizationSeconds; measurementSeconds=$MeasurementSeconds; baseRepetitions=$Repetitions; unstableExtraRepetitions=$UnstableExtraRepetitions; alternating=$true; qualifiesForAcceptance=$protocolQualifies }
+    protocol = [ordered]@{ stabilizationSeconds=$StabilizationSeconds; measurementSeconds=$MeasurementSeconds; baseRepetitions=$Repetitions; unstableExtraRepetitions=$UnstableExtraRepetitions; alternating=$true; durationMeetsLegacyProtocol=$protocolQualifies; qualifiesForAcceptance=($protocolQualifies -and -not $DashboardScenarios) }
     baselineCommit = @($runs | Where-Object Label -eq 'baseline' | Select-Object -First 1 -ExpandProperty Commit)[0]
     candidateCommit = @($runs | Where-Object Label -eq 'candidate' | Select-Object -First 1 -ExpandProperty Commit)[0]
     baselineSupervisorCommit = @($runs | Where-Object Label -eq 'baseline' | Select-Object -First 1 -ExpandProperty SupervisorCommit)[0]
@@ -554,7 +692,7 @@ $summary = [ordered]@{
         vramValidation = if ($vramVerified) { 'measured' } else { 'not_verified' }
         inconclusive = $rendererInconclusive
     }
-    vramValidation = [ordered]@{ status=if ($vramVerified) { 'measured' } else { 'not_verified' }; reason=if ($vramVerified) { 'GPU Adapter Memory/DXGI and GPU Process Memory samples were available.' } else { 'GPU Adapter Memory/DXGI or per-process GPU memory samples were unavailable.' } }
+    vramValidation = [ordered]@{ status=if ($vramVerified) { 'measured' } else { 'not_verified' }; reason=if ($vramVerified) { 'The separate graphics test observed matching dedicated-memory instances at every sample, not necessarily every process or adapter.' } else { 'GPU Adapter Memory/DXGI or per-process GPU memory samples were unavailable.' } }
 }
 $summary | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 (Join-Path $Output 'benchmark-summary.json')
 
@@ -571,32 +709,54 @@ $md.Add('## Hardware')
 $md.Add('')
 $md.Add("- CPU: $($hardwareInfo.Cpu)")
 $md.Add("- GPU: $($hardwareInfo.Gpu)")
-$md.Add("- RAM: $([Math]::Round($hardwareInfo.MemoryBytes / 1GB, 1)) GiB")
+$md.Add("- RAM: $(Format-Metric $hardwareInfo.MemoryBytes 1GB 1 ' GiB')")
 $md.Add("- WebView2: $($hardwareInfo.WebViewRuntime)")
 $md.Add("- .NET: $($hardwareInfo.DotNetRuntime)")
 $md.Add('')
 $md.Add('## Baseline vs candidate')
+if ($DashboardScenarios) {
+    $md.Add('**Dashboard gains: NOT EVALUATED.** This run collects evidence, not paired A/A noise or an A/B verdict. Compare matching iterations separately. JSON contains per-side metric coverage and tab-dose issues.')
+}
+$md.Add("Application renderer requested: $AppRenderer. Verify effective adapter/driver in the application process tree, not only the separate graphics test.")
+$md.Add("3D GPU proxy, dedicated VRAM, valid/total samples and working-set metrics are in app-benchmark-all.csv. An empty value is not zero.")
+
 $md.Add('')
 $md.Add('| Scenario | CPU baseline | CPU candidate | Private baseline MiB | Private candidate MiB | Synthetic throughput change | Status |')
 $md.Add('|---|---:|---:|---:|---:|---:|---|')
 foreach ($row in $comparisons) {
-    $throughput = if ($null -ne $row.BaselineSyntheticOpsPerSec -and $row.BaselineSyntheticOpsPerSec -gt 0) { '{0:+0.0;-0.0;0.0}%' -f (($row.CandidateSyntheticOpsPerSec / $row.BaselineSyntheticOpsPerSec - 1) * 100) } else { 'n/a' }
-    $status = if ($row.CpuRegression -or $row.MemoryRegression -or $row.ThroughputRegression -or $row.FreshDataWithin2s -eq $false -or $row.ProtectedWorkloadObserved -eq $false) { 'REGRESSION' } elseif (-not $protocolQualifies -or $row.Inconclusive) { 'INCONCLUSIVE' } else { 'PASS' }
-    $md.Add("| $($row.Scenario) | $([Math]::Round($row.BaselineCpuAvg,3))% | $([Math]::Round($row.CandidateCpuAvg,3))% | $([Math]::Round($row.BaselinePrivateBytes/1MB,1)) | $([Math]::Round($row.CandidatePrivateBytes/1MB,1)) | $throughput | $status |")
+    $throughput = if ($null -eq $row.WorkloadEvidence -and $null -ne $row.CandidateSyntheticOpsPerSec -and $null -ne $row.BaselineSyntheticOpsPerSec -and $row.BaselineSyntheticOpsPerSec -gt 0) { '{0:+0.0;-0.0;0.0}%' -f (($row.CandidateSyntheticOpsPerSec / $row.BaselineSyntheticOpsPerSec - 1) * 100) } else { 'n/a' }
+    $status = if ($row.CpuRegression -or $row.MemoryRegression -or $row.ThroughputRegression -or $row.VisibleMarkerWithin2s -eq $false -or $row.ProtectedWorkloadObserved -eq $false) { 'REGRESSION' } elseif ($DashboardScenarios) { 'NOT EVALUATED' } elseif (-not $protocolQualifies -or $row.Inconclusive) { 'INCONCLUSIVE' } else { 'PASS' }
+    $md.Add("| $($row.Scenario) | $(Format-Metric $row.BaselineCpuAvg 1 3 '%') | $(Format-Metric $row.CandidateCpuAvg 1 3 '%') | $(Format-Metric $row.BaselinePrivateBytes 1MB 1) | $(Format-Metric $row.CandidatePrivateBytes 1MB 1) | $throughput | $status |")
 }
 $md.Add('')
+if ($DashboardScenarios) {
+    $md.Add('## Replay evidence')
+    foreach ($row in $comparisons | Where-Object { $null -ne $_.WorkloadEvidence }) {
+        $work = $row.WorkloadEvidence
+        $md.Add("- $($row.Scenario): $($work.MatchedPairs)/$($work.ExpectedPairs) workload-matched pairs.")
+        if ($work.Issues.Count -gt 0) { $md.Add("  First mismatch: $($work.Issues[0]); see JSON for all pairs.") }
+        $parts = foreach ($metric in @('CpuAveragePercent','PrivateBytesAverage','WorkingSetAverage','PrivateWorkingSetAverage','GpuAveragePercent','GroupVramBytesAverage')) {
+            $e = $row.MetricEvidence[$metric]
+            "${metric}: $($e.Baseline.CompleteRuns)/$($e.Baseline.Runs) vs $($e.Candidate.CompleteRuns)/$($e.Candidate.Runs)"
+        }
+        $md.Add('  Fully observed runs (baseline vs candidate): ' + ($parts -join '; ') + '.')
+    }
+    $md.Add('')
+}
 $md.Add('## Renderer decision')
 $md.Add('')
 $md.Add("**$($rendererDecision.ToUpperInvariant()).** $rendererReason")
-$md.Add("SwiftShader: CPU $([Math]::Round($swiftCpu,3))%, $([Math]::Round($swiftDraws,0)) draws/s. Hardware: CPU $([Math]::Round($hardwareCpu,3))%, $([Math]::Round($hardwareDraws,0)) draws/s.")
-$md.Add("VRAM max: SwiftShader $([Math]::Round($swiftVramMax/1MB,1)) MiB; hardware $([Math]::Round($hardwareVramMax/1MB,1)) MiB; allowed increase $([Math]::Round($rendererVramLimit/1MB,1)) MiB.")
+$md.Add("SwiftShader: CPU $(Format-Metric $swiftCpu 1 3 '%'), $(Format-Metric $swiftDraws 1 0) draws/s. Hardware: CPU $(Format-Metric $hardwareCpu 1 3 '%'), $(Format-Metric $hardwareDraws 1 0) draws/s.")
+if ($vramVerified) {
+    $md.Add("VRAM max: SwiftShader $([Math]::Round($swiftVramMax/1MB,1)) MiB; hardware $([Math]::Round($hardwareVramMax/1MB,1)) MiB; allowed increase $([Math]::Round($rendererVramLimit/1MB,1)) MiB.")
+} else { $md.Add('VRAM comparison unavailable or partial; no numeric delta.') }
 $md.Add('')
 $md.Add('## Hardware validation gaps')
 $md.Add('')
-$md.Add($(if ($vramVerified) { '- **VRAM: MEASURED.** Adapter/global and per-process GPU memory counters were available.' } else { '- **VRAM: NOT VERIFIED.** Required counters were unavailable; this is not counted as a pass.' }))
+$md.Add($(if ($vramVerified) { '- **VRAM: MEASURED.** The separate graphics test observed matching dedicated-memory instances at every sample, not necessarily every process or adapter.' } else { '- **VRAM: NOT VERIFIED.** Required counters were unavailable; this is not counted as a pass.' }))
 $md.Add('- Real multi-monitor coverage is reported separately by the Windows harness and is not inferred from deterministic geometry tests.')
 $md | Set-Content -Encoding UTF8 (Join-Path $Output 'benchmark-summary.md')
 
 Write-Host "Resource benchmark complete: $Output"
 if ($summary.status -eq 'failed') { exit 1 }
-if ($summary.status -eq 'inconclusive') { exit 2 }
+if ($summary.status -in @('inconclusive','not_evaluated')) { exit 2 }

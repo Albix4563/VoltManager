@@ -108,24 +108,10 @@ test('Settings exposes Maintenance and relocates backup and diagnostics into it'
   assert.match(router, /btn-export-diagnostics[\s\S]*vm-settings-maintenance/);
 });
 
-test('motion tiers keep the live Processes panel out of transform animation', () => {
-  assert.match(css, /\.vm-subview\.active\s*\{[^}]*animation/s);
-  assert.match(css, /data-perf-tier="balanced"/);
-  assert.match(css, /data-perf-tier="lite"/);
+test('ordinary view, panel and contents are never animated as a group', () => {
+  assert.doesNotMatch(css, /animation:\s*vmReorg(?:View|Panel|Group)In/);
+  assert.match(css, /\.vm-subview\.active\s*\{[^}]*display:\s*flex/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
-  assert.match(
-    css,
-    /\.vm-subview\[data-vm-panel-group="monitoring"\]\[data-vm-panel="processes"\]\.active\s*\{[^}]*animation\s*:\s*none[^}]*transform\s*:\s*none/s
-  );
-});
-
-test('motion timings match the rich, balanced and lite tiers', () => {
-  assert.ok(css.includes('animation: vmReorgViewIn var(--vm-motion-enter) var(--vm-ease-standard)'));
-  assert.ok(css.includes('animation: vmReorgPanelIn var(--vm-motion-enter) var(--vm-ease-emphasized)'));
-  assert.ok(css.includes('animation-delay: calc(var(--vm-motion-stagger) * 1)'));
-  assert.ok(css.includes('animation-duration: .48s'));
-  assert.ok(css.includes('animation-duration: .5s'));
-  assert.ok(css.includes('animation-duration: .16s'));
 });
 
 test('subviews expose accessible tab semantics', () => {

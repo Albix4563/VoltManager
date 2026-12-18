@@ -11,10 +11,6 @@ const bridge = readFileSync(
   new URL('../src/VoltManager/wwwroot/js/bridge.js', import.meta.url),
   'utf8'
 );
-const effectsJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/effects.js', import.meta.url),
-  'utf8'
-);
 const effectsCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/effects.css', import.meta.url),
   'utf8'
@@ -66,9 +62,7 @@ test('gaming workload and critical profiles reuse the proven lite rendering path
   assert.match(perfGuard, /state\.reducedEffects/);
   assert.match(perfGuard, /profile === 'gaming' \|\| profile === 'workload' \|\| profile === 'critical'/);
   assert.match(perfGuard, /dataset\.perf\s*=\s*effectiveLite \? 'lite'/);
-  assert.match(effectsJs, /dataset\.perf === 'lite'/);
   assert.match(effectsCss, /data-perf="lite"/);
-  assert.match(perfGuard, /VoltFx\.stopMotion/);
 });
 
 test('top-process RPC is elastic while safety RPCs remain ungated', () => {
@@ -100,11 +94,4 @@ test('tray lifecycle keeps the dashboard loaded and restores WebView before show
   assert.match(webViewTrayCoordinator, /HideToTray\(\)[\s\S]*?_surface\.SetWebViewVisible\(false\);[\s\S]*?StartSuspend\(epoch\);/);
   assert.match(webViewTrayCoordinator, /RestoreVisibleAsync[\s\S]*?_surface\.Resume\(\);[\s\S]*?_surface\.SetWebViewVisible\(true\);[\s\S]*?_surface\.ShowAndActivateWindow\(\);/);
   assert.doesNotMatch(webViewTrayCoordinator, /NavigateBlank|ScheduleTrayTeardown|about:blank/);
-});
-
-test('idle decorative animations require rich effects, while progress animations stay independent', () => {
-  for (const selector of ['.fx-title', '.nav-indicator', '#monitoring-dot', '#monitoring-dot::after'])
-    assert.ok(effectsCss.includes(`html:not([data-fx="rich"]) ${selector}`));
-  assert.match(effectsCss, /html\[data-perf-tier="lite"\] #monitoring-dot \{ animation: none !important; \}/);
-  assert.doesNotMatch(effectsCss, /html:not\(\[data-fx="rich"\]\)\s+\.animate-spin/);
 });

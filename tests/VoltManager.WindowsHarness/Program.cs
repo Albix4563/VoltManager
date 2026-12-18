@@ -74,6 +74,16 @@ internal static partial class Program
             "mutating powercfg calls are classified while read-only calls remain allowed");
 
         SoakAnalyzerChecks.Add(report);
+        AddCheck(report, "hardware_renderer_identification", BenchmarkEvidenceChecks.RendererIdentification,
+            "Missing, masked and software adapter strings cannot certify native GPU hardware.");
+        AddCheck(report, "cpu_same_identity_intervals", BenchmarkEvidenceChecks.CpuIntervals,
+            "Only complete PID/lifetime intervals can produce a tree CPU value, including zero.");
+        AddCheck(report, "memory_and_live_targets", BenchmarkEvidenceChecks.MemoryAndTargets,
+            "The original root and app must exist; each memory metric requires the complete group.");
+        AddCheck(report, "private_working_set_current_owners", BenchmarkEvidenceChecks.PrivateWorkingSetOwners,
+            "Counter names resolve to current PID/lifetime, not another same-named process.");
+        AddCheck(report, "gpu_target_sample_coverage", TargetGpuCounters.CheckAccounting,
+            "No matching PID, failing counter or invalid value is not a measured zero; partial coverage is explicit.");
         AddCheck(report, "startup_monotonic_marker_validation", () =>
             StartupBenchmarkRunner.VerifyMarkerCalculation(options.OutputDirectory),
             "session PID and monotonic launch correlation, incomplete/out-of-order readiness rejected");
@@ -308,7 +318,13 @@ internal static partial class Program
                 cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
             if (page == "index.html")
             {
-                try { await CheckSidebarResizeAsync(surface, report); }
+                try
+                {
+                    await CheckSidebarResizeAsync(surface, report);
+                    bool refreshed = await surface.CheckMemoryRestoreAsync();
+                    report.Checks.Add(new HarnessCheck("ui_smoke_memory_restore_value", refreshed ? "passed" : "failed",
+                        "Real app.local controls and WebView2 suspend/resume: displayed fixture changes 12.0 → 19.0 GB."));
+                }
                 finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
             }
         }
@@ -339,18 +355,11 @@ internal static partial class Program
                 rect.height > 0 && (i === 0 || rect.top >= rowBounds[i - 1].bottom - 1));
               const footerBelowLinks = rowBounds.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
               const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
-              const item = nav.querySelector('#nav-list .nav-item');
-              const transitions = getComputedStyle(item).transitionProperty.split(',').map(p => p.trim());
-              const hover = getComputedStyle(item, '::before');
-              const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-              const hoverUsesOpacity = hover.content !== 'none' && hover.pointerEvents === 'none'
-                && !transitions.some(p => ['all', 'background', 'background-color', 'color', 'border-color'].includes(p))
-                && (reducedMotion ? parseFloat(hover.transitionDuration) === 0 : hover.transitionProperty === 'opacity');
               nav.scrollTop = nav.scrollHeight;
               const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
               nav.scrollTop = 0;
               return { width: innerWidth, height: innerHeight, visibleViews, visibleSectionLabels,
-                nonOverlapping, footerBelowLinks, scrolls, footerReachable, hoverUsesOpacity };
+                nonOverlapping, footerBelowLinks, scrolls, footerReachable, noOverflow: document.documentElement.scrollWidth <= innerWidth };
             })()
             """;
         // The compact rail hides headings but must keep all navigation destinations.
@@ -361,6 +370,7 @@ internal static partial class Program
             string json = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
             using var result = JsonDocument.Parse(json);
             var layout = result.RootElement;
+            bool interaction = await CheckSidebarInteractionAsync(surface, width, height);
             bool passed = layout.GetProperty("width").GetInt32() == width
                 && layout.GetProperty("height").GetInt32() == height
                 && layout.GetProperty("visibleViews").EnumerateArray()
@@ -370,10 +380,46 @@ internal static partial class Program
                 && layout.GetProperty("nonOverlapping").GetBoolean()
                 && layout.GetProperty("footerBelowLinks").GetBoolean()
                 && layout.GetProperty("footerReachable").GetBoolean()
-                && layout.GetProperty("hoverUsesOpacity").GetBoolean()
+                && layout.GetProperty("noOverflow").GetBoolean() && interaction
                 && (height == 700 || layout.GetProperty("scrolls").GetBoolean() == (height < 700));
-            report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", json));
+            report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", $"interaction={interaction}; {json}"));
         }
+    }
+
+    private static async Task<bool> CheckSidebarInteractionAsync(WebViewSurface surface, int width, int height)
+    {
+        const string inspect = """
+            (() => {
+              const e=document.querySelector('#nav-list a[data-view="monitoring"]'), r=e.getBoundingClientRect();
+              const styles=[getComputedStyle(e),getComputedStyle(e,'::before'),getComputedStyle(e,'::after')];
+              return { x:r.x,y:r.y,w:r.width,h:r.height, hover:e.matches(':hover'),
+                feedback:styles.map(s=>[s.color,s.backgroundColor,s.borderColor,s.boxShadow,s.opacity,s.backgroundImage]),
+                // getAnimations() includes the transition on the target/pseudo, not arbitrary ancestors.
+                bounded:e.getAnimations({subtree:true}).every(a=>a.effect.getComputedTiming().endTime <= 250) };
+            })()
+            """;
+        await surface.MovePointerAsync(width - 1, height - 1);
+        await Task.Delay(280); // Let the previous viewport's hover leave transition finish.
+        using var neutral = JsonDocument.Parse(await surface.ExecuteAsync(inspect));
+        var n = neutral.RootElement;
+        await surface.MovePointerAsync(n.GetProperty("x").GetDouble() + n.GetProperty("w").GetDouble()/2,
+            n.GetProperty("y").GetDouble() + n.GetProperty("h").GetDouble()/2);
+        using var entering = JsonDocument.Parse(await surface.ExecuteAsync(inspect));
+        await Task.Delay(280);
+        using var hovered = JsonDocument.Parse(await surface.ExecuteAsync(inspect));
+        var h = hovered.RootElement;
+        await surface.ExecuteAsync("document.querySelector('#nav-list a[data-view=overview]').focus()");
+        await surface.PressTabAsync();
+        const string focus = """
+            (() => { const e=document.querySelector('#nav-list a[data-view="monitoring"]'), s=getComputedStyle(e);
+              return document.activeElement===e && e.matches(':focus-visible') &&
+                ((s.outlineStyle!=='none' && parseFloat(s.outlineWidth)>0) || s.boxShadow!=='none'); })()
+            """;
+        return !n.GetProperty("hover").GetBoolean() && h.GetProperty("hover").GetBoolean()
+            && n.GetProperty("feedback").GetRawText() != h.GetProperty("feedback").GetRawText()
+            && entering.RootElement.GetProperty("bounded").GetBoolean() && h.GetProperty("bounded").GetBoolean()
+            && new[] { "x","y","w","h" }.All(k => Math.Abs(n.GetProperty(k).GetDouble()-h.GetProperty(k).GetDouble()) < 0.6)
+            && await surface.ExecuteAsync(focus) == "true";
     }
 
     private static string ReadRepositoryText(params string[] segments)
@@ -405,7 +451,7 @@ internal static partial class Program
         RunSyntheticFullscreenCoverageCheck(report, first, second);
 
         string backend = await first.ReadRendererAsync();
-        bool software = IsSoftwareRenderer(backend);
+        bool software = !BenchmarkEvidence.IsHardware(backend);
         string backendStatus = variant == WebViewRendererVariant.HardwareDefault && software
             ? "not_verified"
             : "passed";
@@ -415,7 +461,7 @@ internal static partial class Program
         var restoreLatencies = new List<double>();
         IReadOnlyList<Process> warmProcesses = AssociatedWebViewProcesses();
         int childCountBefore = warmProcesses.Count;
-        long warmMemory = warmProcesses.Sum(SafePrivateBytes);
+        long? warmMemory = BenchmarkEvidence.ReadPrivateBytesAndDispose(warmProcesses);
         for (int i = 0; i < options.Cycles; i++)
         {
             await first.SuspendAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -432,17 +478,18 @@ internal static partial class Program
 
         IReadOnlyList<Process> finalProcesses = AssociatedWebViewProcesses();
         int childCountAfter = finalProcesses.Count;
-        long finalMemory = finalProcesses.Sum(SafePrivateBytes);
-        long allowedGrowth = Math.Max((long)(warmMemory * 0.10), 20L * 1024 * 1024);
-        bool stable = childCountAfter <= childCountBefore + 1 && finalMemory <= warmMemory + allowedGrowth;
-        report.Checks.Add(new HarnessCheck("webview_suspend_resume_cycles", stable ? "passed" : "failed",
+        long? finalMemory = BenchmarkEvidence.ReadPrivateBytesAndDispose(finalProcesses);
+        string stability = childCountAfter > childCountBefore + 1 ? "failed"
+            : warmMemory is not long warm || finalMemory is not long final ? "not_verified"
+            : final - warm <= Math.Max(warm * 0.10, 20L * 1024 * 1024) ? "passed" : "failed";
+        report.Checks.Add(new HarnessCheck("webview_suspend_resume_cycles", stability,
             $"cycles={options.Cycles}; restoreMaxMs={restoreLatencies.DefaultIfEmpty().Max():0.0}; " +
-            $"children={childCountBefore}->{childCountAfter}; privateBytes={warmMemory}->{finalMemory}"));
+            $"children={childCountBefore}->{childCountAfter}; privateBytes={warmMemory?.ToString() ?? "n/a"}->{finalMemory?.ToString() ?? "n/a"}"));
 
         report.Metrics["restoreLatencyMeanMs"] = restoreLatencies.Count == 0 ? 0 : restoreLatencies.Average();
         report.Metrics["restoreLatencyP95Ms"] = Percentile(restoreLatencies, 0.95);
-        report.Metrics["webViewPrivateBytesWarm"] = warmMemory;
-        report.Metrics["webViewPrivateBytesFinal"] = finalMemory;
+        if (warmMemory.HasValue) report.Metrics["webViewPrivateBytesWarm"] = warmMemory.Value;
+        if (finalMemory.HasValue) report.Metrics["webViewPrivateBytesFinal"] = finalMemory.Value;
 
         await using var closing = new WebViewSurface(env, "closing-race");
         await closing.OpenAsync();
@@ -710,13 +757,13 @@ internal static partial class Program
                 result.Status,
                 result.SettledSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
                 result.MeasuredSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
-                result.CpuAveragePercent.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
-                result.CpuP95Percent.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
-                result.PrivateBytesAverage.ToString(),
+                result.CpuAveragePercent?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                result.CpuP95Percent?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                result.PrivateBytesAverage?.ToString() ?? "",
                 result.VramBytesAverage?.ToString() ?? "",
                 result.VramBytesMax?.ToString() ?? "",
                 result.VramStatus,
-                result.DrawsPerSecond.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+                result.DrawsPerSecond?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "",
                 '"' + result.Backend.Replace("\"", "\"\"") + '"',
             }) + "\n");
         return result.Status == "failed" ? 1 : 0;
@@ -734,7 +781,7 @@ internal static partial class Program
         await using var surface = new WebViewSurface(env, "graphics-benchmark");
         await surface.OpenAsync();
         string backend = await surface.ReadRendererAsync();
-        bool softwareFallback = variant == WebViewRendererVariant.HardwareDefault && IsSoftwareRenderer(backend);
+        bool softwareFallback = variant == WebViewRendererVariant.HardwareDefault && !BenchmarkEvidence.IsHardware(backend);
 
         string started = await surface.ExecuteAsync("""
             (() => {
@@ -773,11 +820,11 @@ internal static partial class Program
         GraphicsProcessSample sample = await MeasureGraphicsProcessesAsync(options.MeasureDuration);
         string countJson = await surface.ExecuteAsync("String(window.__gfxCount)");
         _ = await surface.ExecuteAsync("window.__gfxRunning=false; 'stopped'");
-        string countText;
-        try { countText = JsonSerializer.Deserialize<string>(countJson) ?? "0"; }
-        catch { countText = "0"; }
-        double.TryParse(countText, System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out double draws);
+        string? countText;
+        try { countText = JsonSerializer.Deserialize<string>(countJson); }
+        catch (JsonException) { countText = null; }
+        double? draws = double.TryParse(countText, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed) && parsed >= 0 ? parsed : null;
 
         return new GraphicsBenchmarkRun
         {
@@ -787,8 +834,9 @@ internal static partial class Program
             SettledSeconds = options.SettleDuration.TotalSeconds,
             MeasuredSeconds = options.MeasureDuration.TotalSeconds,
             Status = softwareFallback ? "not_verified" : "passed",
-            Detail = softwareFallback ? "hardware request fell back to a software renderer" : "requested renderer verified",
+            Detail = softwareFallback ? "hardware request returned software or an unverified renderer" : "requested renderer verified",
             Backend = backend,
+            HardwareAdapterVerified = variant == WebViewRendererVariant.HardwareDefault && !softwareFallback,
             CpuAveragePercent = sample.CpuAverage,
             CpuP95Percent = sample.CpuP95,
             PrivateBytesAverage = sample.PrivateBytesAverage,
@@ -805,66 +853,45 @@ internal static partial class Program
         var cpu = new List<double>();
         var memory = new List<long>();
         var vram = new List<long>();
-        using var groupVram = new GroupVramSampler();
-        groupVram.Warm();
-        Dictionary<int, TimeSpan> previous = CaptureGraphicsCpu();
-        DateTime previousAt = DateTime.UtcNow;
+        using var groupVram = TargetGpuCounters.DedicatedBytes();
+        using var root = Process.GetCurrentProcess();
+        var identity = (root.Id, root.StartTime.ToUniversalTime().Ticks);
+        var previous = AppBenchmarkRunner.CaptureTree(identity, identity);
+        groupVram.Warm(previous.Keys.ToHashSet());
+        long previousAt = Stopwatch.GetTimestamp();
+        int attempts = 0;
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < duration)
         {
             await Task.Delay(1000);
-            DateTime now = DateTime.UtcNow;
-            Dictionary<int, TimeSpan> current = CaptureGraphicsCpu();
-            double totalCpuSeconds = 0;
-            foreach (var pair in current)
+            var current = AppBenchmarkRunner.CaptureTree(identity, identity);
+            long now = Stopwatch.GetTimestamp();
+            attempts++;
+            // This benchmark hosts WebView. A lone harness without its WebView children isn't the workload.
+            if (current.Count > 1)
             {
-                if (previous.TryGetValue(pair.Key, out TimeSpan old) && pair.Value >= old)
-                    totalCpuSeconds += (pair.Value - old).TotalSeconds;
+                if (BenchmarkEvidence.CpuPercent(previous, current, Stopwatch.GetElapsedTime(previousAt, now),
+                    Environment.ProcessorCount) is double value) cpu.Add(value);
+                if (BenchmarkEvidence.Sum(current, p => p.PrivateBytes) is long bytes) memory.Add(bytes);
+                if (current.Values.All(p => p.Birth is > 0))
+                {
+                    if (BenchmarkEvidence.ReusedPid(previous, current)) groupVram.Invalidate();
+                    if (groupVram.Read(current.Keys.ToHashSet()) is double dedicated) vram.Add((long)dedicated);
+                }
+                else groupVram.Invalidate();
             }
-            double wall = Math.Max(0.001, (now - previousAt).TotalSeconds);
-            cpu.Add(totalCpuSeconds / wall / Environment.ProcessorCount * 100);
+            else groupVram.Invalidate();
             previous = current;
             previousAt = now;
-            memory.Add(GraphicsProcesses().Sum(process =>
-            {
-                try { return process.PrivateMemorySize64; }
-                catch { return 0; }
-                finally { process.Dispose(); }
-            }));
-            HashSet<int> pids = GraphicsProcesses().Select(process =>
-            {
-                try { return process.Id; }
-                finally { process.Dispose(); }
-            }).ToHashSet();
-            long? vramBytes = groupVram.Read(pids);
-            if (vramBytes.HasValue) vram.Add(vramBytes.Value);
         }
+        bool Full(int count) => attempts > 0 && count == attempts;
         return new GraphicsProcessSample(
-            cpu.DefaultIfEmpty().Average(),
-            Percentile(cpu, 0.95),
-            (long)memory.DefaultIfEmpty().Average(value => (double)value),
-            vram.Count == 0 ? null : (long)vram.Average(value => (double)value),
-            vram.Count == 0 ? null : vram.Max(),
-            vram.Count == 0 ? "not_verified" : "measured");
-    }
-
-    private static Dictionary<int, TimeSpan> CaptureGraphicsCpu()
-    {
-        var result = new Dictionary<int, TimeSpan>();
-        foreach (Process process in GraphicsProcesses())
-        {
-            try { result[process.Id] = process.TotalProcessorTime; }
-            catch { }
-            finally { process.Dispose(); }
-        }
-        return result;
-    }
-
-    private static List<Process> GraphicsProcesses()
-    {
-        var result = new List<Process> { Process.GetCurrentProcess() };
-        result.AddRange(AssociatedWebViewProcesses());
-        return result;
+            Full(cpu.Count) ? cpu.Average() : null,
+            Full(cpu.Count) ? Percentile(cpu, 0.95) : null,
+            Full(memory.Count) ? (long)memory.Average() : null,
+            Full(vram.Count) ? (long)vram.Average() : null,
+            Full(vram.Count) ? vram.Max() : null,
+            TargetGpuCounters.Coverage(vram.Count, attempts));
     }
 
     private static List<Process> AssociatedWebViewProcesses()
@@ -891,13 +918,6 @@ internal static partial class Program
             .ToList();
     }
 
-    private static long SafePrivateBytes(Process process)
-    {
-        try { process.Refresh(); return process.PrivateMemorySize64; }
-        catch { return 0; }
-        finally { process.Dispose(); }
-    }
-
     private static bool CommonArgumentsEquivalent(string swift, string hardware)
     {
         string normalized = swift
@@ -908,11 +928,6 @@ internal static partial class Program
 
     private static string NormalizeWhitespace(string value)
         => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-    private static bool IsSoftwareRenderer(string renderer)
-        => renderer.Contains("swiftshader", StringComparison.OrdinalIgnoreCase)
-            || renderer.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase)
-            || renderer.Contains("software", StringComparison.OrdinalIgnoreCase);
 
     private static double Percentile(IReadOnlyList<double> values, double percentile)
     {
@@ -1129,15 +1144,77 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
         => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
             JsonSerializer.Serialize(new { width, height, deviceScaleFactor = 1, mobile = false }));
 
+    public Task<string> MovePointerAsync(double x, double y)
+        => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+            JsonSerializer.Serialize(new { type = "mouseMoved", x, y }));
+
+    public async Task PressTabAsync()
+    {
+        foreach (string type in new[] { "rawKeyDown", "keyUp" })
+            await _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                JsonSerializer.Serialize(new { type, key = "Tab", code = "Tab", windowsVirtualKeyCode = 9 }));
+    }
+
     public Task<string> ClearViewportAsync()
         => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
 
+    // Use real WebView2 messages through the production Host bridge, with a deterministic read-only RPC.
+    // The host window being visible or logging a restore marker is insufficient.
+    public async Task<bool> CheckMemoryRestoreAsync()
+    {
+        int used = 12;
+        void Reply(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+        {
+            if (new Uri(args.Source).Host != "app.local") return;
+            using var request = JsonDocument.Parse(args.WebMessageAsJson);
+            var data = request.RootElement;
+            if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("method", out var method)
+                || method.GetString() != "getMemoryStatus" || !data.TryGetProperty("id", out var id)) return;
+            _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { id = id.GetString(), ok = true,
+                result = new { inUseGb = used, totalGb = 32, freeGb = 28-used, standbyGb = 4,
+                    inUsePct = used*100.0/32, standbyPct = 12.5 } }));
+        }
+        async Task<bool> Displayed(string value, TimeSpan budget)
+        {
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < budget)
+            {
+                string script = "document.querySelector('#vm-panel-system-tools-memory')?.getClientRects().length > 0 && " +
+                    "document.querySelector('#ram-val-inuse')?.textContent === " + JsonSerializer.Serialize(value);
+                if (await ExecuteAsync(script) == "true") return true;
+                await Task.Delay(50);
+            }
+            return false;
+        }
+        void SendVisibility(bool visible) => _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
+            new { @event = "resourceProfileChanged", data = new { profile = "full", uiVisible = visible,
+                uiActive = visible, allowProcessPolling = visible, reducedEffects = !visible } }));
+        _webView.CoreWebView2.WebMessageReceived += Reply;
+        try
+        {
+            await ExecuteAsync("document.querySelector('#nav-list a[data-view=system-tools]').click(); document.getElementById('vm-tab-system-tools-memory').click()");
+            if (!await Displayed("12.0 GB", TimeSpan.FromSeconds(10))) return false;
+            SendVisibility(false);
+            var hidden = Stopwatch.StartNew();
+            while (await ExecuteAsync("window.VoltResourceProfile?.uiVisible === false") != "true")
+            {
+                if (hidden.Elapsed >= TimeSpan.FromSeconds(3)) return false;
+                await Task.Delay(25);
+            }
+            await SuspendAsync();
+            used = 19;
+            await ResumeAsync();
+            SendVisibility(true);
+            return await Displayed("19.0 GB", TimeSpan.FromSeconds(2));
+        }
+        finally { _webView.CoreWebView2.WebMessageReceived -= Reply; }
+    }
+
     public async Task<string> ReadRendererAsync()
     {
-        const string script = "(() => { const c=document.createElement('canvas'); const gl=c.getContext('webgl'); if(!gl) return 'unavailable'; const e=gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })()";
+        const string script = "(() => { const c=document.createElement('canvas'); const gl=c.getContext('webgl'); if(!gl) return 'unavailable'; const e=gl.getExtension('WEBGL_debug_renderer_info'); const value=e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL); return typeof value==='string' && value.trim() ? value.trim() : 'unavailable'; })()";
         string json = await ExecuteAsync(script);
-        try { return JsonSerializer.Deserialize<string>(json) ?? json; }
-        catch { return json; }
+        return BenchmarkEvidence.DecodeRenderer(json);
     }
 
     public void Close()
@@ -1193,19 +1270,20 @@ internal sealed class GraphicsBenchmarkRun
     public string Status { get; set; } = "";
     public string Detail { get; set; } = "";
     public string Backend { get; set; } = "";
-    public double CpuAveragePercent { get; set; }
-    public double CpuP95Percent { get; set; }
-    public long PrivateBytesAverage { get; set; }
+    public bool HardwareAdapterVerified { get; set; }
+    public double? CpuAveragePercent { get; set; }
+    public double? CpuP95Percent { get; set; }
+    public long? PrivateBytesAverage { get; set; }
     public long? VramBytesAverage { get; set; }
     public long? VramBytesMax { get; set; }
     public string VramStatus { get; set; } = "not_verified";
-    public double DrawsPerSecond { get; set; }
+    public double? DrawsPerSecond { get; set; }
 }
 
 internal readonly record struct GraphicsProcessSample(
-    double CpuAverage,
-    double CpuP95,
-    long PrivateBytesAverage,
+    double? CpuAverage,
+    double? CpuP95,
+    long? PrivateBytesAverage,
     long? VramBytesAverage,
     long? VramBytesMax,
     string VramStatus);

@@ -124,8 +124,6 @@
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
-    transition: background var(--vm-motion-fast) var(--vm-ease-standard),
-        border-color var(--vm-motion-fast) var(--vm-ease-standard);
 }
 
 .vm-suggestion__action:hover {

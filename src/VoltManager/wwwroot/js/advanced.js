@@ -14,7 +14,8 @@
     let timeoutParams    = null;   // current PowerPlanTimeoutSet from backend
     let advSaveTimer     = null;
     let timeoutSaveTimer = null;
-    let ramAutoRefresh   = null;   // setInterval handle
+    let ramSession       = null;   // Owns polling for this visible visit to the RAM panel.
+    const ramPending     = new Set(); // Unsettled bridge calls, keyed by their session.
     let advShowDc        = false;  // whether to show battery (DC) column
     let powerPlans       = [];
     let activePlanGuid   = null;
@@ -760,12 +761,28 @@
 
     }
 
-    async function loadRamStatus() {
+    function ramWindowVisible() {
+        return !document.hidden && window.VoltResourceProfile?.uiVisible !== false;
+    }
+
+    async function loadRamStatus(session) {
+        if (session !== ramSession || !ramWindowVisible() || ramPending.has(session)) return;
+        // The bridge can't abort a read. Leave room to refresh on return even if
+        // the previous visit stalled; if both slots are occupied, coalesce resumes.
+        if (ramPending.size >= 2) {
+            session.waiting = true;
+            return;
+        }
+        session.waiting = false;
+        ramPending.add(session);
         try {
             const s = await Host.call('getMemoryStatus');
-            applyRamStatus(s);
+            if (session === ramSession && ramWindowVisible()) applyRamStatus(s);
         } catch (err) {
-            console.error('getMemoryStatus failed', err);
+            if (session === ramSession && ramWindowVisible()) console.error('getMemoryStatus failed', err);
+        } finally {
+            ramPending.delete(session);
+            if (ramSession?.waiting) void loadRamStatus(ramSession);
         }
     }
 
@@ -781,18 +798,35 @@
         if (!advParams || (selected && advParams.planGuid !== selected)) await loadAdvParams(selected);
     }
 
-    function activateRamPanel() {
-        mountRamUi();
-        if (!document.hidden) loadRamStatus();
-        // Auto-refresh every 5 s while panel is open
-        if (!ramAutoRefresh) ramAutoRefresh = setInterval(() => {
-            if (!document.hidden) loadRamStatus();
-        }, 5000);
+    function syncRamVisibility() {
+        if (!ramWindowVisible()) {
+            stopRamRefresh();
+            return;
+        }
+        if (ramSession) return;
+        const session = { timer: null, waiting: false };
+        ramSession = session;
+        session.timer = setInterval(() => loadRamStatus(session), 5000);
+        void loadRamStatus(session);
     }
 
     function stopRamRefresh() {
-        clearInterval(ramAutoRefresh);
-        ramAutoRefresh = null;
+        if (!ramSession) return;
+        clearInterval(ramSession.timer);
+        ramSession = null;
+    }
+
+    function activateRamPanel() {
+        mountRamUi();
+        document.addEventListener('visibilitychange', syncRamVisibility);
+        document.addEventListener('resourceprofilechange', syncRamVisibility);
+        syncRamVisibility();
+    }
+
+    function deactivateRamPanel() {
+        document.removeEventListener('visibilitychange', syncRamVisibility);
+        document.removeEventListener('resourceprofilechange', syncRamVisibility);
+        stopRamRefresh();
     }
 
     if (window.VoltViewLifecycle) {
@@ -828,8 +862,8 @@
                 (route.view === 'system-tools' && route.subviews['system-tools'] === 'memory'),
             init() { mountRamUi(); },
             activate: activateRamPanel,
-            deactivate: stopRamRefresh,
-            dispose: stopRamRefresh,
+            deactivate: deactivateRamPanel,
+            dispose: deactivateRamPanel,
         });
     }
 

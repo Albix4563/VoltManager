@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.PerformanceData;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -58,12 +57,25 @@ internal static partial class AppBenchmarkRunner
         try
         {
             using Process app = WaitForAppProcess(proxyState, root, TimeSpan.FromSeconds(20));
-            IntPtr hwnd = options.Scenario.StartsWith("dashboard", StringComparison.OrdinalIgnoreCase)
+            bool navigation = options.Scenario == "dashboard-navigation";
+            bool warmTray = options.Scenario == "tray-warm-memory";
+            string[]? warmValues = null;
+            int navigationCount = 0;
+            IntPtr hwnd = warmTray || options.Scenario.StartsWith("dashboard", StringComparison.OrdinalIgnoreCase)
                 || options.Scenario.Equals("restore", StringComparison.OrdinalIgnoreCase)
                 ? WaitForMainWindow(app, TimeSpan.FromSeconds(20))
                 : IntPtr.Zero;
 
-            if (options.Scenario.Equals("dashboard-active", StringComparison.OrdinalIgnoreCase))
+            if (warmTray || navigation)
+            {
+                Activate(hwnd);
+                DashboardReplay.OpenMemory(hwnd);
+                warmValues = DashboardReplay.ReadMemory(hwnd);
+                if (warmTray && (!PostMessage(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero)
+                    || !SpinWait.SpinUntil(() => !IsWindowVisible(hwnd), TimeSpan.FromSeconds(10))))
+                    throw new TimeoutException("Loaded dashboard did not hide; no warm-tray sample taken.");
+            }
+            else if (options.Scenario.Equals("dashboard-active", StringComparison.OrdinalIgnoreCase))
                 Activate(hwnd);
             else if (options.Scenario.Equals("dashboard-inactive", StringComparison.OrdinalIgnoreCase))
             {
@@ -87,9 +99,11 @@ internal static partial class AppBenchmarkRunner
             }
 
             Thread.Sleep(options.SettleDuration);
+            if ((navigation || options.Scenario == "dashboard-active") && GetForegroundWindow() != hwnd)
+                throw new InvalidOperationException("Dashboard is not foreground; would measure the wrong scenario.");
 
             double? restoreMs = null;
-            double? freshDataMs = null;
+            double? visibleMarkerMs = null;
             if (options.Scenario.Equals("restore", StringComparison.OrdinalIgnoreCase))
             {
                 int logOffset = ReadTextLength(appLogPath);
@@ -101,13 +115,41 @@ internal static partial class AppBenchmarkRunner
                 if (WaitForTextAfterOffset(appLogPath, logOffset,
                         "Validation marker: dashboard restored and visible.",
                         TimeSpan.FromSeconds(3)))
-                    freshDataMs = sw.Elapsed.TotalMilliseconds;
+                    visibleMarkerMs = sw.Elapsed.TotalMilliseconds;
                 else
                     throw new TimeoutException("Dashboard did not become visible after tray restore.");
                 sw.Stop();
             }
 
-            BenchmarkRun run = Measure(root.Id, options.MeasureDuration, out Dictionary<string, long> providerActivity);
+            Action? checkSample = options.Scenario switch
+            {
+                "dashboard-active" or "dashboard-navigation" => () =>
+                {
+                    if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Dashboard lost foreground during measurement.");
+                    if (!navigation) return;
+                    DashboardReplay.SelectTab(hwnd, navigationCount % 2 == 0 ? "startup" : "memory");
+                    navigationCount++;
+                },
+                "tray-warm-memory" => () =>
+                {
+                    if (IsWindowVisible(hwnd)) throw new InvalidOperationException("Warm dashboard became visible during measurement.");
+                },
+                _ => null
+            };
+            BenchmarkRun run = Measure(root, app, options.MeasureDuration, out Dictionary<string, long> providerActivity, checkSample);
+            if (warmTray)
+            {
+                if (IsWindowVisible(hwnd)) throw new InvalidOperationException("Dashboard became visible during warm-tray measurement.");
+                // Reopen only after the last resource sample; retain visible values without claiming freshness from unchanged data.
+                SignalShowWindow();
+                IntPtr restored = WaitForMainWindow(app, TimeSpan.FromSeconds(10));
+                WaitForResponsive(restored, TimeSpan.FromSeconds(10));
+                run.MemoryValuesAfterRestore = DashboardReplay.ReadMemory(restored);
+            }
+            run.RootProcessId = root.Id;
+            run.AppProcessId = app.Id;
+            run.MemoryValuesBeforeMeasurement = warmValues;
+            run.ReplayedTabChanges = navigationCount;
             run.Label = options.Label;
             run.Scenario = options.Scenario;
             run.Iteration = options.Iteration;
@@ -123,7 +165,7 @@ internal static partial class AppBenchmarkRunner
             run.Runtime = Environment.Version.ToString();
             run.WebViewRuntime = TryReadWebViewRuntimeVersion();
             run.RestoreLatencyMs = restoreMs;
-            run.FreshDataLatencyMs = freshDataMs;
+            run.RestoreVisibleMarkerLatencyMs = visibleMarkerMs;
             run.Commit = FileVersionInfo.GetVersionInfo(appPath).ProductVersion ?? "unknown";
             run.ProtectedWorkloadObserved = options.Scenario.Equals("protected-cpu", StringComparison.OrdinalIgnoreCase)
                 ? WaitForProtectedWorkload(validationRoot, TimeSpan.FromSeconds(1))
@@ -152,6 +194,7 @@ internal static partial class AppBenchmarkRunner
     {
         var settings = new AppSettings
         {
+            Language = options.Scenario is "dashboard-navigation" or "tray-warm-memory" ? "en" : "",
             MasterAutomationEnabled = false,
             CloseToTray = true,
             WelcomeCompleted = true,
@@ -313,7 +356,7 @@ internal static partial class AppBenchmarkRunner
         return Process.Start(psi) ?? throw new InvalidOperationException("Could not start synthetic CPU load.");
     }
 
-    private static BenchmarkRun Measure(int rootPid, TimeSpan duration, out Dictionary<string, long> providerActivity)
+    private static BenchmarkRun Measure(Process root, Process app, TimeSpan duration, out Dictionary<string, long> providerActivity, Action? checkSample = null)
     {
         var cpuSamples = new List<double>();
         var gpuSamples = new List<double>();
@@ -322,99 +365,147 @@ internal static partial class AppBenchmarkRunner
         var workingSamples = new List<long>();
         var privateWorkingSamples = new List<long>();
         int maxChildren = 0;
-        using var privateWorkingSet = new PrivateWorkingSetSampler();
-        using var groupGpu = new GroupGpuSampler();
-        using var groupVram = new GroupVramSampler();
+        int attempts = 0, liveTargetSamples = 0;
+        var rootIdentity = (root.Id, root.StartTime.ToUniversalTime().Ticks);
+        var appIdentity = (app.Id, app.StartTime.ToUniversalTime().Ticks);
+        using var groupGpu = TargetGpuCounters.ThreeD();
+        using var groupVram = TargetGpuCounters.DedicatedBytes();
         using var vram = new VramCounterProvider();
-        HashSet<int> warmPids = DescendantsAndSelf(rootPid);
-        privateWorkingSet.Warm(warmPids);
-        groupGpu.Warm();
-        groupVram.Warm();
+        HashSet<int> warmPids = DescendantsAndSelf(root.Id);
+        groupGpu.Warm(warmPids);
+        groupVram.Warm(warmPids);
         _ = vram.Read(force: true);
         IReadOnlyDictionary<string, long> providersBefore = ValidationMetrics.Snapshot();
-        TimeSpan previousCpu = TotalCpu(rootPid, out int _);
-        DateTime previousAt = DateTime.UtcNow;
+        var previous = CaptureTree(rootIdentity, appIdentity);
+        long previousAt = Stopwatch.GetTimestamp();
+        var samplePids = new HashSet<int>();
+        var started = DateTime.UtcNow;
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < duration)
         {
             Thread.Sleep(1000);
-            DateTime now = DateTime.UtcNow;
-            TimeSpan totalCpu = TotalCpu(rootPid, out List<Process> processes);
-            double wallSeconds = Math.Max(0.001, (now - previousAt).TotalSeconds);
-            double cpu = Math.Max(0, (totalCpu - previousCpu).TotalSeconds / wallSeconds / Environment.ProcessorCount * 100);
-            cpuSamples.Add(cpu);
-            previousCpu = totalCpu;
+            checkSample?.Invoke();
+            if (root.HasExited || app.HasExited)
+                throw new InvalidOperationException("The original benchmark root or application exited during measurement.");
+            var current = CaptureTree(rootIdentity, appIdentity);
+            long now = Stopwatch.GetTimestamp();
+            attempts++;
+            if (current.Count != 0) liveTargetSamples++;
+            if (BenchmarkEvidence.CpuPercent(previous, current, Stopwatch.GetElapsedTime(previousAt, now),
+                    Environment.ProcessorCount) is double cpu) cpuSamples.Add(cpu);
+            bool reusedPid = BenchmarkEvidence.ReusedPid(previous, current);
+            previous = current;
             previousAt = now;
-            maxChildren = Math.Max(maxChildren, processes.Count);
-            privateSamples.Add(processes.Sum(SafePrivateBytes));
-            workingSamples.Add(processes.Sum(SafeWorkingSet));
-            HashSet<int> pids = processes.Select(p => p.Id).ToHashSet();
-            privateWorkingSamples.Add(privateWorkingSet.Read(pids));
-            double? gpu = groupGpu.Read(pids);
-            if (gpu.HasValue) gpuSamples.Add(gpu.Value);
-            long? groupVramBytes = groupVram.Read(pids);
-            if (groupVramBytes.HasValue) groupVramSamples.Add(groupVramBytes.Value);
+            if (BenchmarkEvidence.Sum(current, p => p.PrivateBytes) is long committed) privateSamples.Add(committed);
+            if (BenchmarkEvidence.Sum(current, p => p.WorkingSet) is long resident) workingSamples.Add(resident);
+            var pids = current.Where(p => p.Value.Birth is > 0).Select(p => p.Key).ToHashSet();
+            maxChildren = Math.Max(maxChildren, pids.Count);
+            samplePids.UnionWith(pids);
+            if (pids.Count != 0 && pids.Count == current.Count)
+            {
+                if (ReadPrivateWorkingSet(current) is long privateWorking) privateWorkingSamples.Add(privateWorking);
+                if (reusedPid) { groupGpu.Invalidate(); groupVram.Invalidate(); }
+                if (groupGpu.Read(pids) is double gpu) gpuSamples.Add(gpu);
+                if (groupVram.Read(pids) is double bytes) groupVramSamples.Add((long)bytes);
+            }
+            else
+            {
+                // Invalidate rate-counter priming across an unidentified process window.
+                groupGpu.Invalidate();
+                groupVram.Invalidate();
+            }
             _ = vram.Read();
-            foreach (Process process in processes) process.Dispose();
         }
+        sw.Stop();
+        var ended = DateTime.UtcNow;
         VramMemorySnapshot finalVram = vram.Read(force: true);
         IReadOnlyDictionary<string, long> providersAfter = ValidationMetrics.Snapshot();
         providerActivity = providersAfter.ToDictionary(
             pair => pair.Key,
             pair => Math.Max(0, pair.Value - (providersBefore.TryGetValue(pair.Key, out long before) ? before : 0)),
             StringComparer.Ordinal);
+        bool Full(int count) => attempts > 0 && count == attempts;
         return new BenchmarkRun
         {
-            CpuAveragePercent = cpuSamples.DefaultIfEmpty().Average(),
-            CpuP95Percent = Percentile(cpuSamples, 0.95),
-            GpuAveragePercent = gpuSamples.Count == 0 ? null : gpuSamples.Average(),
-            GpuP95Percent = gpuSamples.Count == 0 ? null : Percentile(gpuSamples, 0.95),
-            GpuMeasurementStatus = gpuSamples.Count == 0 ? "not_verified" : "measured",
+            MeasurementStartedUtc = started, MeasurementEndedUtc = ended,
+            SampledProcessIds = samplePids.Order().ToArray(),
+            CpuAveragePercent = Full(cpuSamples.Count) ? cpuSamples.Average() : null,
+            CpuP95Percent = Full(cpuSamples.Count) ? Percentile(cpuSamples, 0.95) : null,
+            CpuSampleCount = cpuSamples.Count,
+            GpuAveragePercent = Full(gpuSamples.Count) ? gpuSamples.Average() : null,
+            GpuP95Percent = Full(gpuSamples.Count) ? Percentile(gpuSamples, 0.95) : null,
+            GpuSampleCount = gpuSamples.Count,
+            GpuMeasurementStatus = TargetGpuCounters.ObservedCoverage(gpuSamples.Count, attempts),
             VramPressurePercent = finalVram.Available ? finalVram.PressurePercent : null,
             VramMeasurementStatus = finalVram.Available ? "measured" : "not_verified",
-            GroupVramBytesAverage = groupVramSamples.Count == 0 ? null : (long)groupVramSamples.Average(value => (double)value),
-            GroupVramBytesMax = groupVramSamples.Count == 0 ? null : groupVramSamples.Max(),
-            GroupVramMeasurementStatus = groupVramSamples.Count == 0 ? "not_verified" : "measured",
-            PrivateBytesAverage = (long)privateSamples.DefaultIfEmpty().Average(x => (double)x),
-            PrivateBytesMax = privateSamples.DefaultIfEmpty().Max(),
-            WorkingSetAverage = (long)workingSamples.DefaultIfEmpty().Average(x => (double)x),
-            PrivateWorkingSetAverage = (long)privateWorkingSamples.DefaultIfEmpty().Average(x => (double)x),
+            GroupVramBytesAverage = Full(groupVramSamples.Count) ? (long)groupVramSamples.Average() : null,
+            GroupVramBytesMax = Full(groupVramSamples.Count) ? groupVramSamples.Max() : null,
+            GroupVramSampleCount = groupVramSamples.Count,
+            GroupVramMeasurementStatus = TargetGpuCounters.ObservedCoverage(groupVramSamples.Count, attempts),
+            PrivateBytesAverage = Full(privateSamples.Count) ? (long)privateSamples.Average() : null,
+            PrivateBytesMax = Full(privateSamples.Count) ? privateSamples.Max() : null,
+            PrivateBytesSampleCount = privateSamples.Count,
+            WorkingSetAverage = Full(workingSamples.Count) ? (long)workingSamples.Average() : null,
+            WorkingSetSampleCount = workingSamples.Count,
+            PrivateWorkingSetAverage = Full(privateWorkingSamples.Count) ? (long)privateWorkingSamples.Average() : null,
+            PrivateWorkingSetSampleCount = privateWorkingSamples.Count,
             MaxProcessCount = maxChildren,
-            SampleCount = cpuSamples.Count,
+            LiveTargetSampleCount = liveTargetSamples,
+            SampleCount = attempts,
             MeasuredSeconds = sw.Elapsed.TotalSeconds,
         };
     }
 
-    private static TimeSpan TotalCpu(int rootPid, out List<Process> processes)
+    internal static Dictionary<int, ProcessReading> CaptureTree((int Pid,long Birth) root, (int Pid,long Birth) app)
     {
-        processes = new List<Process>();
-        TimeSpan total = TimeSpan.Zero;
-        foreach (int pid in DescendantsAndSelf(rootPid))
+        var group = new Dictionary<int, ProcessReading>();
+        foreach (int pid in DescendantsAndSelf(root.Pid))
         {
+            // Keep a slot for every expected member. Losing one field must not turn a partial sum into a full one.
+            group[pid] = default;
             try
             {
-                Process process = Process.GetProcessById(pid);
-                process.Refresh();
-                total += process.TotalProcessorTime;
-                processes.Add(process);
+                using var process = Process.GetProcessById(pid);
+                var reading = new ProcessReading(TryLong(() => process.StartTime.ToUniversalTime().Ticks),
+                    TryLong(() => process.TotalProcessorTime.Ticks), TryLong(() => process.PrivateMemorySize64),
+                    TryLong(() => process.WorkingSet64));
+                if (!process.HasExited) group[pid] = reading;
             }
-            catch { }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         }
-        return total;
+        return BenchmarkEvidence.HasTargets(group, root, app) ? group : [];
     }
 
-    private static TimeSpan TotalCpu(int rootPid, out int count)
+    private static long? TryLong(Func<long> read)
     {
-        TimeSpan total = TotalCpu(rootPid, out List<Process> processes);
-        count = processes.Count;
-        foreach (Process process in processes) process.Dispose();
-        return total;
+        try { return read(); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    private static long? ReadPrivateWorkingSet(Dictionary<int, ProcessReading> group)
+    {
+        try
+        {
+            var data = new PerformanceCounterCategory("Process").ReadCategory();
+            var ids = data["ID Process"];
+            var memory = data["Working Set - Private"];
+            if (ids is null || memory is null) return null;
+            var owners = ids.Values.Cast<InstanceData>().Select(x => (x.InstanceName, (int)x.RawValue));
+            return BenchmarkEvidence.PrivateWorkingSet(group, owners, name => memory[name]?.RawValue, pid =>
+            {
+                using var process = Process.GetProcessById(pid);
+                return process.HasExited ? null : process.StartTime.ToUniversalTime().Ticks;
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception) { return null; }
     }
 
     internal static HashSet<int> DescendantsAndSelf(int rootPid)
     {
         var result = new HashSet<int> { rootPid };
         var parentByPid = SnapshotParents();
+        if (!parentByPid.ContainsKey(rootPid)) return [];
         bool changed;
         do
         {
@@ -436,17 +527,14 @@ internal static partial class AppBenchmarkRunner
             if (!Process32First(snapshot, ref entry)) return result;
             do { result[(int)entry.th32ProcessID] = (int)entry.th32ParentProcessID; }
             while (Process32Next(snapshot, ref entry));
+            if (Marshal.GetLastPInvokeError() != 18) result.Clear(); // ERROR_NO_MORE_FILES is the normal end.
         }
         finally { CloseHandle(snapshot); }
         return result;
     }
 
-    private static long SafePrivateBytes(Process process) { try { return process.PrivateMemorySize64; } catch { return 0; } }
-    private static long SafeWorkingSet(Process process) { try { return process.WorkingSet64; } catch { return 0; } }
-
     private static double Percentile(IReadOnlyList<double> values, double p)
     {
-        if (values.Count == 0) return 0;
         double[] ordered = values.OrderBy(x => x).ToArray();
         return ordered[Math.Clamp((int)Math.Ceiling(ordered.Length * p) - 1, 0, ordered.Length - 1)];
     }
@@ -508,14 +596,14 @@ internal static partial class AppBenchmarkRunner
 
     private static string ToCsv(BenchmarkRun run)
     {
-        string Header = "label,scenario,iteration,renderer,commit,supervisor_path,supervisor_commit,machine,os,runtime,webview_runtime,cpu_avg_pct,cpu_p95_pct,gpu_avg_pct,gpu_p95_pct,gpu_status,vram_pct,vram_status,group_vram_bytes_avg,group_vram_bytes_max,group_vram_status,private_bytes_avg,private_bytes_max,working_set_avg,private_working_set_avg,max_process_count,sample_count,settled_seconds,measured_seconds,restore_latency_ms,fresh_data_latency_ms,synthetic_ops_per_sec,protected_workload_observed,provider_monitor_ticks,provider_process_snapshots,provider_gpu_samples,provider_vram_samples,provider_ui_metric_publications";
+        string Header = "label,scenario,iteration,renderer,commit,supervisor_path,supervisor_commit,machine,os,runtime,webview_runtime,cpu_avg_pct,cpu_p95_pct,gpu_avg_pct,gpu_p95_pct,gpu_status,vram_pct,vram_status,group_vram_bytes_avg,group_vram_bytes_max,group_vram_status,private_bytes_avg,private_bytes_max,working_set_avg,private_working_set_avg,max_process_count,sample_count,settled_seconds,measured_seconds,restore_latency_ms,fresh_data_latency_ms,synthetic_ops_per_sec,protected_workload_observed,provider_monitor_ticks,provider_process_snapshots,provider_gpu_samples,provider_vram_samples,provider_ui_metric_publications,gpu_3d_valid_samples,group_vram_valid_samples,replayed_tab_changes,restore_visibility_marker_ms,private_working_set_valid_samples,cpu_valid_samples,private_bytes_valid_samples,working_set_valid_samples,live_target_samples";
         string Row = string.Join(',', new[]
         {
             Csv(run.Label), Csv(run.Scenario), run.Iteration.ToString(), Csv(run.Renderer), Csv(run.Commit),
             Csv(run.SupervisorPath), Csv(run.SupervisorCommit),
             Csv(run.Machine), Csv(run.Os), Csv(run.Runtime), Csv(run.WebViewRuntime),
-            run.CpuAveragePercent.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
-            run.CpuP95Percent.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
+            run.CpuAveragePercent?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            run.CpuP95Percent?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             run.GpuAveragePercent?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             run.GpuP95Percent?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             run.GpuMeasurementStatus,
@@ -524,16 +612,20 @@ internal static partial class AppBenchmarkRunner
             run.GroupVramBytesAverage?.ToString() ?? "",
             run.GroupVramBytesMax?.ToString() ?? "",
             run.GroupVramMeasurementStatus,
-            run.PrivateBytesAverage.ToString(), run.PrivateBytesMax.ToString(), run.WorkingSetAverage.ToString(),
-            run.PrivateWorkingSetAverage.ToString(), run.MaxProcessCount.ToString(), run.SampleCount.ToString(),
+            run.PrivateBytesAverage?.ToString() ?? "", run.PrivateBytesMax?.ToString() ?? "", run.WorkingSetAverage?.ToString() ?? "",
+            run.PrivateWorkingSetAverage?.ToString() ?? "", run.MaxProcessCount.ToString(), run.SampleCount.ToString(),
             run.SettledSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
             run.MeasuredSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
             run.RestoreLatencyMs?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "",
-            run.FreshDataLatencyMs?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            "", // fresh_data_latency_ms: the native marker is not a DOM sample
             run.SyntheticOperationsPerSecond?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             run.ProtectedWorkloadObserved?.ToString() ?? "",
             Provider(run, "MonitorTicks"), Provider(run, "ProcessSnapshots"), Provider(run, "GpuSamples"),
             Provider(run, "VramSamples"), Provider(run, "UiMetricPublications"),
+            run.GpuSampleCount.ToString(), run.GroupVramSampleCount.ToString(), run.ReplayedTabChanges.ToString(),
+            run.RestoreVisibleMarkerLatencyMs?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            run.PrivateWorkingSetSampleCount.ToString(), run.CpuSampleCount.ToString(), run.PrivateBytesSampleCount.ToString(),
+            run.WorkingSetSampleCount.ToString(), run.LiveTargetSampleCount.ToString(),
         });
         return Header + Environment.NewLine + Row + Environment.NewLine;
     }
@@ -605,6 +697,9 @@ internal static partial class AppBenchmarkRunner
     private static partial bool SetForegroundWindow(IntPtr hWnd);
 
     [LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
@@ -635,180 +730,106 @@ internal static partial class AppBenchmarkRunner
     }
 }
 
-internal sealed class PrivateWorkingSetSampler : IDisposable
+// Group CPU/RAM counters and the 3D GPU proxy have deliberately separate coverage.
+// GPU instances may first appear after startup or after a WebView2 child is replaced.
+internal sealed class TargetGpuCounters(string categoryName, string counterName, bool rate) : IDisposable
 {
-    private readonly Dictionary<int, System.Diagnostics.PerformanceCounter> _counters = new();
+    private readonly Dictionary<string, PerformanceCounter> _counters = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Stopwatch _lastDiscovery = new();
+    private HashSet<int> _discoveredPids = [];
+    private bool _complete;
 
-    public void Warm(IReadOnlySet<int> pids) => EnsureCounters(pids);
+    public static TargetGpuCounters ThreeD() => new("GPU Engine", "Utilization Percentage", true);
+    public static TargetGpuCounters DedicatedBytes() => new("GPU Process Memory", "Dedicated Usage", false);
+    public static string ObservedCoverage(int valid, int total) =>
+        valid == 0 ? "not_verified" : valid == total ? "observed_instances" : "partial_observed_instances";
+    public static string Coverage(int valid, int total) => valid == 0 ? "not_verified" : valid == total ? "measured" : "partial";
 
-    public long Read(IReadOnlySet<int> pids)
+    public void Warm(IReadOnlySet<int> pids) => Discover(pids);
+
+    private bool Discover(IReadOnlySet<int> pids)
     {
-        EnsureCounters(pids);
-        long total = 0;
-        foreach (var counter in _counters.Values)
+        bool changed = false;
+        _complete = true;
+        _discoveredPids = pids.ToHashSet();
+        _lastDiscovery.Restart();
+        var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
         {
-            try { total += (long)Math.Max(0, counter.NextValue()); } catch { }
+            foreach (string instance in new PerformanceCounterCategory(categoryName).GetInstanceNames())
+            {
+                if (!pids.Contains(GpuCounterProvider.TryParsePidFromInstanceName(instance))
+                    || (rate && !GpuCounterProvider.IsGpu3DEngine(instance))) continue;
+                current.Add(instance);
+                if (_counters.ContainsKey(instance)) continue;
+                var counter = new PerformanceCounter(categoryName, counterName, instance, true);
+                try { _ = ReadCounter(counter); _counters.Add(instance, counter); changed = true; }
+                catch { counter.Dispose(); _complete = false; }
+            }
         }
-        return total;
-    }
-
-    private void EnsureCounters(IReadOnlySet<int> pids)
-    {
-        foreach (int stale in _counters.Keys.Where(pid => !pids.Contains(pid)).ToArray())
+        catch { current.Clear(); _complete = false; }
+        foreach (string stale in _counters.Keys.Where(k => !current.Contains(k)).ToArray())
         {
             _counters[stale].Dispose();
             _counters.Remove(stale);
+            changed = true;
         }
-        HashSet<int> missing = pids.Where(pid => !_counters.ContainsKey(pid)).ToHashSet();
-        if (missing.Count == 0) return;
-        foreach (var pair in FindInstances(missing))
-        {
-            _counters[pair.Key] = new System.Diagnostics.PerformanceCounter(
-                "Process", "Working Set - Private", pair.Value, true);
-        }
+        return changed;
     }
 
-    private static Dictionary<int, string> FindInstances(HashSet<int> pids)
-    {
-        var result = new Dictionary<int, string>();
-        try
-        {
-            var category = new System.Diagnostics.PerformanceCounterCategory("Process");
-            foreach (string instance in category.GetInstanceNames())
-            {
-                using var id = new System.Diagnostics.PerformanceCounter("Process", "ID Process", instance, true);
-                int pid = (int)id.NextValue();
-                if (pids.Contains(pid))
-                {
-                    result[pid] = instance;
-                    if (result.Count == pids.Count) break;
-                }
-            }
-        }
-        catch { }
-        return result;
-    }
-
-    public void Dispose()
-    {
-        foreach (var counter in _counters.Values) counter.Dispose();
-        _counters.Clear();
-    }
-}
-
-internal sealed class GroupGpuSampler : IDisposable
-{
-    private readonly Dictionary<string, System.Diagnostics.PerformanceCounter> _counters =
-        new(StringComparer.OrdinalIgnoreCase);
-    private bool _available;
-
-    public void Warm()
-    {
-        Refresh();
-        foreach (var counter in _counters.Values)
-        {
-            try { _ = counter.NextValue(); } catch { }
-        }
-    }
+    private double ReadCounter(PerformanceCounter counter) => rate ? (double)counter.NextValue() : counter.NextSample().RawValue;
 
     public double? Read(IReadOnlySet<int> pids)
     {
-        if (!_available) return null;
-        double total = 0;
-        bool sampled = false;
-        foreach (var pair in _counters)
+        // A replaced process or engine means the old set does not represent this interval.
+        // Priming a new rate counter returns an artificial initial zero; don't count it.
+        bool differentPids = !_discoveredPids.SetEquals(pids);
+        if (differentPids || _lastDiscovery.Elapsed >= TimeSpan.FromSeconds(5))
         {
-            int pid = GpuCounterProvider.TryParsePidFromInstanceName(pair.Key);
-            if (pid == 0 || !pids.Contains(pid)) continue;
+            bool differentInstances = Discover(pids);
+            if (differentPids || differentInstances) return null;
+        }
+        double? value = _complete ? SumTargets(_counters, pids, ReadCounter) : null;
+        return rate && value.HasValue ? Math.Min(100, value.Value) : value;
+    }
+
+    private static double? SumTargets<T>(IReadOnlyDictionary<string,T> counters, IReadOnlySet<int> pids, Func<T,double> read)
+    {
+        double? sum = null;
+        foreach (var (name, counter) in counters)
+        {
+            if (!pids.Contains(GpuCounterProvider.TryParsePidFromInstanceName(name))) continue;
             try
             {
-                total += Math.Max(0, pair.Value.NextValue());
-                sampled = true;
+                double value = read(counter);
+                if (!double.IsFinite(value) || value < 0) return null;
+                sum = (sum ?? 0) + value;
             }
-            catch { }
+            catch { return null; }
         }
-        return sampled ? Math.Min(100, total) : 0;
+        return sum;
     }
 
-    private void Refresh()
+    internal static bool CheckAccounting()
     {
-        try
-        {
-            var category = new System.Diagnostics.PerformanceCounterCategory("GPU Engine");
-            foreach (string instance in category.GetInstanceNames().Where(GpuCounterProvider.IsGpu3DEngine))
-            {
-                if (_counters.ContainsKey(instance)) continue;
-                _counters[instance] = new System.Diagnostics.PerformanceCounter(
-                    "GPU Engine", "Utilization Percentage", instance, readOnly: true);
-            }
-            _available = _counters.Count > 0;
-        }
-        catch { _available = false; }
+        var counters = new Dictionary<string,double> { ["pid_12_eng_0"] = 0, ["pid_44_eng_0"] = 51 };
+        return SumTargets(counters, new HashSet<int>{8}, x=>x) is null
+            && SumTargets(counters, new HashSet<int>{12}, x=>x) == 0
+            && SumTargets(counters, new HashSet<int>{12,44}, x=>x) == 51
+            && SumTargets(counters, new HashSet<int>{44}, _=>double.NaN) is null
+            && SumTargets(counters, new HashSet<int>{44}, _=>throw new InvalidOperationException()) is null
+            && Coverage(0,4) == "not_verified" && Coverage(3,4) == "partial" && Coverage(4,4) == "measured";
     }
 
-    public void Dispose()
+    public void Invalidate()
     {
         foreach (var counter in _counters.Values) counter.Dispose();
         _counters.Clear();
-    }
-}
-
-internal sealed class GroupVramSampler : IDisposable
-{
-    private readonly Dictionary<string, System.Diagnostics.PerformanceCounter> _counters =
-        new(StringComparer.OrdinalIgnoreCase);
-    private bool _available;
-
-    public void Warm()
-    {
-        Refresh();
-        foreach (var counter in _counters.Values)
-        {
-            try { _ = counter.NextSample(); } catch { }
-        }
+        _discoveredPids.Clear();
+        _complete = false;
     }
 
-    public long? Read(IReadOnlySet<int> pids)
-    {
-        if (!_available) return null;
-        long total = 0;
-        bool sampled = false;
-        foreach (var pair in _counters)
-        {
-            int pid = GpuCounterProvider.TryParsePidFromInstanceName(pair.Key);
-            if (pid == 0 || !pids.Contains(pid)) continue;
-            try
-            {
-                total += Math.Max(0, pair.Value.NextSample().RawValue);
-                sampled = true;
-            }
-            catch { }
-        }
-        return sampled ? total : 0;
-    }
-
-    private void Refresh()
-    {
-        try
-        {
-            var category = new System.Diagnostics.PerformanceCounterCategory("GPU Process Memory");
-            foreach (string instance in category.GetInstanceNames())
-            {
-                if (GpuCounterProvider.TryParsePidFromInstanceName(instance) == 0 || _counters.ContainsKey(instance))
-                    continue;
-                _counters[instance] = new System.Diagnostics.PerformanceCounter(
-                    "GPU Process Memory", "Dedicated Usage", instance, readOnly: true);
-            }
-            _available = _counters.Count > 0;
-        }
-        catch { _available = false; }
-    }
-
-    public void Dispose()
-    {
-        foreach (var counter in _counters.Values) counter.Dispose();
-        _counters.Clear();
-    }
+    public void Dispose() => Invalidate();
 }
 
 internal sealed class BenchmarkRun
@@ -825,26 +846,43 @@ internal sealed class BenchmarkRun
     public string Os { get; set; } = "";
     public string Runtime { get; set; } = "";
     public string WebViewRuntime { get; set; } = "";
-    public double CpuAveragePercent { get; set; }
-    public double CpuP95Percent { get; set; }
+    public double? CpuAveragePercent { get; set; }
+    public double? CpuP95Percent { get; set; }
     public double? GpuAveragePercent { get; set; }
     public double? GpuP95Percent { get; set; }
+    public int GpuSampleCount { get; set; }
     public string GpuMeasurementStatus { get; set; } = "not_verified";
     public double? VramPressurePercent { get; set; }
     public string VramMeasurementStatus { get; set; } = "not_verified";
     public long? GroupVramBytesAverage { get; set; }
     public long? GroupVramBytesMax { get; set; }
+    public int GroupVramSampleCount { get; set; }
     public string GroupVramMeasurementStatus { get; set; } = "not_verified";
-    public long PrivateBytesAverage { get; set; }
-    public long PrivateBytesMax { get; set; }
-    public long WorkingSetAverage { get; set; }
-    public long PrivateWorkingSetAverage { get; set; }
+    public long? PrivateBytesAverage { get; set; }
+    public long? PrivateBytesMax { get; set; }
+    public long? WorkingSetAverage { get; set; }
+    public long? PrivateWorkingSetAverage { get; set; }
+    public int PrivateWorkingSetSampleCount { get; set; }
+    public DateTime MeasurementStartedUtc { get; set; }
+    public DateTime MeasurementEndedUtc { get; set; }
+    public int RootProcessId { get; set; }
+    public int AppProcessId { get; set; }
+    public int[] SampledProcessIds { get; set; } = [];
     public int MaxProcessCount { get; set; }
     public int SampleCount { get; set; }
+    public int CpuSampleCount { get; set; }
+    public int PrivateBytesSampleCount { get; set; }
+    public int WorkingSetSampleCount { get; set; }
+    public int LiveTargetSampleCount { get; set; }
     public double SettledSeconds { get; set; }
     public double MeasuredSeconds { get; set; }
     public double? RestoreLatencyMs { get; set; }
-    public double? FreshDataLatencyMs { get; set; }
+    // Retained for old report readers; no native RPC-to-DOM timestamp is available in this process sampler.
+    public double? FreshDataLatencyMs => null;
+    public double? RestoreVisibleMarkerLatencyMs { get; set; }
+    public string[]? MemoryValuesBeforeMeasurement { get; set; }
+    public string[]? MemoryValuesAfterRestore { get; set; }
+    public int ReplayedTabChanges { get; set; }
     public double? SyntheticOperationsPerSecond { get; set; }
     public bool? ProtectedWorkloadObserved { get; set; }
     public Dictionary<string, long> ProviderActivity { get; set; } = new(StringComparer.Ordinal);
