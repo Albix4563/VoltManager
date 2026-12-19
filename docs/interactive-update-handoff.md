@@ -28,7 +28,7 @@ SYSTEM. Non sono utilizzati socket, servizi o nomi di sessione statici.
    disabilita la chiusura della finestra e segnala `Accepted`.
 4. Solo dopo `Accepted` l'host chiude VoltManager. Il coordinatore attende
    la terminazione reale del PID e verifica nuovamente eventuali abort
-   **prima** della pulizia della cache e della sostituzione dei file.
+   **prima** della sostituzione dei file. Il Setup non cancella il profilo WebView2.
 5. Il Setup esegue validazione, estrazione e finalizzazione tramite gli
    step esistenti; segnala il progresso nelle quattro fasi della finestra.
 6. Dopo l'installazione, `RelaunchUpdatedApp` esegue VoltManager con
@@ -41,6 +41,30 @@ I timeout sono finiti e le attese degli eventi si svolgono fuori dal thread
 Dispatcher WPF. Prima di `Accepted`, l'abort prevale sugli altri eventi:
 nessuna richiesta annullata può avviare l'installazione. Dopo `Accepted`,
 un processo originale ancora attivo blocca il nuovo workflow.
+
+## Cache del browser e preferenze
+
+Al primo utilizzo della dashboard o di un widget con una nuova build, l'app
+chiede a WebView2 di invalidare solo `DiskCache` sul profilo `Default` della
+propria cartella dati. I widget e la dashboard condividono la stessa attesa;
+una sessione solo tray non avvia il browser. Un indicatore di versione nella
+cartella `WebView2` viene sostituito soltanto dopo il successo. Errori,
+profili diversi o collegati e timeout non lo aggiornano: un successivo avvio
+con una vista reale può riprovare. Dopo due secondi l'app smette di attendere
+la chiamata; il runtime può terminarla più tardi, senza registrare il successo.
+Non vengono cancellati `localStorage` (barra laterale e lingua), cookie,
+preferenze utente, impostazioni native o configurazioni dei widget.
+
+La modalità `ui-smoke` di `tests/VoltManager.WindowsHarness` comprende
+`ui_smoke_build_cache_preserves_local_storage`. In una sessione Windows
+interattiva, con gli hook di validazione attivi, usa un profilo isolato
+e una pagina locale: imposta le due preferenze, richiede il vero `DiskCache`,
+verifica l'indicatore e rilegge le preferenze dopo la navigazione. Un secondo
+esito (`ui_smoke_build_cache_local_asset`) osserva un file locale con URL
+invariato: attribuisce il cambio di contenuto alla prova di cache solo se il
+runtime ha servito i vecchi byte dalla cache disco prima della richiesta SDK
+e i nuovi byte senza cache disco dopo. Se la mappatura locale non usa la
+cache, o mancano i dati, l’esito è `not_verified`. Non misura byte liberati.
 
 ## Esiti ed errori
 

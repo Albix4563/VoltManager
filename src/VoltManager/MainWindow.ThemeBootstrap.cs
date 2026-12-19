@@ -41,11 +41,10 @@ public partial class MainWindow
         object? sender,
         CoreWebView2InitializationCompletedEventArgs e)
     {
-        if (!e.IsSuccess || WebView.CoreWebView2 is not { } core)
-            return;
+        if (!e.IsSuccess || _exiting || _runtimeStopped != 0 || !ReferenceEquals(sender, WebView) ||
+            WebView.CoreWebView2 is not { } core) return;
 
-        if (_themeBootstrapCore is not null)
-            _themeBootstrapCore.NavigationStarting -= OnThemeBootstrapNavigationStarting;
+        DetachThemeBootstrapCore();
 
         _themeBootstrapCore = core;
         _themeBootstrapScriptId = null;
@@ -100,7 +99,8 @@ public partial class MainWindow
         object? sender,
         CoreWebView2NavigationStartingEventArgs e)
     {
-        if (!e.Uri.StartsWith("https://app.local/index.html", StringComparison.OrdinalIgnoreCase))
+        if (sender is not CoreWebView2 core || !ReferenceEquals(core, _themeBootstrapCore) ||
+            !e.Uri.StartsWith("https://app.local/index.html", StringComparison.OrdinalIgnoreCase))
             return;
 
         Task<string>? registration = _themeBootstrapRegistration;
@@ -117,7 +117,7 @@ public partial class MainWindow
 
         _themeBootstrapResumeScheduled = true;
         _ = ResumeAppNavigationAfterThemeBootstrapAsync(
-            _themeBootstrapCore!, e.Uri, registration);
+            core, e.Uri, registration);
     }
 
     private async Task ResumeAppNavigationAfterThemeBootstrapAsync(
@@ -138,11 +138,12 @@ public partial class MainWindow
         }
         finally
         {
-            _themeBootstrapResumeScheduled = false;
-            if (ReferenceEquals(_themeBootstrapCore, core) &&
-                ReferenceEquals(WebView.CoreWebView2, core))
+            // An old registration must not release the replacement's pending replay.
+            if (ReferenceEquals(_themeBootstrapCore, core))
             {
-                core.Navigate(uri);
+                _themeBootstrapResumeScheduled = false;
+                if (!_exiting && _runtimeStopped == 0 && _navigationReady.CanNavigate(core))
+                    core.Navigate(uri);
             }
         }
     }
@@ -154,7 +155,7 @@ public partial class MainWindow
         _ = Dispatcher.InvokeAsync(() =>
         {
             CoreWebView2? core = _themeBootstrapCore;
-            if (core is null || !ReferenceEquals(WebView.CoreWebView2, core))
+            if (core is null || _exiting || _runtimeStopped != 0)
                 return;
 
             _themeBootstrapRegistration = RegisterCurrentThemeBootstrapAsync(core);
@@ -162,11 +163,22 @@ public partial class MainWindow
         });
     }
 
+    private void DetachThemeBootstrapCore()
+    {
+        CoreWebView2? previous = _themeBootstrapCore;
+        _themeBootstrapCore = null;
+        _themeBootstrapRegistration = null;
+        _themeBootstrapScriptId = null;
+        _themeBootstrapResumeScheduled = false;
+        if (previous == null) return;
+        try { previous.NavigationStarting -= OnThemeBootstrapNavigationStarting; }
+        catch (Exception ex) { Logger.Warn("Old WebView theme handler cleanup failed: " + ex.Message); }
+    }
+
     private void OnThemeBootstrapClosed(object? sender, EventArgs e)
     {
         WebView.CoreWebView2InitializationCompleted -= OnThemeBootstrapCoreInitialized;
-        if (_themeBootstrapCore is not null)
-            _themeBootstrapCore.NavigationStarting -= OnThemeBootstrapNavigationStarting;
+        DetachThemeBootstrapCore();
         _app.Theme.ThemeChanged -= OnThemeBootstrapThemeChanged;
         Closed -= OnThemeBootstrapClosed;
     }

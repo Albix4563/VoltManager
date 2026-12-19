@@ -444,6 +444,75 @@ public sealed class InstallEngineRegressionTests
         });
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Current_staging_finalization_only_removes_an_empty_current_directory(
+        bool swapped, bool containsRecovery)
+    {
+        string parent = Path.Combine(Path.GetTempPath(), "VoltManagerSetupTests", Guid.NewGuid().ToString("N"));
+        string current = Path.Combine(parent, ".VoltManager.staging-current");
+        string historical = Path.Combine(parent, ".VoltManager.staging-historical");
+        string backup = Path.Combine(parent, ".VoltManager.backup-retained");
+        Directory.CreateDirectory(current); Directory.CreateDirectory(historical); Directory.CreateDirectory(backup);
+        File.WriteAllText(Path.Combine(backup, "rollback.txt"), "rollback owned elsewhere");
+        if (containsRecovery) File.WriteAllText(Path.Combine(current, "recovery.txt"), "keep recovery");
+        try
+        {
+            typeof(InstallEngine).GetMethod("FinishCurrentStaging", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, new object?[] { current, parent, "VoltManager", swapped, backup });
+            Assert.Equal(containsRecovery, Directory.Exists(current));
+            if (containsRecovery) Assert.Equal("keep recovery", File.ReadAllText(Path.Combine(current, "recovery.txt")));
+            Assert.True(Directory.Exists(historical));
+            Assert.Equal("rollback owned elsewhere", File.ReadAllText(Path.Combine(backup, "rollback.txt")));
+            string[] messages = ReadSwapLog(parent);
+            Assert.Equal(swapped ? containsRecovery ? 2 : 1 : 0, messages.Length);
+            if (swapped)
+            {
+                Assert.Contains(messages, line => line.Contains(historical));
+                if (containsRecovery) Assert.Contains(messages, line => line.Contains(current));
+            }
+        }
+        finally { Directory.Delete(parent, true); }
+    }
+
+    private static string[] ReadSwapLog(string fixture)
+    {
+        if (!File.Exists(SetupUpdateLog.FilePath)) return Array.Empty<string>();
+        using var stream = new FileStream(SetupUpdateLog.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n').Where(line => line.Contains(fixture) &&
+            (line.Contains(".VoltManager.staging-") || line.Contains(".VoltManager.backup-"))).ToArray();
+    }
+
+    [Fact]
+    public async Task Successful_swap_reports_historical_residue_but_not_its_removed_staging()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "VoltManagerSetupTests", Guid.NewGuid().ToString("N"));
+        string dest = Path.Combine(root, "VoltManager");
+        string source = Path.Combine(root, "source");
+        string history = Path.Combine(root, ".VoltManager.staging-historical");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(history);
+        File.WriteAllText(Path.Combine(source, "VoltManager.exe"), "new payload");
+        File.WriteAllText(Path.Combine(history, "private.txt"), "preserve");
+        string zip = CreateSyntheticPayloadZip(root, source);
+        try
+        {
+            MethodInfo extract = typeof(InstallEngine).GetMethod(
+                "ExtractPayloadAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+            await (Task)extract.Invoke(null, new object?[] { dest, CancellationToken.None, zip, null })!;
+
+            Assert.Equal("new payload", File.ReadAllText(Path.Combine(dest, "VoltManager.exe")));
+            Assert.Equal("preserve", File.ReadAllText(Path.Combine(history, "private.txt")));
+            Assert.Equal(new[] { history }, Directory.GetDirectories(root, ".VoltManager.staging-*"));
+            string[] messages = ReadSwapLog(root);
+            Assert.Contains(history, Assert.Single(messages));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void Leftover_backup_and_staging_are_preserved_even_when_empty_and_same_named()
     {

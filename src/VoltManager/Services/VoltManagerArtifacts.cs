@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 
@@ -261,6 +263,78 @@ namespace VoltManager.Services
                 error = "unverified updates directory retained: " + ex.Message;
                 return false;
             }
+        }
+
+        // A shape check only. Callers must also prove this is their current download
+        // and reject redirected or unprotected paths before touching the filesystem.
+        internal static bool IsDownloadRun(string runDirectory, string updatesRoot)
+        {
+            string? parent = Path.GetDirectoryName(runDirectory);
+            string name = Path.GetFileName(runDirectory);
+            return parent != null && SamePath(parent, updatesRoot) &&
+                name.Length == 32 && Guid.TryParseExact(name, "N", out _);
+        }
+
+        internal static bool IsDownloadImage(string path, string updatesRoot)
+        {
+            const string prefix = "VoltManagerSetup-";
+            string? run = Path.GetDirectoryName(path);
+            string name = Path.GetFileName(path);
+            if (run == null || !IsDownloadRun(run, updatesRoot) ||
+                name.Length != prefix.Length + 8 + 4 ||
+                !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+            for (int i = prefix.Length; i < prefix.Length + 8; i++)
+                if (!Uri.IsHexDigit(name[i])) return false;
+            return true;
+        }
+
+        // The downloader creates these two directories with protected DACLs.
+        // Verify them again rather than trusting a matching name after a handoff.
+        internal static bool HasProtectedDownloadPath(string run, string? image)
+        {
+            DirectoryInfo root = Directory.GetParent(run) ?? throw new InvalidDataException();
+            DirectoryInfo product = root.Parent ?? throw new InvalidDataException();
+            DirectoryInfo anchor = product.Parent ?? throw new InvalidDataException();
+            // The product directory and ProgramData itself may allow creating new
+            // siblings; they must not allow replacing the protected subtree.
+            return HasTrustedDownloadAcl(anchor.GetAccessControl(), parent: true) &&
+                HasTrustedDownloadAcl(product.GetAccessControl(), parent: true) &&
+                HasTrustedDownloadAcl(root.GetAccessControl(), directory: true) &&
+                HasTrustedDownloadAcl(new DirectoryInfo(run).GetAccessControl(), directory: true) &&
+                (image == null || HasTrustedDownloadAcl(new FileInfo(image).GetAccessControl()));
+        }
+
+        private static bool HasTrustedDownloadAcl(FileSystemSecurity acl, bool directory = false, bool parent = false)
+        {
+            bool Trusted(SecurityIdentifier? sid) => sid != null &&
+                (sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
+                 sid.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+                 (parent && string.Equals(sid.Value,
+                    "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", StringComparison.Ordinal)));
+            if (!Trusted(acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier) ||
+                (directory && !acl.AreAccessRulesProtected)) return false;
+
+            bool trustedGrant = false;
+            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (rule.AccessControlType != AccessControlType.Allow ||
+                    (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if (Trusted(rule.IdentityReference as SecurityIdentifier)) trustedGrant = true;
+                else if (AllowsChangingExistingDownload(rule.FileSystemRights, parent)) return false;
+            }
+            return trustedGrant;
+        }
+
+        internal static bool AllowsChangingExistingDownload(FileSystemRights granted, bool parent)
+        {
+            const FileSystemRights replace = FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
+                FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+            // ProgramData and its product child already contain the protected run.
+            // Creating siblings or writing metadata cannot replace that nonempty subtree.
+            const FileSystemRights write = FileSystemRights.WriteData | FileSystemRights.AppendData |
+                FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes;
+            return (granted & (parent ? replace : replace | write)) != 0;
         }
 
         private static bool SamePath(string left, string right)

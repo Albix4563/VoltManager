@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using VoltManager.Services;
 
 namespace VoltManager.Setup.Engine
 {
@@ -114,31 +115,76 @@ namespace VoltManager.Setup.Engine
 
         internal static bool IsStagedUpdateExecutable(string executablePath, string updatesRoot)
         {
-            if (string.IsNullOrWhiteSpace(executablePath) || string.IsNullOrWhiteSpace(updatesRoot))
-                return false;
-
             try
             {
-                string fullExecutable = Path.GetFullPath(executablePath);
-                ThrowIfReparsePointInAncestry(fullExecutable);
-                string fullRoot = Path.GetFullPath(updatesRoot)
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string? parent = Path.GetDirectoryName(fullExecutable);
-                if (string.IsNullOrWhiteSpace(parent))
-                    return false;
-
-                string? grandParent = Directory.GetParent(parent)?.FullName;
-                if (string.IsNullOrWhiteSpace(grandParent))
-                    return false;
-
-                return string.Equals(
-                    grandParent!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    fullRoot,
-                    StringComparison.OrdinalIgnoreCase);
+                string self = Path.GetFullPath(executablePath);
+                if (!VoltManagerArtifacts.IsDownloadImage(self, updatesRoot)) return false;
+                ThrowIfReparsePointInAncestry(self);
+                return true;
             }
-            catch
+            catch { return false; }
+        }
+
+        internal static bool IsStagedUninstallerExecutable(string executablePath, string updatesRoot,
+            Func<string, string?, bool>? protectedDownload = null)
+        {
+            try
             {
-                return false;
+                string self = Path.GetFullPath(executablePath);
+                string? run = Path.GetDirectoryName(self);
+                string name = Path.GetFileNameWithoutExtension(self);
+                if (run == null || !VoltManagerArtifacts.IsDownloadRun(run, updatesRoot) ||
+                    !string.Equals(Path.GetExtension(self), ".exe", StringComparison.OrdinalIgnoreCase) ||
+                    name.Length != 32 || !Guid.TryParseExact(name, "N", out _)) return false;
+                ThrowIfReparsePointInAncestry(self);
+                return File.Exists(self) && (protectedDownload ?? VoltManagerArtifacts.HasProtectedDownloadPath)(run, self);
+            }
+            catch { return false; }
+        }
+
+        internal static void ScheduleDownloadedUpdateCleanup(
+            string executablePath, string updatesRoot, string tempRoot, Func<string, bool> queue,
+            Action<string> info, Action<string> warn, Func<string, string?, bool>? protectedDownload = null)
+        {
+            const string notVerified = "Current setup is not a verified staged download; no reboot cleanup queued.";
+            try
+            {
+                string self = Path.GetFullPath(executablePath);
+                bool staged = IsStagedUpdateExecutable(self, updatesRoot);
+                if (!staged)
+                {
+                    if (!IsLegacyDownloadedUpdateExecutable(self, tempRoot))
+                    {
+                        if (VoltManagerArtifacts.IsDownloadImage(self, updatesRoot)) warn(notVerified);
+                        else info(notVerified);
+                        return;
+                    }
+                    ThrowIfReparsePointInAncestry(self);
+                }
+                string run = Path.GetDirectoryName(self)!;
+                if (!File.Exists(self) || (staged &&
+                    !(protectedDownload ?? VoltManagerArtifacts.HasProtectedDownloadPath)(run, self)))
+                {
+                    warn(notVerified);
+                    return;
+                }
+
+                // MoveFileEx queues paths, not a guarantee of deletion at next boot.
+                // Never queue a shared directory or an unverified sibling.
+                if (!TryQueue(self))
+                    warn("Downloaded setup: reboot cleanup could not be queued.");
+                else if (staged && !TryQueue(run))
+                    warn("Downloaded setup: executable queued for removal at reboot; its run directory was not queued.");
+                else
+                    info(staged ? "Downloaded setup: executable and run directory queued for removal at reboot."
+                                : "Legacy downloaded setup: executable queued for removal at reboot.");
+            }
+            catch { warn(notVerified); }
+
+            bool TryQueue(string path)
+            {
+                try { return queue(path); }
+                catch { return false; }
             }
         }
 

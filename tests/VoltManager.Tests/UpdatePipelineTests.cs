@@ -253,18 +253,18 @@ public sealed class UpdatePipelineTests
         public bool DirectoryExists(string path) => _directories.Contains(path);
         public void CreateDirectory(string path) => _directories.Add(path);
         public void ApplyProtectedDirectoryAcl(string path) { }
-        public IEnumerable<string> EnumerateDirectories(string path)
-            => _directories.Where(directory => !string.Equals(directory, path, StringComparison.OrdinalIgnoreCase)).ToArray();
-        public DateTime GetDirectoryCreationTimeUtc(string path) => DateTime.UtcNow;
+        public bool HasProtectedDownloadPath(string runDirectory, string? installer) => true;
         public Stream CreateInstallerFile(string path) => _stream = new MemoryStream();
-        public void DeleteDirectory(string path, bool recursive)
+        public void DeleteInstallerFile(string path)
         {
-            DeleteCalled = true;
             _stream?.Dispose();
             _stream = null;
-            _directories.RemoveWhere(directory =>
-                directory.Equals(path, StringComparison.OrdinalIgnoreCase) ||
-                directory.StartsWith(path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        }
+        public void DeleteEmptyDirectory(string path)
+        {
+            if (_stream != null) throw new IOException("Directory not empty.");
+            DeleteCalled = true;
+            _directories.Remove(path);
         }
     }
 }

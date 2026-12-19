@@ -235,6 +235,7 @@ internal static partial class Program
 
     private static async Task RunUiSmokeChecksAsync(HarnessReport report, HarnessOptions options)
     {
+        report.Checks.AddRange(await WebViewSurface.CheckBuildCacheAsync(options.OutputDirectory));
         string profileRoot = Path.Combine(options.OutputDirectory, "ui-smoke-profile");
         Directory.CreateDirectory(profileRoot);
         var environment = await CoreWebView2Environment.CreateAsync(null, profileRoot,

@@ -301,7 +301,6 @@ namespace VoltManager.Setup.Engine
                 new SetupWorkflowStep("complete-installation", token =>
                 {
                     Report("", 100);
-                    ScheduleDownloadedUpdateDelete();
                     token.ThrowIfCancellationRequested();
                     return Task.CompletedTask;
                 }),
@@ -310,6 +309,10 @@ namespace VoltManager.Setup.Engine
             CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct,
                 (name, completed) => UpdateStepTransition?.Invoke(name, completed)).ConfigureAwait(false), ct, priorLanExecutable);
             UpdatePayloadInstalled = true;
+            if (!ct.IsCancellationRequested)
+                SetupStaging.ScheduleDownloadedUpdateCleanup(
+                    Assembly.GetExecutingAssembly().Location, SetupStaging.DefaultUpdatesRoot, Path.GetTempPath(),
+                    path => SetupStaging.ScheduleDeleteOnReboot(path), SetupUpdateLog.Info, SetupUpdateLog.Warn);
         }
 
         /// <summary>
@@ -340,8 +343,7 @@ namespace VoltManager.Setup.Engine
             => RelaunchUpdatedApp(updateSessionId);
 
         /// <summary>
-        /// Read-only preflight for UpdateInstallCoordinator, which may clear
-        /// WebView2 cache before UpdateAsync runs. UpdateAsync repeats it.
+        /// Read-only preflight for UpdateInstallCoordinator. UpdateAsync repeats it before mutation.
         /// </summary>
         public void ValidateUpdateTargetBeforeSideEffects()
             => ResolveValidatedUpdateInstallDirectory(out _);
@@ -917,25 +919,32 @@ namespace VoltManager.Setup.Engine
                 {
                     using (InstallDirectoryLock.Acquire(fullDest, InstallLockTimeout, ct))
                     {
-                        stagingDir = Path.Combine(parent,
+                        string candidate = Path.Combine(parent,
                             "." + installName + ".staging-" + Path.GetRandomFileName());
-
-                        Directory.CreateDirectory(stagingDir);
-                        ZipFile.ExtractToDirectory(zipPath, stagingDir);
-                        ct.ThrowIfCancellationRequested();
-
+                        if (Directory.Exists(candidate) || File.Exists(candidate))
+                            throw new IOException("Install staging already exists.");
+                        Directory.CreateDirectory(candidate);
+                        stagingDir = candidate;
                         string backupDir = Path.Combine(parent,
                             "." + installName + ".backup-" + Path.GetRandomFileName());
-                        // Stable: derive hashes from the setup assembly's embedded,
-                        // independently trusted ZIP, never from its mutable TEMP copy.
-                        // Preview: use the explicitly supplied verified release ZIP.
-                        string? backupWarning = ReplaceInstallDirectoryContentsCore(
-                            destDir, stagingDir, backupDir, payloadZipPath, MoveEntry, requireProtectedInstallLocation);
+                        string? backupWarning = null;
+                        bool swapped = false;
+                        try
+                        {
+                            ZipFile.ExtractToDirectory(zipPath, stagingDir);
+                            ct.ThrowIfCancellationRequested();
 
-                        // Inspect only empty leftovers while this installer holds the lock.
-                        // Nonempty backups are retained for explicit review.
-                        DeleteLeftoverSwapDirectories(parent, installName);
-                        return backupWarning;
+                            // Stable uses the embedded ZIP; Preview uses its verified release ZIP.
+                            backupWarning = ReplaceInstallDirectoryContentsCore(
+                                destDir, stagingDir, backupDir, payloadZipPath, MoveEntry, requireProtectedInstallLocation);
+                            swapped = true;
+                            return backupWarning;
+                        }
+                        finally
+                        {
+                            FinishCurrentStaging(stagingDir, parent, installName, swapped,
+                                string.IsNullOrEmpty(backupWarning) ? null : backupDir);
+                        }
                     }
                 }, ct);
             }
@@ -970,12 +979,18 @@ namespace VoltManager.Setup.Engine
             }
             finally
             {
-                // A failed swap may have moved new files back into staging for
-                // manual recovery. Never recursively delete that directory.
-                TryDeleteEmptyStagingDirectory(stagingDir);
                 DeleteOwnedTempFile(tempZip, ownedTempDir);
                 TryDeleteTempDirectory(ownedTempDir);
             }
+        }
+
+        private static void FinishCurrentStaging(string stagingDir, string parent, string installName,
+            bool swapped, string? reportedBackup)
+        {
+            // The caller still holds the target lock. After a failed swap the
+            // staging can contain rollback data: never remove anything recursively.
+            TryDeleteEmptyStagingDirectory(stagingDir);
+            if (swapped) DeleteLeftoverSwapDirectories(parent, installName, stagingDir, reportedBackup);
         }
 
         private static void TryDeleteEmptyStagingDirectory(string? path)
@@ -984,7 +999,7 @@ namespace VoltManager.Setup.Engine
             try
             {
                 if (Directory.Exists(path) &&
-                    (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 &&
+                    !UninstallAppData.HasLinkedAncestor(path!) &&
                     !Directory.EnumerateFileSystemEntries(path).Any())
                     Directory.Delete(path, recursive: false);
             }
@@ -1271,13 +1286,19 @@ namespace VoltManager.Setup.Engine
         /// A swap directory can outlive its install. Its predictable name cannot
         /// establish ownership, even if the directory happens to be empty.
         /// </summary>
-        internal static void DeleteLeftoverSwapDirectories(string parent, string installName)
+        internal static void DeleteLeftoverSwapDirectories(string parent, string installName,
+            string? currentStaging = null, string? reportedBackup = null)
         {
             try
             {
                 foreach (string pattern in new[] { "." + installName + ".backup-*", "." + installName + ".staging-*" })
                     foreach (string dir in Directory.GetDirectories(parent, pattern))
-                        SetupUpdateLog.Warn("Unverified install swap directory retained for manual review: " + dir);
+                    {
+                        if (string.Equals(dir, reportedBackup, StringComparison.OrdinalIgnoreCase)) continue;
+                        SetupUpdateLog.Warn(string.Equals(dir, currentStaging, StringComparison.OrdinalIgnoreCase)
+                            ? "Current install staging retained for manual review: " + dir
+                            : "Unverified install swap directory retained for manual review: " + dir);
+                    }
             }
             catch (Exception ex)
             {
@@ -1684,23 +1705,6 @@ namespace VoltManager.Setup.Engine
                 warnings.Add(failure);
                 throw new InvalidOperationException(failure, ex);
             }
-        }
-
-        private static void ScheduleDownloadedUpdateDelete()
-        {
-            string self = Assembly.GetExecutingAssembly().Location;
-            string fullSelf = Path.GetFullPath(self);
-            if (SetupStaging.IsStagedUpdateExecutable(fullSelf, SetupStaging.DefaultUpdatesRoot))
-            {
-                SetupStaging.ScheduleDeleteOnReboot(fullSelf, SetupUpdateLog.Warn);
-                string? directory = Path.GetDirectoryName(fullSelf);
-                if (!string.IsNullOrWhiteSpace(directory))
-                    SetupStaging.ScheduleDeleteOnReboot(directory, SetupUpdateLog.Warn);
-                return;
-            }
-
-            if (SetupStaging.IsLegacyDownloadedUpdateExecutable(fullSelf, Path.GetTempPath()))
-                SetupStaging.ScheduleDeleteOnReboot(fullSelf, SetupUpdateLog.Warn);
         }
 
         private static long DirSize(DirectoryInfo d)

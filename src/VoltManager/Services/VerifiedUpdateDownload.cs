@@ -59,14 +59,6 @@ public sealed class VerifiedUpdateDownload : IDisposable
         if (_keepFiles)
             return;
 
-        try
-        {
-            if (_fileSystem.DirectoryExists(RunDirectory))
-                _fileSystem.DeleteDirectory(RunDirectory, recursive: true);
-        }
-        catch (Exception ex)
-        {
-            _warningLogger($"Cleanup directory update fallita per {RunDirectory}: {ex.Message}");
-        }
+        UpdateDownloadClient.CleanOwnDownload(_fileSystem, RunDirectory, Path, _warningLogger);
     }
 }

@@ -203,7 +203,7 @@ namespace VoltManager.Setup.Engine
 
         /// <summary>
         /// Schedules deletion of the temp uninstaller after the setup process exits.
-        /// This is intentionally invoked from App.OnExit, not when uninstall work
+        /// This is intentionally invoked at uninstaller exit, not when uninstall work
         /// finishes, so a user can keep the completion page open indefinitely.
         /// </summary>
         public static void ScheduleTemporaryUninstallerSelfDeleteIfNeeded()
@@ -211,7 +211,7 @@ namespace VoltManager.Setup.Engine
             try
             {
                 string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
-                if (SetupStaging.IsStagedUpdateExecutable(self, SetupStaging.DefaultUpdatesRoot))
+                if (SetupStaging.IsStagedUninstallerExecutable(self, SetupStaging.DefaultUpdatesRoot))
                 {
                     // Children before parents: MoveFileEx on a directory that is not empty
                     // at boot simply fails, so the shared roots survive other run dirs.

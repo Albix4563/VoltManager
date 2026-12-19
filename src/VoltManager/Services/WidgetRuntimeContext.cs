@@ -19,4 +19,5 @@ internal sealed record WidgetRuntimeContext(
     PowerRequestCoordinator PowerRequests,
     Func<ResourcePressureState> ResourcePressureState,
     Action<bool> RefreshSamplingDemand,
+    Func<WebView2, Task> PrepareWebViewCacheAsync,
     Func<WebView2, bool, string?, HostBridge> CreateBridge);

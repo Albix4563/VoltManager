@@ -52,9 +52,11 @@ public partial class WidgetWindow : Window
     private bool _relayoutPendingDuringNativeResize;
     private readonly WebViewFailureBudget _failureBudget = new();
     private readonly CancellationTokenSource _webViewLifetime = new();
+    private readonly WebViewLifecycleBinding<CoreWebView2> _webViewLifecycleBinding;
     private Task? _browserRecoveryTask;
     private bool _hostEventsWired;
     private bool _initializing;
+    private readonly WebViewNavigationReadiness<CoreWebView2> _navigationReady = new();
     private volatile bool _closed;
     private volatile bool _visible;
     private bool _fullscreenCovered;
@@ -76,6 +78,7 @@ public partial class WidgetWindow : Window
             ? WidgetSettings.NormalizeOrientation(item.Orientation)
             : "horizontal";
 
+        _webViewLifecycleBinding = new(AttachWidgetCore, DetachWidgetCore);
         InitializeComponent();
 
         Width = size.Width;
@@ -124,14 +127,18 @@ public partial class WidgetWindow : Window
     {
         if (_closed || _initializing) return;
         _initializing = true;
+        WebView2 control = WebView;
         try
         {
-            await InitializeWebViewControlAsync(WebView, _envTask, CancellationToken.None);
+            await InitializeWebViewControlAsync(control, _envTask, _webViewLifetime.Token);
         }
         catch (Exception ex)
         {
-            Logger.Error("Widget WebView2 initialization failed", ex);
-            if (!_closed) Close();
+            if (!_closed && ReferenceEquals(WebView, control))
+            {
+                Logger.Error("Widget WebView2 initialization failed", ex);
+                Close();
+            }
         }
     }
 
@@ -143,9 +150,10 @@ public partial class WidgetWindow : Window
         SetWebViewBackgroundForAppearance();
         CoreWebView2Environment environment = await environmentTask.WaitAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (_closed || !ReferenceEquals(WebView, webView)) return;
         await webView.EnsureCoreWebView2Async(environment);
         cancellationToken.ThrowIfCancellationRequested();
-        if (_closed) return;
+        if (_closed || !ReferenceEquals(WebView, webView)) return;
 
         var core = webView.CoreWebView2
             ?? throw new InvalidOperationException("Widget CoreWebView2 not ready.");
@@ -185,8 +193,18 @@ public partial class WidgetWindow : Window
             _hostEventsWired = true;
         }
 
-        AttachWidgetCore(core);
-        core.Navigate(WidgetUrl());
+        _webViewLifecycleBinding.Attach(core);
+        if (!_webViewLifecycleBinding.IsCurrent(core) ||
+            !await _navigationReady.WaitAsync(core, () => _context.PrepareWebViewCacheAsync(webView))) return;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_closed && ReferenceEquals(WebView, webView))
+            NavigateWidgetIfReady(core); // WidgetUrl reads the latest size/orientation, not a queued placement.
+    }
+
+    private void NavigateWidgetIfReady(CoreWebView2? core)
+    {
+        if (core != null && !_closed && _webViewLifecycleBinding.IsCurrent(core) && _navigationReady.CanNavigate(core))
+            core.Navigate(WidgetUrl());
     }
 
     private void AttachWidgetCore(CoreWebView2 core)
@@ -197,9 +215,8 @@ public partial class WidgetWindow : Window
         core.NavigationCompleted += OnWidgetNavigationCompleted;
     }
 
-    private void DetachWidgetCore(CoreWebView2? core)
+    private void DetachWidgetCore(CoreWebView2 core)
     {
-        if (core == null) return;
         try { core.ProcessFailed -= OnWidgetProcessFailed; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
         try { core.NavigationStarting -= OnWidgetNavigationStarting; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
         try { core.NewWindowRequested -= OnWidgetNewWindowRequested; } catch { /* best-effort: WebView cleanup may race with disposal. */ }
@@ -208,7 +225,7 @@ public partial class WidgetWindow : Window
 
     private void OnWidgetNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
     {
-        if (!args.IsSuccess) return;
+        if (!args.IsSuccess || !_webViewLifecycleBinding.IsCurrent(sender)) return;
         _metricsPublisher.ResetCadence();
         PublishWidgetFreshState();
         // Navigation resumes WebView2 even when coverage was detected before initialization.
@@ -236,6 +253,7 @@ public partial class WidgetWindow : Window
     /// </summary>
     private void OnWidgetProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
+        if (_closed || sender is not CoreWebView2 core || !_webViewLifecycleBinding.IsCurrent(sender)) return;
         Logger.Warn($"Widget '{_type}' WebView2 process failed: {e.ProcessFailedKind} (reason: {e.Reason})");
         WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
         switch (action)
@@ -244,18 +262,20 @@ public partial class WidgetWindow : Window
                 StartWidgetBrowserRecovery();
                 break;
             case WebViewProcessFailureAction.ReloadRenderer:
-                ReloadWidgetAfterRendererFailure(requireUnresponsiveBudget: false);
+                ReloadWidgetAfterRendererFailure(core, requireUnresponsiveBudget: false);
                 break;
             case WebViewProcessFailureAction.ReloadRendererOnce:
-                ReloadWidgetAfterRendererFailure(requireUnresponsiveBudget: true);
+                ReloadWidgetAfterRendererFailure(core, requireUnresponsiveBudget: true);
                 break;
             case WebViewProcessFailureAction.LogOnly:
                 break;
         }
     }
 
-    private void ReloadWidgetAfterRendererFailure(bool requireUnresponsiveBudget)
+    private void ReloadWidgetAfterRendererFailure(CoreWebView2 failedCore, bool requireUnresponsiveBudget)
     {
+        // If the initial navigation is still waiting, it will load the latest document itself.
+        if (!_navigationReady.CanNavigate(failedCore)) return;
         if (requireUnresponsiveBudget && !_failureBudget.TryTakeUnresponsiveReload())
             return;
         if (!_failureBudget.TryTakeRendererReload())
@@ -265,14 +285,17 @@ public partial class WidgetWindow : Window
         }
         _ = Dispatcher.InvokeAsync(() =>
         {
-            try { WebView.CoreWebView2?.Navigate(WidgetUrl()); }
+            try { NavigateWidgetIfReady(failedCore); }
             catch (Exception ex) { Logger.Warn("Widget reload after process failure failed: " + ex.Message); }
         });
     }
 
     private void StartWidgetBrowserRecovery()
     {
-        if (_closed || _browserRecoveryTask is { IsCompleted: false }) return;
+        if (_closed) return;
+        _navigationReady.Reset();
+        _webViewLifecycleBinding.Detach();
+        if (_browserRecoveryTask is { IsCompleted: false }) return;
         _browserRecoveryTask = RecoverWidgetBrowserAsync(_webViewLifetime.Token);
     }
 
@@ -325,7 +348,6 @@ public partial class WidgetWindow : Window
         cancellationToken.ThrowIfCancellationRequested();
 
         WebView2 previous = WebView;
-        DetachWidgetCore(previous.CoreWebView2);
         _bridge?.Dispose();
         _bridge = null;
         RootGrid.Children.Remove(previous);
@@ -338,8 +360,24 @@ public partial class WidgetWindow : Window
         };
         RootGrid.Children.Add(replacement);
         WebView = replacement;
-        await InitializeWebViewControlAsync(replacement, replacementEnvironment, cancellationToken);
-        _envTask = replacementEnvironment;
+        try
+        {
+            await InitializeWebViewControlAsync(replacement, replacementEnvironment, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_closed || !ReferenceEquals(WebView, replacement)) return;
+            if (_webViewLifecycleBinding.Current == null)
+                throw new InvalidOperationException("Replacement widget browser exited before navigation.");
+            _envTask = replacementEnvironment;
+        }
+        catch
+        {
+            if (ReferenceEquals(WebView, replacement))
+            {
+                _navigationReady.Reset();
+                _webViewLifecycleBinding.Detach();
+            }
+            throw;
+        }
     }
 
     private void OnWidgetNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
@@ -603,7 +641,10 @@ public partial class WidgetWindow : Window
             ApplyNativeBounds(hwnd, x, y, w, h);
             ApplyRoundedRegion();
             if (sizeChanged || orientationChanged)
-                WebView.CoreWebView2?.Navigate(WidgetUrl());
+            {
+                try { NavigateWidgetIfReady(_webViewLifecycleBinding.Current); }
+                catch (Exception ex) { Logger.Warn("Widget placement navigation failed: " + ex.Message); }
+            }
         }
         finally
         {
@@ -928,6 +969,8 @@ public partial class WidgetWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _navigationReady.Reset();
+        _webViewLifecycleBinding.Dispose();
         _visible = false;
         _webViewLifetime.Cancel();
         try { _context.FullscreenCoverage.CoverageChanged -= OnFullscreenCoverageChanged; } catch { /* best-effort: widget event cleanup must not block disposal. */ }
@@ -940,7 +983,6 @@ public partial class WidgetWindow : Window
         _context.Awake.StateChanged -= OnKeepAwakeStateChanged;
         _bridge?.Dispose();
         _bridge = null;
-        DetachWidgetCore(WebView.CoreWebView2);
         try { WebView.Dispose(); }
         catch (Exception ex) { Logger.Warn("Widget WebView disposal failed: " + ex.Message); }
         _webViewLifetime.Dispose();

@@ -74,6 +74,10 @@ public partial class App : Application
     public event Action<object>? GamingModeStateChanged;
     private readonly SharedAsyncResourceProvider<CoreWebView2Environment> _webViewEnvironmentProvider =
         new(CreateWebViewEnvironmentAsync);
+    private readonly Lazy<WebViewDiskCacheMaintenance> _diskCache = new(() => new());
+    internal Task PrepareWebViewCacheAsync(Microsoft.Web.WebView2.Wpf.WebView2 view)
+        => _diskCache.Value.BeforeNavigationAsync(view);
+
     // Lazy: tray-only sessions never spin up Chromium until the UI or a widget needs it.
     public Task<CoreWebView2Environment> WebViewEnvironment
         => _webViewEnvironmentProvider.GetCurrent();
@@ -238,6 +242,7 @@ public partial class App : Application
             PowerRequests,
             () => _adaptiveResourcesInitialized ? ResourcePressure.Current : new Performance.ResourcePressureState(),
             requestFresh => RefreshHardwareSamplingDemand(requestFresh),
+            PrepareWebViewCacheAsync,
             (webView, subscribeGlobalEvents, widgetType) => new HostBridge(
                 webView, Hardware, Power, Settings, Updates, AutoStart, Monitor, this, subscribeGlobalEvents, widgetType));
         Widgets = new WidgetManager(
@@ -363,9 +368,7 @@ public partial class App : Application
 
     private static Task<CoreWebView2Environment> CreateWebViewEnvironmentAsync()
     {
-        var userDataFolder = Path.Combine(
-            ValidationEnvironment.ApplicationDataRoot,
-            "VoltManager", "WebView2");
+        string userDataFolder = WebViewDiskCacheMaintenance.UserDataFolder;
         // Keep WebView2 on its normal hardware renderer in production; validation runs
         // may pin SwiftShader for deterministic benchmarks.
         // --disable-gpu / --in-process-gpu either crashed or grew the renderer.

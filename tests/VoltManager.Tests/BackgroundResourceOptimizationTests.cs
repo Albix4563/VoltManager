@@ -86,6 +86,7 @@ public sealed class BackgroundResourceOptimizationTests
                     PowerRequests: (PowerRequestCoordinator)RuntimeHelpers.GetUninitializedObject(typeof(PowerRequestCoordinator)),
                     ResourcePressureState: () => currentPressure,
                     RefreshSamplingDemand: _ => { },
+                    PrepareWebViewCacheAsync: _ => throw new InvalidOperationException("No WebView initialization in this test"),
                     CreateBridge: (_, _, _) => throw new InvalidOperationException("No WebView bridge in unit test"));
 
                 using var manager = new WidgetManager(

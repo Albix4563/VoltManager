@@ -13,16 +13,16 @@ internal interface IUpdateFileSystem
     bool DirectoryExists(string path);
     void CreateDirectory(string path);
     void ApplyProtectedDirectoryAcl(string path);
-    IEnumerable<string> EnumerateDirectories(string path);
-    DateTime GetDirectoryCreationTimeUtc(string path);
     Stream CreateInstallerFile(string path);
-    void DeleteDirectory(string path, bool recursive);
+    bool HasProtectedDownloadPath(string runDirectory, string? installer);
+    void DeleteInstallerFile(string path);
+    void DeleteEmptyDirectory(string path);
 
     // The loader opens the image without FILE_SHARE_WRITE: the handle held until launch
     // must be read-only, otherwise CreateProcess fails with a sharing violation.
     Stream ReopenInstallerForLaunch(string path, Stream written) => written;
 
-    // Junctions/symlinks would redirect the ACL, the installer write or the recursive cleanup elsewhere.
+    // Junctions/symlinks could redirect the ACL, installer write, or cleanup.
     bool IsReparsePoint(string path) => false;
 }
 
@@ -32,9 +32,10 @@ internal sealed class SystemUpdateFileSystem : IUpdateFileSystem
 
     public bool DirectoryExists(string path) => Directory.Exists(path);
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
-    public IEnumerable<string> EnumerateDirectories(string path) => Directory.EnumerateDirectories(path);
-    public DateTime GetDirectoryCreationTimeUtc(string path) => Directory.GetCreationTimeUtc(path);
-    public void DeleteDirectory(string path, bool recursive) => Directory.Delete(path, recursive);
+    public bool HasProtectedDownloadPath(string runDirectory, string? installer)
+        => VoltManagerArtifacts.HasProtectedDownloadPath(runDirectory, installer);
+    public void DeleteInstallerFile(string path) => File.Delete(path);
+    public void DeleteEmptyDirectory(string path) => Directory.Delete(path, recursive: false);
     public bool IsReparsePoint(string path)
         => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
@@ -83,7 +84,6 @@ internal sealed class SystemUpdateFileSystem : IUpdateFileSystem
 internal sealed class UpdateDownloadClient
 {
     private const int MaxChecksumBytes = 64 * 1024;
-    private static readonly TimeSpan StaleAge = TimeSpan.FromHours(24);
 
     private readonly HttpClient _http;
     private readonly IUpdateFileSystem _fileSystem;
@@ -115,20 +115,21 @@ internal sealed class UpdateDownloadClient
         if (string.IsNullOrWhiteSpace(checksumUrl))
             throw Reject($"Update rifiutato: asset SHA256SUMS mancante per {assetName}.");
 
-        // The root is secured (and rejected if redirected) before the cleanup enumerates and deletes in it.
+        // Each download owns only its new run: age is not proof of ownership.
         string basePath = _fileSystem.UpdatesBasePath;
-        EnsureSecureDirectory(basePath, protectOnlyWhenCreated: false);
-        CleanupStaleDirectories();
+        EnsureSecureDirectory(basePath, newRun: false);
 
         string runDirectory = Path.Combine(basePath, Guid.NewGuid().ToString("N"));
-        EnsureSecureDirectory(runDirectory, protectOnlyWhenCreated: false);
+        EnsureSecureDirectory(runDirectory, newRun: true);
         string randomSuffix = Guid.NewGuid().ToString("N")[..8];
         string destination = Path.Combine(runDirectory, $"VoltManagerSetup-{randomSuffix}.exe");
 
         Stream? target = null;
+        string? ownedInstaller = null;
         try
         {
             target = _fileSystem.CreateInstallerFile(destination);
+            ownedInstaller = destination; // CreateNew succeeded; never infer ownership from a name.
             await DownloadInstallerAsync(url, target, progress, cancellationToken).ConfigureAwait(false);
 
             string checksumDocument = await DownloadChecksumDocumentAsync(checksumUrl, cancellationToken).ConfigureAwait(false);
@@ -174,7 +175,7 @@ internal sealed class UpdateDownloadClient
             {
                 _warningLogger($"Chiusura del download non riuscita: {ex.Message}");
             }
-            finally { TryDeleteRunDirectory(runDirectory); }
+            finally { CleanOwnDownload(_fileSystem, runDirectory, ownedInstaller, _warningLogger); }
             throw;
         }
     }
@@ -236,82 +237,73 @@ internal sealed class UpdateDownloadClient
         return Encoding.UTF8.GetString(target.ToArray());
     }
 
-    private void EnsureSecureDirectory(string path, bool protectOnlyWhenCreated)
+    private void EnsureSecureDirectory(string path, bool newRun)
     {
-        string? parent = Path.GetDirectoryName(path);
-        if (parent is not null && _fileSystem.DirectoryExists(parent))
-            ThrowIfReparsePoint(parent);
-        bool created = !_fileSystem.DirectoryExists(path);
-        if (created)
-            _fileSystem.CreateDirectory(path);
-        if (!created && protectOnlyWhenCreated)
-            return;
-
+        bool created = false;
         try
         {
-            ThrowIfReparsePoint(path);
+            ThrowIfLinkedDirectory(_fileSystem, path);
+            if (_fileSystem.DirectoryExists(path))
+            {
+                if (newRun) throw new IOException("La directory del nuovo download esiste già.");
+            }
+            else
+            {
+                _fileSystem.CreateDirectory(path);
+                created = true;
+            }
+            ThrowIfLinkedDirectory(_fileSystem, path);
             _fileSystem.ApplyProtectedDirectoryAcl(path);
         }
         catch (Exception ex)
         {
-            if (created)
-            {
-                try { _fileSystem.DeleteDirectory(path, recursive: true); }
-                catch (Exception cleanupEx) { _warningLogger($"Cleanup directory update fallita per {path}: {cleanupEx.Message}"); }
-            }
-            throw new InvalidOperationException($"Impossibile proteggere la directory aggiornamenti '{path}'.", ex);
+            // No file was created yet. Never prune the shared root, and if
+            // protections could not be established retain even an empty run.
+            if (created && newRun) CleanOwnDownload(_fileSystem, path, null, _warningLogger);
+            throw new InvalidOperationException("Impossibile proteggere la directory aggiornamenti.", ex);
         }
     }
 
-    private void ThrowIfReparsePoint(string path)
+    private static void ThrowIfLinkedDirectory(IUpdateFileSystem fs, string path)
     {
-        if (_fileSystem.IsReparsePoint(path))
-            throw new InvalidDataException($"La directory aggiornamenti '{path}' è un reparse point (junction/symlink).");
+        for (string? current = path; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+            if (fs.DirectoryExists(current) && fs.IsReparsePoint(current))
+                throw new InvalidDataException("La directory aggiornamenti contiene un reparse point.");
     }
 
-    private void CleanupStaleDirectories()
+    internal static void CleanOwnDownload(IUpdateFileSystem fs, string run, string? installer, Action<string> warn)
     {
-        string basePath = _fileSystem.UpdatesBasePath;
-        if (!_fileSystem.DirectoryExists(basePath))
-            return;
-
+        const string unverified = "Pulizia download non eseguita: percorso o protezioni non verificati.";
         try
         {
-            DateTime cutoff = DateTime.UtcNow - StaleAge;
-            foreach (string directory in _fileSystem.EnumerateDirectories(basePath))
+            if (!VoltManagerArtifacts.IsDownloadRun(run, fs.UpdatesBasePath) ||
+                (installer != null && (!VoltManagerArtifacts.IsDownloadImage(installer, fs.UpdatesBasePath) ||
+                    !string.Equals(Path.GetDirectoryName(installer), run, StringComparison.OrdinalIgnoreCase))))
+            {
+                warn(unverified);
+                return;
+            }
+            if (!fs.DirectoryExists(run)) return;
+            ThrowIfLinkedDirectory(fs, run);
+            if (installer != null)
             {
                 try
                 {
-                    if (_fileSystem.IsReparsePoint(directory))
-                    {
-                        _warningLogger($"Cleanup aggiornamenti: reparse point ignorato {directory}");
-                        continue;
-                    }
-                    if (_fileSystem.GetDirectoryCreationTimeUtc(directory) < cutoff)
-                        _fileSystem.DeleteDirectory(directory, recursive: true);
+                    if (fs.IsReparsePoint(installer)) { warn(unverified); return; }
                 }
-                catch (Exception ex)
-                {
-                    _warningLogger($"Cleanup aggiornamento obsoleto fallita per {directory}: {ex.Message}");
-                }
+                catch (FileNotFoundException) { installer = null; } // Already gone; consider only the empty run.
             }
+            if (!fs.HasProtectedDownloadPath(run, installer))
+            {
+                warn(unverified);
+                return;
+            }
+            if (installer != null) fs.DeleteInstallerFile(installer);
+            fs.DeleteEmptyDirectory(run); // Atomic emptiness check; other entries are not ours.
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _warningLogger("Cleanup directory aggiornamenti fallita: " + ex.Message);
-        }
-    }
-
-    private void TryDeleteRunDirectory(string runDirectory)
-    {
-        try
-        {
-            if (_fileSystem.DirectoryExists(runDirectory))
-                _fileSystem.DeleteDirectory(runDirectory, recursive: true);
-        }
-        catch (Exception ex)
-        {
-            _warningLogger($"Cleanup directory update fallita per {runDirectory}: {ex.Message}");
+            warn("Pulizia download incompleta: impossibile rimuovere tutti gli elementi di questa sessione.");
         }
     }
 

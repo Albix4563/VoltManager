@@ -291,8 +291,6 @@ namespace VoltManager.Setup.Tests
                 UninstallAppData.DeleteEntries(Path.Combine(link, "VoltManager"), Array.Empty<string>(), result);
                 Assert.NotEmpty(result.Failures);
                 Assert.Equal("personal", File.ReadAllText(sentinel));
-                Assert.False(WebView2UpdateCacheCleaner.TryClear(Path.Combine(link, "VoltManager"), out _));
-                Assert.Equal("personal", File.ReadAllText(sentinel));
             }
             finally
             {

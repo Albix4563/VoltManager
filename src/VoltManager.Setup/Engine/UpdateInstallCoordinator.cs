@@ -1,14 +1,12 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using VoltManager.Services;
 
 namespace VoltManager.Setup.Engine
 {
     /// <summary>
     /// Prepares an in-app update before delegating the actual payload replacement
-    /// to <see cref="InstallEngine"/>. The WebView2 profile is disposable cache/state;
-    /// the surrounding VoltManager AppData directory is deliberately preserved.
+    /// to <see cref="InstallEngine"/>. Setup does not touch the WebView2 profile.
     /// </summary>
     public sealed class UpdateInstallCoordinator
     {
@@ -16,23 +14,20 @@ namespace VoltManager.Setup.Engine
 
         private readonly IInstallUpdateEngine _engine;
         private readonly IInstallProcessOperations _processOperations;
-        private readonly Func<string?> _clearWebView2Cache;
         private readonly Action<string> _warn;
 
         public UpdateInstallCoordinator(InstallEngine engine)
-            : this(engine, new SystemInstallProcessOperations(), ClearWebView2Cache, SetupUpdateLog.Warn)
+            : this(engine, new SystemInstallProcessOperations(), SetupUpdateLog.Warn)
         {
         }
 
         internal UpdateInstallCoordinator(
             IInstallUpdateEngine engine,
             IInstallProcessOperations processOperations,
-            Func<string?> clearWebView2Cache,
             Action<string>? warn = null)
         {
             _engine = engine ?? throw new ArgumentNullException(nameof(engine));
             _processOperations = processOperations ?? throw new ArgumentNullException(nameof(processOperations));
-            _clearWebView2Cache = clearWebView2Cache ?? throw new ArgumentNullException(nameof(clearWebView2Cache));
             _warn = warn ?? (_ => { });
         }
 
@@ -50,9 +45,7 @@ namespace VoltManager.Setup.Engine
                     throw new OperationCanceledException("The interactive update handoff was aborted.");
             }
 
-            // Cache eviction is itself a filesystem side effect. Do not perform it
-            // until the installed target passes the same strict ownership gate
-            // required by the engine before stopping processes or replacing files.
+            // Validate ownership before waiting on processes or changing any installed files.
             ct.ThrowIfCancellationRequested();
             ThrowIfHandoffAborted();
             _engine.ValidateUpdateTargetBeforeSideEffects();
@@ -73,13 +66,6 @@ namespace VoltManager.Setup.Engine
             }
             ThrowIfHandoffAborted();
             onStage?.Invoke("waiting-for-exit", true);
-
-            // The profile is only a cache: a locked file (for instance a WebView2 helper
-            // still shutting down) must not block the update itself.
-            ThrowIfHandoffAborted();
-            string? cacheError = _clearWebView2Cache();
-            if (!string.IsNullOrWhiteSpace(cacheError))
-                _warn("Unable to reset VoltManager WebView2 data before update: " + cacheError);
 
             // The main process has already been awaited above. InstallEngine still performs
             // its own process-safety checks for the supervisor/hardware service before files
@@ -104,9 +90,6 @@ namespace VoltManager.Setup.Engine
                 await _engine.UpdateAsync(0, version, ct).ConfigureAwait(false);
             }
         }
-
-        private static string? ClearWebView2Cache()
-            => WebView2UpdateCacheCleaner.TryClearDefault(out string cacheError) ? null : cacheError;
 
     }
 }

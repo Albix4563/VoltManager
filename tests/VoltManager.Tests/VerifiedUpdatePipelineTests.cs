@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using VoltManager.Services;
@@ -24,6 +25,21 @@ public sealed class VerifiedUpdatePipelineTests
         Assert.False(SystemUpdateFileSystem.IsTrustedOwner(WindowsIdentity.GetCurrent().User));
         Assert.False(SystemUpdateFileSystem.IsTrustedOwner(new SecurityIdentifier("S-1-5-21-1111111111-2222222222-3333333333-1001")));
         Assert.False(SystemUpdateFileSystem.IsTrustedOwner(null));
+    }
+
+    [Fact]
+    public void Ancestors_can_allow_sibling_creation_but_no_untrusted_replacement_or_permission_changes()
+    {
+        const FileSystemRights createAndMetadata = FileSystemRights.WriteData | FileSystemRights.AppendData |
+            FileSystemRights.WriteExtendedAttributes | FileSystemRights.WriteAttributes;
+        Assert.False(VoltManagerArtifacts.AllowsChangingExistingDownload(createAndMetadata, parent: true));
+        Assert.True(VoltManagerArtifacts.AllowsChangingExistingDownload(createAndMetadata, parent: false));
+        foreach (FileSystemRights replacement in new[] { FileSystemRights.Delete, FileSystemRights.DeleteSubdirectoriesAndFiles,
+            FileSystemRights.ChangePermissions, FileSystemRights.TakeOwnership })
+        {
+            Assert.True(VoltManagerArtifacts.AllowsChangingExistingDownload(replacement, parent: true));
+            Assert.True(VoltManagerArtifacts.AllowsChangingExistingDownload(replacement, parent: false));
+        }
     }
 
     [Fact]
@@ -319,6 +335,28 @@ public sealed class VerifiedUpdatePipelineTests
     }
 
     [Fact]
+    public async Task Failing_to_protect_a_new_run_never_removes_foreign_contents_or_the_shared_root()
+    {
+        var fs = new TestUpdateFileSystem();
+        string? preserved = null;
+        fs.BeforeProtection = path =>
+        {
+            if (path == fs.UpdatesBasePath) return;
+            preserved = Path.Combine(path, "preserve.txt");
+            fs.CreateInstallerFile(preserved).WriteByte(91);
+            throw new UnauthorizedAccessException("Synthetic failure");
+        };
+        using var http = CreateHttp([1], "");
+        var downloader = new UpdateDownloadClient(http, fs, TimeSpan.FromSeconds(1), _ => { }, _ => { });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            downloader.DownloadAsync(InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None));
+        Assert.True(fs.FilePresent(preserved!));
+        Assert.True(fs.DirectoryExists(fs.UpdatesBasePath));
+        Assert.Empty(fs.DeletedDirectories);
+    }
+
+    [Fact]
     public async Task Redirected_updates_root_is_rejected_before_cleanup_or_download()
     {
         byte[] payload = [1, 2];
@@ -340,12 +378,17 @@ public sealed class VerifiedUpdatePipelineTests
     }
 
     [Fact]
-    public async Task Stale_cleanup_waits_for_a_protected_root_and_skips_reparse_points()
+    public async Task Download_never_sweeps_historical_runs_even_after_protecting_the_root()
     {
         byte[] payload = [3, 4];
         var fs = new TestUpdateFileSystem { FailAcl = true };
         fs.CreateDirectory(fs.UpdatesBasePath);
         string stale = Path.Combine(fs.UpdatesBasePath, "stale");
+        string oldRun = Path.Combine(fs.UpdatesBasePath, "0123456789abcdef0123456789abcdef");
+        string oldFile = Path.Combine(oldRun, "VoltManagerSetup-123456ab.exe");
+        fs.CreateDirectory(oldRun);
+        fs.CreateInstallerFile(oldFile).WriteByte(91);
+        fs.SetDirectoryCreationTimeUtc(oldRun, DateTime.UtcNow.AddDays(-3));
         string link = Path.Combine(fs.UpdatesBasePath, "link");
         fs.CreateDirectory(stale);
         fs.CreateDirectory(link);
@@ -362,8 +405,71 @@ public sealed class VerifiedUpdatePipelineTests
         fs.FailAcl = false;
         using (await downloader.DownloadAsync(InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None)) { }
 
-        Assert.Contains(stale, fs.DeletedDirectories, StringComparer.OrdinalIgnoreCase);
+        Assert.True(fs.FilePresent(oldFile));
+        Assert.True(fs.DirectoryExists(stale));
+        Assert.DoesNotContain(stale, fs.DeletedDirectories, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(link, fs.DeletedDirectories, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Failed_verification_or_disposal_cleans_only_this_download(bool failVerification)
+    {
+        byte[] payload = [1, 2, 3];
+        var fs = new TestUpdateFileSystem();
+        string? installer = null, foreign = null;
+        var warnings = new List<string>();
+        using var http = CreateHttp(payload,
+            (failVerification ? new string('0', 64) : Hash(payload)) + "  " + AssetName);
+        var downloader = new UpdateDownloadClient(http, fs, TimeSpan.FromSeconds(1), _ => { }, warnings.Add);
+        Task<VerifiedUpdateDownload> operation = downloader.DownloadAsync(InstallerUrl, AssetName, ChecksumsUrl, _ =>
+        {
+            if (foreign != null) return;
+            installer = fs.LastInstallerPath!;
+            foreign = Path.Combine(Path.GetDirectoryName(installer)!, "foreign.txt");
+            fs.CreateInstallerFile(foreign).WriteByte(42);
+        }, CancellationToken.None);
+
+        if (failVerification) await Assert.ThrowsAsync<InvalidDataException>(() => operation);
+        else (await operation).Dispose();
+
+        Assert.False(fs.FilePresent(installer!));
+        Assert.True(fs.FilePresent(foreign!));
+        Assert.True(fs.DirectoryExists(Path.GetDirectoryName(installer!)!));
+        Assert.NotEmpty(warnings);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Disposal_retains_the_current_image_when_the_path_becomes_unverified(bool link)
+    {
+        byte[] payload = [1];
+        var fs = new TestUpdateFileSystem();
+        var warnings = new List<string>();
+        using var http = CreateHttp(payload, Hash(payload) + "  " + AssetName);
+        var downloader = new UpdateDownloadClient(http, fs, TimeSpan.FromSeconds(1), _ => { }, warnings.Add);
+        using var download = await downloader.DownloadAsync(InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None);
+        if (link) fs.ReparsePoints.Add(download.Path);
+        else fs.ProtectedDirectories.Remove(download.RunDirectory);
+        download.Dispose();
+        Assert.True(fs.FilePresent(download.Path));
+        Assert.True(fs.DirectoryExists(download.RunDirectory));
+        Assert.NotEmpty(warnings);
+    }
+
+    [Fact]
+    public async Task A_file_whose_create_new_failed_is_not_owned_by_the_download()
+    {
+        var fs = new TestUpdateFileSystem { SimulateExistingInstaller = true };
+        using var http = CreateHttp([1], "");
+        var downloader = new UpdateDownloadClient(http, fs, TimeSpan.FromSeconds(1), _ => { }, _ => { });
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            downloader.DownloadAsync(InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None));
+        Assert.True(fs.FilePresent(fs.LastInstallerPath!));
+        Assert.True(fs.DirectoryExists(Path.GetDirectoryName(fs.LastInstallerPath!)!));
     }
 
     [Fact]
@@ -500,8 +606,8 @@ public sealed class VerifiedUpdatePipelineTests
         public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
         public void CreateDirectory(string path) => _inner.CreateDirectory(path);
         public void ApplyProtectedDirectoryAcl(string path) => _inner.ApplyProtectedDirectoryAcl(path);
-        public IEnumerable<string> EnumerateDirectories(string path) => _inner.EnumerateDirectories(path);
-        public DateTime GetDirectoryCreationTimeUtc(string path) => _inner.GetDirectoryCreationTimeUtc(path);
+        public bool HasProtectedDownloadPath(string run, string? installer) => _inner.HasProtectedDownloadPath(run, installer);
+        public void DeleteInstallerFile(string path) => _inner.DeleteInstallerFile(path);
         public bool IsReparsePoint(string path) => _inner.IsReparsePoint(path);
 
         public Stream CreateInstallerFile(string path)
@@ -514,11 +620,11 @@ public sealed class VerifiedUpdatePipelineTests
             });
         }
 
-        public void DeleteDirectory(string path, bool recursive)
+        public void DeleteEmptyDirectory(string path)
         {
             // Verifica che lo stream aperto sia già stato chiuso prima della rimozione della directory.
             StreamDisposedBeforeDirectoryDelete = _streamDisposed;
-            _inner.DeleteDirectory(path, recursive);
+            _inner.DeleteEmptyDirectory(path);
         }
 
         private sealed class TrackingMemoryStream : MemoryStream

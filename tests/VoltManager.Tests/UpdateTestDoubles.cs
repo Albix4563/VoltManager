@@ -13,7 +13,10 @@ internal sealed class TestUpdateFileSystem : IUpdateFileSystem
         => UpdatesBasePath = basePath ?? @"C:\ProgramData\VoltManager\Updates";
 
     public string UpdatesBasePath { get; }
+    internal bool FilePresent(string path) => _files.ContainsKey(path);
+    internal bool SimulateExistingInstaller { get; set; }
     internal bool FailAcl { get; set; }
+    internal Action<string>? BeforeProtection { get; set; }
     internal List<string> ProtectedDirectories { get; } = new();
     internal List<string> DeletedDirectories { get; } = new();
     internal HashSet<string> ReparsePoints { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -28,6 +31,7 @@ internal sealed class TestUpdateFileSystem : IUpdateFileSystem
 
     public void ApplyProtectedDirectoryAcl(string path)
     {
+        BeforeProtection?.Invoke(path);
         if (FailAcl)
             throw new UnauthorizedAccessException("synthetic ACL failure");
         ProtectedDirectories.Add(path);
@@ -47,21 +51,26 @@ internal sealed class TestUpdateFileSystem : IUpdateFileSystem
     public Stream CreateInstallerFile(string path)
     {
         var stream = new MemoryStream();
-        _files[path] = stream;
+        _files.Add(path, stream);
         LastInstallerPath = path;
+        if (SimulateExistingInstaller) throw new IOException("File already exists.");
         return stream;
     }
 
-    public void DeleteDirectory(string path, bool recursive)
+    public bool HasProtectedDownloadPath(string runDirectory, string? installer)
+        => ProtectedDirectories.Contains(UpdatesBasePath) && ProtectedDirectories.Contains(runDirectory);
+
+    public void DeleteInstallerFile(string path)
     {
+        if (_files.Remove(path, out MemoryStream? file)) file.Dispose();
+    }
+
+    public void DeleteEmptyDirectory(string path)
+    {
+        if (_files.Keys.Any(file => IsWithin(file, path)) ||
+            _directories.Keys.Any(dir => dir != path && IsWithin(dir, path))) throw new IOException("Directory not empty.");
         DeletedDirectories.Add(path);
-        foreach (string file in _files.Keys.Where(file => IsWithin(file, path)).ToArray())
-        {
-            _files[file].Dispose();
-            _files.Remove(file);
-        }
-        foreach (string directory in _directories.Keys.Where(directory => IsWithin(directory, path)).ToArray())
-            _directories.Remove(directory);
+        _directories.Remove(path);
     }
 
     internal MemoryStream GetInstallerStream()
@@ -89,7 +98,9 @@ internal static class UpdateTestHelpers
         fileSystem.CreateDirectory(fileSystem.UpdatesBasePath);
         string runDirectory = Path.Combine(fileSystem.UpdatesBasePath, Guid.NewGuid().ToString("N"));
         fileSystem.CreateDirectory(runDirectory);
-        string path = Path.Combine(runDirectory, $"VoltManagerSetup-{Guid.NewGuid():N}"[..33] + ".exe");
+        fileSystem.ApplyProtectedDirectoryAcl(fileSystem.UpdatesBasePath);
+        fileSystem.ApplyProtectedDirectoryAcl(runDirectory);
+        string path = Path.Combine(runDirectory, "VoltManagerSetup-123456ab.exe");
         Stream stream = fileSystem.CreateInstallerFile(path);
         stream.Write(payload);
         stream.Position = 0;

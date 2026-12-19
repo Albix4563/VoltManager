@@ -77,6 +77,7 @@ namespace VoltManager.Setup
                             Shutdown();
                         return;
                     }
+                    Exit += OnUninstallerExit;
                     if (args.SilentUninstall)
                         _ = RunAndExitAsync(
                             () => RunSilentUninstall(args),
@@ -277,7 +278,7 @@ namespace VoltManager.Setup
         private static void RedirectUninstallLogToRunDirectory()
         {
             string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
-            if (SetupStaging.IsStagedUpdateExecutable(self, SetupStaging.DefaultUpdatesRoot))
+            if (SetupStaging.IsStagedUninstallerExecutable(self, SetupStaging.DefaultUpdatesRoot))
                 SetupUpdateLog.FilePath = Path.Combine(Path.GetDirectoryName(self)!, "uninstall.log");
         }
 

@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private bool _hasShownWindow;
     private WindowState _lastVisibleWindowState = WindowState.Normal;
     private bool _webViewReady;
+    private readonly WebViewNavigationReadiness<CoreWebView2> _navigationReady = new();
     private readonly AsyncSingleFlight _webViewInitialization = new();
     private bool _dashboardLoadFailed;
     private readonly DashboardNavigationGuard _dashboardNavigationGuard = new();
@@ -246,19 +247,21 @@ public partial class MainWindow : Window
 
     private Task EnsureWebViewAsync()
     {
-        if (_webViewReady && WebView.CoreWebView2 != null) return Task.CompletedTask;
+        if (_webViewReady && _webViewLifecycleBinding.Current != null) return Task.CompletedTask;
         return _webViewInitialization.Run(InitWebViewAsync);
     }
 
     private async Task InitWebViewAsync()
     {
+        WebView2 control = WebView;
         try
         {
             StartupValidationProbe.Mark("webview_environment_requested");
             _webViewEnvironment ??= _app.WebViewEnvironment;
             CoreWebView2Environment environment = await _webViewEnvironment;
             StartupValidationProbe.Mark("webview_environment_ready");
-            await WebView.EnsureCoreWebView2Async(environment);
+            if (_runtimeStopped != 0 || !ReferenceEquals(WebView, control)) return;
+            await control.EnsureCoreWebView2Async(environment);
             StartupValidationProbe.Mark("webview_core_ready");
         }
         catch (Exception ex)
@@ -269,8 +272,9 @@ public partial class MainWindow : Window
 
         try
         {
-            WireWebViewCore(firstBoot: !_hostEventsWired);
-            _webViewReady = true;
+            if (_runtimeStopped != 0 || !ReferenceEquals(WebView, control)) return;
+            if (await WireWebViewCoreAsync(control, firstBoot: !_hostEventsWired))
+                _webViewReady = true;
         }
         catch (Exception ex)
         {
@@ -283,9 +287,9 @@ public partial class MainWindow : Window
     /// Binds CoreWebView2 + HostBridge. App-level event subscriptions run once
     /// (firstBoot); recovery after BrowserProcessExited only re-binds the WebView.
     /// </summary>
-    private void WireWebViewCore(bool firstBoot)
+    private async Task<bool> WireWebViewCoreAsync(WebView2 control, bool firstBoot)
     {
-        var core = WebView.CoreWebView2
+        var core = control.CoreWebView2
             ?? throw new InvalidOperationException("CoreWebView2 not ready");
         string wwwroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         core.SetVirtualHostNameToFolderMapping("app.local", wwwroot,
@@ -346,7 +350,11 @@ public partial class MainWindow : Window
         _webViewLifecycleBinding.Attach(core);
         AttachStartupProbe(core);
 
+        if (!_webViewLifecycleBinding.IsCurrent(core) ||
+            !await _navigationReady.WaitAsync(core, () => _app.PrepareWebViewCacheAsync(control)) ||
+            _exiting || _runtimeStopped != 0 || !ReferenceEquals(WebView, control)) return false;
         NavigateToAppDocument(core);
+        return _webViewLifecycleBinding.IsCurrent(core);
     }
 
     private void AttachWebViewLifecycle(CoreWebView2 core)
@@ -388,7 +396,7 @@ public partial class MainWindow : Window
 
     private void OnWebViewNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
     {
-        if (sender is not CoreWebView2 core) return;
+        if (sender is not CoreWebView2 core || !_webViewLifecycleBinding.IsCurrent(sender)) return;
         bool failure = _dashboardNavigationGuard.IsFailure(args.NavigationId, args.IsSuccess,
             args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled);
         if (!args.IsSuccess)
@@ -426,6 +434,7 @@ public partial class MainWindow : Window
 
     private void NavigateToAppDocument(CoreWebView2 core)
     {
+        if (!_webViewLifecycleBinding.IsCurrent(core) || !_navigationReady.CanNavigate(core)) return;
         _dashboardNavigationGuard.BeginAppNavigation();
         StartupValidationProbe.Mark("navigation_started");
         _navStopwatch.Restart();
@@ -442,11 +451,14 @@ public partial class MainWindow : Window
 
     private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
+        if (_runtimeStopped != 0 || !_webViewLifecycleBinding.IsCurrent(sender)) return;
         Logger.Warn($"WebView2 process failed: {e.ProcessFailedKind} (reason: {e.Reason})");
         WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
         switch (action)
         {
             case WebViewProcessFailureAction.RecoverBrowser:
+                // Also revoke a replacement that exits while the shared recovery is still pending.
+                RetireDashboardCore();
                 _ = _webViewTray.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
                 break;
             case WebViewProcessFailureAction.ReloadRenderer:
@@ -471,10 +483,17 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RetireDashboardCore()
+    {
+        _webViewReady = false;
+        _navigationReady.Reset();
+        _webViewLifecycleBinding.Detach();
+        DetachThemeBootstrapCore();
+    }
+
     private async Task RecoverWebViewBrowserAsync(CancellationToken cancellationToken)
     {
         Logger.Info("Re-initializing WebView2 after browser process exit…");
-        _webViewReady = false;
         _lastMemoryUsageTargetLevel = null;
         Task<CoreWebView2Environment> failedEnvironment = _webViewEnvironment ?? _app.WebViewEnvironment;
         // Keep reporting the crashed environment until recovery succeeds, so a retry after a
@@ -507,19 +526,29 @@ public partial class MainWindow : Window
         {
             await replacement.EnsureCoreWebView2Async(environment);
             cancellationToken.ThrowIfCancellationRequested();
-            WireWebViewCore(firstBoot: false);
-            _webViewEnvironment = replacementEnvironment;
-            _webViewReady = true;
-            replacement.Visibility = _webViewVisible ? Visibility.Visible : Visibility.Hidden;
+            bool ready = await WireWebViewCoreAsync(replacement, firstBoot: false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!ready && !_exiting && _runtimeStopped == 0 && ReferenceEquals(WebView, replacement))
+                throw new InvalidOperationException("Replacement dashboard browser exited before navigation.");
+            if (ready)
+            {
+                _webViewEnvironment = replacementEnvironment;
+                _webViewReady = true;
+                replacement.Visibility = _webViewVisible ? Visibility.Visible : Visibility.Hidden;
+            }
             RootGrid.Children.Remove(previous);
             try { previous.Dispose(); }
             catch (Exception ex) { Logger.Warn("Old dashboard WebView disposal failed: " + ex.Message); }
         }
         catch
         {
+            if (ReferenceEquals(WebView, replacement))
+            {
+                RetireDashboardCore();
+                WebView = previous;
+            }
             RootGrid.Children.Remove(replacement);
             try { replacement.Dispose(); } catch { /* best-effort: failed WebView replacement cleanup is non-fatal. */ }
-            WebView = previous;
             throw;
         }
     }
@@ -534,9 +563,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        CoreWebView2? core = WebView.CoreWebView2;
-        if (core == null) return;
-
         CoreWebView2MemoryUsageTargetLevel target = lowMemory
             ? CoreWebView2MemoryUsageTargetLevel.Low
             : CoreWebView2MemoryUsageTargetLevel.Normal;
@@ -544,6 +570,8 @@ public partial class MainWindow : Window
 
         try
         {
+            CoreWebView2? core = WebView.CoreWebView2;
+            if (core == null) return;
             core.MemoryUsageTargetLevel = target;
             _lastMemoryUsageTargetLevel = target;
         }
@@ -750,12 +778,14 @@ public partial class MainWindow : Window
     internal void StopRuntime()
     {
         if (Interlocked.Exchange(ref _runtimeStopped, 1) != 0) return;
+        _navigationReady.Reset();
+        _webViewLifecycleBinding.Dispose();
+        DetachThemeBootstrapCore();
         _bridge?.Dispose();
         _app.HeavyApps.ActivityChanged -= OnHeavyAppActivityChangedForUpdates;
         _app.UpdateCoordinator.UpdateAvailable -= OnCoordinatorUpdateAvailable;
         _app.UpdateCoordinator.InstallRequested -= OnCoordinatorInstallRequested;
         _app.UpdateCoordinator.Stop();
-        _webViewLifecycleBinding.Dispose();
         _webViewTray.Dispose();
         _hotkeySource?.RemoveHook(GlobalHotkeyWndProc);
         _globalHotkeys.Dispose();
@@ -944,7 +974,7 @@ public partial class MainWindow : Window
         ShowDashboardLoadingState();
         try
         {
-            if (_webViewReady && WebView.CoreWebView2 is { } core)
+            if (_webViewReady && _webViewLifecycleBinding.Current is { } core)
             {
                 WebView.Visibility = Visibility.Visible;
                 NavigateToAppDocument(core);
@@ -1310,14 +1340,19 @@ public partial class MainWindow : Window
         public void NavigateApp() => Run(() =>
         {
             if (!_owner._webViewVisible || _owner._exiting) return;
-            CoreWebView2? core = _owner.WebView.CoreWebView2;
-            if (core != null && _owner._dashboardNavigationGuard.CanStartAppNavigation(_owner._webViewReady, core.Source))
+            CoreWebView2? core = _owner._webViewLifecycleBinding.Current;
+            if (core != null && _owner._navigationReady.CanNavigate(core) &&
+                _owner._dashboardNavigationGuard.CanStartAppNavigation(_owner._webViewReady, core.Source))
                 _owner.NavigateToAppDocument(core);
         });
 
         public void Reload() => Run(() =>
         {
-            try { _owner.WebView.CoreWebView2?.Reload(); }
+            try
+            {
+                if (_owner._webViewLifecycleBinding.Current is { } core && _owner._navigationReady.CanNavigate(core))
+                    core.Reload();
+            }
             catch (Exception ex) { Logger.Error("WebView reload after crash failed", ex); }
         });
 

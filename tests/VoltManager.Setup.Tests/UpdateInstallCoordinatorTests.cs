@@ -10,13 +10,12 @@ namespace VoltManager.Setup.Tests
     {
         private static readonly string[] ExpectedWaitingStageOnly = { "waiting-for-exit:False" };
         [Fact]
-        public async Task Interactive_handoff_aborted_after_pid_exit_prevents_cache_and_install()
+        public async Task Interactive_handoff_aborted_after_pid_exit_prevents_install()
         {
             var engine = new FakeEngine();
             var processes = new FakeProcessOperations { WaitResult = true };
-            int cacheCalls = 0;
             int abortChecks = 0;
-            var coordinator = new UpdateInstallCoordinator(engine, processes, () => { cacheCalls++; return null; });
+            var coordinator = new UpdateInstallCoordinator(engine, processes);
 
             await Assert.ThrowsAsync<OperationCanceledException>(() => coordinator.UpdateAsync(
                 42, "2.0.0", requireProcessExit: true,
@@ -24,42 +23,37 @@ namespace VoltManager.Setup.Tests
 
             Assert.Equal(1, engine.PreflightCalls);
             Assert.Equal(1, processes.WaitCalls);
-            Assert.Equal(0, cacheCalls);
             Assert.Equal(0, engine.Calls);
         }
 
         [Fact]
-        public async Task Strict_process_exit_timeout_rejects_update_before_cache_clear()
+        public async Task Strict_process_exit_timeout_rejects_update_before_install()
         {
             var engine = new FakeEngine();
             var processes = new FakeProcessOperations { WaitResult = false };
-            int cacheCalls = 0;
             var stages = new List<string>();
-            var coordinator = new UpdateInstallCoordinator(engine, processes, () => { cacheCalls++; return null; });
+            var coordinator = new UpdateInstallCoordinator(engine, processes);
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.UpdateAsync(
                 42, "2.0.0", requireProcessExit: true,
                 onStage: (name, complete) => stages.Add(name + ":" + complete)));
 
-            Assert.Equal(0, cacheCalls);
             Assert.Equal(0, engine.Calls);
             Assert.Equal(1, engine.PreflightCalls);
             Assert.Equal(ExpectedWaitingStageOnly, stages);
         }
 
         [Fact]
-        public async Task Rejected_install_ownership_must_not_clear_webview_cache_or_wait_for_a_process()
+        public async Task Rejected_install_ownership_must_not_wait_for_a_process_or_install()
         {
             var engine = new FakeEngine { PreflightFailure = new InvalidDataException("Synthetic forged install marker") };
             var processes = new FakeProcessOperations { WaitResult = true };
-            int cacheCalls = 0;
-            var coordinator = new UpdateInstallCoordinator(engine, processes, () => { cacheCalls++; return null; });
+            var coordinator = new UpdateInstallCoordinator(engine, processes);
 
             InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(
                 () => coordinator.UpdateAsync(42, "test-version"));
 
             Assert.Contains("forged", failure.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(0, cacheCalls);
             Assert.Equal(0, processes.WaitCalls);
             Assert.Equal(0, engine.Calls);
         }
@@ -70,30 +64,14 @@ namespace VoltManager.Setup.Tests
             var engine = new FakeEngine();
             var processes = new FakeProcessOperations { WaitResult = false };
             var warnings = new List<string>();
-            int cacheCalls = 0;
             var coordinator = new UpdateInstallCoordinator(
-                engine, processes, () => { cacheCalls++; return null; }, warnings.Add);
+                engine, processes, warnings.Add);
 
             await coordinator.UpdateAsync(42, "1.2.3");
 
             Assert.Contains(warnings, warning => warning.Contains("pid 42"));
-            Assert.Equal(1, cacheCalls);
             Assert.Equal(1, engine.Calls);
             Assert.Equal(0, engine.LastWaitPid);
-        }
-
-        [Fact]
-        public async Task Cache_failure_is_logged_and_does_not_block_payload_update()
-        {
-            var engine = new FakeEngine();
-            var processes = new FakeProcessOperations { WaitResult = true };
-            var warnings = new List<string>();
-            var coordinator = new UpdateInstallCoordinator(engine, processes, () => "cache locked", warnings.Add);
-
-            await coordinator.UpdateAsync(42, "1.2.3");
-
-            Assert.Contains(warnings, warning => warning.Contains("cache locked"));
-            Assert.Equal(1, engine.Calls);
         }
 
         [Fact]
@@ -101,7 +79,7 @@ namespace VoltManager.Setup.Tests
         {
             var engine = new FakeEngine { Failure = new InvalidOperationException("stop-processes failed") };
             var processes = new FakeProcessOperations { WaitResult = true };
-            var coordinator = new UpdateInstallCoordinator(engine, processes, () => null);
+            var coordinator = new UpdateInstallCoordinator(engine, processes);
 
             InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => coordinator.UpdateAsync(42, "1.2.3"));
@@ -115,7 +93,7 @@ namespace VoltManager.Setup.Tests
             var engine = new FakeEngine();
             var processes = new FakeProcessOperations { WaitResult = true };
             var warnings = new List<string>();
-            var coordinator = new UpdateInstallCoordinator(engine, processes, () => null, warnings.Add);
+            var coordinator = new UpdateInstallCoordinator(engine, processes, warnings.Add);
 
             await coordinator.UpdateAsync(42, "1.2.3");
 
