@@ -14,17 +14,22 @@ internal sealed class WebViewDiskCacheMaintenance
 
     private static readonly ConditionalWeakTable<CoreWebView2, object> DefaultControllers = new();
 
-    internal static async Task InitializeDefaultControllerAsync(WebView2 view, CoreWebView2Environment environment)
+    internal static async Task InitializeDefaultControllerAsync(WebView2 view, CoreWebView2Environment environment,
+        CancellationToken cancellationToken = default)
     {
         // Own only a first initialization. WPF ignores new creation properties once an environment
         // is selected, even while its controller is still pending. Empty properties specify no controller options.
+        cancellationToken.ThrowIfCancellationRequested();
         CoreWebView2CreationProperties? first = null;
         if (view.CoreWebView2 is null && view.Source is null && view.CreationProperties is null)
         {
             first = new();
             view.CreationProperties = first;
         }
-        await view.EnsureCoreWebView2Async(environment);
+        await view.EnsureCoreWebView2Async(environment).WaitAsync(cancellationToken);
+        // Disposing a dashboard while Chromium is initializing must not leave this
+        // continuation touching its WPF properties or registering a stale controller.
+        cancellationToken.ThrowIfCancellationRequested();
         if (first is { ProfileName: null, IsInPrivateModeEnabled: null, ScriptLocale: null } &&
             ReferenceEquals(first, view.CreationProperties) && view.CoreWebView2 is { } core)
             DefaultControllers.GetValue(core, static _ => new object());

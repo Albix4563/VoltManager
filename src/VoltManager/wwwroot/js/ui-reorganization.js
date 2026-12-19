@@ -52,6 +52,29 @@
         'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure', 'history']
     };
 
+    // Only the active canonical destination crosses the host boundary. Compound search/tour
+    // transitions change view, tab and detail in one stack: send the final one, never their intermediates.
+    let shellMounted = false, didReportMount = false, checkpointQueued = false, lastCheckpoint = null;
+    let waitingForBattery = false;
+
+    function queueCheckpoint(force = false) {
+        if (force) lastCheckpoint = null;
+        if (!shellMounted || checkpointQueued || !window.chrome?.webview?.postMessage) return;
+        checkpointQueued = true;
+        queueMicrotask(() => {
+            checkpointQueued = false;
+            const view = state.view, tab = state.subviews[view];
+            const detail = view === 'settings' && state.settingsDetails[tab];
+            const id = [view, tab, detail].filter(Boolean).join('/');
+            if (id === lastCheckpoint) return;
+            try {
+                window.chrome.webview.postMessage('volt:dashboard-route:' + (didReportMount ? '' : 'mounted:') + id);
+                didReportMount = true;
+                lastCheckpoint = id;
+            } catch (_) { /* A retired document has no host. Never retry in the background. */ }
+        });
+    }
+
     function resolveRoute(view, subview) {
         const key = subview ? view + '/' + subview : view;
         const alias = Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : null;
@@ -128,6 +151,10 @@
     function syncBatteryCapabilityUi() {
         syncLaptopOnly();
         const hasBattery = state.hasBattery === true;
+        if (waitingForBattery && state.hasBattery !== null) {
+            waitingForBattery = false;
+            if (hasBattery) api.activateSubview('monitoring', 'battery');
+        }
         const batteryTab = document.querySelector(
             '[data-vm-subnav-group="monitoring"][data-vm-subnav-target="battery"]');
         setBatteryOnlyVisible(batteryTab, hasBattery);
@@ -409,6 +436,7 @@
             if (disclosure) disclosure.open = true;
         }
         syncHistoryVisibility();
+        queueCheckpoint();
     };
 
     let historyVisible = false;
@@ -438,6 +466,7 @@
     api.activateView = function (name, updateHash, event) {
         const route = resolveRoute(name);
         if (!route) return;
+        waitingForBattery = false;
         name = route[0];
         applyRouteIntent(route);
         if (route[1]) api.activateSubview(name, route[1]);
@@ -500,6 +529,7 @@
         syncHistoryVisibility();
         syncLifecycle();
         document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
+        queueCheckpoint();
 
         // Pull deferred advanced.js without blocking the visual section switch.
         const needPower = name === 'power-plans' || name === 'system-tools' || name === 'automations';
@@ -513,6 +543,7 @@
     api.activateSubview = function (group, name) {
         const route = resolveRoute(group, name);
         if (!route || !route[1]) return;
+        if (group === state.view) waitingForBattery = false;
         cancelFeedback();
         const previousGroup = group;
         [group, name] = route;
@@ -531,6 +562,7 @@
         document.dispatchEvent(new CustomEvent('voltuisubviewchanged', {
             detail: { group, view: name }
         }));
+        queueCheckpoint();
     };
 
     async function quickAction(action) {
@@ -739,6 +771,40 @@
         return resolveRoute(hash) ? hash : 'overview';
     }
 
+    function takeBootRoute() {
+        if (!location.search?.includes('resume=') || location.origin !== 'https://app.local' ||
+            location.pathname !== '/index.html') return null;
+        const url = new URL(location.href);
+        const hints = url.searchParams.getAll('resume');
+        // One-use host input, not a deep link or persisted browser state. Explicit existing hashes win.
+        url.searchParams.delete('resume');
+        try { history.replaceState(null, '', url.pathname + url.search + url.hash); } catch (_) {}
+        if (url.hash || hints.length !== 1 || hints[0].length > 64) return null;
+        const parts = hints[0].split('/'), [view, tab, detail] = parts;
+        if (!Object.prototype.hasOwnProperty.call(routes, view)) return null;
+        if (view === 'overview') return parts.length === 1 ? parts : null;
+        if (!routes[view].includes(tab)) return null;
+        if (view === 'settings' && Object.prototype.hasOwnProperty.call(state.settingsDetails, tab)) {
+            const item = $('vm-detail-tab-' + tab + '-' + detail);
+            return parts.length === 3 && item?.dataset.vmDetailTab === detail ? parts : null;
+        }
+        return parts.length === 2 ? parts : null;
+    }
+
+    function mountInitialRoute() {
+        const resume = takeBootRoute();
+        if (!resume) { api.activateView(initialView(), false); return; }
+        let [view, tab, detail] = resume;
+        const needsBattery = view === 'monitoring' && tab === 'battery' && state.hasBattery !== true;
+        if (needsBattery) tab = 'hardware';
+        if (detail) api.activateSettingsDetail(tab, detail);
+        if (tab) applySubviewDom(view, tab);
+        api.activateView(view, true);
+        // Keep unavailable controls hidden. A late laptop capability may finish this restoration,
+        // but never override a route or monitoring tab the person selected in the meantime.
+        waitingForBattery = needsBattery && state.hasBattery === null;
+    }
+
     function boot() {
         if (api.ready) return;
         api.ready = true;
@@ -774,13 +840,19 @@
 
         Object.entries(state.subviews).forEach(([group, name]) =>
             applySubviewDom(group, name));
-        api.activateView(initialView(), false);
+        mountInitialRoute();
+        document.addEventListener('dashboardOpenScheduler', () => {
+            api.activateView('system', true); // bounded native intent; no power action is executed
+            queueCheckpoint(true);
+        });
         window.addEventListener('hashchange', () => {
             const hash = location.hash.slice(1);
             // Handle only these compatibility entry points; do not turn other fragments into new routes.
             if (['changelog', 'settings/changelog', 'settings/info'].includes(hash)) api.activateView(hash, false);
         });
         document.dispatchEvent(new CustomEvent('voltuiready'));
+        shellMounted = renderedView !== null;
+        queueCheckpoint();
     }
 
     if (document.readyState !== 'loading') boot();

@@ -8,6 +8,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The hosted WPF App resolves its existing unqualified icon pack URI against this entry assembly. -->
+    <Resource Include="..\..\src\VoltManager\Assets\voltmanager.ico" Link="Assets\voltmanager.ico" />
+    <EmbeddedResource Include="TrayReadiness.js" LogicalName="TrayReadiness.js" />
     <ProjectReference Include="..\..\src\VoltManager\VoltManager.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2592.51" />
   </ItemGroup>

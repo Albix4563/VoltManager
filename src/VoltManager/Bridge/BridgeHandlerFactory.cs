@@ -29,7 +29,8 @@ internal static class BridgeHandlerFactory
         Action beginWidgetResize,
         Action<bool> setWidgetTopmost,
         Action closeWidget,
-        Action requestFreshState)
+        Action requestFreshState,
+        UpdateRpcHandler? dashboardUpdates = null)
     {
         var startupApps = new StartupAppsService();
         var planParams = new PowerPlanParameterService(power);
@@ -133,19 +134,6 @@ internal static class BridgeHandlerFactory
                 () => DateTime.Now),
             dialogs);
 
-        var updateHandler = new UpdateRpcHandler(
-            loc,
-            new UpdateRpcActions(
-                updates.CheckForUpdatesAsync,
-                updates.GetReleaseHistoryAsync,
-                updates.IsKnownReleaseAssetUrl,
-                updates.DownloadUpdateAsync,
-                app.IsHeavyAppSessionActive,
-                app.DeferUpdateUntilGameEnds,
-                (download, arguments, token) => app.UpdateInstallerLauncher.LaunchOrLegacyAsync(
-                    download, arguments, GetUpdatePalette(app), token),
-                requestExit));
-
         var applicationHandler = new ApplicationRpcHandler(
             loc,
             new ApplicationRpcActions(
@@ -200,11 +188,27 @@ internal static class BridgeHandlerFactory
             energyHandler,
             monitoringHandler,
             new StorageRpcHandler(new StorageService()),
-            updateHandler,
+            dashboardUpdates ?? CreateUpdateHandler(app, updates, loc, requestExit),
             applicationHandler,
             launcherHandler,
         ];
     }
+
+    // Keep these dependencies separate from the per-bridge delegates: an active
+    // dashboard install must not capture a retired WebView or its RPC factory closure.
+    internal static UpdateRpcHandler CreateUpdateHandler(
+        App app, UpdateService updates, LocalizationService loc, Action requestExit,
+        CancellationToken? dashboardShutdown = null)
+        => new(loc, new UpdateRpcActions(
+            updates.CheckForUpdatesAsync,
+            updates.GetReleaseHistoryAsync,
+            updates.IsKnownReleaseAssetUrl,
+            updates.DownloadUpdateAsync,
+            app.IsHeavyAppSessionActive,
+            app.DeferUpdateUntilGameEnds,
+            (download, arguments, token) => app.UpdateInstallerLauncher.LaunchOrLegacyAsync(
+                download, arguments, GetUpdatePalette(app), token),
+            requestExit), dashboardShutdown);
 
     private static BatteryPowerState GetBatteryPower(
         App app,

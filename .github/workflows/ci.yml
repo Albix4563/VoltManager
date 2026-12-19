@@ -52,6 +52,27 @@ jobs:
       - name: Run WebView2 UI smoke
         run: dotnet run --project tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj -c Release --no-build -- --mode ui-smoke --output TestResults/ui-smoke
 
+      - name: Verify the native dashboard and widgets across tray transitions
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $harness = 'tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj'
+          foreach ($case in 'cold-empty','warm-empty','warm-widget') {
+            $output = "TestResults/tray/$case"
+            $report = Join-Path $output "tray-lifecycle.json"
+            if (Test-Path $report) { throw "Refusing stale native tray evidence: $report" }
+            $flags = if ($case -eq 'cold-empty') { @('--minimized') } else { @() }
+            & dotnet run --project $harness -c Release --no-build -- --mode tray-lifecycle --scenario $case --supervised --output $output @flags
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            # Even an unexpectedly clean process exit is not a pass without this case's evidence.
+            $r = Get-Content -Raw -ErrorAction Stop $report | ConvertFrom-Json
+            if ($r.status -ne 'passed' -or $r.scenario -ne $case -or $r.reopenIntervals.Count -ne 2) { throw "Incomplete $case verification" }
+            foreach ($m in $r.reopenIntervals) {
+              if ($null -eq $m.ShowSignalToObservedVisibleHwndMs -or $null -eq $m.ShowSignalToRouteFrameAndReadonlyRpcMs -or
+                  $m.ShowSignalToRouteFrameAndReadonlyRpcMs -lt $m.ShowSignalToObservedVisibleHwndMs) { throw "Unverified endpoints: $case" }
+            }
+          }
+
       - name: Run JavaScript regression tests
         shell: pwsh
         run: |

@@ -9,7 +9,7 @@ public sealed class WebViewRecoveryCoordinatorTests
     {
         var surface = new RecoverySurface();
         using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(initiallyVisible: false);
+        coordinator.Start(initiallyVisible: true);
 
         Task[] failures = Enumerable.Range(0, 64)
             .Select(_ => coordinator.HandleProcessFailureAsync(WebViewFailureKind.RendererUnresponsive))
@@ -37,7 +37,7 @@ public sealed class WebViewRecoveryCoordinatorTests
             delays.Add(delay);
             return Task.CompletedTask;
         });
-        coordinator.Start(initiallyVisible: false);
+        coordinator.Start(initiallyVisible: true);
 
         await coordinator.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
 
@@ -52,7 +52,7 @@ public sealed class WebViewRecoveryCoordinatorTests
         var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var surface = new RecoverySurface { Recover = _ => pending.Task };
         using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(initiallyVisible: false);
+        coordinator.Start(initiallyVisible: true);
 
         Task[] recoveries = Enumerable.Range(0, 64)
             .Select(_ => coordinator.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited))
@@ -77,7 +77,7 @@ public sealed class WebViewRecoveryCoordinatorTests
             delayEntered.TrySetResult(true);
             return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         });
-        coordinator.Start(initiallyVisible: false);
+        coordinator.Start(initiallyVisible: true);
 
         Task recovery = coordinator.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
         await delayEntered.Task;
@@ -93,7 +93,7 @@ public sealed class WebViewRecoveryCoordinatorTests
     {
         var surface = new RecoverySurface();
         using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(initiallyVisible: false);
+        coordinator.Start(initiallyVisible: true);
 
         for (int i = 0; i < 5; i++)
             await coordinator.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
@@ -110,7 +110,7 @@ public sealed class WebViewRecoveryCoordinatorTests
     {
         var surface = new RecoverySurface();
         using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(initiallyVisible: false);
+        coordinator.Start(initiallyVisible: true);
 
         for (int i = 0; i < 50; i++)
         {
@@ -132,12 +132,14 @@ public sealed class WebViewRecoveryCoordinatorTests
             set => _recover = value;
         }
 
+        public bool DashboardReady => true;
         public bool IsVisible => false;
         public int ReloadCalls { get; private set; }
         public int LoadingCalls { get; private set; }
         public int ErrorCalls { get; private set; }
         public int RecoverCalls { get; private set; }
         public void HideWindow() { }
+        public void ReleaseDashboard() { }
         public void ShowAndActivateWindow() { }
         public Task EnsureWebViewAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public void SetWebViewVisible(bool visible) { }

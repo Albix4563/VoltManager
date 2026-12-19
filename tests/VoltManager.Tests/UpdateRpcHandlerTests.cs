@@ -1,6 +1,7 @@
 using System.Text.Json;
 using VoltManager.Bridge;
 using VoltManager.Bridge.Handlers;
+using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Services;
@@ -170,13 +171,160 @@ public class UpdateRpcHandlerTests
         await first;
     }
 
+    private const string DownloadRequest = """{"id":"manual","method":"downloadUpdate","payload":{"url":"https://example/update.exe"}}""";
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public async Task Dashboard_retirement_detaches_reply_without_cancelling_the_one_install()
+    {
+        using var shutdown = new CancellationTokenSource();
+        using var departed = new BridgeLifetime();
+        using var reopened = new BridgeLifetime();
+        var releaseDownload = Signal();
+        var launcherEntered = Signal();
+        var accepted = Signal();
+        var exited = Signal();
+        var tokens = new List<CancellationToken>();
+        int downloads = 0, launches = 0, exits = 0;
+        var handler = Create(shutdown: shutdown.Token,
+            download: async (_, token) =>
+            {
+                downloads++;
+                tokens.Add(token);
+                await releaseDownload.Task.WaitAsync(token);
+                return UpdateTestHelpers.CreateVerifiedDownload();
+            },
+            launch: async (_, _, token) =>
+            {
+                launches++;
+                tokens.Add(token);
+                launcherEntered.SetResult();
+                await accepted.Task.WaitAsync(token);
+            },
+            exit: () => { exits++; exited.SetResult(); });
+        var beforeHide = new BridgeRpcDispatcher([handler], method => method);
+        var afterReopen = new BridgeRpcDispatcher([handler], method => method);
+
+        Task<BridgeRpcDispatchResult> departing = beforeHide.DispatchAsync(DownloadRequest, departed.Token);
+        departed.Dispose();
+        // Detach the original call now, not when network/Setup eventually completes.
+        Assert.Null((await departing.WaitAsync(Deadline)).ReplyJson);
+        Assert.Equal(shutdown.Token, Assert.Single(tokens));
+        async Task AssertBusy()
+        {
+            var duplicate = await afterReopen.DispatchAsync(DownloadRequest, reopened.Token).WaitAsync(Deadline);
+            Assert.Contains("già in preparazione", Assert.IsType<InvalidOperationException>(duplicate.Exception).Message);
+        }
+        await AssertBusy();
+        releaseDownload.SetResult();
+        await launcherEntered.Task.WaitAsync(Deadline);
+        await AssertBusy();
+        Assert.Equal(0, exits);
+        accepted.SetResult();
+        await exited.Task.WaitAsync(Deadline);
+        // The native exit is queued. A click before that dispatcher callback must not re-launch.
+        await AssertBusy();
+        Assert.Equal((1, 1, 1), (downloads, launches, exits));
+        Assert.All(tokens, token => Assert.Equal(shutdown.Token, token));
+    }
+
+    [Fact]
+    public async Task Retiring_before_validation_finishes_cannot_start_background_work()
+    {
+        using var shutdown = new CancellationTokenSource();
+        using var sender = new BridgeLifetime();
+        int downloads = 0;
+        var handler = Create(shutdown: shutdown.Token,
+            allowed: _ => { sender.Dispose(); return true; },
+            download: (_, _) => { downloads++; return Task.FromResult(UpdateTestHelpers.CreateVerifiedDownload()); });
+
+        var result = await new BridgeRpcDispatcher([handler], method => method)
+            .DispatchAsync(DownloadRequest, sender.Token);
+        Assert.Null(result.ReplyJson);
+        Assert.Equal(0, downloads);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Actual_shutdown_cancels_the_download_or_pending_setup(bool duringDownload)
+    {
+        using var shutdown = new CancellationTokenSource();
+        var blocked = Signal();
+        var release = Signal();
+        int launches = 0, exits = 0;
+        var handler = Create(shutdown: shutdown.Token,
+            download: async (_, token) =>
+            {
+                if (duringDownload)
+                {
+                    blocked.SetResult();
+                    await release.Task.WaitAsync(token);
+                }
+                return UpdateTestHelpers.CreateVerifiedDownload();
+            },
+            launch: (_, _, token) =>
+            {
+                launches++;
+                blocked.SetResult();
+                return release.Task.WaitAsync(token);
+            },
+            exit: () => exits++);
+        Task<object?> update = handler.HandleAsync("downloadUpdate", Payload(new { url = "https://example/update.exe" }), CancellationToken.None);
+        await blocked.Task.WaitAsync(Deadline);
+        shutdown.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => update.WaitAsync(Deadline));
+        Assert.Equal(duringDownload ? 0 : 1, launches);
+        Assert.Equal(0, exits);
+    }
+
+    [Fact]
+    public async Task Shutdown_cannot_undo_an_already_committed_handoff()
+    {
+        using var shutdown = new CancellationTokenSource();
+        int exits = 0;
+        var handler = Create(shutdown: shutdown.Token,
+            launch: (_, _, _) => { shutdown.Cancel(); return Task.CompletedTask; },
+            exit: () => exits++);
+        await handler.HandleAsync("downloadUpdate", Payload(new { url = "https://example/update.exe" }), CancellationToken.None);
+        Assert.Equal(1, exits);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Window_owner_releases_gate_on_post_download_deferral_or_launch_failure(bool deferFirst)
+    {
+        using var shutdown = new CancellationTokenSource();
+        int downloads = 0, heavyChecks = 0, launches = 0, deferrals = 0, exits = 0;
+        var fs = new TestUpdateFileSystem();
+        var handler = Create(shutdown: shutdown.Token,
+            download: (_, _) => { downloads++; return Task.FromResult(UpdateTestHelpers.CreateVerifiedDownload(fs)); },
+            heavy: () => ++heavyChecks == 2 && deferFirst,
+            defer: _ => deferrals++,
+            launch: (_, _, _) => { launches++; return !deferFirst && launches == 1 ? Task.FromException(new TimeoutException()) : Task.CompletedTask; },
+            exit: () => exits++);
+        Task<object?> Run() => handler.HandleAsync("downloadUpdate", Payload(new { url = "https://example/update.exe" }), CancellationToken.None);
+        if (deferFirst)
+            await Run();
+        else
+            await Assert.ThrowsAsync<TimeoutException>(Run);
+        Assert.Equal(0, exits);
+        Assert.False(fs.FilePresent(fs.LastInstallerPath!));
+        await Run();
+        Assert.Equal((2, deferFirst ? 1 : 0, 1), (downloads, deferrals, exits));
+    }
+
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private static UpdateRpcHandler Create(
         Func<bool>? heavy = null,
         Func<string, bool>? allowed = null,
         Func<string, CancellationToken, Task<VerifiedUpdateDownload>>? download = null,
         Action<string>? defer = null,
         Func<VerifiedUpdateDownload, string, CancellationToken, Task>? launch = null,
-        Action? exit = null)
+        Action? exit = null,
+        CancellationToken? shutdown = null)
         => new(new LocalizationService(), new UpdateRpcActions(
             CheckForUpdates: () => Task.FromResult(new UpdateInfo()),
             GetReleaseHistory: () => Task.FromResult(new ReleaseHistory()),
@@ -185,5 +333,5 @@ public class UpdateRpcHandlerTests
             IsHeavyAppSessionActive: heavy ?? (() => false),
             DeferUpdateUntilGameEnds: defer ?? (_ => { }),
             LaunchInstaller: launch ?? ((_, _, _) => Task.CompletedTask),
-            RequestExit: exit ?? (() => { })));
+            RequestExit: exit ?? (() => { })), shutdown);
 }

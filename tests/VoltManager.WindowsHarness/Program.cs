@@ -19,6 +19,8 @@ internal static partial class Program
         var options = HarnessOptions.Parse(args);
         Directory.CreateDirectory(options.OutputDirectory);
 
+        if (options.Mode == "tray-lifecycle")
+            return TrayLifecycleSmoke.Run(options, args);
         if (options.Mode == "synthetic-cpu")
             return RunSyntheticCpu(options);
         if (options.Mode == "app-proxy")

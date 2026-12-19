@@ -158,11 +158,14 @@ internal sealed class WebViewNavigationReadiness<T> where T : class
     private bool _ready;
     public bool CanNavigate(T? core) => _ready && ReferenceEquals(_current, core);
     public void Reset() { _current = null; _ready = false; }
-    public async Task<bool> WaitAsync(T core, Func<Task> beforeNavigation)
+    public async Task<bool> WaitAsync(T core, Func<Task> beforeNavigation, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _current = core;
         _ready = false;
-        await beforeNavigation();
+        // The build's shared cache work continues for other surfaces; only this wait ends.
+        await beforeNavigation().WaitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!ReferenceEquals(_current, core)) return false;
         _ready = true;
         return true;

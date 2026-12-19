@@ -23,18 +23,10 @@ public partial class MainWindow
     {
         base.OnInitialized(e);
 
-        // OnInitialized runs during InitializeComponent, before the constructor's
-        // Loaded handler starts EnsureCoreWebView2Async. Register our Loaded hook
-        // first so the CoreWebView2 initialization event is observed from boot.
-        Loaded += OnThemeBootstrapLoaded;
+        // A dashboard can be born many times; its per-control event is installed
+        // by CreateDashboardControl before native initialization begins.
         Closed += OnThemeBootstrapClosed;
         _app.Theme.ThemeChanged += OnThemeBootstrapThemeChanged;
-    }
-
-    private void OnThemeBootstrapLoaded(object sender, RoutedEventArgs e)
-    {
-        Loaded -= OnThemeBootstrapLoaded;
-        WebView.CoreWebView2InitializationCompleted += OnThemeBootstrapCoreInitialized;
     }
 
     private void OnThemeBootstrapCoreInitialized(
@@ -42,7 +34,7 @@ public partial class MainWindow
         CoreWebView2InitializationCompletedEventArgs e)
     {
         if (!e.IsSuccess || _exiting || _runtimeStopped != 0 || !ReferenceEquals(sender, WebView) ||
-            WebView.CoreWebView2 is not { } core) return;
+            WebView?.CoreWebView2 is not { } core) return;
 
         DetachThemeBootstrapCore();
 
@@ -59,7 +51,7 @@ public partial class MainWindow
 
     private async Task<string> RegisterCurrentThemeBootstrapAsync(CoreWebView2 core)
     {
-        if (!ReferenceEquals(_themeBootstrapCore, core))
+        if (!ReferenceEquals(_themeBootstrapCore, core) || _controllerLifetime is not { } lifetime)
             return string.Empty;
 
         if (!string.IsNullOrEmpty(_themeBootstrapScriptId))
@@ -73,7 +65,7 @@ public partial class MainWindow
         // shape consumed by theme.js is identical to HostBridge's theme payload.
         string stateJson = JsonSerializer.Serialize(_app.Theme.GetWebTheme());
         string script = "window.__voltThemeState = " + stateJson + ";";
-        string scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        string scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script).WaitAsync(lifetime.Token);
 
         if (ReferenceEquals(_themeBootstrapCore, core))
             _themeBootstrapScriptId = scriptId;
@@ -87,6 +79,7 @@ public partial class MainWindow
         {
             await registration;
         }
+        catch (OperationCanceledException) { /* retired controller */ }
         catch (Exception ex)
         {
             // Failing the bootstrap must not prevent the app from opening. The
@@ -142,7 +135,8 @@ public partial class MainWindow
             if (ReferenceEquals(_themeBootstrapCore, core))
             {
                 _themeBootstrapResumeScheduled = false;
-                if (!_exiting && _runtimeStopped == 0 && _navigationReady.CanNavigate(core))
+                if (!_exiting && _runtimeStopped == 0 && _controllerLifetime is { IsCancellationRequested: false } &&
+                    _navigationReady.CanNavigate(core))
                     core.Navigate(uri);
             }
         }
@@ -152,8 +146,10 @@ public partial class MainWindow
     {
         // Keep the document-created script current for a future reload or
         // browser process recovery.
+        long revision = Interlocked.Read(ref _dashboardRevision);
         _ = Dispatcher.InvokeAsync(() =>
         {
+            if (revision != _dashboardRevision) return;
             CoreWebView2? core = _themeBootstrapCore;
             if (core is null || _exiting || _runtimeStopped != 0)
                 return;
@@ -177,7 +173,6 @@ public partial class MainWindow
 
     private void OnThemeBootstrapClosed(object? sender, EventArgs e)
     {
-        WebView.CoreWebView2InitializationCompleted -= OnThemeBootstrapCoreInitialized;
         DetachThemeBootstrapCore();
         _app.Theme.ThemeChanged -= OnThemeBootstrapThemeChanged;
         Closed -= OnThemeBootstrapClosed;

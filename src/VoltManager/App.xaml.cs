@@ -507,12 +507,7 @@ public partial class App : Application
                     ScheduledPowerActions.ScheduleAfter(TimeSpan.FromMinutes(60), ScheduledPowerActionType.Sleep);
                     break;
                 case RemoteCommandProtocol.OpenSchedulerKey:
-                    Dispatcher.Invoke(() =>
-                    {
-                        _mainWindow?.ShowFromTray();
-                        // Navigate to system view after showing.
-                        _mainWindow?.NavigateToSystemView();
-                    });
+                    Dispatcher.Invoke(() => _mainWindow?.ShowSchedulerFromTray());
                     break;
             }
         }

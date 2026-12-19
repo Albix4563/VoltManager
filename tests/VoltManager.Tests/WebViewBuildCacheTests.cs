@@ -159,6 +159,28 @@ public sealed class WebViewBuildCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task Closing_dashboard_releases_its_wait_without_canceling_widget_cache_work()
+    {
+        var dashboard = new WebViewNavigationReadiness<object>();
+        var widget = new WebViewNavigationReadiness<object>();
+        var old = new object(); var next = new object(); var widgetCore = new object();
+        var pendingCache = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var lifetime = new CancellationTokenSource();
+        Task<bool> dashboardWait = dashboard.WaitAsync(old, () => pendingCache.Task, lifetime.Token);
+        Task<bool> widgetWait = widget.WaitAsync(widgetCore, () => pendingCache.Task);
+        dashboard.Reset();
+        lifetime.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dashboardWait.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.False(pendingCache.Task.IsCompleted);
+        Assert.True(await dashboard.WaitAsync(next, () => Task.CompletedTask));
+        pendingCache.SetResult();
+        Assert.True(await widgetWait);
+        Assert.False(dashboard.CanNavigate(old));
+        Assert.True(dashboard.CanNavigate(next));
+        Assert.True(widget.CanNavigate(widgetCore));
+    }
+
+    [Fact]
     public async Task Waiting_surface_uses_latest_placement_and_never_resumes_a_replaced_or_closed_core()
     {
         var surface = new WebViewNavigationReadiness<object>();

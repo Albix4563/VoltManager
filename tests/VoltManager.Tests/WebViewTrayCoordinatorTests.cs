@@ -28,16 +28,97 @@ public sealed class WebViewTrayCoordinatorTests
     }
 
     [Fact]
-    public void Window_visibility_restore_does_not_activate_the_window()
+    public async Task Visibility_and_failures_cannot_boot_a_tray_only_session()
     {
         var surface = new FakeDashboardSurface();
         using var coordinator = new WebViewTrayCoordinator(surface);
         coordinator.Start(initiallyVisible: false);
-
         coordinator.SetVisible(true);
-
+        await coordinator.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
+        Assert.Equal(0, surface.EnsureCalls);
         Assert.Equal(0, surface.ShowCalls);
+        Assert.Equal(0, surface.ReloadCalls);
+    }
+
+    [Fact]
+    public async Task Hard_hide_revokes_before_reentrant_visibility_and_does_not_suspend()
+    {
+        var surface = new FakeDashboardSurface();
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(initiallyVisible: true);
+        surface.OnHide = () => { coordinator.SetVisible(false); coordinator.SetVisible(true); };
+        coordinator.HideToTray();
+        coordinator.HideToTray();
+        await coordinator.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
+        Assert.Equal(1, surface.EnsureCalls);
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.Equal(0, surface.SuspendCalls);
+        Assert.Equal(0, surface.ReloadCalls);
+        Assert.False(surface.Visible);
+    }
+
+    [Fact]
+    public async Task Explicit_restore_shows_shell_first_and_reopens_without_waiting_for_retired_controller()
+    {
+        var firstController = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondController = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new Queue<Task>([firstController.Task, secondController.Task]);
+        var surface = new FakeDashboardSurface { NextEnsure = () => attempts.Dequeue() };
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(initiallyVisible: false);
+        Task first = coordinator.ShowFromTrayAsync();
+        Assert.Equal(["shell", "ensure"], surface.Events.Where(e => e is "shell" or "ensure"));
+        coordinator.HideToTray();
+        Task second = coordinator.ShowFromTrayAsync();
+        Assert.Same(second, coordinator.ShowFromTrayAsync());
+        Assert.Equal(2, surface.EnsureCalls);
+        Assert.Equal(2, surface.ShowCalls);
+        secondController.SetResult();
+        await second;
+        // A stale native failure must not display an error, navigate or activate again.
+        firstController.SetException(new InvalidOperationException("closed controller"));
+        await first;
         Assert.Equal(1, surface.ResumeCalls);
+        Assert.Equal(1, surface.NavigateAppCalls);
+        Assert.Equal(1, surface.PublishCalls);
+        Assert.Equal(0, surface.ErrorCalls);
+    }
+
+    [Fact]
+    public async Task Browser_exit_during_first_ensure_cannot_present_a_half_built_replacement()
+    {
+        var surface = new FakeDashboardSurface { HoldEnsure = true };
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(initiallyVisible: false);
+        Task open = coordinator.ShowFromTrayAsync();
+        Task replacement = coordinator.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
+        surface.CompleteEnsure();
+        await Task.WhenAny(open, Task.Delay(25));
+        Assert.False(open.IsCompleted);
+        Assert.Equal(0, surface.PublishCalls);
+        surface.CompleteRecovery();
+        await Task.WhenAll(open, replacement);
+        Assert.Equal(1, surface.PublishCalls);
+        Assert.Equal(1, surface.ShowCalls);
+    }
+
+    [Fact]
+    public async Task Hard_hide_skips_pending_soft_suspend_and_stale_recovery()
+    {
+        var surface = new FakeDashboardSurface();
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(initiallyVisible: true);
+        Task recovery = coordinator.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
+        coordinator.SetVisible(false);
+        coordinator.HideToTray();
+        Task opened = coordinator.ShowFromTrayAsync();
+        Assert.True(opened.IsCompletedSuccessfully);
+        surface.CompleteSuspend(success: true);
+        surface.FailRecovery();
+        await recovery;
+        Assert.Equal(1, surface.RecoverCalls);
+        Assert.Equal(0, surface.ErrorCalls);
+        Assert.Equal(2, surface.ResumeCalls);
     }
 
     [Fact]
@@ -47,7 +128,7 @@ public sealed class WebViewTrayCoordinatorTests
         using var coordinator = new WebViewTrayCoordinator(surface);
         coordinator.Start(initiallyVisible: true);
         int resumesBeforeHide = surface.ResumeCalls;
-        coordinator.HideToTray();
+        coordinator.SetVisible(false);
         Task suspend = surface.PendingSuspend;
 
         Task reopen = coordinator.ShowFromTrayAsync();
@@ -71,7 +152,7 @@ public sealed class WebViewTrayCoordinatorTests
         Task? reopen = null;
         surface.OnSuspendStarted = () => reopen = coordinator.ShowFromTrayAsync();
 
-        coordinator.HideToTray();
+        coordinator.SetVisible(false);
         await Task.Yield();
 
         Assert.NotNull(reopen);
@@ -83,13 +164,13 @@ public sealed class WebViewTrayCoordinatorTests
     }
 
     [Fact]
-    public async Task Hidden_dashboard_remains_loaded_while_suspended()
+    public async Task Taskbar_minimized_dashboard_remains_loaded_while_suspended()
     {
         var surface = new FakeDashboardSurface();
         using var coordinator = new WebViewTrayCoordinator(surface);
         coordinator.Start(initiallyVisible: true);
         int navigationsBeforeHide = surface.NavigateAppCalls;
-        coordinator.HideToTray();
+        coordinator.SetVisible(false);
         surface.CompleteSuspend(success: true);
         await surface.PendingSuspend;
         Assert.Equal(navigationsBeforeHide, surface.NavigateAppCalls);
@@ -103,7 +184,7 @@ public sealed class WebViewTrayCoordinatorTests
         coordinator.Start(initiallyVisible: true);
         int ensuresBeforeHide = surface.EnsureCalls;
         int resumesBeforeHide = surface.ResumeCalls;
-        coordinator.HideToTray();
+        coordinator.SetVisible(false);
 
         Task first = coordinator.ShowFromTrayAsync();
         Task second = coordinator.ShowFromTrayAsync();
@@ -152,7 +233,7 @@ public sealed class WebViewTrayCoordinatorTests
     }
 
     [Fact]
-    public async Task Hiding_during_open_discards_its_pending_activation()
+    public async Task Visibility_notifications_after_hard_hide_do_not_revive_a_pending_open()
     {
         var surface = new FakeDashboardSurface { HoldEnsure = true };
         using var coordinator = new WebViewTrayCoordinator(surface);
@@ -165,8 +246,9 @@ public sealed class WebViewTrayCoordinatorTests
         surface.CompleteSuspend(success: false);
         await firstOpen;
 
-        Assert.Equal(0, surface.ShowCalls);
-        Assert.True(surface.Visible);
+        Assert.Equal(1, surface.ShowCalls); // Only the original immediate shell presentation.
+        Assert.False(surface.Visible);
+        Assert.Equal(0, surface.ResumeCalls);
     }
 
     [Fact]
@@ -271,6 +353,7 @@ public sealed class WebViewTrayCoordinatorTests
         private readonly TaskCompletionSource<bool> _ensure = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<bool> _suspend = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<bool> _recovery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool DashboardReady => true;
         public bool IsVisible => Visible;
         public bool Visible { get; private set; } = true;
         public bool Resumed { get; private set; }
@@ -288,11 +371,17 @@ public sealed class WebViewTrayCoordinatorTests
         public List<string> Events { get; } = new();
         public Action? OnSuspendStarted { get; set; }
         public Task PendingSuspend => _suspend.Task;
-        public void HideWindow() => Visible = false;
-        public void ShowAndActivateWindow() { Visible = true; ShowCalls++; }
+        public Action? OnHide { get; set; }
+        public Func<Task>? NextEnsure { get; set; }
+        public int ReleaseCalls { get; private set; }
+        public int PublishCalls { get; private set; }
+        public void ReleaseDashboard() => ReleaseCalls++;
+        public void HideWindow() { Visible = false; OnHide?.Invoke(); }
+        public void ShowAndActivateWindow() { Events.Add("shell"); Visible = true; ShowCalls++; }
         public Task EnsureWebViewAsync(CancellationToken _)
         {
-            EnsureCalls++;
+            Events.Add("ensure"); EnsureCalls++;
+            if (NextEnsure != null) return NextEnsure();
             if (FailEnsure) throw new InvalidOperationException("webview initialization failed");
             return HoldEnsure ? _ensure.Task : Task.CompletedTask;
         }
@@ -318,7 +407,8 @@ public sealed class WebViewTrayCoordinatorTests
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
         public Task RecoverBrowserAsync(CancellationToken _) { RecoverCalls++; return _recovery.Task; }
-        public void PublishFreshState() { }
+        public void PublishFreshState() => PublishCalls++;
+        public void FailRecovery() => _recovery.TrySetException(new InvalidOperationException("late failure"));
         public void CompleteSuspend(bool success) => _suspend.TrySetResult(success);
         public void CompleteEnsure() => _ensure.TrySetResult(true);
         public void CompleteRecovery() => _recovery.TrySetResult(true);

@@ -72,8 +72,8 @@ test('top-process RPC is elastic while safety RPCs remain ungated', () => {
   assert.match(bridge, /return rawCall\(method, payload(?:, options && options\.timeoutMs)?\)/);
 });
 
-test('WebView lifecycle combines suspend-resume with adaptive memory target levels', () => {
-  assert.match(mainWindowHost, /private void UpdateWebViewVisibility\(\)[\s\S]*?_webViewTray\.SetVisible\(false\);[\s\S]*?ShowFromTrayWithFeedbackAsync\(activateWindow: false\);/);
+test('ordinary visibility still uses soft suspend-resume and adaptive memory target levels', () => {
+  assert.match(mainWindowHost, /private void UpdateWebViewVisibility\(\)[\s\S]*?_webViewTray\.SetVisible\(visible\);/);
   assert.match(webViewTrayCoordinator, /await _surface\.SuspendAsync\(epoch\)/);
   assert.match(webViewTrayCoordinator, /_surface\.Resume\(\)/);
   assert.match(mainWindowHost, /core\.MemoryUsageTargetLevel = target;/);
@@ -86,12 +86,15 @@ test('tray lifecycle does not trim the host or WebView working sets', () => {
   assert.doesNotMatch(mainWindowHost, /ScheduleWorkingSetTrim|TrimParkedWorkingSets/);
 });
 
-test('tray lifecycle keeps the dashboard loaded and restores WebView before showing it', () => {
-  assert.match(mainWindowHost, /private void UpdateWebViewVisibility\(\)[\s\S]*?_webViewTray\.SetVisible\(false\);[\s\S]*?ShowFromTrayWithFeedbackAsync\(activateWindow: false\);/);
-  assert.match(mainWindowHost, /private void HideToTray\(\)\s*=> _webViewTray\.HideToTray\(\);/);
-  assert.match(mainWindowHost, /WebView\.Visibility = visible \? Visibility\.Visible : Visibility\.Hidden;/);
-  assert.match(mainWindowHost, /bool suspended = await core\.TrySuspendAsync\(\);/);
-  assert.match(webViewTrayCoordinator, /HideToTray\(\)[\s\S]*?_surface\.SetWebViewVisible\(false\);[\s\S]*?StartSuspend\(epoch\);/);
-  assert.match(webViewTrayCoordinator, /RestoreVisibleAsync[\s\S]*?_surface\.Resume\(\);[\s\S]*?_surface\.SetWebViewVisible\(true\);[\s\S]*?_surface\.ShowAndActivateWindow\(\);/);
+test('actual tray unloads the dashboard, not its shared environment or the widget manager', () => {
+  const xaml = readFileSync(new URL('../src/VoltManager/MainWindow.xaml', import.meta.url), 'utf8');
+  assert.doesNotMatch(xaml, /<[^>]*WebView2\b/);
+  const release = mainWindowHost.match(/private void ReleaseDashboardControl\(\)[\s\S]*?\n    }/)[0];
+  assert.match(release, /WebView = null/);
+  assert.match(release, /RetireDashboardCore\(\);/);
+  assert.match(release, /RootGrid\.Children\.Remove\(retired\);[\s\S]+retired\.Dispose\(\);/);
+  assert.doesNotMatch(release, /_app\.(Widgets|RecoverWebViewEnvironment)|\.Kill\(/);
+  // A soft hide retains that very same control; no discard timer on either path.
+  assert.match(mainWindowHost, /await core\.TrySuspendAsync\(\)/);
   assert.doesNotMatch(webViewTrayCoordinator, /NavigateBlank|ScheduleTrayTeardown|about:blank/);
 });

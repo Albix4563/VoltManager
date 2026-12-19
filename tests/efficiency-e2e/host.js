@@ -11,7 +11,7 @@
         ramTotalGb: 32, logicalCores: 8 };
     let used = 12, readings = 0, frames = 0, ticks = 0, scans = 0, statusScans = 0;
     let statusTimerTicks = 0, statusScansAtTick = 0;
-    const calls = [], listeners = [], pending = [], intervals = new Map(), csp = [];
+    const checkpoints = [], calls = [], listeners = [], pending = [], intervals = new Map(), csp = [];
     let defer = false;
     const send = msg => listeners.forEach(fn => fn({ data: msg }));
     const answer = (id, result) => send({ id, result, ok: true });
@@ -81,7 +81,12 @@
     const powerFixture = window.createQaPowerFixture?.({settings, send, post, battery});
     window.chrome = window.chrome || {};
     window.chrome.webview = { addEventListener(type, fn) { if (type === 'message') listeners.push(fn); },
-        postMessage({id,method,payload}) {
+        postMessage(message) {
+            if (typeof message === 'string' && message.startsWith('volt:dashboard-route:')) {
+                checkpoints.push(message.slice('volt:dashboard-route:'.length));
+                return;
+            }
+            let {id,method,payload} = message;
             // WebView2 serializes by value; later UI changes cannot mutate a recorded request.
             payload = structuredClone(payload || {});
             calls.push([method,payload]);
@@ -90,7 +95,7 @@
             if (method === 'getMemoryStatus' && defer) pending.push(() => answer(id,value));
             else queueMicrotask(() => answer(id,value));
         } };
-    window.qa = { calls, csp, profile, post, power: powerFixture,
+    window.qa = { calls, checkpoints, csp, profile, post, power: powerFixture,
         metric(v) { post('metrics',{cpu:v, gpu:v+2, ramPct:42, disk:8, ramUsedGb:13.4, ramTotalGb:32,
             cpuClock:3600, gpuAvailable:true, diskAvailable:true, ramClock:3200}); },
         setUsed(v) { used = v; }, hold(value) { defer = value; }, release() { pending.splice(0).forEach(f=>f()); },

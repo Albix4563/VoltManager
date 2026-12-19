@@ -2,8 +2,9 @@ namespace VoltManager.Services;
 
 internal interface IDashboardSurface
 {
-    bool IsVisible { get; }
+    bool DashboardReady { get; }
     void HideWindow();
+    void ReleaseDashboard();
     void ShowAndActivateWindow();
     Task EnsureWebViewAsync(CancellationToken cancellationToken);
     void SetWebViewVisible(bool visible);
@@ -24,351 +25,234 @@ internal enum WebViewFailureKind
     BrowserProcessExited,
 }
 
+/// <summary>Owned by the WPF dispatcher. A hard tray boundary ends the entire controller
+/// generation; ordinary window occlusion only suspends the current document.</summary>
 internal sealed class WebViewTrayCoordinator : IDisposable
 {
     private static readonly TimeSpan[] BrowserRecoveryDelays =
-    [
-        TimeSpan.Zero,
-        TimeSpan.FromMilliseconds(250),
-        TimeSpan.FromSeconds(1),
-    ];
-    private readonly object _gate = new();
+        [TimeSpan.Zero, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1)];
     private readonly IDashboardSurface _surface;
     private readonly Func<TimeSpan, CancellationToken, Task> _recoveryDelay;
     private readonly RestartableLifecycle _lifecycle = new();
-    private Task? _recoveryTask;
-    private Task? _showTask;
-    private Task? _suspendTask;
-    // Crash-reload loops stay bounded even when each reload navigates successfully.
-    private readonly WebViewFailureBudget _rendererBudget = new();
-    private int _rendererBudgetExhausted;
-    private int _unresponsiveReloadUsed;
-    private bool _activateWindowAfterRestore;
-    private bool _visible;
-    private bool _disposed;
+    private WebViewFailureBudget _rendererBudget = new();
+    private bool _rendererBudgetExhausted;
+    private Task? _recoveryTask, _showTask, _suspendTask;
+    private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
+    private long _visibilityRevision;
 
-    public WebViewTrayCoordinator(
-        IDashboardSurface surface,
+    public WebViewTrayCoordinator(IDashboardSurface surface,
         Func<TimeSpan, CancellationToken, Task>? recoveryDelay = null)
     {
         _surface = surface;
-        _recoveryDelay = recoveryDelay ?? ((delay, cancellationToken) => Task.Delay(delay, cancellationToken));
+        _recoveryDelay = recoveryDelay ?? ((delay, token) => Task.Delay(delay, token));
     }
 
     public void Start(bool initiallyVisible)
     {
-        CancellationToken epoch;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_lifecycle.IsStarted)
-                return;
-            epoch = _lifecycle.Start();
-            _visible = initiallyVisible;
-        }
-
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_started) return;
+        _started = true;
         _surface.SetWebViewVisible(false);
-        if (initiallyVisible)
-            _ = EnsureAndResumeAsync(epoch);
+        if (initiallyVisible) _ = ShowFromTrayAsync(activateWindow: false);
     }
+
+    internal bool TryGetActiveEpoch(out CancellationToken epoch)
+    {
+        if (_started && _lifecycle.IsStarted) { epoch = _lifecycle.Start(); return true; }
+        epoch = new CancellationToken(canceled: true);
+        return false;
+    }
+
+    internal long VisibilityRevision => _visibilityRevision;
+
+    internal bool CanPresent(CancellationToken epoch) => _visible && _lifecycle.IsCurrent(epoch);
 
     public void HideToTray()
     {
-        if (!TryCurrentEpoch(out CancellationToken epoch)) return;
-        lock (_gate)
-        {
-            _visible = false;
-            _activateWindowAfterRestore = false;
-        }
+        if (!_started) return;
+        EndDashboardGeneration(); // Hide() can synchronously re-enter through WPF visibility events.
         _surface.HideWindow();
+    }
+
+    private void EndDashboardGeneration()
+    {
+        _visible = false;
+        ++_visibilityRevision;
+        bool hadControllerGeneration = _lifecycle.Stop();
+        _recoveryTask = _showTask = _suspendTask = null;
+        _activatedForShow = false;
         _surface.SetWebViewVisible(false);
-        StartSuspend(epoch);
+        if (hadControllerGeneration) _surface.ReleaseDashboard();
     }
 
     public Task ShowFromTrayAsync(bool activateWindow = true)
     {
-        if (!TryCurrentEpoch(out CancellationToken epoch))
-            return Task.CompletedTask;
-
-        lock (_gate)
+        if (!_started) return Task.CompletedTask;
+        if (!_lifecycle.IsStarted)
         {
-            _visible = true;
-            _activateWindowAfterRestore |= activateWindow;
-            if (_showTask is { IsCompleted: false })
-                return _showTask;
-
-            Task pendingSuspend = _suspendTask ?? Task.CompletedTask;
-            _showTask = RestoreVisibleAsync(pendingSuspend, epoch);
-            return _showTask;
+            _rendererBudget = new();
+            _rendererBudgetExhausted = false;
         }
+        CancellationToken epoch = _lifecycle.Start();
+        _visible = true;
+        if (_showTask is { IsCompleted: false } existing)
+        {
+            if (activateWindow && !_activatedForShow) PresentShell();
+            return existing;
+        }
+
+        // Publish the flight BEFORE Show(), Ensure or a suspend callback can reenter.
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _showTask = completion.Task;
+        _activatedForShow = false;
+        long revision = _visibilityRevision;
+        try
+        {
+            if (activateWindow) PresentShell(); // Native window now, never after Chromium startup.
+            _ = RestoreVisibleAsync(completion, epoch, revision);
+        }
+        catch (Exception ex) { completion.TrySetException(ex); }
+        return completion.Task;
+    }
+
+    private void PresentShell()
+    {
+        _activatedForShow = true;
+        _showingShell = true;
+        try { _surface.ShowAndActivateWindow(); }
+        finally { _showingShell = false; }
     }
 
     public void SetVisible(bool visible)
     {
-        if (!TryCurrentEpoch(out CancellationToken epoch)) return;
-        bool changed;
-        lock (_gate)
-        {
-            changed = _visible != visible;
-            _visible = visible;
-            if (!visible) _activateWindowAfterRestore = false;
-        }
-        if (!changed) return;
+        // A visibility notification has no authority to open a dormant dashboard.
+        if (_showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
+        if (visible) { _ = ShowFromTrayAsync(activateWindow: false); return; }
 
-        if (!visible)
-        {
-            _surface.SetWebViewVisible(false);
-            StartSuspend(epoch);
-            return;
-        }
-
+        _visible = false;
+        ++_visibilityRevision;
+        _showTask = null;
         _surface.SetWebViewVisible(false);
-        _ = ShowFromTrayAsync(activateWindow: false);
+        if (_suspendTask is { IsCompleted: false }) return;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _suspendTask = completion.Task;
+        _ = SuspendHiddenAsync(completion, epoch);
+    }
+
+    private async Task SuspendHiddenAsync(TaskCompletionSource completion, CancellationToken epoch)
+    {
+        try
+        {
+            await _surface.SuspendAsync(epoch).WaitAsync(epoch);
+        }
+        catch (Exception) when (epoch.IsCancellationRequested) { }
+        catch (Exception ex) { Logger.Warn("WebView TrySuspend failed: " + ex.Message); }
+        finally { completion.TrySetResult(); }
+    }
+
+    private async Task RestoreVisibleAsync(TaskCompletionSource completion, CancellationToken epoch, long revision)
+    {
+        bool Current() => CanPresent(epoch) && revision == _visibilityRevision;
+        try
+        {
+            await (_suspendTask ?? Task.CompletedTask).WaitAsync(epoch);
+            if (!Current()) return;
+            Task? recoveryAtStart = _recoveryTask;
+            if (recoveryAtStart is { IsCompleted: false })
+                await recoveryAtStart.WaitAsync(epoch);
+            else
+            {
+                await _surface.EnsureWebViewAsync(epoch).WaitAsync(epoch);
+                if (!Current()) return;
+                // The controller can exit while its Ensure/cache barrier is pending.
+                // Do not resume a half-wired replacement or let the old open publish.
+                if (_recoveryTask is { } replacement && !ReferenceEquals(replacement, recoveryAtStart))
+                    await replacement.WaitAsync(epoch);
+            }
+            if (!Current() || !_surface.DashboardReady) return;
+            _surface.Resume();
+            _surface.SetWebViewVisible(true);
+            _surface.NavigateApp();
+            _surface.PublishFreshState();
+        }
+        catch (Exception) when (!Current()) { }
+        catch (Exception ex)
+        {
+            Logger.Error("WebView restore failed", ex);
+            _surface.ShowLoadError();
+        }
+        finally { completion.TrySetResult(); }
     }
 
     public Task HandleProcessFailureAsync(WebViewFailureKind kind)
     {
-        if (!TryCurrentEpoch(out CancellationToken epoch))
-            return Task.CompletedTask;
-
+        if (!TryGetActiveEpoch(out var epoch)) return Task.CompletedTask;
         if (kind is WebViewFailureKind.Renderer or WebViewFailureKind.RendererUnresponsive)
         {
-            if (kind == WebViewFailureKind.RendererUnresponsive &&
-                Interlocked.Exchange(ref _unresponsiveReloadUsed, 1) != 0)
+            if (kind == WebViewFailureKind.RendererUnresponsive && !_rendererBudget.TryTakeUnresponsiveReload())
                 return Task.CompletedTask;
-
-            if (_rendererBudget.TryTakeRendererReload())
-            {
-                if (_lifecycle.IsCurrent(epoch))
-                {
-                    _surface.ShowLoading();
-                    _surface.Reload();
-                }
-            }
-            else
-            {
-                Volatile.Write(ref _rendererBudgetExhausted, 1);
-                if (_lifecycle.IsCurrent(epoch))
-                    _surface.ShowLoadError();
-            }
+            if (_rendererBudget.TryTakeRendererReload()) { _surface.ShowLoading(); _surface.Reload(); }
+            else { _rendererBudgetExhausted = true; _surface.ShowLoadError(); }
             return Task.CompletedTask;
         }
 
-        lock (_gate)
-        {
-            if (_recoveryTask is { IsCompleted: false })
-                return _recoveryTask;
-            _surface.ShowLoading();
-            _recoveryTask = RecoverBrowserAsync(epoch);
-            return _recoveryTask;
-        }
+        if (_recoveryTask is { IsCompleted: false } existing) return existing;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _recoveryTask = completion.Task;
+        _surface.ShowLoading();
+        _ = RecoverBrowserAsync(completion, epoch);
+        return completion.Task;
     }
 
-    /// <summary>
-    /// A successful navigation after the budget ran out is a manual retry from the error
-    /// page: grant a fresh budget. Automatic reloads never refill it.
-    /// </summary>
-    public void NotifyNavigationSucceeded()
-    {
-        if (Interlocked.Exchange(ref _rendererBudgetExhausted, 0) != 0)
-            _rendererBudget.ResetRendererReloadBudget();
-    }
-
-    public void Stop()
-    {
-        lock (_gate)
-        {
-            if (!_lifecycle.Stop()) return;
-            _recoveryTask = null;
-            _showTask = null;
-            _suspendTask = null;
-            _visible = false;
-        }
-    }
-
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-        Stop();
-        _lifecycle.Dispose();
-    }
-
-    private async Task EnsureAndResumeAsync(CancellationToken epoch)
+    private async Task RecoverBrowserAsync(TaskCompletionSource completion, CancellationToken epoch)
     {
         try
         {
-            await _surface.EnsureWebViewAsync(epoch).ConfigureAwait(false);
-            if (!_lifecycle.IsCurrent(epoch) || !IsVisible()) return;
-            _surface.Resume();
-            _surface.SetWebViewVisible(true);
-            _surface.NavigateApp();
-            _surface.PublishFreshState();
-        }
-        catch (OperationCanceledException) when (epoch.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("WebView visible-start failed", ex);
-            if (_lifecycle.IsCurrent(epoch) && IsVisible())
-                _surface.ShowLoadError();
-        }
-    }
-
-    private async Task SuspendHiddenAsync(CancellationToken epoch)
-    {
-        try
-        {
-            bool suspended = await _surface.SuspendAsync(epoch).ConfigureAwait(false);
-            if (!suspended && _lifecycle.IsCurrent(epoch) && !IsVisible())
-                Logger.Info("WebView2 declined suspension for the dashboard.");
-        }
-        catch (OperationCanceledException) when (epoch.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn("WebView TrySuspend failed: " + ex.Message);
-        }
-    }
-
-    private void StartSuspend(CancellationToken epoch)
-    {
-        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_gate)
-        {
-            if (!_lifecycle.IsCurrent(epoch) || _visible)
-            {
-                completion.TrySetResult(true);
-                return;
-            }
-
-            if (_suspendTask is { IsCompleted: false })
-                return;
-
-            _suspendTask = completion.Task;
-        }
-
-        _ = CompleteSuspendAsync(completion, epoch);
-    }
-
-    private async Task CompleteSuspendAsync(
-        TaskCompletionSource<bool> completion,
-        CancellationToken epoch)
-    {
-        try
-        {
-            await SuspendHiddenAsync(epoch).ConfigureAwait(false);
-        }
-        finally
-        {
-            completion.TrySetResult(true);
-        }
-    }
-
-    private async Task RestoreVisibleAsync(Task pendingSuspend, CancellationToken epoch)
-    {
-        try
-        {
-            await pendingSuspend.ConfigureAwait(false);
-            if (!_lifecycle.IsCurrent(epoch) || !IsVisible()) return;
-
-            await _surface.EnsureWebViewAsync(epoch).ConfigureAwait(false);
-            if (!_lifecycle.IsCurrent(epoch) || !IsVisible()) return;
-
-            _surface.Resume();
-            _surface.SetWebViewVisible(true);
-            bool activateWindow;
-            lock (_gate)
-            {
-                activateWindow = _activateWindowAfterRestore;
-                _activateWindowAfterRestore = false;
-            }
-            if (activateWindow)
-                _surface.ShowAndActivateWindow();
-            _surface.NavigateApp();
-            _surface.PublishFreshState();
-        }
-        catch (OperationCanceledException) when (epoch.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("WebView restore failed", ex);
-            if (_lifecycle.IsCurrent(epoch) && IsVisible())
-                _surface.ShowLoadError();
-        }
-    }
-
-    private async Task RecoverBrowserAsync(CancellationToken epoch)
-    {
-        try
-        {
-            Exception? lastFailure = null;
             for (int attempt = 0; attempt < BrowserRecoveryDelays.Length; attempt++)
             {
                 try
                 {
-                    TimeSpan delay = BrowserRecoveryDelays[attempt];
-                    if (delay > TimeSpan.Zero)
-                        await _recoveryDelay(delay, epoch).ConfigureAwait(false);
+                    if (BrowserRecoveryDelays[attempt] > TimeSpan.Zero)
+                        await _recoveryDelay(BrowserRecoveryDelays[attempt], epoch).WaitAsync(epoch);
                     epoch.ThrowIfCancellationRequested();
-                    await _surface.RecoverBrowserAsync(epoch).ConfigureAwait(false);
+                    await _surface.RecoverBrowserAsync(epoch).WaitAsync(epoch);
                     return;
                 }
-                catch (OperationCanceledException) when (epoch.IsCancellationRequested)
+                catch (Exception) when (epoch.IsCancellationRequested) { return; }
+                catch (Exception ex) when (attempt + 1 < BrowserRecoveryDelays.Length)
                 {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    lastFailure = ex;
-                    if (attempt + 1 < BrowserRecoveryDelays.Length)
-                        Logger.Warn($"WebView browser recovery attempt {attempt + 1} failed: {ex.Message}");
+                    Logger.Warn($"WebView browser recovery attempt {attempt + 1} failed: {ex.Message}");
                 }
             }
-
-            throw new InvalidOperationException("WebView browser recovery retry limit reached.", lastFailure);
-        }
-        catch (OperationCanceledException) when (epoch.IsCancellationRequested)
-        {
         }
         catch (Exception ex)
         {
+            if (!_lifecycle.IsCurrent(epoch)) return;
             Logger.Error("WebView re-init after browser exit failed", ex);
-            if (_lifecycle.IsCurrent(epoch) && IsVisible())
-                _surface.ShowLoadError();
+            if (_visible) _surface.ShowLoadError();
         }
-        finally
-        {
-            lock (_gate)
-            {
-                if (_recoveryTask?.IsCompleted != false)
-                    _recoveryTask = null;
-            }
-        }
+        finally { completion.TrySetResult(); }
     }
 
-    private bool IsVisible()
+    public void NotifyNavigationSucceeded()
     {
-        lock (_gate) return _visible;
+        if (!_rendererBudgetExhausted) return;
+        _rendererBudgetExhausted = false;
+        _rendererBudget.ResetRendererReloadBudget();
     }
 
-    private bool TryCurrentEpoch(out CancellationToken epoch)
+    public void Stop()
     {
-        lock (_gate)
-        {
-            if (!_lifecycle.IsStarted)
-            {
-                epoch = default;
-                return false;
-            }
-            epoch = _lifecycle.Start();
-            return true;
-        }
+        if (!_started) return;
+        _started = false;
+        EndDashboardGeneration();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Stop();
+        _lifecycle.Dispose();
     }
 }

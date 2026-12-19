@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using VoltManager.Bridge.Handlers;
 using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
 using VoltManager.Models;
@@ -33,6 +34,7 @@ public class HostBridge : IDisposable
     public event Action? MinimizeToTrayRequested;
     public event Func<bool, Task<object?>>? GamingModeRequested;
     public event Func<object?>? GamingModeStateRequested;
+    internal event Action<object?, string, string>? DashboardRouteCheckpoint;
     public event Action? WidgetDragRequested;
     public event Action? WidgetResizeRequested;
     public event Action<bool>? WidgetTopmostRequested;
@@ -49,7 +51,8 @@ public class HostBridge : IDisposable
         MonitorService monitor,
         App app,
         bool subscribeGlobalEvents = true,
-        string? widgetType = null)
+        string? widgetType = null,
+        UpdateRpcHandler? dashboardUpdates = null)
     {
         _webView = webView;
         _updates = updates;
@@ -83,7 +86,8 @@ public class HostBridge : IDisposable
                 () => WidgetResizeRequested?.Invoke(),
                 topmost => WidgetTopmostRequested?.Invoke(topmost),
                 () => WidgetCloseRequested?.Invoke(),
-                () => FreshStateRequested?.Invoke()),
+                () => FreshStateRequested?.Invoke(),
+                dashboardUpdates),
             method => _loc.T("Error_UnknownMethod", method));
     }
 
@@ -154,6 +158,13 @@ public class HostBridge : IDisposable
         catch (Exception ex)
         {
             Logger.Error("Could not read web message", ex);
+            return;
+        }
+
+        // A dashboard-only, one-way navigation checkpoint is not an RPC (no id, reply, or action).
+        if (json.StartsWith(DashboardRouteSession.JsonPrefix, StringComparison.Ordinal))
+        {
+            DashboardRouteCheckpoint?.Invoke(sender, source, json);
             return;
         }
 

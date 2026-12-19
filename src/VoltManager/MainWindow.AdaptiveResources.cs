@@ -32,50 +32,47 @@ public partial class MainWindow
         StateChanged += OnAdaptiveWindowStateChanged;
         Activated += OnAdaptiveWindowActivationChanged;
         Deactivated += OnAdaptiveWindowActivationChanged;
-        WebView.CoreWebView2InitializationCompleted += OnAdaptiveCoreWebViewInitialized;
         _app.FullscreenCoverage.CoverageChanged += OnAdaptiveCoverageChanged;
         Closed += OnAdaptiveWindowClosed;
 
         _adaptiveHwnd = new WindowInteropHelper(this).Handle;
         if (_adaptiveHwnd != IntPtr.Zero)
             _app.FullscreenCoverage.RegisterSurface(_adaptiveHwnd);
-        AttachAdaptiveNavigationCore(WebView.CoreWebView2);
+        AttachAdaptiveNavigationCore(_webViewLifecycleBinding.Current);
         SyncAdaptiveVisibility();
-        ScheduleAdaptiveMetricsHook();
-    }
-
-    private void OnAdaptiveCoreWebViewInitialized(object? sender, CoreWebView2InitializationCompletedEventArgs e)
-    {
-        if (!e.IsSuccess) return;
-        AttachAdaptiveNavigationCore(WebView.CoreWebView2);
-        SyncAdaptiveMemoryUsageTarget();
-
-        // WireWebViewCore subscribes the legacy metrics handler immediately after
-        // EnsureCoreWebView2Async completes. ApplicationIdle runs after that continuation,
-        // allowing us to atomically replace it with the coalescing publisher.
         ScheduleAdaptiveMetricsHook();
     }
 
     private void AttachAdaptiveNavigationCore(CoreWebView2? core)
     {
-        if (core == null || ReferenceEquals(core, _adaptiveNavigationCore)) return;
-        if (_adaptiveNavigationCore != null)
-        {
-            try { _adaptiveNavigationCore.NavigationCompleted -= OnAdaptiveNavigationCompleted; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
-        }
+        if (!_adaptiveResourcesEnabled || core == null || ReferenceEquals(core, _adaptiveNavigationCore)) return;
+        DetachAdaptiveNavigationCore();
         _adaptiveNavigationCore = core;
         core.NavigationCompleted += OnAdaptiveNavigationCompleted;
+        SyncAdaptiveMemoryUsageTarget();
+        ScheduleAdaptiveMetricsHook();
+    }
+
+    private void DetachAdaptiveNavigationCore()
+    {
+        var old = _adaptiveNavigationCore;
+        _adaptiveNavigationCore = null;
+        _adaptiveNavigationStart = default;
+        if (old == null) return;
+        try { old.NavigationCompleted -= OnAdaptiveNavigationCompleted; }
+        catch (Exception ex) { Logger.Warn("Old adaptive navigation handler cleanup failed: " + ex.Message); }
     }
 
     private void OnAdaptiveNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         var navigation = _adaptiveNavigationStart;
-        if (!e.IsSuccess || e.NavigationId != navigation.Id) return;
+        if (!e.IsSuccess || e.NavigationId != navigation.Id || !_webViewLifecycleBinding.IsCurrent(sender)) return;
         ScheduleAdaptiveMetricsHook();
+        long revision = _dashboardRevision;
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
             new Action(() =>
             {
-                if (navigation != _adaptiveNavigationStart) return; // A newer document began before idle.
+                if (navigation != _adaptiveNavigationStart || revision != _dashboardRevision) return; // A newer document began before idle.
                 PublishFreshAdaptiveState(navigation.Epoch);
                 if (ValidationEnvironment.IsActive)
                     Logger.Info("Validation marker: fresh adaptive state published after navigation.");
@@ -85,8 +82,9 @@ public partial class MainWindow
     private void ScheduleAdaptiveMetricsHook()
     {
         if (!_adaptiveResourcesEnabled) return;
+        long revision = _dashboardRevision;
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
-            new Action(EnsureAdaptiveMetricsHook));
+            new Action(() => { if (revision == _dashboardRevision) EnsureAdaptiveMetricsHook(); }));
     }
 
     private void EnsureAdaptiveMetricsHook()
@@ -193,7 +191,7 @@ public partial class MainWindow
         SyncAdaptiveMemoryUsageTarget();
         PushAdaptiveResourceProfile(_app.ResourcePressure.Current);
         _app.RefreshHardwareSamplingDemand();
-        if (hidFromVisible)
+        if (hidFromVisible && _webViewTray.TryGetActiveEpoch(out _))
             _ = Task.Run(() => _app.MemoryTrimmer.TryTrim(compactGc: true));
     }
 
@@ -265,15 +263,8 @@ public partial class MainWindow
         try { StateChanged -= OnAdaptiveWindowStateChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
         try { Activated -= OnAdaptiveWindowActivationChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
         try { Deactivated -= OnAdaptiveWindowActivationChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
-        try { WebView.CoreWebView2InitializationCompleted -= OnAdaptiveCoreWebViewInitialized; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
         try { _app.FullscreenCoverage.CoverageChanged -= OnAdaptiveCoverageChanged; } catch { /* best-effort: hot-path event cleanup must stay non-fatal. */ }
         try { _app.FullscreenCoverage.UnregisterSurface(_adaptiveHwnd); } catch { /* best-effort: hot-path surface cleanup must stay non-fatal. */ }
-        try
-        {
-            if (_adaptiveNavigationCore != null)
-                _adaptiveNavigationCore.NavigationCompleted -= OnAdaptiveNavigationCompleted;
-        }
-        catch { /* best-effort: adaptive-resource probing must stay non-fatal. */ }
-        _adaptiveNavigationCore = null;
+        DetachAdaptiveNavigationCore();
     }
 }

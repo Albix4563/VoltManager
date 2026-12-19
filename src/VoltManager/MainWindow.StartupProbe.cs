@@ -15,21 +15,27 @@ public partial class MainWindow
     private void AttachStartupProbe(CoreWebView2 core)
     {
         if (!ValidationEnvironment.IsActive) return;
-        if (_startupProbeCore != null)
-        {
-            _startupProbeCore.WebMessageReceived -= OnStartupProbeMessage;
-            if (!ReferenceEquals(_startupProbeCore, core) && !_startupReadyObserved)
-                StartupValidationProbe.Mark("webview_recovery_during_startup");
-        }
+        DetachStartupProbe();
+        if (_failedDashboardEnvironment != null && !_startupReadyObserved)
+            StartupValidationProbe.Mark("webview_recovery_during_startup");
         _startupFrameObserved = false;
         _startupProbeCore = core;
         core.WebMessageReceived += OnStartupProbeMessage;
     }
 
+    private void DetachStartupProbe()
+    {
+        var old = _startupProbeCore;
+        _startupProbeCore = null;
+        if (old == null) return;
+        try { old.WebMessageReceived -= OnStartupProbeMessage; }
+        catch (Exception ex) { Logger.Warn("Old startup probe cleanup failed: " + ex.Message); }
+    }
+
     private void OnStartupProbeMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (sender != _startupProbeCore || _startMinimized || _dashboardLoadFailed ||
-            !IsVisible || WebView.Visibility != Visibility.Visible ||
+            !IsVisible || WebView?.Visibility != Visibility.Visible ||
             !e.Source.StartsWith("https://app.local/index.html", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
@@ -52,7 +58,8 @@ public partial class MainWindow
 
     private async Task StartStartupProbeAsync(CoreWebView2 core)
     {
-        if (!ValidationEnvironment.IsActive || _startMinimized || _startupReadyObserved) return;
+        if (!ValidationEnvironment.IsActive || _startMinimized || _startupReadyObserved ||
+            _controllerLifetime is not { } lifetime || !ReferenceEquals(_startupProbeCore, core)) return;
         // Injected only in validation: observes real initial payloads, the first painted
         // metric and a successful round trip over the existing bridge RPC.
         const string script = """
@@ -96,11 +103,13 @@ public partial class MainWindow
                 setTimeout(() => clearInterval(observer), 18000);
             })();
             """;
-        try { await core.ExecuteScriptAsync(script); }
+        try { await core.ExecuteScriptAsync(script).WaitAsync(lifetime.Token); }
+        catch (OperationCanceledException) { /* retired controller */ }
         catch (Exception ex) { Logger.Warn("Startup validation probe failed: " + ex.Message); }
     }
 #else
     private static void AttachStartupProbe(CoreWebView2 core) { }
+    private static void DetachStartupProbe() { }
     private static Task StartStartupProbeAsync(CoreWebView2 core) => Task.CompletedTask;
 #endif
 }

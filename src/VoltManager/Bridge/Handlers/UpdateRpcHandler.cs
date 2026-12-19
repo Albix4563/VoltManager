@@ -15,9 +15,14 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
 
     private readonly LocalizationService _loc;
     private readonly UpdateRpcActions _actions;
+    private readonly CancellationToken? _dashboardShutdown;
 
     public UpdateRpcHandler(LocalizationService loc, UpdateRpcActions actions)
+        : this(loc, actions, null) { }
+
+    internal UpdateRpcHandler(LocalizationService loc, UpdateRpcActions actions, CancellationToken? dashboardShutdown)
     {
+        _dashboardShutdown = dashboardShutdown;
         _loc = loc;
         _actions = actions;
     }
@@ -44,9 +49,34 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
         if (!_actions.IsDownloadUrlAllowed(url))
             throw new InvalidOperationException("URL aggiornamento non autorizzato.");
 
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_dashboardShutdown is not { } shutdown)
+            return await InstallKnownUpdateAsync(url, cancellationToken);
+
+        // The dashboard may go away; only its reply belongs to that surface.
+        // The validated install and its gate belong to the surviving tray window.
+        Task<object> install = InstallKnownUpdateAsync(url, shutdown);
+        try { return await install.WaitAsync(cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = ObserveDetachedInstallAsync(install, shutdown);
+            throw;
+        }
+    }
+
+    private static async Task ObserveDetachedInstallAsync(Task<object> install, CancellationToken shutdown)
+    {
+        try { await install.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { /* app shutdown */ }
+        catch (Exception ex) { Logger.Error("Manual update failed after dashboard closed", ex); }
+    }
+
+    private async Task<object> InstallKnownUpdateAsync(string url, CancellationToken cancellationToken)
+    {
         // A second RPC must never start another installer while the first one awaits readiness.
         if (!await _installGate.WaitAsync(0, cancellationToken))
             throw new InvalidOperationException("Un aggiornamento è già in preparazione.");
+        bool committed = false;
         try
         {
             if (_actions.IsHeavyAppSessionActive())
@@ -63,12 +93,15 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
                 cancellationToken);
             // The launcher has received Accepted. RPC cancellation can no longer
             // unwind the handoff: Setup is now waiting for the host to shut down.
+            committed = true;
             _actions.RequestExit();
             return new { success = true };
         }
         finally
         {
-            _installGate.Release();
+            // A committed window-owned handoff is terminal, even before queued exit runs.
+            if (!committed || !_dashboardShutdown.HasValue)
+                _installGate.Release();
         }
     }
 

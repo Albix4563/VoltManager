@@ -1,6 +1,5 @@
 using System;
 using System.Text.Json;
-using System.Threading;
 using Microsoft.Web.WebView2.Core;
 using VoltManager.Services;
 
@@ -8,7 +7,9 @@ namespace VoltManager;
 
 public partial class MainWindow
 {
-    private int _updateReadyCheckActive;
+    private CoreWebView2? _updateReadyCheckCore;
+    private ulong _updateReadyCheckNavigation;
+    private bool _updateReadySignaled; // Window/session lifetime, not controller lifetime.
 
     /// <summary>
     /// A newly installed app acknowledges exactly its own update session after
@@ -19,10 +20,12 @@ public partial class MainWindow
         CoreWebView2 core,
         CoreWebView2NavigationCompletedEventArgs navigation)
     {
-        if (!_justUpdated || !navigation.IsSuccess || _dashboardLoadFailed ||
-            _startMinimized || !IsVisible || !ReferenceEquals(WebView.CoreWebView2, core))
+        if (_updateReadySignaled || !_justUpdated || !navigation.IsSuccess || _dashboardLoadFailed ||
+            _startMinimized || !IsVisible || !_webViewLifecycleBinding.IsCurrent(core) ||
+            _controllerLifetime is not { } lifetime)
             return;
 
+        var epoch = lifetime.Token;
         string[] arguments = Environment.GetCommandLineArgs();
         int index = Array.FindIndex(arguments,
             value => string.Equals(value, UpdateSessionProtocol.SessionArgument,
@@ -32,8 +35,10 @@ public partial class MainWindow
             !IsUpdateDashboardDocument(core.Source))
             return;
 
-        if (Interlocked.CompareExchange(ref _updateReadyCheckActive, 1, 0) != 0)
-            return;
+        ulong navigationId = navigation.NavigationId;
+        if (ReferenceEquals(_updateReadyCheckCore, core) && _updateReadyCheckNavigation == navigationId) return;
+        _updateReadyCheckCore = core;
+        _updateReadyCheckNavigation = navigationId;
         try
         {
             // The same criteria are used by the Windows startup validation probe:
@@ -70,26 +75,33 @@ public partial class MainWindow
             // ExecuteScriptAsync does not await promises (an async IIFE serializes
             // as "{}"), so evaluate over CDP, which resolves the promise first.
             string response = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
-                JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true }));
+                JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true })).WaitAsync(epoch);
+            if (_updateReadySignaled || !_webViewLifecycleBinding.IsCurrent(core) ||
+                !_dashboardMount.IsCurrentNavigation(navigationId)) return;
             if (!IsConfirmedEvaluation(response))
                 Logger.Warn("Update session dashboard readiness was not confirmed.");
             else if (!_dashboardLoadFailed && IsVisible &&
-                ReferenceEquals(WebView.CoreWebView2, core) &&
+                _webViewLifecycleBinding.IsCurrent(core) &&
                 IsUpdateDashboardDocument(core.Source))
             {
                 if (UpdateSessionProtocol.TrySignalReady(sessionId))
+                {
+                    _updateReadySignaled = true;
                     Logger.Info("Update session dashboard readiness acknowledged.");
+                }
                 else
                     Logger.Warn("Update session readiness event is unavailable.");
             }
         }
+        catch (Exception) when (epoch.IsCancellationRequested || !_webViewLifecycleBinding.IsCurrent(core)) { }
         catch (Exception ex)
         {
             Logger.Warn("Update session dashboard readiness check failed: " + ex.Message);
         }
         finally
         {
-            Interlocked.Exchange(ref _updateReadyCheckActive, 0);
+            if (ReferenceEquals(_updateReadyCheckCore, core) && _updateReadyCheckNavigation == navigationId)
+                _updateReadyCheckCore = null;
         }
     }
 
