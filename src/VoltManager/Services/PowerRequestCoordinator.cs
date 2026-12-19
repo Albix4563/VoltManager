@@ -119,7 +119,7 @@ public sealed class PowerRequestCoordinator : IDisposable
 
         DateTime now = DateTime.UtcNow;
         ClearExpiredManualOverride(now);
-        _planGuard.RefreshManualOverride(Settings.Current.Override, now);
+        _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, now);
         CurrentSamplingInterval = CpuAutomationSampleInterval();
         PublishCpuAutomationState(now);
     }
@@ -158,8 +158,10 @@ public sealed class PowerRequestCoordinator : IDisposable
             if (!_policyOnly)
             {
                 _lastAverageCpu = Automation.AddSample(metrics.Cpu, nowUtc);
+                // Expiry and policy callbacks may synchronously change settings.
+                // Keep each narrow read local to its stage, never to the entire tick.
                 ClearExpiredManualOverride(nowUtc);
-                _planGuard.RefreshManualOverride(Settings.Current.Override, nowUtc);
+                _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, nowUtc);
                 SyncAppProfileKeepAwakeRequest(nowUtc);
             }
 
@@ -284,7 +286,7 @@ public sealed class PowerRequestCoordinator : IDisposable
     public void ClearManualOverride()
     {
         EnsureProduction();
-        if (Settings.Current.Override == null)
+        if (Settings.ReadPowerPolicy().Override == null)
             return;
 
         Settings.Update(state => state.Override = null);
@@ -324,11 +326,11 @@ public sealed class PowerRequestCoordinator : IDisposable
     }
 
     public PowerSourcePlanState GetPowerSourcePlanState()
-        => PowerSourcePlans.RefreshState(Settings.Current.Override?.IsActive(DateTime.UtcNow) == true);
+        => PowerSourcePlans.RefreshState(Settings.ReadPowerPolicy().Override?.IsActive(DateTime.UtcNow) == true);
 
     public PowerSourcePlanState SetPowerSourcePlanSwitch(bool enabled)
     {
-        PowerSourcePlans.SetEnabled(enabled, Settings.Current.Override?.IsActive(DateTime.UtcNow) == true);
+        PowerSourcePlans.SetEnabled(enabled, Settings.ReadPowerPolicy().Override?.IsActive(DateTime.UtcNow) == true);
         HandlePowerSourcePlans(DateTime.UtcNow);
         return PowerSourcePlans.Current;
     }
@@ -361,7 +363,7 @@ public sealed class PowerRequestCoordinator : IDisposable
             if (!_policyOnly)
             {
                 ClearExpiredManualOverride(nowUtc);
-                _planGuard.RefreshManualOverride(Settings.Current.Override, nowUtc);
+                _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, nowUtc);
             }
 
             _ =
@@ -483,9 +485,9 @@ public sealed class PowerRequestCoordinator : IDisposable
     private bool HandleAppPowerProfiles(DateTime now)
     {
         if (!CallbackIsCurrent()) return true;
-        var config = Settings.Current.AppPowerProfiles ?? new AppPowerProfileSettings();
-        bool userOverrideActive = Settings.Current.Override?.IsActive(now) == true;
-        bool canAutoSwitch = Settings.Current.MasterAutomationEnabled && config.Enabled && !userOverrideActive;
+        var policy = Settings.ReadPowerPolicy();
+        bool userOverrideActive = policy.Override?.IsActive(now) == true;
+        bool canAutoSwitch = policy.MasterAutomationEnabled && policy.AppProfilesEnabled && !userOverrideActive;
         var state = AppProfiles.Current;
 
         if (canAutoSwitch && state.Active && state.TargetPlan != null)
@@ -543,10 +545,10 @@ public sealed class PowerRequestCoordinator : IDisposable
 
     private void SyncAppProfileKeepAwakeRequest(DateTime now)
     {
-        var cfg = Settings.Current.AppPowerProfiles ?? new AppPowerProfileSettings();
-        bool requested = Settings.Current.MasterAutomationEnabled
-            && cfg.Enabled
-            && Settings.Current.Override?.IsActive(now) != true
+        var policy = Settings.ReadPowerPolicy();
+        bool requested = policy.MasterAutomationEnabled
+            && policy.AppProfilesEnabled
+            && policy.Override?.IsActive(now) != true
             && AppProfiles.Current.Active
             && AppProfiles.Current.KeepAwakeRequested;
         SetAppProfileKeepAwakeRequest(requested);
@@ -563,9 +565,9 @@ public sealed class PowerRequestCoordinator : IDisposable
     private bool HandleHeavyAppDetection(DateTime now)
     {
         if (!CallbackIsCurrent()) return true;
-        var config = Settings.Current.HeavyAppDetection;
-        bool userOverrideActive = Settings.Current.Override?.IsActive(now) == true;
-        bool canAutoSwitch = Settings.Current.MasterAutomationEnabled && config.Enabled && !userOverrideActive;
+        var policy = Settings.ReadPowerPolicy();
+        bool userOverrideActive = policy.Override?.IsActive(now) == true;
+        bool canAutoSwitch = policy.MasterAutomationEnabled && policy.HeavyAppDetectionEnabled && !userOverrideActive;
         var state = HeavyApps.Current;
 
         if (canAutoSwitch && state.PlanSwitchActive)
@@ -636,11 +638,12 @@ public sealed class PowerRequestCoordinator : IDisposable
     private bool HandleIdlePowerGuard(DateTime now)
     {
         if (!CallbackIsCurrent()) return true;
-        bool userOverrideActive = Settings.Current.Override?.IsActive(now) == true;
+        var policy = Settings.ReadPowerPolicy();
+        bool userOverrideActive = policy.Override?.IsActive(now) == true;
         var decision = IdlePowerGuard.Evaluate(
             ActivePlan?.PlanId,
             userOverrideActive,
-            Settings.Current.MasterAutomationEnabled);
+            policy.MasterAutomationEnabled);
 
         if (decision.State.Active && !userOverrideActive)
             _planGuard.SetExpected(decision.State.TargetPlan, "idle", decision.State.Message);
@@ -666,7 +669,7 @@ public sealed class PowerRequestCoordinator : IDisposable
     private bool HandlePowerSourcePlans(DateTime now)
     {
         if (!CallbackIsCurrent()) return true;
-        bool userOverrideActive = Settings.Current.Override?.IsActive(now) == true;
+        bool userOverrideActive = Settings.ReadPowerPolicy().Override?.IsActive(now) == true;
         var decision = PowerSourcePlans.Evaluate(ActivePlan?.PlanId, userOverrideActive);
         var expectedPowerSourcePlan = ExpectedPowerSourcePlan(decision);
         if (expectedPowerSourcePlan != null)
@@ -726,7 +729,7 @@ public sealed class PowerRequestCoordinator : IDisposable
 
     private void ClearExpiredManualOverride(DateTime now)
     {
-        var currentOverride = Settings.Current.Override;
+        var currentOverride = Settings.ReadPowerPolicy().Override;
         if (currentOverride?.ExpiresAtUtc == null || currentOverride.ExpiresAtUtc > now)
             return;
 

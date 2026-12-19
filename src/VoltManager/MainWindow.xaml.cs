@@ -367,7 +367,12 @@ public partial class MainWindow : Window
 
     private void OnWebViewNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (WebViewNavigationPolicy.IsAllowedTopLevelUri(e.Uri)) return;
+        if (WebViewNavigationPolicy.IsAllowedTopLevelUri(e.Uri))
+        {
+            // Its visibility baseline belongs to this document, not to the later idle replay.
+            _adaptiveNavigationStart = (e.NavigationId, _adaptiveSurfaceEpoch);
+            return;
+        }
         e.Cancel = true;
         if (WebViewNavigationPolicy.IsExternalHttpUri(e.Uri))
             WebViewNavigationPolicy.OpenExternal(e.Uri);
@@ -1272,6 +1277,9 @@ public partial class MainWindow : Window
 
         public void SetWebViewVisible(bool visible) => Run(() =>
         {
+            // The bridge drops all pushes while hidden. Record a gap once at that
+            // boundary; focus changes and initial navigation do not count as restores.
+            if (_owner._webViewVisible && !visible) ++_owner._adaptiveSurfaceEpoch;
             _owner._webViewVisible = visible;
             _owner._bridge?.SetSurfaceVisible(visible);
             _owner.WebView.Visibility = visible ? Visibility.Visible : Visibility.Hidden;

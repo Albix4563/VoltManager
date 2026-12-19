@@ -44,6 +44,23 @@ public sealed class BatteryHistoryService
         _minInterval = minInterval ?? TimeSpan.FromMinutes(1);
     }
 
+    internal void SampleIfCurrent(Func<bool> isCurrent, Func<bool?> readPresence, Func<BatteryPowerState> readState)
+    {
+        if (!isCurrent()) return;
+        try
+        {
+            if (readPresence() == false) return;
+        }
+        catch (Exception)
+        {
+            // The native probe is only a hint. Preserve sampling if the driver/API fails.
+        }
+
+        if (!isCurrent()) return;
+        var state = readState();
+        if (isCurrent()) Record(state, DateTime.UtcNow);
+    }
+
     /// <summary>Campioni in ordine cronologico (dal più vecchio al più recente).</summary>
     public IReadOnlyList<BatteryHistorySample> GetHistory()
     {

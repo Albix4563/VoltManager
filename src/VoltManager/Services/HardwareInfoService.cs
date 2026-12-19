@@ -73,6 +73,31 @@ public partial class HardwareInfoService
         return Math.Ceiling(totalPhysicalBytes / (1024.0 * 1024 * 1024));
     }
 
+    // History needs a fresh, conservative hint: the cached HasBattery is for display,
+    // where an unavailable power status is indistinguishable from an absent device.
+    internal static bool? ReadBatteryPresenceForHistory()
+    {
+        bool success = GetSystemPowerStatus(out var status);
+        return HistoryBatteryPresence(success, status.ACLineStatus, status.BatteryFlag,
+            status.BatteryLifePercent, status.BatteryLifeTime, status.BatteryFullLifeTime);
+    }
+
+    internal static bool? HistoryBatteryPresence(bool success, byte acLineStatus, byte flags,
+        byte percent, uint remainingSeconds, uint fullSeconds)
+    {
+        if (!success) return null;
+        if (flags == 128) // No system battery.
+        {
+            // Only confirmed AC power with no charge or lifetime readings can skip a sample.
+            bool consistentAbsence = acLineStatus == 1 && percent == 255
+                && remainingSeconds == uint.MaxValue && fullSeconds == uint.MaxValue;
+            return consistentAbsence ? false : null;
+        }
+
+        // High, low, critical, or neither; the charging bit may accompany each.
+        return percent <= 100 && (flags & ~8) is 0 or 1 or 2 or 4 ? true : null;
+    }
+
     private static string BestGpuName()
     {
         try
@@ -245,8 +270,8 @@ public partial class HardwareInfoService
         public byte BatteryFlag;
         public byte BatteryLifePercent;
         public byte SystemStatusFlag;
-        public int BatteryLifeTime;
-        public int BatteryFullLifeTime;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
     }
 
     [StructLayout(LayoutKind.Sequential)]

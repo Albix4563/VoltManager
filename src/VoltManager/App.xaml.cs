@@ -657,12 +657,12 @@ public partial class App : Application
         var gate = new SingleFlightGate("Battery history sample");
         return new System.Threading.Timer(_ => SingleFlightCallback.Run(gate, () =>
         {
-            if (_applicationLifecycle?.IsCurrent(epoch) != true) return;
             try
             {
-                var state = _powerFlow.GetState();
-                if (_applicationLifecycle?.IsCurrent(epoch) == true)
-                    BatteryHistory.Record(state, DateTime.UtcNow);
+                BatteryHistory.SampleIfCurrent(
+                    () => _applicationLifecycle?.IsCurrent(epoch) == true,
+                    HardwareInfoService.ReadBatteryPresenceForHistory,
+                    _powerFlow.GetState);
             }
             catch (Exception ex)
             {

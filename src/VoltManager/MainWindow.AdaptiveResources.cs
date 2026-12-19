@@ -17,6 +17,8 @@ public partial class MainWindow
     private bool _adaptiveWindowActive;
     private bool _adaptiveFullscreenCovered;
     private bool _wasAdaptiveVisible;
+    private int _adaptiveSurfaceEpoch;
+    private (ulong Id, int Epoch) _adaptiveNavigationStart;
     private IntPtr _adaptiveHwnd;
     private CoreWebView2? _adaptiveNavigationCore;
 
@@ -67,12 +69,14 @@ public partial class MainWindow
 
     private void OnAdaptiveNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (!e.IsSuccess) return;
+        var navigation = _adaptiveNavigationStart;
+        if (!e.IsSuccess || e.NavigationId != navigation.Id) return;
         ScheduleAdaptiveMetricsHook();
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
             new Action(() =>
             {
-                PublishFreshAdaptiveStateAfterResume();
+                if (navigation != _adaptiveNavigationStart) return; // A newer document began before idle.
+                PublishFreshAdaptiveState(navigation.Epoch);
                 if (ValidationEnvironment.IsActive)
                     Logger.Info("Validation marker: fresh adaptive state published after navigation.");
             }));
@@ -139,6 +143,7 @@ public partial class MainWindow
             workloadActive = state.WorkloadActive,
             protectedWorkloadActive = state.ProtectedWorkloadActive,
             uiVisible = state.UiVisible,
+            surfaceEpoch = _adaptiveSurfaceEpoch,
             uiActive = _adaptiveWindowActive,
             vramPercent = state.VramPercent,
             reducedEffects = plan.ReducedEffects,
@@ -200,7 +205,9 @@ public partial class MainWindow
         ApplyWebViewMemoryUsageTarget(lowMemory);
     }
 
-    private void PublishFreshAdaptiveStateAfterResume()
+    private void PublishFreshAdaptiveStateAfterResume() => PublishFreshAdaptiveState(navigationEpoch: null);
+
+    private void PublishFreshAdaptiveState(int? navigationEpoch)
     {
         if (!_adaptiveResourcesEnabled || !_webViewVisible) return;
         HostBridge? bridge = _bridge;
@@ -230,7 +237,12 @@ public partial class MainWindow
         bridge.PushEvent(BridgeEventNames.PowerSourcePlanChanged, _app.PowerSourcePlans.Current);
         bridge.PushEvent(BridgeEventNames.IdlePowerGuardChanged, _app.IdlePowerGuard.Current);
         bridge.PushEvent(BridgeEventNames.ScheduledPowerActionChanged, _app.ScheduledPowerActions.GetState());
-        bridge.PushEvent(BridgeEventNames.WidgetsStateChanged, _app.Widgets.GetState());
+        // A new document already asks for its own rich snapshot. Mark its thin echo, even
+        // when this WebView is reloaded in a host which has already survived several hides.
+        var widgets = _app.Widgets.GetState();
+        bridge.PushEvent(BridgeEventNames.WidgetsStateChanged, navigationEpoch.HasValue
+            ? new { widgets.Enabled, widgets.Appearance, widgets.Items, navigationEpoch }
+            : widgets);
         bridge.PushEvent(BridgeEventNames.AppPowerProfileActivityChanged, _app.AppProfiles.Current);
         bridge.PushEvent(BridgeEventNames.HeavyAppActivityChanged, _app.HeavyApps.Current);
         bridge.PushEvent(BridgeEventNames.ThemeChanged, _app.Theme.GetWebTheme());

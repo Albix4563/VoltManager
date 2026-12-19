@@ -458,6 +458,19 @@
     const widgetAppearanceOverridePending = new Set();
     let widgetAppearanceResetAllPending = false;
     let currentWidgetsState = null;
+    let widgetStateOrder = 0;
+    let acceptedWidgetOrder = 0;
+    let widgetBootstrapStarted = false;
+    let widgetReadPending = 0;
+    let widgetSurfaceEpoch = null;
+    let widgetRecoveryFence = 0;
+    let widgetRecoveryQueued = false;
+    let widgetRefreshAfterResume = false;
+    let widgetCatalogActive = false;
+    let widgetCatalogVisit = 0;
+    let widgetCatalogDirty = false;
+    let widgetCatalogFrame = 0;
+    let widgetFocusAfterOverride = null;
 
     function setToggle(el, on) {
         if (!el) return;
@@ -510,8 +523,9 @@
         }
     }
 
-    function normalizeWidgetsState(state) {
-        state = state || { enabled: false, items: [], monitors: [] };
+    function normalizeWidgetsState(state, fromSettings = false) {
+        // Never fill rich, display-only fields into the persisted settings object.
+        state = { ...state };
         if (!Array.isArray(state.items)) state.items = [];
         if (!Array.isArray(state.monitors)) state.monitors = [];
         state.appearance = normalizeWidgetAppearance(state.appearance);
@@ -520,15 +534,18 @@
             if (item && WIDGET_TYPES.includes(item.type)) byType[item.type] = item;
         });
         state.items = WIDGET_TYPES.map(type => {
-            const item = byType[type] || { type, enabled: false, pinned: false, size: 'medium' };
+            const item = { type, enabled: false, pinned: false, size: 'medium', ...byType[type] };
             item.size = normalizeWidgetSize(item.type, item.size);
             item.orientation = normalizeWidgetOrientation(item.type, item.orientation);
             item.anchor = WIDGET_ANCHORS.includes(item.anchor) ? item.anchor : 'topRight';
             item.offsetX = Number.isFinite(item.offsetX) ? item.offsetX : 0;
             item.offsetY = Number.isFinite(item.offsetY) ? item.offsetY : 0;
+            // Settings persist only a custom launcher dimension; rich snapshots have both measured dimensions.
+            item.customSize = fromSettings
+                ? isLauncherWidgetType(type) && Number.isFinite(item[item.orientation === 'vertical' ? 'height' : 'width'])
+                : item.customSize === true;
             item.width = Number.isFinite(item.width) ? item.width : 260;
             item.height = Number.isFinite(item.height) ? item.height : 150;
-            item.customSize = item.customSize === true;
             item.usesFallbackDisplay = item.usesFallbackDisplay === true;
             item.appearance = item.appearance ? normalizeWidgetAppearance(item.appearance) : null;
             item.effectiveAppearance = normalizeWidgetAppearance(item.effectiveAppearance || item.appearance || state.appearance);
@@ -538,10 +555,8 @@
         return state;
     }
 
-    function syncLocalWidgets(state) {
-        if (!window.__voltSettings) return;
-        const settings = window.__voltSettings.get ? window.__voltSettings.get() : window.__voltSettings;
-        settings.widgets = {
+    function widgetSettingsProjection(state) {
+        return {
             enabled: state.enabled === true,
             appearance: normalizeWidgetAppearance(state.appearance),
             items: (state.items || []).map(function (item) {
@@ -565,6 +580,12 @@
                 };
             }),
         };
+    }
+
+    function syncLocalWidgets(state) {
+        if (!window.__voltSettings) return;
+        const settings = window.__voltSettings.get ? window.__voltSettings.get() : window.__voltSettings;
+        settings.widgets = widgetSettingsProjection(state);
     }
 
     function widgetIcon(type) {
@@ -753,17 +774,14 @@
             widgetAppearanceSliderTimer = 0;
             widgetAppearanceRequestsPending++;
             try {
-                const state = await Host.call('setWidgetAppearance', payload);
-                if (requestSequence === widgetAppearanceRequestSequence) {
-                    renderWidgetsState(state, requestSequence);
-                }
+                await requestWidgetState(() => Host.call('setWidgetAppearance', payload), requestSequence);
             } catch {
                 try {
-                    const state = await Host.call('getWidgetsState');
-                    if (requestSequence === widgetAppearanceRequestSequence) {
-                        renderWidgetsState(state, requestSequence);
-                    }
-                } catch { /* ignore */ }
+                    await refreshWidgetsState(requestSequence);
+                } catch {
+                    if (requestSequence === widgetAppearanceRequestSequence && currentWidgetsState)
+                        projectWidgetsState(requestSequence);
+                }
             } finally {
                 widgetAppearanceRequestsPending = Math.max(0, widgetAppearanceRequestsPending - 1);
             }
@@ -813,11 +831,10 @@
             widgetAppearanceResetAllPending = true;
             event.currentTarget.disabled = true;
             try {
-                const state = await WIDGET_APPEARANCE_HELPERS.resetAll(
+                await WIDGET_APPEARANCE_HELPERS.resetAll(
                     currentWidgetsState.items,
-                    type => Host.call('setWidgetAppearanceOverride', { type, appearance: null }),
-                    () => Host.call('getWidgetsState'));
-                if (state) renderWidgetsState(state);
+                    type => requestWidgetState(() => Host.call('setWidgetAppearanceOverride', { type, appearance: null })),
+                    () => refreshWidgetsState());
             } finally {
                 widgetAppearanceResetAllPending = false;
                 renderWidgetAppearanceGlobalStatus(currentWidgetsState ? currentWidgetsState.items : []);
@@ -826,9 +843,62 @@
         renderWidgetAppearanceState(currentWidgetAppearance);
     }
 
-    function renderWidgetsState(state, appearanceRequestSequence) {
-        state = normalizeWidgetsState(state);
-        currentWidgetsState = state;
+    // The bridge supplies snapshots, not server revisions. Stamp a request when sent
+    // and a push when received: a late read/command ACK cannot rewind an accepted update.
+    async function requestWidgetState(send, requestSequence, reconcile = false) {
+        const order = ++widgetStateOrder;
+        const state = await send();
+        if (requestSequence == null || requestSequence === widgetAppearanceRequestSequence) {
+            acceptWidgetsState(state, requestSequence, order, reconcile);
+        }
+    }
+
+    async function refreshWidgetsState(requestSequence, reconcile = false) {
+        ++widgetReadPending;
+        try { await requestWidgetState(() => Host.call('getWidgetsState'), requestSequence, reconcile); }
+        finally {
+            --widgetReadPending;
+            if (widgetRecoveryQueued && widgetReadPending < 2) {
+                widgetRecoveryQueued = false;
+                reconcileWidgetRecovery();
+            }
+        }
+    }
+
+    // One fresh read can overtake a pre-gap read. Repeated gaps while both are
+    // pending share a single follow-up, and failures wait for the next host replay.
+    function reconcileWidgetRecovery() {
+        if (widgetReadPending >= 2) {
+            widgetRecoveryQueued = true;
+            return;
+        }
+        refreshWidgetsState(undefined, true).catch(() => { widgetRefreshAfterResume = true; });
+    }
+
+    function acceptWidgetsState(state, appearanceRequestSequence, order = ++widgetStateOrder, reconcile = false) {
+        if (!Array.isArray(state?.items) || !Array.isArray(state.monitors)) return;
+        if (order > acceptedWidgetOrder && order > widgetRecoveryFence) {
+            acceptedWidgetOrder = order;
+            const previous = currentWidgetsState;
+            currentWidgetsState = normalizeWidgetsState(state);
+            if (reconcile && JSON.stringify(previous) === JSON.stringify(currentWidgetsState)) return;
+        } else if (appearanceRequestSequence == null) {
+            return;
+        }
+        // If a newer native push beat this appearance ACK/recovery, project its
+        // confirmed appearance, never the older reply's fields.
+        projectWidgetsState(appearanceRequestSequence);
+    }
+
+    function usePersistedWidgets(settings) {
+        currentWidgetsState = normalizeWidgetsState(settings, true);
+        projectWidgetsState();
+    }
+
+    function projectWidgetsState(appearanceRequestSequence) {
+        // Retain the native appearance for recovery. Only the presentation and local
+        // settings projection use the user's optimistic choice while a write is in flight.
+        const state = { ...currentWidgetsState };
         const appearanceRequestPending = widgetAppearanceSliderTimer !== 0 || widgetAppearanceRequestsPending > 0;
         const sequencedAppearance = appearanceRequestSequence != null;
         if ((sequencedAppearance && appearanceRequestSequence === widgetAppearanceRequestSequence)
@@ -836,7 +906,9 @@
             renderWidgetAppearanceState(state.appearance);
         } else {
             state.appearance = normalizeWidgetAppearance(desiredWidgetAppearance);
+            renderWidgetAppearanceState(state.appearance, false);
         }
+        syncLocalWidgets(state);
         setToggle(toggleWidgetsMaster, state.enabled);
 
         const activeCount = state.items.filter(function (i) { return i.enabled; }).length;
@@ -846,7 +918,32 @@
         if (activeEl) activeEl.textContent = String(activeCount);
         if (totalEl) totalEl.textContent = String(totalCount);
         renderWidgetAppearanceGlobalStatus(state.items);
+        widgetCatalogDirty = true;
+        queueWidgetCatalog();
+    }
 
+    function catalogCanPaint() {
+        return widgetCatalogActive && !document.hidden && window.VoltResourceProfile?.uiVisible !== false;
+    }
+
+    function queueWidgetCatalog() {
+        if (!catalogCanPaint()) {
+            if (widgetCatalogFrame) cancelAnimationFrame(widgetCatalogFrame);
+            widgetCatalogFrame = 0;
+            return;
+        }
+        if (!widgetCatalogDirty || widgetCatalogFrame) return;
+        // A search result can synchronously enter the widgets view then select the
+        // appearance or launcher tab. Paint only the final route, once per frame.
+        widgetCatalogFrame = requestAnimationFrame(() => {
+            widgetCatalogFrame = 0;
+            if (!widgetCatalogDirty || !catalogCanPaint()) return;
+            widgetCatalogDirty = false;
+            paintWidgetCatalog({ ...currentWidgetsState, appearance: desiredWidgetAppearance });
+        });
+    }
+
+    function paintWidgetCatalog(state) {
         const hasGroupedLists = widgetsEnabledList && widgetsDisabledList;
         if (!widgetsList && !hasGroupedLists) return;
 
@@ -877,10 +974,10 @@
             }
 
             var badgePin = item.pinned
-                ? '<span class="startup-managed-badge"><span class="material-symbols-outlined text-[13px]">push_pin</span><span data-i18n="widget_pinned_badge">In primo piano</span></span>'
+                ? '<span class="startup-managed-badge"><span class="material-symbols-outlined text-[13px]">push_pin</span><span data-i18n="widget_pinned_badge">' + esc(tr('widget_pinned_badge', 'In primo piano')) + '</span></span>'
                 : '';
 
-            var chip = '<span class="startup-status-chip"><span data-i18n="' + (item.enabled ? 'widget_status_active' : 'widget_status_disabled') + '">' + (item.enabled ? 'Attivo' : 'Disattivo') + '</span></span>';
+            var chip = '<span class="startup-status-chip"><span data-i18n="' + (item.enabled ? 'widget_status_active' : 'widget_status_disabled') + '">' + esc(item.enabled ? tr('widget_status_active', 'Attivo') : tr('widget_status_disabled', 'Disattivo')) + '</span></span>';
 
             var toggleBtn = '<button class="startup-switch" data-state="' + stateAttr + '" aria-pressed="' + (item.enabled ? 'true' : 'false') + '" type="button" data-widget-toggle data-widget-type="' + esc(item.type) + '">' +
                 '<span class="startup-switch__track"><span class="startup-switch__label startup-switch__label-on">ON</span><span class="startup-switch__label startup-switch__label-off">OFF</span><span class="startup-switch__knob"><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-on">check</span><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-off">close</span></span></span>' +
@@ -918,7 +1015,7 @@
                 ? '<span>' + esc(formatWidgetText(tr('widget_appearance_status_global', 'Segue lo stile globale: {material}.'), { material: globalMaterialLabel })) + '</span> <button class="widget-appearance-link-button" type="button" data-widget-appearance-jump>' + esc(tr('widget_appearance_edit_global', 'Modifica stile globale')) + '</button>'
                 : '<span>' + esc(formatWidgetText(tr('widget_appearance_status_custom', 'Solo questo widget usa {material}. Tinta, sfumatura e intensità restano quelle globali.'), { material: widgetMaterialLabel(appearanceMaterial) })) + '</span>';
             var appearanceRow = '<div class="widget-size-row widget-appearance-override-row">' +
-                '<div class="widget-appearance-override-heading"><span class="startup-detail-label" data-i18n="widget_appearance_override">Aspetto</span></div>' +
+                '<div class="widget-appearance-override-heading"><span class="startup-detail-label" data-i18n="widget_appearance_override">' + esc(tr('widget_appearance_override', 'Aspetto')) + '</span></div>' +
                 '<div class="widget-appearance-override-wrap"><div class="widget-appearance-override" role="radiogroup" aria-label="' + esc(tr('widget_appearance_override_group', 'Aspetto del widget')) + '">' +
                 appearanceChoices + '</div><div class="widget-appearance-override-status">' + appearanceStatus + '</div></div></div>';
 
@@ -932,19 +1029,38 @@
                 '<div class="startup-card__details">' +
                 orientationRow +
                 appearanceRow +
-                '<div class="widget-size-row"><div><span class="startup-detail-label" data-i18n="widget_detail_size">Dimensione</span><span class="startup-detail-value">' + sizeReadout + '</span></div><div class="widget-size-control" role="group" aria-label="' + esc(tr('widget_size_selector', 'Widget size')) + '">' + sizeButtons + '</div></div>' +
+                '<div class="widget-size-row"><div><span class="startup-detail-label" data-i18n="widget_detail_size">' + esc(tr('widget_detail_size', 'Dimensione')) + '</span><span class="startup-detail-value">' + sizeReadout + '</span></div><div class="widget-size-control" role="group" aria-label="' + esc(tr('widget_size_selector', 'Widget size')) + '">' + sizeButtons + '</div></div>' +
                 '<div class="widget-placement-row">' +
-                '<label class="widget-monitor-label"><span class="startup-detail-label" data-i18n="widget_monitor_selector">Monitor</span>' +
+                '<label class="widget-monitor-label"><span class="startup-detail-label" data-i18n="widget_monitor_selector">' + esc(tr('widget_monitor_selector', 'Monitor')) + '</span>' +
                 '<select class="widget-monitor-select" data-widget-monitor data-widget-type="' + esc(item.type) + '"' + (item.enabled ? '' : ' disabled') + '>' +
                 renderMonitorOptions(item, monitors) +
                 '</select></label>' +
-                '<div class="widget-anchor-wrap"><span class="startup-detail-label" data-i18n="widget_position_selector">Posizione</span>' +
+                '<div class="widget-anchor-wrap"><span class="startup-detail-label" data-i18n="widget_position_selector">' + esc(tr('widget_position_selector', 'Posizione')) + '</span>' +
                 renderAnchorGrid(item) +
                 '</div></div>' +
-                '<div class="startup-detail-line"><span class="startup-detail-label" data-i18n="widget_detail_position">Posizione</span><span class="startup-detail-value">' + esc(widgetPositionSummary(item)) + '</span></div>' +
+                '<div class="startup-detail-line"><span class="startup-detail-label" data-i18n="widget_detail_position">' + esc(tr('widget_detail_position', 'Posizione')) + '</span><span class="startup-detail-value">' + esc(widgetPositionSummary(item)) + '</span></div>' +
                 '</div></details></article>';
         }
 
+        // Preserve the inspected row and focus if a real update replaces its controls.
+        const open = Array.from(widgetsCard?.querySelectorAll('[data-widget-row] details[open]') || [],
+            details => details.closest('[data-widget-row]').dataset.widgetType);
+        const focused = document.activeElement;
+        const focusedRow = focused?.closest('[data-widget-row]');
+        let focusSelector = null;
+        if (focusedRow) {
+            if (focused.matches('summary')) focusSelector = 'summary';
+            else {
+                const action = Array.from(focused.attributes).find(attr =>
+                    attr.name.startsWith('data-widget-') && attr.name !== 'data-widget-type');
+                if (action) {
+                    focusSelector = '[' + action.name + '="' + CSS.escape(action.value) + '"]';
+                    for (const key of ['size', 'orientation', 'anchor']) {
+                        if (focused.dataset[key]) focusSelector += '[data-' + key + '="' + CSS.escape(focused.dataset[key]) + '"]';
+                    }
+                }
+            }
+        }
         const monitors = state.monitors || [];
         if (hasGroupedLists) {
             const enabledItems = state.items.filter(function (item) { return item.enabled; });
@@ -963,9 +1079,19 @@
         [widgetsList, widgetsEnabledList, widgetsDisabledList].filter(Boolean).forEach(function (list) {
             list.classList.toggle('opacity-60', !state.enabled);
         });
-        if (window.I18n && I18n.apply) I18n.apply();
+        // Row text and ARIA labels have already been translated as part of the template.
         window.VoltUiReorg?.syncLaptopOnly?.();
-        syncLocalWidgets(state);
+        const rowFor = type => widgetsCard?.querySelector('[data-widget-row][data-widget-type="' + CSS.escape(type) + '"]');
+        for (const type of open) {
+            const details = rowFor(type)?.querySelector('details');
+            if (details) details.open = true;
+        }
+        const target = focusSelector ? rowFor(focusedRow.dataset.widgetType)?.querySelector(focusSelector) :
+            widgetFocusAfterOverride ? rowFor(widgetFocusAfterOverride)?.querySelector('[data-widget-appearance-choice][aria-checked="true"]') : null;
+        if (target && document.activeElement === document.body && !target.disabled) {
+            target.focus({ preventScroll: true });
+        }
+        widgetFocusAfterOverride = null;
     }
 
     function setWidgetSwitch(card, enabled) {
@@ -985,7 +1111,7 @@
             const enabled = !previous;
             setToggle(toggleWidgetsMaster, enabled);
             try {
-                renderWidgetsState(await Host.call('setWidgetsMaster', { enabled }));
+                await requestWidgetState(() => Host.call('setWidgetsMaster', { enabled }));
             } catch (err) {
                 setToggle(toggleWidgetsMaster, previous);
                 Host.fail(err, (msg) => setStatus(tr('msg_err', lt('err')) + msg, true));
@@ -994,9 +1120,9 @@
 
         async function applyPlacement(card, type, monitorId, anchor) {
             try {
-                renderWidgetsState(await Host.call('setWidgetPlacement', { type, monitorId, anchor }));
+                await requestWidgetState(() => Host.call('setWidgetPlacement', { type, monitorId, anchor }));
             } catch {
-                try { renderWidgetsState(await Host.call('getWidgetsState')); } catch { /* ignore */ }
+                try { await refreshWidgetsState(); } catch { /* ignore */ }
             }
         }
 
@@ -1019,24 +1145,23 @@
             if (appearanceChoice && appearanceChoice.dataset.widgetType === type) {
                 if (appearanceChoice.getAttribute('aria-checked') === 'true' || widgetAppearanceOverridePending.has(type)) return;
                 const appearance = WIDGET_APPEARANCE_HELPERS.choicePayload(appearanceChoice.dataset.widgetAppearanceChoice, desiredWidgetAppearance);
+                const focusVisit = appearanceChoice === document.activeElement ? widgetCatalogVisit : -1;
                 widgetAppearanceOverridePending.add(type);
                 card.querySelectorAll('[data-widget-appearance-choice]').forEach(button => { button.disabled = true; });
                 try {
-                    const state = await Host.call('setWidgetAppearanceOverride', { type, appearance });
-                    widgetAppearanceOverridePending.delete(type);
-                    renderWidgetsState(state);
+                    await requestWidgetState(() => Host.call('setWidgetAppearanceOverride', { type, appearance }));
                 } catch {
                     widgetAppearanceOverridePending.delete(type);
-                    try { renderWidgetsState(await Host.call('getWidgetsState')); } catch { /* ignore */ }
+                    try { await refreshWidgetsState(); } catch { /* ignore */ }
                 } finally {
                     widgetAppearanceOverridePending.delete(type);
-                    if (card.isConnected) {
-                        card.querySelectorAll('[data-widget-appearance-choice]').forEach(button => { button.disabled = false; });
-                    }
-                    // The row is re-rendered: keep keyboard focus on the checked option.
-                    if (!document.activeElement || document.activeElement === document.body) {
-                        const row = Array.from(document.querySelectorAll('[data-widget-row]')).find(el => el.dataset.widgetType === type);
-                        row?.querySelector('[data-widget-appearance-choice][aria-checked="true"]')?.focus();
+                    const row = card.isConnected ? card :
+                        widgetsClickRoot.querySelector('[data-widget-row][data-widget-type="' + CSS.escape(type) + '"]');
+                    row?.querySelectorAll('[data-widget-appearance-choice]').forEach(button => { button.disabled = false; });
+                    if (focusVisit === widgetCatalogVisit && catalogCanPaint() && document.activeElement === document.body) {
+                        widgetFocusAfterOverride = type;
+                        widgetCatalogDirty = true;
+                        queueWidgetCatalog();
                     }
                 }
                 return;
@@ -1047,7 +1172,7 @@
                 const orientation = normalizeWidgetOrientation(type, orientationBtn.dataset.orientation);
                 if (orientationBtn.getAttribute('aria-pressed') === 'true') return;
                 try {
-                    renderWidgetsState(await Host.call('setWidgetOrientation', { type, orientation }));
+                    await requestWidgetState(() => Host.call('setWidgetOrientation', { type, orientation }));
                 } catch { /* re-render restores state */ }
                 return;
             }
@@ -1057,7 +1182,7 @@
                 const size = normalizeWidgetSize(type, sizeBtn.dataset.size);
                 if (sizeBtn.getAttribute('aria-pressed') === 'true') return;
                 try {
-                    renderWidgetsState(await Host.call('setWidgetSize', { type, size }));
+                    await requestWidgetState(() => Host.call('setWidgetSize', { type, size }));
                 } catch { /* re-render restores state */ }
                 return;
             }
@@ -1075,7 +1200,7 @@
                 const enabled = !current;
                 setWidgetSwitch(card, enabled);
                 try {
-                    renderWidgetsState(await Host.call('setWidgetEnabled', { type, enabled }));
+                    await requestWidgetState(() => Host.call('setWidgetEnabled', { type, enabled }));
                 } catch {
                     setWidgetSwitch(card, current);
                 }
@@ -1086,7 +1211,7 @@
             if (pinBtn && pinBtn.dataset.widgetType === type && !pinBtn.disabled) {
                 const pinned = pinBtn.dataset.pinned === 'true';
                 try {
-                    renderWidgetsState(await Host.call('setWidgetPinned', { type, pinned: !pinned }));
+                    await requestWidgetState(() => Host.call('setWidgetPinned', { type, pinned: !pinned }));
                 } catch { /* re-render restores state */ }
                 return;
             }
@@ -1094,7 +1219,7 @@
             const resetBtn = e.target.closest('[data-widget-reset]');
             if (resetBtn && resetBtn.dataset.widgetType === type && !resetBtn.disabled) {
                 try {
-                    renderWidgetsState(await Host.call('resetWidgetPosition', { type }));
+                    await requestWidgetState(() => Host.call('resetWidgetPosition', { type }));
                 } catch { /* re-render restores state */ }
                 return;
             }
@@ -1127,8 +1252,61 @@
             await applyPlacement(card, type, select.value, anchor);
         });
 
-        Host.on('widgetsStateChanged', renderWidgetsState);
+        window.VoltViewLifecycle?.register('widget-catalog', {
+            matches: route => route.view === 'widgets' &&
+                (route.subviews.widgets === 'widget' || (!route.subviews.widgets && !window.VoltUiReorg?.ready)),
+            activate() {
+                widgetCatalogActive = true;
+                document.addEventListener('visibilitychange', queueWidgetCatalog);
+                document.addEventListener('resourceprofilechange', queueWidgetCatalog);
+                queueWidgetCatalog();
+            },
+            deactivate() {
+                widgetCatalogActive = false;
+                queueWidgetCatalog(); // cancel any frame queued by a transient route
+                ++widgetCatalogVisit;
+                widgetFocusAfterOverride = null;
+                document.removeEventListener('visibilitychange', queueWidgetCatalog);
+                document.removeEventListener('resourceprofilechange', queueWidgetCatalog);
+            },
+        });
     }
+
+    // A resumed or reconnected host may have missed a display topology event even
+    // when the persisted widget settings themselves are unchanged.
+    document.addEventListener('resourceprofilechange', event => {
+        if (acceptedWidgetOrder && event.detail?.surfaceEpoch == null && event.detail?.uiVisible === false)
+            widgetRefreshAfterResume = true;
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (acceptedWidgetOrder && window.VoltResourceProfile?.surfaceEpoch == null && document.hidden)
+            widgetRefreshAfterResume = true;
+    });
+    document.addEventListener('bridge:reconnected', () => { widgetRefreshAfterResume = true; });
+    Host.on('widgetsStateChanged', state => {
+        if (!state || !Array.isArray(state.items)) return;
+        if (Array.isArray(state.monitors)) acceptWidgetsState(state);
+        else {
+            // Reconnection sometimes publishes persisted settings, without display
+            // data. Don't replace a rich snapshot while refreshing it.
+            if (!acceptedWidgetOrder) usePersistedWidgets(state);
+            if (Number.isInteger(state.navigationEpoch)) {
+                // Only establish this document's baseline. Don't fence a newer push/ACK,
+                // advance past a real gap, or consume an outstanding reconnect/retry.
+                widgetSurfaceEpoch ??= state.navigationEpoch;
+                return;
+            }
+            if (!widgetBootstrapStarted) return;
+            // WPF drops pushes while hidden. A real gap/reconnect, not differences
+            // between persisted and display-enriched placements, requires a fresh read.
+            const epoch = window.VoltResourceProfile?.surfaceEpoch ?? 0;
+            if (epoch <= (widgetSurfaceEpoch ?? 0) && !widgetRefreshAfterResume) return;
+            widgetSurfaceEpoch = epoch;
+            widgetRecoveryFence = widgetStateOrder;
+            widgetRefreshAfterResume = false;
+            reconcileWidgetRecovery();
+        }
+    });
 
     const launcherDetectedList = document.getElementById('launcher-detected-list');
     const launcherCustomList = document.getElementById('launcher-custom-list');
@@ -2060,8 +2238,12 @@
         mountWidgetsUi();
         mountWidgetAppearanceUi();
         mountLauncherManageUi();
-        renderWidgetsState(normalizeWidgetsState(settings.widgets));
-        Host.call('getWidgetsState').then(renderWidgetsState).catch(() => {});
+        if (!currentWidgetsState) usePersistedWidgets(settings.widgets);
+        else projectWidgetsState();
+        if (!widgetBootstrapStarted) {
+            widgetBootstrapStarted = true;
+            refreshWidgetsState().catch(() => {});
+        }
 
         const langSelect = document.getElementById('lang-select');
         if (langSelect && window.I18n && I18n.getLang) {
@@ -2124,7 +2306,12 @@
         refreshGlobalHotkeyLabels();
         if (window.__voltSettings) {
             const settings = window.__voltSettings.get ? window.__voltSettings.get() : window.__voltSettings;
-            renderWidgetsState(normalizeWidgetsState(settings.widgets));
+            if (currentWidgetsState) {
+                renderWidgetAppearanceState(desiredWidgetAppearance, false);
+                renderWidgetAppearanceGlobalStatus(currentWidgetsState.items);
+                widgetCatalogDirty = true;
+                queueWidgetCatalog();
+            }
             renderLauncherManage();
             const channel = normalizeAutoUpdates(settings).updateChannel;
             if (channel) setChannelUi(channel);

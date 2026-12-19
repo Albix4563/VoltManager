@@ -51,7 +51,7 @@ test('widget appearance persistence ignores stale responses and sends latest loc
   assert.match(js, /payload\s*=\s*normalizeWidgetAppearance\(next\)/);
   assert.match(js, /widgetAppearanceSliderTimer\s*=\s*0;\s*\n\s*widgetAppearanceRequestsPending\+\+/);
   assert.match(js, /requestSequence\s*===\s*widgetAppearanceRequestSequence/);
-  assert.match(js, /renderWidgetsState\(state,\s*requestSequence\)/);
+  assert.match(js, /acceptWidgetsState\(state,\s*requestSequence,\s*order,\s*reconcile\)/);
   assert.match(js, /!sequencedAppearance\s*&&\s*!appearanceRequestPending/);
   assert.match(js, /state\.appearance\s*=\s*normalizeWidgetAppearance\(desiredWidgetAppearance\)/);
 });

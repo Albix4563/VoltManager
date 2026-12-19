@@ -5,6 +5,14 @@ using VoltManager.Models;
 
 namespace VoltManager.Services;
 
+// Only scalar policy inputs cross the settings lock. In particular, never expose
+// the mutable ManualOverride owned by the persisted settings.
+internal readonly record struct PowerPolicySettings(
+    bool MasterAutomationEnabled,
+    bool AppProfilesEnabled,
+    bool HeavyAppDetectionEnabled,
+    ManualOverride? Override);
+
 public class SettingsService
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -33,6 +41,19 @@ public class SettingsService
         {
             lock (_lock)
                 return CloneSettings(_current);
+        }
+    }
+
+    internal PowerPolicySettings ReadPowerPolicy()
+    {
+        lock (_lock)
+        {
+            var manual = _current.Override;
+            return new PowerPolicySettings(
+                _current.MasterAutomationEnabled,
+                _current.AppPowerProfiles.Enabled,
+                _current.HeavyAppDetection.Enabled,
+                manual == null ? null : new ManualOverride { Plan = manual.Plan, ExpiresAtUtc = manual.ExpiresAtUtc });
         }
     }
 
