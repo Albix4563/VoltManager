@@ -61,8 +61,11 @@ jobs:
             $output = "TestResults/tray/$case"
             $report = Join-Path $output "tray-lifecycle.json"
             if (Test-Path $report) { throw "Refusing stale native tray evidence: $report" }
-            $flags = if ($case -eq 'cold-empty') { @('--minimized') } else { @() }
-            & dotnet run --project $harness -c Release --no-build -- --mode tray-lifecycle --scenario $case --supervised --output $output @flags
+            # Splat one argument array, never a conditional scalar string (which splats as characters).
+            [string[]]$harnessArgs = @('run','--project',$harness,'-c','Release','--no-build','--',
+              '--mode','tray-lifecycle','--scenario',$case,'--supervised','--output',$output)
+            if ($case -eq 'cold-empty') { $harnessArgs += '--minimized' }
+            & dotnet @harnessArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             # Even an unexpectedly clean process exit is not a pass without this case's evidence.
             $r = Get-Content -Raw -ErrorAction Stop $report | ConvertFrom-Json

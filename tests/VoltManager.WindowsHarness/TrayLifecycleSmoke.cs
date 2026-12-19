@@ -48,10 +48,15 @@ internal sealed partial class TrayLifecycleSmoke
                     Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted",
                 "Requires the disposable, interactive GitHub-hosted Windows runner; no personal desktop is used.");
             // App reads this process's command line. In particular, never accept --command/--plan/--updated.
+            static bool AllowedSwitch(string value) => value is "--mode" or "--scenario" or "--output" or "--supervised" or "--minimized";
             string[] switches = args.Where(s => s.StartsWith("--", StringComparison.Ordinal)).ToArray();
-            Require(switches.All(s => s is "--mode" or "--scenario" or "--output" or "--supervised" or "--minimized") &&
-                    args.Contains("--supervised", StringComparer.Ordinal) && options.Scenario is "cold-empty" or "warm-empty" or "warm-widget" &&
-                    args.Contains("--minimized", StringComparer.Ordinal) == (options.Scenario == "cold-empty"), "Unexpected app arguments.");
+            bool cold = options.Scenario == "cold-empty";
+            // Report only recognized switch names, never an argument value or an unknown token.
+            string observed = string.Join(", ", switches.Select(s => AllowedSwitch(s) ? s : "<unrecognized>"));
+            Require(switches.All(AllowedSwitch) && args.Contains("--supervised", StringComparer.Ordinal) &&
+                    options.Scenario is "cold-empty" or "warm-empty" or "warm-widget" &&
+                    args.Contains("--minimized", StringComparer.Ordinal) == cold,
+                $"Unexpected app arguments. Expected --supervised {(cold ? "with" : "without")} --minimized; received {args.Length} arguments, switches [{observed}].");
             string runnerTemp = Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException("Missing private runner temp.");
             string profile = Path.Combine(runnerTemp, "volt-tray-" + Guid.NewGuid().ToString("N"));
             StartupBenchmarkRunner.PrepareProfile(profile, "fresh");
