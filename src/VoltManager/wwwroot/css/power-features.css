@@ -346,3 +346,339 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 #ram-val-standby{color:var(--vm-accent);}
 #ram-val-free{color:rgba(211,222,239,.7);}
 .ram-stat-label{font-size:11px;color:rgba(211,222,239,.62);margin-top:2px;text-transform:uppercase;letter-spacing:.06em;}
+
+/* One settings sheet: manual choice first, safety rules below, actual Windows state last. */
+#keep-awake-panel {
+    color: var(--vm-text);
+    font-size: 14px;
+    line-height: 1.45;
+}
+#keep-awake-panel .vm-awake-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 44px;
+}
+#keep-awake-panel .vm-awake-copy {
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+}
+#keep-awake-panel .vm-awake-primary {
+    padding-bottom: 16px;
+}
+#keep-awake-panel .vm-awake-primary strong {
+    font-size: 18px;
+    font-weight: 650;
+    line-height: 1.35;
+}
+#keep-awake-panel .vm-awake-copy > span,
+#keep-awake-panel .vm-awake-number > span {
+    color: var(--vm-muted);
+    font-size: 13px;
+}
+#keep-awake-panel .vm-awake-rule {
+    padding-block: 9px;
+    border-top: 1px solid var(--vm-border);
+}
+#keep-awake-panel label[for^="toggle-"] { cursor: pointer; }
+#keep-awake-panel .mini-toggle { box-shadow: none; }
+#keep-awake-panel .mini-toggle[aria-disabled="true"] { cursor: default; opacity: .7; }
+#keep-awake-panel :is(button,input):focus-visible {
+    outline: 2px solid var(--vm-accent);
+    outline-offset: 3px;
+}
+#keep-awake-panel .vm-awake-number {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+}
+#keep-awake-max-input {
+    width: 5.3em;
+    padding: 6px 8px;
+    border: 1px solid var(--vm-border);
+    border-radius: 6px;
+    background: var(--vm-surface-low);
+    color: var(--vm-text);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+#keep-awake-panel #keep-awake-status {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--vm-border);
+    color: var(--vm-muted);
+    font-size: 13px;
+    line-height: 1.45;
+}
+#keep-awake-panel #keep-awake-badge {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    align-self: flex-start;
+    margin-top: .48em;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+}
+#keep-awake-panel #keep-awake-status[data-active="true"] #keep-awake-badge {
+    background: var(--vm-accent);
+    border-color: var(--vm-accent);
+}
+#keep-awake-panel .vm-awake-error { margin-top: 4px; color: var(--vm-danger, #ef9b8e); font-size: 13px; }
+
+/* Gaming: three immediate controls, then optional details. Do not style widgets or the rest of Power. */
+.vm-gaming-stack {
+    --gaming-line: color-mix(in srgb, var(--md-sys-color-on-surface, #edf2fb) 12%, transparent);
+    --gaming-quiet: var(--md-sys-color-on-surface-variant, #bec8d8);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    container-type: inline-size;
+}
+.vm-gaming-stack .heavy-app-option {
+    min-width: 0;
+    gap: 10px;
+    padding: 8px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.vm-gaming-stack .heavy-app-option > .flex { min-width: 0; gap: 10px; }
+.vm-gaming-stack .heavy-app-option > .flex > :first-child.w-11 {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 9px;
+    background: rgb(var(--vm-accent-rgb) / .07);
+}
+.vm-gaming-stack .heavy-app-option > .flex > :last-child { min-width: 0; }
+.vm-gaming-stack .heavy-app-option > .flex .material-symbols-outlined { font-size: 19px; }
+.vm-gaming-stack :is(#pref-gaming-mode-home, #pref-heavy-main, #pref-idle-main) p:first-child { font-weight: 650; }
+.vm-gaming-stack .text-label-sm { letter-spacing: normal; font-weight: 400; }
+.vm-gaming-stack .mini-toggle { flex: 0 0 auto; }
+.vm-gaming-stack #vm-automation-detection, .vm-gaming-stack #vm-automation-protections { border-top: 1px solid var(--gaming-line); }
+.vm-gaming-stack .gaming-reading {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 2px 12px; margin: -2px 0 7px 42px; color: var(--gaming-quiet); font-size: 12px; line-height: 16px;
+}
+.vm-gaming-stack .gaming-status { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.vm-gaming-stack .gaming-status[data-active="true"] > :first-child, .vm-gaming-stack .gaming-idle-reading[data-active="true"] { color: var(--vm-accent); }
+.vm-gaming-stack .gaming-count { font-variant-numeric: tabular-nums; }
+.vm-gaming-stack .gaming-refresh, .vm-gaming-stack .heavy-rules-add {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 8px;
+    min-height: 28px; font-size: 12px; line-height: 16px;
+}
+.vm-gaming-stack :is(.gaming-refresh, .heavy-rules-add) .material-symbols-outlined { font-size: 16px; }
+.vm-gaming-stack .gaming-disclosure { min-width: 0; border-top: 1px solid var(--gaming-line); }
+.vm-gaming-stack .gaming-disclosure > summary {
+    display: flex; align-items: center; gap: 8px; padding: 9px 2px; min-height: 36px;
+    color: var(--md-sys-color-on-surface, #edf2fb); cursor: pointer; list-style: none; font-size: 13px; font-weight: 600;
+}
+.vm-gaming-stack .gaming-disclosure > summary::-webkit-details-marker { display:none; }
+.vm-gaming-stack .gaming-disclosure > summary > .material-symbols-outlined,
+.vm-gaming-stack .gaming-rules-heading > .material-symbols-outlined { color: var(--vm-accent); font-size: 18px; }
+.vm-gaming-stack .gaming-disclosure > summary::after {
+    content: ''; margin-left: auto; margin-right: 5px; width: 7px; height: 7px; flex: none;
+    border: solid var(--gaming-quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.vm-gaming-stack .gaming-disclosure[open] > summary::after { transform: rotate(225deg); }
+.vm-gaming-stack .gaming-disclosure > summary:hover, .vm-gaming-stack .heavy-app-option:has(.mini-toggle):hover { background: rgb(var(--vm-accent-rgb) / .035); }
+.vm-gaming-stack :is(button, summary, select, input):focus-visible { outline: 2px solid var(--vm-accent); outline-offset: 2px; }
+.vm-gaming-stack .gaming-details-body { min-width: 0; padding: 4px 3px 10px; }
+.vm-gaming-stack .gaming-details-body .heavy-app-option { border-top: 1px solid var(--gaming-line); }
+.vm-gaming-stack .gaming-field { flex-wrap: wrap; }
+.vm-gaming-stack .gaming-field > div:first-child { flex: 1 1 100px; }
+.vm-gaming-stack .gaming-field label { font-weight: 550; }
+.vm-gaming-stack .gaming-field select { max-width: 100%; }
+.vm-gaming-stack #idle-minutes-input { width: 5rem; text-align:center; }
+.vm-gaming-stack .gaming-results-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; margin: 12px 0 6px; }
+.vm-gaming-stack .heavy-app-list, .vm-gaming-stack .heavy-rules-list { max-height: none; overflow: visible; padding: 0; color: var(--gaming-quiet); font-size:12px; }
+.vm-gaming-stack .heavy-app-path { white-space: normal; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; color: var(--gaming-quiet); }
+.vm-gaming-stack .heavy-app-chip { white-space:normal; flex-shrink:1; text-align:center; line-height:1.3; }
+.vm-gaming-stack .gaming-rules-group { min-width: 0; padding: 10px 0; border-top: 1px solid var(--gaming-line); }
+.vm-gaming-stack .gaming-rules-heading { display:grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: 8px; }
+.vm-gaming-stack .gaming-rules-heading > .material-symbols-outlined { padding-top: 2px; }
+.vm-gaming-stack .heavy-rules-add { max-width: 100%; }
+.vm-gaming-stack .heavy-rule-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.vm-gaming-stack .heavy-rules-list { margin-top: 6px; }
+.vm-gaming-stack .heavy-rules-list:has(.heavy-rule-row) { margin-top: 10px; }
+.vm-gaming-stack .gaming-error { color: var(--md-sys-color-error, #ffb4ab); font-size: 12px; overflow-wrap: anywhere; margin: 4px 0; }
+.vm-gaming-stack .gaming-error:empty { display: none; }
+@container (max-width: 340px) {
+    .vm-gaming-stack .gaming-reading { margin-left: 0; }
+    .vm-gaming-stack .gaming-rules-heading { grid-template-columns: minmax(0,1fr) auto; }
+    .vm-gaming-stack .gaming-rules-heading > .material-symbols-outlined { display: none; }
+}
+
+/* A single native job, its editable draft, and a separate immediate-action footer. */
+#schedule-panel {
+    color: var(--vm-text);
+    font-size: .875rem;
+    line-height: 1.4;
+}
+#vm-system-scheduled #schedule-panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    gap: 0;
+}
+#vm-system-scheduled #schedule-panel::before,
+#vm-system-scheduled #schedule-panel::after { display: none; }
+#schedule-panel .hidden { display: none; }
+#schedule-panel .schedule-label {
+    display: block;
+    margin: 0;
+    color: var(--vm-muted);
+    font-weight: 600;
+    font-size: .8125rem;
+}
+#schedule-panel button, #schedule-panel input, #schedule-panel select { font: inherit; }
+#schedule-panel button { cursor: pointer; }
+#schedule-panel button:disabled, #schedule-panel fieldset:disabled button { cursor: default; opacity: .58; }
+#schedule-panel :is(button,input,select):focus-visible {
+    outline: 2px solid var(--vm-accent);
+    outline-offset: 2px;
+}
+#schedule-panel #schedule-inputs {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 1.4fr);
+    gap: .875rem 1.25rem;
+    align-items: end;
+}
+#schedule-panel :is(.schedule-field, #schedule-custom-fields label) {
+    display: grid;
+    min-width: 0;
+    gap: .3125rem;
+}
+#schedule-panel :is(input, select) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    height: 2.5rem;
+    padding: .375rem .625rem;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-control, 10px);
+    background-color: var(--vm-surface-high);
+    color: var(--vm-text);
+    font-variant-numeric: tabular-nums;
+}
+#schedule-panel .schedule-mode-tabs { margin: 0; }
+#schedule-panel .schedule-mode-tab[aria-selected="true"] {
+    background: color-mix(in srgb, var(--vm-accent) 15%, transparent);
+    color: var(--vm-accent);
+}
+#schedule-panel #schedule-relative-content, #schedule-panel #schedule-daily-content,
+#schedule-panel .schedule-submit-row { grid-column: 1 / -1; }
+#schedule-panel #schedule-presets, #schedule-panel .schedule-actions,
+#schedule-panel #schedule-custom-fields:not(.hidden) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .375rem;
+}
+#schedule-panel #schedule-presets { margin-top: .3125rem; }
+#schedule-panel #schedule-presets button, #schedule-panel .schedule-secondary,
+#schedule-panel .schedule-quiet, #schedule-panel .schedule-immediate-button {
+    min-height: 2.125rem;
+    padding: .28rem .7rem;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-control, 10px);
+    background: transparent;
+    color: var(--vm-text);
+    font-size: .8125rem;
+    font-weight: 550;
+}
+#schedule-panel #schedule-presets button:hover, #schedule-panel .schedule-secondary:hover,
+#schedule-panel .schedule-immediate-button:hover, #schedule-panel .schedule-quiet:hover {
+    background: var(--vm-control-shell-bg);
+    border-color: var(--vm-muted);
+}
+#schedule-panel #schedule-presets [aria-pressed="true"] {
+    border-color: var(--vm-accent);
+    background: color-mix(in srgb, var(--vm-accent) 15%, transparent);
+    color: var(--vm-accent);
+    font-weight: 700;
+}
+#schedule-panel #schedule-custom-fields { margin-top: .625rem; }
+#schedule-panel #schedule-custom-fields label { width: 5.5rem; }
+#schedule-panel #scheduled-power-time { width: 10rem; }
+#schedule-panel #schedule-inputs [aria-invalid="true"] { border-color: var(--md-sys-color-error, #ffb4ab); }
+#schedule-panel .schedule-primary {
+    min-height: 2.5rem;
+    padding: .4rem 1rem;
+    border: 1px solid transparent;
+    border-radius: var(--vm-radius-control, 10px);
+    background: var(--vm-accent);
+    color: var(--vm-on-accent);
+    font-weight: 700;
+}
+#schedule-panel .schedule-primary:not(:disabled):hover { filter: brightness(1.07); }
+#schedule-panel .schedule-quiet {
+    background: transparent;
+    color: var(--vm-muted);
+    border-color: transparent;
+}
+#schedule-panel #schedule-active:not(.hidden) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .625rem;
+    order: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+#schedule-panel #schedule-active:not(.hidden) + #schedule-editor:not(.hidden) {
+    padding-top: .875rem;
+    margin-top: .875rem;
+    border-top: 1px solid var(--vm-border);
+}
+#schedule-panel .schedule-state-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.625rem;
+    height: 2.625rem;
+    border-radius: var(--vm-radius-card, 12px);
+    background: color-mix(in srgb, var(--vm-accent) 10%, transparent);
+    color: var(--vm-accent);
+    font-size: 1.375rem;
+}
+#schedule-panel .schedule-active-body { flex: 1 1 9rem; min-width: 0; }
+#schedule-panel #schedule-active-text { font-size: 1.1875rem; line-height: 1.28; font-weight: 700; }
+#schedule-panel #schedule-active-when, #schedule-panel #schedule-active-countdown {
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+}
+#schedule-panel #schedule-active-countdown { color: var(--vm-muted); font-size: .8125rem; }
+#schedule-panel .schedule-feedback-row { order: 2; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .625rem; }
+#schedule-panel .schedule-feedback-row:has(#schedule-feedback:empty):has(#btn-check-schedule.hidden) { display: none; }
+#schedule-panel #schedule-feedback { color: var(--vm-muted); overflow-wrap: anywhere; }
+#schedule-panel #schedule-feedback.err { color: var(--md-sys-color-error, #ffb4ab); }
+#schedule-panel #schedule-immediate { order: 3;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-top: 1rem;
+    padding-top: .875rem;
+    border-top: 1px solid var(--vm-border);
+}
+#schedule-panel .schedule-immediate-button { display: inline-flex; gap: .375rem; align-items: center; }
+#schedule-panel .schedule-immediate-button .material-symbols-outlined { font-size: 1rem; }
+@media (max-width: 640px) {
+    #schedule-panel #schedule-inputs { grid-template-columns: minmax(0, 1fr); gap: .625rem; }
+}
+#schedule-panel #system-status { order: 4; }

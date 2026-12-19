@@ -1,251 +1,205 @@
-/** Idle power protection module. */
+/** Idle power protection. Its two native setters persist settings and return authoritative state. */
 (function () {
     const factories = window.VoltPowerFeatureFactories = window.VoltPowerFeatureFactories || {};
     factories.protections = function (core) {
-        let settings = null;
-        let idleWired = false;
-        let idleState = null;
-        let initialized = false;
-        let statusLoaded = false;
-    const disposers = [];
-    function listen(target, type, handler, options) {
-        target.addEventListener(type, handler, options);
-        disposers.push(() => target.removeEventListener(type, handler, options));
-    }
-    function onHost(name, handler) {
-        const unsubscribe = Host.on(name, handler);
-        if (typeof unsubscribe === 'function') disposers.push(unsubscribe);
-        return unsubscribe;
-    }
-    function disposeListeners() {
-        while (disposers.length) {
-            try { disposers.pop()(); } catch (_) {}
+        const { planIds, tt, setToggle, optionHtml, clamp } = core;
+        const byId = id => document.getElementById(id);
+        const disposers = [];
+        let settings, idleState;
+        let confirmedDuringEdit = null, recheckAfterSave = false, preferenceRead = 0;
+        let initialized = false, wired = false, statusLoaded = false, revision = 0;
+
+        function disposeListeners() {
+            while (disposers.length) disposers.pop()();
+            wired = false;
         }
-    }
-    const planIds = core.planIds;
-    const tt = core.tt;
-    const esc = core.esc;
-    const setToggle = core.setToggle;
-    const ensurePowerStyles = core.ensurePowerStyles;
-    const optionHtml = core.optionHtml;
-    const refreshPowerLabels = core.refreshPowerLabels;
-    const checkBatteryPresence = core.checkBatteryPresence;
-    const scheduleSave = core.scheduleSave;
-    const clamp = core.clamp;
-    const appNameFromPath = core.appNameFromPath;
-    function saveSettingsNow() { return core.saveNow(); }
 
-    function normalizeIdlePowerGuard() {
-        if (!settings.idlePowerGuard) {
-            settings.idlePowerGuard = {
-                enabled: false,
-                idleMinutes: 10,
-                targetPlan: 'powerSaver',
-                onlyOnBattery: true,
-            };
+        function config() {
+            const cfg = settings.idlePowerGuard || (settings.idlePowerGuard = {});
+            cfg.enabled = !!cfg.enabled;
+            cfg.onlyOnBattery = cfg.onlyOnBattery !== false;
+            const minutes = Number(cfg.idleMinutes);
+            cfg.idleMinutes = Number.isFinite(minutes) ? Math.max(1, Math.min(120, Math.round(minutes))) : 10;
+            if (!planIds.includes(cfg.targetPlan)) cfg.targetPlan = 'powerSaver';
+            return cfg;
         }
-        const t = settings.idlePowerGuard;
-        t.enabled = !!t.enabled;
-        t.onlyOnBattery = t.onlyOnBattery !== false;
-        let m = Number(t.idleMinutes);
-        if (!Number.isFinite(m)) m = 10;
-        t.idleMinutes = Math.max(1, Math.min(120, Math.round(m)));
-        if (!planIds.includes(t.targetPlan)) t.targetPlan = 'powerSaver';
-        return t;
-    }
 
-    async function pushIdleSettings() {
-        const cfg = normalizeIdlePowerGuard();
-        if (!Host.available) {
-            scheduleSave();
-            return;
+        function labels() {
+            core.refreshPowerLabels();
+            const title = byId('idle-settings-heading');
+            if (title) title.textContent = tt('idleSettingsTitle');
         }
-        try {
-            idleState = await Host.call('setIdlePowerGuardSettings', cfg);
-            renderIdleState(idleState);
-            await saveSettingsNow().catch(() => {});
-        } catch (err) {
-            console.error('setIdlePowerGuardSettings failed', err);
-            scheduleSave();
-        }
-    }
 
-    function mountIdlePowerGuardUi() {
-        const mount = document.getElementById('vm-automation-protections') || document.getElementById('idle-power-guard-mount');
-        const existing = document.getElementById('idle-power-guard-panel');
-        if (existing) {
-            if (mount && existing.parentElement !== mount) mount.appendChild(existing);
-            return;
-        }
-        ensurePowerStyles();
-        if (!mount) return;
-
-        mount.insertAdjacentHTML('beforeend',
-            '<div class="keep-awake-panel-inner" id="idle-power-guard-panel">' +
-            '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-md mb-lg relative z-10">' +
-            '<p class="text-body-md text-on-surface-variant max-w-2xl" id="idle-sub"></p>' +
-            '<span class="keep-awake-badge" id="idle-badge" data-active="false">' +
-            '<span class="material-symbols-outlined text-[16px]">hourglass_empty</span>' +
-            '<span id="idle-badge-label"></span></span></div>' +
-            '<div class="keep-awake-grid"><div class="space-y-sm">' +
-            optionHtml('idle-main', 'idleToggle', 'idleToggleSub', 'hourglass_empty', false) +
-            optionHtml('idle-battery', 'idleBatteryOnly', 'idleBatteryOnlySub', 'battery_android', true) +
-            '<div class="heavy-app-option"><div class="flex items-center gap-md min-w-0">' +
-            '<div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center shrink-0">' +
-            '<span class="material-symbols-outlined text-secondary-container">timer</span></div>' +
-            '<div class="min-w-0"><p class="text-body-md text-on-surface" id="idle-min-title"></p></div></div>' +
-            '<div class="flex items-center gap-xs shrink-0">' +
-            '<input type="number" min="1" max="120" step="1" id="idle-minutes-input" ' +
-            'class="w-20 bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-2 text-body-md text-center focus:outline-none focus:border-secondary-container" />' +
-            '<span class="text-label-sm text-on-surface-variant" id="idle-min-unit"></span></div></div>' +
-            '<div class="heavy-app-option"><div class="flex items-center gap-md min-w-0">' +
-            '<div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center shrink-0">' +
-            '<span class="material-symbols-outlined text-secondary-container">bolt</span></div>' +
-            '<div class="min-w-0"><p class="text-body-md text-on-surface" id="idle-target-title"></p></div></div>' +
-            '<select id="idle-target-plan" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container">' +
-            '<option value="powerSaver" id="idle-plan-powerSaver"></option>' +
-            '<option value="balanced" id="idle-plan-balanced"></option>' +
-            '<option value="performance" id="idle-plan-performance"></option></select></div>' +
-            '</div><aside class="keep-awake-status">' +
-            '<p class="text-body-md text-on-surface" id="idle-status"></p>' +
-            '</aside></div></div>');
-        refreshPowerLabels();
-        checkBatteryPresence();
-    }
-
-    function syncIdleUi() {
-        const cfg = normalizeIdlePowerGuard();
-        setToggle(document.getElementById('toggle-idle-main'), cfg.enabled);
-        setToggle(document.getElementById('toggle-idle-battery'), cfg.onlyOnBattery !== false);
-        const minIn = document.getElementById('idle-minutes-input');
-        const plan = document.getElementById('idle-target-plan');
-        if (minIn && document.activeElement !== minIn) minIn.value = String(cfg.idleMinutes | 0);
-        if (plan) plan.value = cfg.targetPlan;
-        renderIdleState(idleState);
-    }
-
-    function renderIdleState(state) {
-        const cfg = settings ? normalizeIdlePowerGuard() : { enabled: false, idleMinutes: 10 };
-        const badge = document.getElementById('idle-badge');
-        const badgeLabel = document.getElementById('idle-badge-label');
-        const status = document.getElementById('idle-status');
-        const enabled = !!(state ? state.enabled : cfg.enabled);
-        const active = !!(state && state.active);
-
-        setToggle(document.getElementById('toggle-idle-main'), enabled);
-        if (badge) badge.dataset.active = active ? 'true' : 'false';
-        if (badgeLabel) {
-            badgeLabel.textContent = !enabled ? tt('idleBadgeOff')
-                : (active ? tt('idleBadgeActive') : tt('idleBadgeIdle'));
-        }
-        if (status) {
-            if (!enabled) status.textContent = tt('idleBadgeOff');
-            else if (state && state.message === 'no_input') status.textContent = tt('idleStatusNoInput');
-            else if (active) status.textContent = tt('idleStatusActive');
-            else if (state && (state.message === 'battery_skip')) status.textContent = tt('idleStatusSkip');
-            else if (state && state.message === 'waiting') {
-                const idleMin = ((state.idleSeconds || 0) / 60).toFixed(1);
-                const need = state.idleMinutes || cfg.idleMinutes || 10;
-                status.textContent = tt('idleStatusWaiting')
-                    .replace('{idle}', idleMin)
-                    .replace('{need}', String(need));
-            } else status.textContent = tt('idleBadgeIdle');
-        }
-    }
-
-    function wireIdlePowerGuardUi() {
-        if (idleWired) return;
-
-        listen(document, 'click', async (e) => {
-            if (!settings) return;
-            if (e.target.closest('#pref-idle-main')) {
-                const cfg = normalizeIdlePowerGuard();
-                cfg.enabled = !cfg.enabled;
-                setToggle(document.getElementById('toggle-idle-main'), cfg.enabled);
-                if (Host.available) {
-                    try {
-                        idleState = await Host.call('setIdlePowerGuardEnabled', { enabled: cfg.enabled });
-                        if (idleState && typeof idleState.enabled === 'boolean')
-                            cfg.enabled = idleState.enabled;
-                        renderIdleState(idleState);
-                    } catch (err) {
-                        cfg.enabled = !cfg.enabled;
-                        setToggle(document.getElementById('toggle-idle-main'), cfg.enabled);
-                        const status = document.getElementById('idle-status');
-                        Host.fail(err, (msg) => {
-                            if (status) status.textContent = msg;
-                        });
-                    }
-                } else scheduleSave();
+        function mount() {
+            const fallback = byId('idle-power-guard-mount');
+            const main = byId('vm-automation-protections') || fallback;
+            const settingsSlot = byId('vm-gaming-idle-settings') || fallback;
+            if (!main || !settingsSlot) return;
+            const existing = byId('idle-power-guard-panel');
+            if (existing) {
+                if (existing.parentElement !== main) main.appendChild(existing);
+                const details = byId('idle-settings');
+                if (details && details.parentElement !== settingsSlot) settingsSlot.appendChild(details);
                 return;
             }
-            if (e.target.closest('#pref-idle-battery')) {
-                const cfg = normalizeIdlePowerGuard();
-                cfg.onlyOnBattery = !cfg.onlyOnBattery;
-                setToggle(document.getElementById('toggle-idle-battery'), cfg.onlyOnBattery);
-                await pushIdleSettings();
-            }
-        });
-
-        listen(document, 'change', (e) => {
-            if (!settings) return;
-            const id = e.target && e.target.id;
-            if (id === 'idle-minutes-input') {
-                const cfg = normalizeIdlePowerGuard();
-                cfg.idleMinutes = Math.round(clamp(e.target.value, 1, 120, 10));
-                e.target.value = String(cfg.idleMinutes);
-                pushIdleSettings();
-            } else if (id === 'idle-target-plan') {
-                const cfg = normalizeIdlePowerGuard();
-                cfg.targetPlan = planIds.includes(e.target.value) ? e.target.value : 'powerSaver';
-                pushIdleSettings();
-            }
-        });
-
-        onHost('idlePowerGuardChanged', (state) => {
-            idleState = state;
-            if (settings && state) {
-                const cfg = normalizeIdlePowerGuard();
-                if (typeof state.enabled === 'boolean') cfg.enabled = state.enabled;
-                if (typeof state.idleMinutes === 'number') cfg.idleMinutes = state.idleMinutes;
-                if (state.targetPlan) cfg.targetPlan = state.targetPlan;
-                if (typeof state.onlyOnBattery === 'boolean') cfg.onlyOnBattery = state.onlyOnBattery;
-            }
-            renderIdleState(state);
-            syncIdleUi();
-        });
-        idleWired = true;
-    }
-
-
-        function refreshStatus() {
-            if (!settings || !Host.available) return Promise.resolve();
-            return Host.call('getIdlePowerGuardState').then(state => {
-                idleState = state; renderIdleState(state); syncIdleUi();
-            }).catch(err => console.error('getIdlePowerGuardState failed', err));
+            main.insertAdjacentHTML('beforeend', `<div class="gaming-primary" id="idle-power-guard-panel">
+                ${optionHtml('idle-main', 'idleToggle', 'idleToggleSub', 'hourglass_empty', false, true)}
+                <p id="idle-status" class="gaming-reading gaming-idle-reading text-label-sm text-on-surface-variant"></p>
+                <p id="idle-error" class="gaming-error" role="alert"></p></div>`);
+            settingsSlot.insertAdjacentHTML('beforeend', `<details id="idle-settings" class="gaming-disclosure">
+                <summary><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span id="idle-settings-heading"></span></summary>
+                <div class="gaming-details-body"><div class="heavy-app-option gaming-field">
+                <label for="idle-minutes-input" class="text-body-md text-on-surface" id="idle-min-title"></label>
+                <div class="flex items-center gap-xs"><input type="number" min="1" max="120" step="1" id="idle-minutes-input" class="adv-select" />
+                <span class="text-label-sm text-on-surface-variant" id="idle-min-unit"></span></div></div>
+                <div class="heavy-app-option gaming-field"><label for="idle-target-plan" class="text-body-md text-on-surface" id="idle-target-title"></label>
+                <select id="idle-target-plan" class="adv-select"><option value="powerSaver" id="idle-plan-powerSaver"></option>
+                <option value="balanced" id="idle-plan-balanced"></option><option value="performance" id="idle-plan-performance"></option></select></div>
+                ${optionHtml('idle-battery', 'idleBatteryOnly', 'idleBatteryOnlySub', 'battery_full', true, true)}
+                <p id="idle-settings-error" class="gaming-error" role="alert"></p></div></details>`);
+            labels();
+            core.checkBatteryPresence();
         }
+
+        function statusText(state, cfg) {
+            if (!cfg.enabled) return tt('idleBadgeOff');
+            if (!state || state.enabled !== cfg.enabled) return tt('heavyStatusUnknown');
+            if (state.message === 'disabled') return tt('idleStatusPaused');
+            if (state.message === 'manual_override') return tt('idleStatusOverride');
+            if (state.message === 'no_input') return tt('idleStatusNoInput');
+            if (state.active) {
+                const plan = tt('idleStatusPlan').replace('{plan}', tt('plan_' + cfg.targetPlan));
+                return state.message === 'active_no_input' ? plan + ' · ' + tt('idleStatusNoInput') : plan;
+            }
+            if (state.message === 'battery_skip') return tt('idleStatusSkip');
+            if (state.message === 'waiting' && Number.isFinite(state.idleSeconds)) {
+                const elapsed = (state.idleSeconds / 60).toLocaleString(window.I18n?.getLang?.(), { maximumFractionDigits: 1 });
+                return tt('idleStatusWaiting').replace('{idle}', elapsed).replace('{need}', String(cfg.idleMinutes));
+            }
+            return tt('idleBadgeIdle');
+        }
+
+        function sync(forceInput = false) {
+            const cfg = confirmedDuringEdit || config();
+            setToggle(byId('toggle-idle-main'), cfg.enabled);
+            setToggle(byId('toggle-idle-battery'), cfg.onlyOnBattery);
+            const minutes = byId('idle-minutes-input'), plan = byId('idle-target-plan'), status = byId('idle-status');
+            if (minutes && (forceInput || document.activeElement !== minutes)) minutes.value = String(cfg.idleMinutes);
+            if (plan) plan.value = cfg.targetPlan;
+            if (status) { status.textContent = statusText(idleState, cfg); status.dataset.active = String(!!idleState?.active); }
+        }
+
+        function acceptState(state) {
+            if (!settings || !state) return;
+            idleState = state;
+            const cfg = config();
+            if (typeof state.enabled === 'boolean') cfg.enabled = state.enabled;
+            if (typeof state.onlyOnBattery === 'boolean') cfg.onlyOnBattery = state.onlyOnBattery;
+            if (Number.isFinite(state.idleMinutes)) cfg.idleMinutes = state.idleMinutes;
+            if (planIds.includes(state.targetPlan)) cfg.targetPlan = state.targetPlan;
+            sync();
+        }
+
+        async function readBackPreference() {
+            const stamp = ++preferenceRead;
+            try {
+                const result = await Host.call('getSettings');
+                if (stamp === preferenceRead && result?.settings?.idlePowerGuard) {
+                    settings.idlePowerGuard = result.settings.idlePowerGuard;
+                    sync(true);
+                }
+            } catch (err) { console.warn('Cannot verify idle settings after a failed edit', err); }
+        }
+
+        function edit(method, payloadFor, errorId) {
+            return core.runGamingEdit(async () => {
+                ++preferenceRead;
+                recheckAfterSave = false;
+                const stamp = ++revision;
+                const error = byId(errorId);
+                if (error) error.textContent = '';
+                const previous = {...config()};
+                const payload = payloadFor(previous);
+                // Preserve 517's pending preference in the legacy full-document writer. Otherwise
+                // a CPU-tab save sent now can undo a successful native command when it lands later.
+                // The switch/status still display confirmed values until an event or reply arrives.
+                confirmedDuringEdit = previous;
+                Object.assign(config(), payload);
+                try {
+                    const state = await Host.call(method, payload);
+                    confirmedDuringEdit = null;
+                    if (stamp === revision) acceptState(state);
+                } catch (err) {
+                    confirmedDuringEdit = null;
+                    if (stamp === revision) Object.assign(config(), previous);
+                    sync(true);
+                    Host.fail(err, msg => { if (error) error.textContent = msg; });
+                    // A concurrent full settings write may succeed independently of this rejection.
+                    // Do not compensate by sending another write over the user's other changes.
+                    recheckAfterSave = true;
+                    await readBackPreference();
+                }
+            });
+        }
+
+        function wire() {
+            if (wired) return;
+            const click = event => {
+                if (!settings) return;
+                if (event.target.closest('#pref-idle-main')) {
+                    edit('setIdlePowerGuardEnabled', cfg => ({enabled: !cfg.enabled}), 'idle-error');
+                } else if (event.target.closest('#pref-idle-battery')) {
+                    edit('setIdlePowerGuardSettings', cfg => ({...cfg, onlyOnBattery: !cfg.onlyOnBattery}), 'idle-settings-error');
+                }
+            };
+            const change = ({target}) => {
+                if (!settings) return;
+                if (target.id === 'idle-minutes-input') {
+                    const minutes = Math.round(clamp(target.value, 1, 120, 10));
+                    target.value = String(minutes);
+                    edit('setIdlePowerGuardSettings', cfg => ({...cfg, idleMinutes: minutes}), 'idle-settings-error');
+                } else if (target.id === 'idle-target-plan') {
+                    const value = planIds.includes(target.value) ? target.value : 'powerSaver';
+                    edit('setIdlePowerGuardSettings', cfg => ({...cfg, targetPlan: value}), 'idle-settings-error');
+                }
+            };
+            document.addEventListener('click', click);
+            document.addEventListener('change', change);
+            disposers.push(() => document.removeEventListener('click', click), () => document.removeEventListener('change', change));
+            const off = Host.on('idlePowerGuardChanged', state => {
+                ++revision; ++preferenceRead; confirmedDuringEdit = null; acceptState(state);
+            });
+            if (typeof off === 'function') disposers.push(off);
+            wired = true;
+        }
+
         function setup() {
             if (!settings) return;
-            mountIdlePowerGuardUi();
-            wireIdlePowerGuardUi();
-            syncIdleUi();
-            if (!statusLoaded) { statusLoaded = true; refreshStatus(); }
+            mount(); wire(); sync();
+            if (statusLoaded || !Host.available) return;
+            statusLoaded = true;
+            const stamp = ++revision;
+            Host.call('getIdlePowerGuardState').then(state => {
+                if (stamp === revision) acceptState(state);
+            }).catch(err => { statusLoaded = false; console.error('getIdlePowerGuardState failed', err); });
         }
+
         const descriptor = {
             matches(route) {
                 return (route.view === 'power' && route.subviews.power === 'idle') ||
                     (route.view === 'automations' && route.subviews.automations === 'gaming');
             },
-            init() { initialized = true; setup(); },
-            activate: setup,
-            deactivate() {},
-            dispose() { disposeListeners(); idleWired = false; }
+            init() { initialized = true; setup(); }, activate: setup, deactivate() {}, dispose: disposeListeners,
         };
         core.lifecycle.register('power-protections', descriptor);
         return {
             load(nextSettings) { settings = nextSettings; if (initialized) setup(); },
-            languageChanged() { if (initialized) { refreshPowerLabels(); renderIdleState(idleState); } },
-            descriptor,
+            languageChanged() { if (initialized) { labels(); sync(); } },
+            refreshAfterSave() {
+                if (!recheckAfterSave) return;
+                recheckAfterSave = false;
+                return readBackPreference();
+            }, descriptor,
         };
     };
 })();

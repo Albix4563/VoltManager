@@ -290,7 +290,84 @@
         });
     }
 
+    // Final layout, routing and controls never wait for feedback. Track only
+    // our short native animations, so hiding the window cannot replay them.
+    const runningFeedback = new Set();
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+    function cancelFeedback() {
+        for (const animation of runningFeedback) animation.cancel();
+        runningFeedback.clear();
+    }
+
+    function wantsFeedback(event) {
+        return event?.isTrusted === true && !document.hidden &&
+            window.VoltResourceProfile?.uiVisible !== false && !reducedMotion?.matches;
+    }
+
+    function playFeedback(node, frames, duration, pseudoElement) {
+        if (!node?.animate) return;
+        let animation;
+        try {
+            animation = node.animate(frames, {
+                duration, easing: 'cubic-bezier(.25,.9,.3,1)', pseudoElement
+            });
+        } catch {
+            // Some embedded engines expose animate() but reject an effect.
+            return;
+        }
+        runningFeedback.add(animation);
+        animation.onfinish = animation.oncancel = () => runningFeedback.delete(animation);
+    }
+
+    function animateRoute(target, indicator, previousTop) {
+        const distance = previousTop - parseFloat(indicator?.style.top);
+        if (Number.isFinite(distance) && distance !== 0) {
+            // Long jumps identify the destination rather than sweeping unrelated rows.
+            const long = Math.abs(distance) > 104;
+            const y = long ? 12 * Math.sign(distance) : distance;
+            playFeedback(indicator, [
+                { transform: 'translateY(' + y + 'px)' }, { transform: 'translateY(0)' }
+            ], long ? 145 : 165);
+        }
+        if (state.view === 'widgets' || (state.view === 'settings' && state.subviews.settings === 'updates')) return;
+        playFeedback(target.querySelector('.vm-view-heading > .vm-ui-group'), [
+            { transform: 'translateY(5px)', opacity: .92 }, { transform: 'translateY(0)', opacity: 1 }
+        ], 150);
+    }
+
+    api.feedbackSidebarToggle = (button, collapsed, event) => {
+        cancelFeedback();
+        // The sidebar width has already changed, even when motion is disabled.
+        revealPowerTab(state.view);
+        if (!wantsFeedback(event)) return;
+        for (const glyph of button.querySelectorAll('.side-nav__toggle-glyph')) {
+            const visible = glyph.classList.contains('side-nav__toggle-glyph--expand') === collapsed;
+            playFeedback(glyph, [{ opacity: visible ? 0 : 1 }, { opacity: visible ? 1 : 0 }], 115);
+        }
+    };
+
     let renderedView = null;
+
+    function powerTabStrip(group) {
+        return group === 'automations' || group === 'power-plans';
+    }
+
+    function revealPowerTab(group) {
+        if (!powerTabStrip(group) || state.view !== group) return;
+        const tab = $('vm-tab-' + group + '-' + state.subviews[group]);
+        const rail = tab?.parentElement;
+        const width = rail?.clientWidth;
+        if (!width || rail.scrollWidth <= width) return;
+        // A partly visible tab can receive a click or focus without the browser
+        // revealing its label. Scroll only this strip, never the main document.
+        const left = rail.getBoundingClientRect().left + rail.clientLeft + 3;
+        const right = left + width - 6; // leave room for the keyboard focus ring
+        const rect = tab.getBoundingClientRect();
+        const dx = rect.left < left || rect.width > right - left
+            ? rect.left - left : Math.max(0, rect.right - right);
+        if (Math.abs(dx) >= .5) rail.scrollBy({ left: dx, behavior: 'instant' });
+    }
 
     function applySubviewDom(group, name) {
         state.subviews[group] = name;
@@ -307,7 +384,7 @@
         });
     }
 
-    api.activateView = function (name, updateHash) {
+    api.activateView = function (name, updateHash, event) {
         const route = resolveRoute(name);
         if (!route) return;
         name = route[0];
@@ -315,6 +392,7 @@
         if (route[1]) api.activateSubview(name, route[1]);
         const target = document.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
         if (!target) return;
+        cancelFeedback();
         if (renderedView === name && !target.classList.contains('hidden')) {
             if (updateHash) {
                 try { history.replaceState(null, '', '#' + name); }
@@ -322,6 +400,7 @@
             }
             return;
         }
+        const userTransition = renderedView !== null && wantsFeedback(event);
         state.view = name;
         renderedView = name;
 
@@ -339,6 +418,9 @@
             link.querySelector('.material-symbols-outlined')?.classList.toggle('icon-fill', active);
             if (active) activeLink = link;
         });
+        // style.top is the last committed marker position, not a layout read.
+        const indicator = userTransition && activeLink ? $('nav-indicator') : null;
+        const previousTop = parseFloat(indicator?.style.top);
         if (activeLink) api.positionIndicator?.(activeLink);
 
         document.querySelectorAll('.vm-reorg-view').forEach(view => {
@@ -359,6 +441,8 @@
             try { history.replaceState(null, '', '#' + name); }
             catch (_) { location.hash = name; }
         }
+        revealPowerTab(name);
+        if (userTransition) animateRoute(target, indicator, previousTop);
         dispatchView(name);
         if (legacy[name]) setTimeout(() => dispatchView(legacy[name]), 0);
         if (name === 'settings' && state.subviews.settings === 'updates') loadChangelog();
@@ -377,11 +461,13 @@
     api.activateSubview = function (group, name) {
         const route = resolveRoute(group, name);
         if (!route || !route[1]) return;
+        cancelFeedback();
         const previousGroup = group;
         [group, name] = route;
         if (group !== previousGroup) api.activateView(group, true);
         if (route[2] && $(route[2])) $(route[2]).open = true;
         applySubviewDom(group, name);
+        revealPowerTab(group);
         if (group === 'settings' && name === 'updates') loadChangelog();
         if (group === 'system-tools' && name === 'startup') dispatchView('system');
 
@@ -477,13 +563,34 @@
     }
 
     function wireInteractions() {
+        // Arrow navigation focuses the next (not yet selected) tab; its single
+        // reveal happens in activateSubview. Also reveal a remembered tab on focus.
+        for (const group of ['automations', 'power-plans']) {
+            const rail = document.querySelector(`[data-vm-subnav="${group}"]`);
+            rail?.addEventListener('focusin', event => {
+                if (event.target.dataset.vmSubnavTarget === state.subviews[group]) revealPowerTab(group);
+            });
+        }
+        // Settings loads and saved state may flip checked without a user's click.
+        // Leave those instant. Only the three CPU rule thumbs need this feedback.
+        $('vm-automation-rules')?.addEventListener('click', event => {
+            const input = event.target;
+            if (!input.matches('input.toggle-checkbox[data-rule]')) return;
+            cancelFeedback();
+            if (!wantsFeedback(event) || !('pseudoElement' in (window.KeyframeEffect?.prototype || {}))) return;
+            // 3rem track minus two 1px borders, two 3px insets and an 18px thumb.
+            // Independent translate preserves the thumb's vertical centering.
+            const from = input.checked ? 'calc(26px - 3rem)' : 'calc(3rem - 26px)';
+            playFeedback(input.nextElementSibling, [{ translate: from }, { translate: '0px' }], 110, '::after');
+        });
+
         const nav = $('nav-list');
         nav?.addEventListener('click', event => {
             const link = event.target.closest('a[data-view]');
             if (!link) return;
             event.preventDefault();
             event.stopImmediatePropagation();
-            api.activateView(link.dataset.view, true);
+            api.activateView(link.dataset.view, true, event);
         }, true);
 
         document.addEventListener('click', event => {
@@ -496,12 +603,18 @@
             const go = event.target.closest('[data-vm-go]');
             if (go) {
                 event.preventDefault();
-                api.activateView(go.dataset.vmGo, true);
+                api.activateView(go.dataset.vmGo, true, event);
                 return;
             }
             const action = event.target.closest('[data-vm-action]');
             if (action) {
                 event.preventDefault();
+                cancelFeedback();
+                if (wantsFeedback(event)) {
+                    playFeedback(action.querySelector('.material-symbols-outlined'), [
+                        { transform: 'translateY(1px) scale(.93)' }, { transform: 'none' }
+                    ], 105);
+                }
                 quickAction(action.dataset.vmAction);
                 return;
             }
@@ -535,7 +648,8 @@
 
             event.preventDefault();
             const next = tabs[nextIndex];
-            next.focus();
+            if (powerTabStrip(group)) next.focus({ preventScroll: true });
+            else next.focus();
             api.activateSubview(group, next.dataset.vmSubnavTarget);
         });
     }
@@ -561,15 +675,22 @@
         applyLanguage();
         installBatteryCapabilityDetection();
 
+        document.addEventListener('visibilitychange', () => { if (document.hidden) cancelFeedback(); });
+        document.addEventListener('resourceprofilechange', event => {
+            if (event.detail?.uiVisible === false) cancelFeedback();
+        });
+        reducedMotion?.addEventListener?.('change', event => { if (event.matches) cancelFeedback(); });
         document.addEventListener('langchanged', applyLanguage);
         let resizeRaf = 0;
         window.addEventListener('resize', () => {
+            cancelFeedback();
             if (resizeRaf) return;
             const reposition = () => {
                 resizeRaf = 0;
                 api.positionIndicator?.(
                     document.querySelector(`#nav-list .nav-item[data-view="${state.view}"]`)
                 );
+                revealPowerTab(state.view);
             };
             if (typeof requestAnimationFrame === 'function') resizeRaf = requestAnimationFrame(reposition);
             else reposition();

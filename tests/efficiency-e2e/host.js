@@ -78,15 +78,19 @@
     };
     document.addEventListener('securitypolicyviolation', e => csp.push(e.violatedDirective + ' ' + e.blockedURI));
     localStorage.setItem('volt_lang', lang);
+    const powerFixture = window.createQaPowerFixture?.({settings, send, post, battery});
     window.chrome = window.chrome || {};
     window.chrome.webview = { addEventListener(type, fn) { if (type === 'message') listeners.push(fn); },
         postMessage({id,method,payload}) {
-            calls.push([method,payload || {}]);
+            // WebView2 serializes by value; later UI changes cannot mutate a recorded request.
+            payload = structuredClone(payload || {});
+            calls.push([method,payload]);
+            if (powerFixture?.handle(id, method, payload)) return;
             const value = result(method, payload || {});
             if (method === 'getMemoryStatus' && defer) pending.push(() => answer(id,value));
             else queueMicrotask(() => answer(id,value));
         } };
-    window.qa = { calls, csp, profile, post,
+    window.qa = { calls, csp, profile, post, power: powerFixture,
         metric(v) { post('metrics',{cpu:v, gpu:v+2, ramPct:42, disk:8, ramUsedGb:13.4, ramTotalGb:32,
             cpuClock:3600, gpuAvailable:true, diskAvailable:true, ramClock:3200}); },
         setUsed(v) { used = v; }, hold(value) { defer = value; }, release() { pending.splice(0).forEach(f=>f()); },

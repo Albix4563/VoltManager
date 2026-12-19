@@ -780,7 +780,8 @@
         if (!el) return;
         el.dataset.on = on ? 'true' : 'false';
         el.dataset.state = on ? 'on' : 'off';
-        el.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const stateAttribute = el.getAttribute?.('role') === 'switch' ? 'aria-checked' : 'aria-pressed';
+        el.setAttribute(stateAttribute, on ? 'true' : 'false');
     }
 
     function normalizePowerSourcePlan(settings) {
@@ -955,12 +956,7 @@
         setGamingModeFromHome(enable);
     });
 
-    gamingModeHome?.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        const enable = gamingModeHomeToggle?.dataset.on !== 'true';
-        setGamingModeFromHome(enable);
-    });
+    // The single native switch already turns Space and Enter into one bubbling click.
 
     Host.on('activePlanChanged', (data) => {
         reflectPlan(data.plan ? data.plan : null);

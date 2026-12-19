@@ -356,8 +356,8 @@ test('new empty and compact states are localized in every supported locale', () 
     'tab_widgets_catalog', 'tab_widgets_appearance', 'tab_widgets_launcher',
     'widgets_catalog_hint', 'widget_filter_empty', 'widget_filter_show_all',
     'advanced_cleanup_title', 'advanced_cleanup_hint', 'power_source_behavior_title',
-    'rules_sampling_details', 'profiles_hint', 'protections_hint',
-    'scheduled_hint', 'startup_hint', 'memory_hint',
+    'rules_sampling_details', 'profiles_hint', 'tab_protections',
+    'tab_scheduled', 'startup_hint', 'memory_hint',
     'changelog_compact_hint',
   ];
   for (const locale of ['it', 'en', 'es', 'zh']) {

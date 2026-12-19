@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../src/VoltManager/wwwroot/js/app.js', import.meta.url), 'utf8');
 const systemHandlers = source.slice(
   source.indexOf('    function setSystemStatus('),
-  source.indexOf('    async function scheduleRelativeAction('),
+  source.indexOf('    async function loadStartupApps('),
 );
 
 function createHarness(method, response) {

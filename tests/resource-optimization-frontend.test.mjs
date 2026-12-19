@@ -86,10 +86,45 @@ test('background intervals stop on document.hidden and restart when visible', ()
   docListeners.get('visibilitychange')();
   assert.equal(created.length, 2);
 
-  // app.js scheduleCountdownTimer pause/resume wiring
-  assert.match(appJs, /function stopScheduleCountdownTimer\(\)[\s\S]*clearInterval\(scheduleCountdownTimer\)/);
-  assert.match(appJs, /function startScheduleCountdownTimer\(\)[\s\S]*setInterval\(scheduleCountdownTick,\s*1000\)/);
-  assert.match(appJs, /addEventListener\('visibilitychange'[\s\S]*stopScheduleCountdownTimer\(\)[\s\S]*startScheduleCountdownTimer\(\)/);
+});
+
+test('one visible deadline wake updates remaining minutes; hidden routes and host expiry never dispatch power', () => {
+  const block = appJs.slice(appJs.indexOf('    function stopScheduleCountdownTimer('),
+    appJs.indexOf('    function renderSchedule('));
+  const timers = new Map(), listeners = new Map();
+  const el = { textContent: '' };
+  let lifecycle, now = 0, id = 0;
+  const context = {
+    scheduleKnown: true, scheduleId: () => el, scheduleCountdownTimer: null, scheduleRouteVisible: false,
+    currentScheduleState: { enabled: true, mode: 'relative', executeAt: 125000 },
+    Date: { now: () => now }, Intl, I18n: { getLocale: () => 'en-GB' }, t: k => k,
+    setTimeout: (fn, delay) => { timers.set(++id, { fn, delay }); return id; },
+    clearTimeout: key => timers.delete(key),
+    document: { hidden: false, addEventListener: (key, fn) => listeners.set(key, fn),
+      removeEventListener: key => listeners.delete(key) },
+    window: { VoltViewLifecycle: { register: (_, module) => { lifecycle = module; } }, VoltResourceProfile: { uiVisible: true } }
+  };
+  vm.runInNewContext(block, context);
+  assert.equal(lifecycle.matches({view:'overview', subviews:{}}), false);
+  assert.equal(lifecycle.matches({view:'automations', subviews:{automations:'scheduled'}}), true);
+  lifecycle.init(); lifecycle.activate();
+  assert.match(el.textContent, /3 min/);
+  assert.deepEqual([...timers.values()].map(t => t.delay), [5000]);
+  now = 5000; [...timers.values()][0].fn();
+  assert.match(el.textContent, /2 min/);
+  assert.deepEqual([...timers.values()].map(t => t.delay), [60000]);
+  context.document.hidden = true; listeners.get('visibilitychange')();
+  assert.equal(timers.size, 0);
+  now = 9000; context.document.hidden = false; listeners.get('visibilitychange')();
+  assert.deepEqual([...timers.values()].map(t => t.delay), [56000]);
+  context.window.VoltResourceProfile.uiVisible = false; listeners.get('resourceprofilechange')();
+  assert.equal(timers.size, 0);
+  now = 125001; context.window.VoltResourceProfile.uiVisible = true; listeners.get('resourceprofilechange')();
+  assert.equal(timers.size, 0);
+  assert.equal(el.textContent, 'awaitingHost', 'a local deadline is not confirmation from the OS');
+  assert.equal(context.currentScheduleState.enabled, true);
+  lifecycle.deactivate(); lifecycle.dispose();
+  assert.equal(listeners.size, 0);
 });
 
 test('i18n.js prunes non-core namespaces in widget mode without affecting full app mode', () => {

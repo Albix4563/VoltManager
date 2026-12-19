@@ -89,6 +89,17 @@ html[data-perf="lite"] .fx-metric[data-load="high"] { box-shadow: none !importan
   transform: none;
 }
 
+/* Only a physical press deepens the Quick Action tint. Its hit area and
+   host-selected .active state never move or interpolate. */
+[data-vm-view="overview"] .vm-quick-action:active {
+  background: color-mix(in srgb, var(--vm-accent) 18%, var(--vm-surface));
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-vm-view="overview"] .vm-quick-action:active .material-symbols-outlined {
+    transform: translateY(1px) scale(.93);
+  }
+}
+
 /* Only local feedback: a knob slides over its own stationary track. */
 #app-main .toggle-label:not(:where(#view-widgets *, [data-vm-view="widgets"] *))::after,
 #app-main .toggle-label-large:not(:where(#view-widgets *, [data-vm-view="widgets"] *))::after,

@@ -32,10 +32,10 @@ test('Keep Awake activation reads authoritative host state and rejects stale RPC
     keepAwake,
     /keepAwakeEventRevision\s*\+=\s*1[\s\S]*?applyKeepAwakeState\(state\)/
   );
-  assert.match(
-    keepAwake,
-    /Host\.call\('setKeepAwake'[\s\S]*?catch \(err\) \{\s*if \(eventRevision !== keepAwakeEventRevision\) return;/
-  );
+  // A later host event must not hide a rejected user action. The competing
+  // command/error/event orderings are exercised in keep-awake-state.test.mjs.
+  assert.match(keepAwake, /Host\.call\('setKeepAwake',/);
+  assert.match(keepAwake, /Host\.call\('setKeepAwakeSafety',/);
 });
 
 test('Overview Keep Awake quick action is bridge-driven and concurrency guarded', () => {

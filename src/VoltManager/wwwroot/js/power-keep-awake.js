@@ -1,282 +1,263 @@
-/** Keep-awake module. */
+/** Manual sleep prevention. Only Windows can confirm whether a power request is applied. */
 (function () {
     const factories = window.VoltPowerFeatureFactories = window.VoltPowerFeatureFactories || {};
     factories.keepAwake = function (core) {
+        const { tt } = core;
+        const byId = id => document.getElementById(id);
+        const disposers = [];
+        const errors = { toggle: '', max: '', battery: '' };
         let settings = null;
-        let keepAwakeWired = false;
-        let keepAwakeState = null;
+        let state = null;
+        let lookup = 'checking';
         let keepAwakeRequestSequence = 0;
         let keepAwakeEventRevision = 0;
-        let initialized = false;
-    const disposers = [];
-    function listen(target, type, handler, options) {
-        target.addEventListener(type, handler, options);
-        disposers.push(() => target.removeEventListener(type, handler, options));
-    }
-    function onHost(name, handler) {
-        const unsubscribe = Host.on(name, handler);
-        if (typeof unsubscribe === 'function') disposers.push(unsubscribe);
-        return unsubscribe;
-    }
-    function disposeListeners() {
-        while (disposers.length) {
-            try { disposers.pop()(); } catch (_) {}
+        let pending = null;
+        let editingMinutes = false;
+        let active = false;
+        let panel = null;
+
+        function validMinutes(minutes) {
+            return Number.isInteger(minutes) && minutes >= 0 && minutes <= 1440;
         }
-    }
-    const planIds = core.planIds;
-    const tt = core.tt;
-    const esc = core.esc;
-    const setToggle = core.setToggle;
-    const ensurePowerStyles = core.ensurePowerStyles;
-    const optionHtml = core.optionHtml;
-    const refreshPowerLabels = core.refreshPowerLabels;
-    const checkBatteryPresence = core.checkBatteryPresence;
-    const scheduleSave = core.scheduleSave;
-    const clamp = core.clamp;
-    const appNameFromPath = core.appNameFromPath;
-    function saveSettingsNow() { return core.saveNow(); }
 
-    function normalizeKeepAwake() {
-        if (!settings.keepAwake) settings.keepAwake = { enabled: false, lastChangedUtc: null };
-        settings.keepAwake.enabled = !!settings.keepAwake.enabled;
-        if (typeof settings.keepAwake.autoDisableOnBattery !== 'boolean')
-            settings.keepAwake.autoDisableOnBattery = true;
-        let maxM = Number(settings.keepAwake.maxMinutes);
-        if (!Number.isFinite(maxM) || maxM < 0) maxM = 0;
-        if (maxM > 24 * 60) maxM = 24 * 60;
-        settings.keepAwake.maxMinutes = Math.round(maxM);
-        return settings.keepAwake;
-    }
-
-    function applyKeepAwakeState(state) {
-        if (!state || typeof state !== 'object') return;
-        keepAwakeState = state;
-        if (settings) {
-            const cfg = normalizeKeepAwake();
-            cfg.enabled = !!state.enabled;
-            if (typeof state.autoDisableOnBattery === 'boolean')
-                cfg.autoDisableOnBattery = state.autoDisableOnBattery;
-            if (typeof state.maxMinutes === 'number')
-                cfg.maxMinutes = state.maxMinutes;
+        // Only confirmed host values drive the switch, runtime status and displayed expiry.
+        // Keep the shared cache current for the legacy whole-settings writer, including its timestamp.
+        function syncConfirmedSettings() {
+            if (!settings || !state) return;
+            const cfg = settings.keepAwake || (settings.keepAwake = {});
+            cfg.enabled = state.enabled;
+            if (typeof state.autoDisableOnBattery === 'boolean') cfg.autoDisableOnBattery = state.autoDisableOnBattery;
+            if (validMinutes(state.maxMinutes)) cfg.maxMinutes = state.maxMinutes;
+            if (state.lastChangedUtc === null || typeof state.lastChangedUtc === 'string') cfg.lastChangedUtc = state.lastChangedUtc;
         }
-        syncKeepAwakeUi();
-    }
 
-    async function refreshKeepAwakeState() {
-        if (!settings || !Host.available) return;
-        const requestSequence = ++keepAwakeRequestSequence;
-        const eventRevision = keepAwakeEventRevision;
-        try {
-            const state = await Host.call('getKeepAwakeState');
-            if (requestSequence !== keepAwakeRequestSequence ||
-                eventRevision !== keepAwakeEventRevision) return;
-            applyKeepAwakeState(state);
-        } catch (err) {
-            console.error('getKeepAwakeState failed', err);
+        // The generic writer replaces ALL preferences, even while the dedicated setter is in flight.
+        // Retain 517's pending write-through so a concurrent save cannot undo a successful command
+        // whose echo hasn't arrived. Never use these provisional fields to claim Windows applied it.
+        function stageSharedPreference() {
+            if (!settings || !pending) return;
+            const cfg = settings.keepAwake || (settings.keepAwake = {});
+            cfg[pending.field] = pending.value;
+            if (pending.field === 'enabled') cfg.lastChangedUtc = pending.provisionalStamp;
         }
-    }
 
-    function formatKeepRemaining(seconds) {
-        const s = Math.max(0, Math.floor(Number(seconds) || 0));
-        const h = Math.floor(s / 3600);
-        const m = Math.floor((s % 3600) / 60);
-        if (h > 0) return h + 'h ' + m + 'm';
-        if (m > 0) return m + 'm';
-        return s + 's';
-    }
-
-    async function pushKeepAwakeSafety() {
-        const cfg = normalizeKeepAwake();
-        if (!Host.available) {
-            await saveSettingsNow().catch(() => {});
-            return;
+        function applyKeepAwakeState(next) {
+            if (typeof next?.enabled !== 'boolean' || typeof next.applied !== 'boolean') return false;
+            state = next;
+            lookup = 'ready';
+            syncConfirmedSettings();
+            render();
+            return true;
         }
-        try {
-            const eventRevision = keepAwakeEventRevision;
-            const state = await Host.call('setKeepAwakeSafety', {
-                autoDisableOnBattery: !!cfg.autoDisableOnBattery,
-                maxMinutes: cfg.maxMinutes | 0,
-            });
-            if (eventRevision === keepAwakeEventRevision)
-                applyKeepAwakeState(state);
-            await saveSettingsNow().catch(() => {});
-        } catch (err) {
-            console.error('setKeepAwakeSafety failed', err);
-            await saveSettingsNow().catch(() => {});
-        }
-    }
 
-    function mountKeepAwakeUi() {
-        const mount = document.getElementById('vm-keep-awake') || document.getElementById('keep-awake-mount');
-        const existing = document.getElementById('keep-awake-panel');
-        if (existing) {
-            if (mount && existing.parentElement !== mount) mount.appendChild(existing);
-            return;
-        }
-        ensurePowerStyles();
-        if (!mount) return;
-
-        mount.innerHTML =
-            '<div class="keep-awake-panel-inner" id="keep-awake-panel">' +
-            '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-md mb-lg relative z-10">' +
-            '<p class="text-body-md text-on-surface-variant max-w-2xl" id="keep-awake-sub"></p>' +
-            '<span class="keep-awake-badge" id="keep-awake-badge" data-active="false">' +
-            '<span class="material-symbols-outlined text-[16px]">power_settings_new</span>' +
-            '<span id="keep-awake-badge-label"></span></span></div>' +
-            '<div class="keep-awake-grid"><div class="space-y-sm">' +
-            optionHtml('keep-awake-toggle', 'keepToggle', 'keepToggleSub', 'lock_clock', false) +
-            optionHtml('keep-awake-battery', 'keepBatteryGuard', 'keepBatteryGuardSub', 'battery_alert', true) +
-            '<div class="heavy-app-option" id="pref-keep-awake-max">' +
-            '<div class="flex items-center gap-md min-w-0">' +
-            '<div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center shrink-0">' +
-            '<span class="material-symbols-outlined text-secondary-container">timer</span></div>' +
-            '<div class="min-w-0"><p class="text-body-md text-on-surface" id="keep-awake-max-title"></p>' +
-            '<p class="text-label-sm text-on-surface-variant" id="keep-awake-max-sub"></p></div></div>' +
-            '<div class="flex items-center gap-xs shrink-0">' +
-            '<input type="number" min="0" max="1440" step="15" id="keep-awake-max-input" ' +
-            'class="w-20 bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-2 text-body-md text-center focus:outline-none focus:border-secondary-container" />' +
-            '<span class="text-label-sm text-on-surface-variant" id="keep-awake-max-unit"></span></div></div>' +
-            '</div><aside class="keep-awake-status">' +
-            '<p class="text-body-md text-on-surface" id="keep-awake-status"></p>' +
-            '<p class="text-label-sm text-on-surface-variant opacity-80" id="keep-awake-note"></p>' +
-            '</aside></div></div>';
-        refreshPowerLabels();
-        checkBatteryPresence();
-    }
-
-    function syncKeepAwakeUi() {
-        const cfg = normalizeKeepAwake();
-        setToggle(document.getElementById('toggle-keep-awake-toggle'), cfg.enabled);
-        setToggle(document.getElementById('toggle-keep-awake-battery'), cfg.autoDisableOnBattery !== false);
-        const maxInput = document.getElementById('keep-awake-max-input');
-        if (maxInput && document.activeElement !== maxInput)
-            maxInput.value = String(cfg.maxMinutes | 0);
-        renderKeepAwakeState(keepAwakeState);
-    }
-
-    function renderKeepAwakeState(state) {
-        const cfg = settings ? normalizeKeepAwake() : { enabled: false, autoDisableOnBattery: true, maxMinutes: 0 };
-        const active = !!(state ? state.enabled : cfg.enabled);
-        const badge = document.getElementById('keep-awake-badge');
-        const badgeLabel = document.getElementById('keep-awake-badge-label');
-        const status = document.getElementById('keep-awake-status');
-
-        setToggle(document.getElementById('toggle-keep-awake-toggle'), active);
-        if (state && typeof state.autoDisableOnBattery === 'boolean')
-            setToggle(document.getElementById('toggle-keep-awake-battery'), state.autoDisableOnBattery);
-        else
-            setToggle(document.getElementById('toggle-keep-awake-battery'), cfg.autoDisableOnBattery !== false);
-
-        if (badge) badge.dataset.active = active ? 'true' : 'false';
-        if (badgeLabel) badgeLabel.textContent = active ? tt('keepBadgeActive') : tt('keepBadgeIdle');
-        if (status) {
-            let text = active ? tt('keepStatusActive') : tt('keepStatusIdle');
-            if (active && state && state.remainingSeconds != null && state.remainingSeconds >= 0 && (state.maxMinutes | 0) > 0) {
-                text = tt('keepStatusActiveTimed').replace('{time}', formatKeepRemaining(state.remainingSeconds));
-            } else if (!active && state && state.lastAutoDisableReason === 'battery') {
-                text = tt('keepStatusBattery');
-            } else if (!active && state && state.lastAutoDisableReason === 'timeout') {
-                text = tt('keepStatusTimeout');
-            } else if (!active && state && state.message === 'auto_off_battery') {
-                text = tt('keepStatusBattery');
-            } else if (!active && state && state.message === 'auto_off_timeout') {
-                text = tt('keepStatusTimeout');
+        async function refreshKeepAwakeState() {
+            if (pending) { render(); return; } // the in-flight command also returns a complete state
+            const sequence = ++keepAwakeRequestSequence;
+            const revision = keepAwakeEventRevision;
+            lookup = 'checking';
+            render();
+            try {
+                const next = await Host.call('getKeepAwakeState');
+                if (sequence !== keepAwakeRequestSequence || revision !== keepAwakeEventRevision) return;
+                if (applyKeepAwakeState(next)) return;
+            } catch (err) {
+                if (sequence !== keepAwakeRequestSequence || revision !== keepAwakeEventRevision) return;
+                console.warn('getKeepAwakeState failed', err);
             }
-            status.textContent = text;
+            lookup = 'unavailable';
+            render();
         }
-    }
 
-    function wireKeepAwakeUi() {
-        if (keepAwakeWired) return;
+        function statusText() {
+            if (lookup !== 'ready') return tt(lookup === 'checking' ? 'keepStatusChecking' : 'keepStatusUnavailable');
+            if (state.applied) {
+                if (!state.enabled && state.automationRequested) return tt('keepStatusProfile');
+                // The native guard times out the manual request, not the app profile. Use its
+                // actual expiry instant rather than a frozen countdown or a second JS timer.
+                if (state.enabled && validMinutes(state.maxMinutes) && state.maxMinutes > 0 &&
+                    Number.isFinite(state.remainingSeconds) && state.remainingSeconds >= 0) {
+                    const end = Date.parse(state.lastChangedUtc) + state.maxMinutes * 60000;
+                    if (Number.isFinite(end)) {
+                        const time = new Intl.DateTimeFormat(window.I18n?.getLocale?.(), {
+                            day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+                        }).format(end);
+                        return tt('keepStatusActiveTimed').replace('{time}', time);
+                    }
+                }
+                return tt('keepStatusActive');
+            }
+            if (state.lastAutoDisableReason === 'battery' || state.message === 'auto_off_battery') return tt('keepStatusBattery');
+            if (state.lastAutoDisableReason === 'timeout' || state.message === 'auto_off_timeout') return tt('keepStatusTimeout');
+            return tt(state.enabled || state.automationRequested ? 'keepStatusNotApplied' : 'keepStatusIdle');
+        }
 
-        listen(document, 'click', async (e) => {
-            if (!settings) return;
+        function text(node, value) {
+            if (node.textContent !== value) node.textContent = value;
+        }
 
-            const batteryPref = e.target.closest('#pref-keep-awake-battery');
-            if (batteryPref) {
-                const cfg = normalizeKeepAwake();
-                cfg.autoDisableOnBattery = !cfg.autoDisableOnBattery;
-                setToggle(document.getElementById('toggle-keep-awake-battery'), cfg.autoDisableOnBattery);
-                await pushKeepAwakeSafety();
+        function render() {
+            if (!active || !panel) return;
+            const cfg = state || settings?.keepAwake || {};
+            const locked = pending !== null || lookup !== 'ready';
+            for (const [part, value] of [['toggle', cfg.enabled], ['battery', cfg.autoDisableOnBattery]]) {
+                const button = byId('toggle-keep-awake-' + part);
+                core.setToggle(button, value === true);
+                button.setAttribute('aria-checked', String(value === true));
+                // Keep keyboard focus while the RPC is pending, rather than disabling the focused button.
+                button.setAttribute('aria-disabled', String(locked || typeof value !== 'boolean'));
+            }
+            const input = byId('keep-awake-max-input');
+            input.readOnly = locked || !validMinutes(cfg.maxMinutes);
+            if (!editingMinutes) input.value = validMinutes(cfg.maxMinutes) ? String(cfg.maxMinutes) : '';
+            input.setAttribute('aria-invalid', String(errors.max === 'keepDurationInvalid'));
+            const status = byId('keep-awake-status');
+            status.dataset.active = String(lookup === 'ready' && state.applied);
+            text(byId('keep-awake-badge-label'), statusText());
+            for (const part of Object.keys(errors)) {
+                const message = byId('keep-awake-' + part + '-error');
+                message.hidden = !errors[part];
+                text(message, errors[part] ? tt(errors[part]) : '');
+            }
+        }
+
+        async function command(part, field, value, call) {
+            if (pending || lookup !== 'ready') return;
+            const revision = keepAwakeEventRevision;
+            pending = { field, value, revision, sharedSave: false,
+                provisionalStamp: field === 'enabled' ? new Date().toISOString() : null };
+            stageSharedPreference();
+            errors[part] = '';
+            ++keepAwakeRequestSequence;
+            render();
+            try {
+                const next = await call(value);
+                if (revision === keepAwakeEventRevision && !applyKeepAwakeState(next))
+                    errors[part] = part === 'toggle' ? 'keepToggleError' : 'keepSafetyError';
+            } catch (err) {
+                // A refusal is local to this control. Do not lose a newer event or erase the
+                // error on the next settings render, language switch or runtime notification.
+                errors[part] = part === 'toggle' ? 'keepToggleError' : 'keepSafetyError';
+                console.warn('Keep Awake setting failed:', part, err);
+            } finally {
+                const sharedSave = pending.sharedSave;
+                pending = null;
+                if (part === 'max') editingMinutes = false;
+                if (errors[part]) syncConfirmedSettings(); // no compensating generic write
+                if (sharedSave) refreshKeepAwakeState(); // re-read what the full save actually left on disk
+                else render();
+            }
+        }
+
+        function changeMinutes() {
+            if (pending || lookup !== 'ready') return;
+            const input = byId('keep-awake-max-input');
+            const maxMinutes = input.valueAsNumber;
+            if (!validMinutes(maxMinutes)) {
+                editingMinutes = true;
+                errors.max = 'keepDurationInvalid';
+                render();
+            } else if (maxMinutes === state.maxMinutes) {
+                editingMinutes = false;
+                errors.max = '';
+                render();
+            } else {
+                command('max', 'maxMinutes', maxMinutes, value => Host.call('setKeepAwakeSafety', { maxMinutes: value }));
+            }
+        }
+
+        function listen(node, type, fn) {
+            node.addEventListener(type, fn);
+            disposers.push(() => node.removeEventListener(type, fn));
+        }
+
+        function mount() {
+            const target = document.getElementById('vm-keep-awake') || document.getElementById('keep-awake-mount');
+            if (!target) return;
+            if (panel) {
+                if (panel.parentElement !== target) target.appendChild(panel);
                 return;
             }
+            panel = byId('keep-awake-panel');
+            if (!panel) {
+                target.innerHTML = `<div id="keep-awake-panel">
+                    <div class="vm-awake-primary">
+                        <label class="vm-awake-row" id="pref-keep-awake-toggle" for="toggle-keep-awake-toggle">
+                            <span class="vm-awake-copy"><strong id="keep-awake-toggle-title"></strong><span id="keep-awake-toggle-sub"></span></span>
+                            <button type="button" class="mini-toggle" id="toggle-keep-awake-toggle" role="switch" aria-checked="false" aria-labelledby="keep-awake-toggle-title" aria-describedby="keep-awake-toggle-sub keep-awake-toggle-error"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
+                        </label>
+                        <p id="keep-awake-toggle-error" class="vm-awake-error" role="alert" hidden></p>
+                    </div>
+                    <div class="vm-awake-rule" id="pref-keep-awake-max">
+                        <div class="vm-awake-row">
+                            <div class="vm-awake-copy"><label id="keep-awake-max-title" for="keep-awake-max-input"></label><span id="keep-awake-max-sub"></span></div>
+                            <span class="vm-awake-number"><input id="keep-awake-max-input" type="number" min="0" max="1440" step="1" inputmode="numeric" aria-describedby="keep-awake-max-unit keep-awake-max-sub keep-awake-max-error"><span id="keep-awake-max-unit"></span></span>
+                        </div>
+                        <p id="keep-awake-max-error" class="vm-awake-error" role="alert" hidden></p>
+                    </div>
+                    <div class="vm-awake-rule" id="pref-keep-awake-battery" data-vm-laptop-only>
+                        <label class="vm-awake-row" for="toggle-keep-awake-battery">
+                            <span id="keep-awake-battery-title"></span>
+                            <button type="button" class="mini-toggle" id="toggle-keep-awake-battery" role="switch" aria-checked="false" aria-labelledby="keep-awake-battery-title" aria-describedby="keep-awake-battery-error"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
+                        </label>
+                        <p id="keep-awake-battery-error" class="vm-awake-error" role="alert" hidden></p>
+                    </div>
+                    <p id="keep-awake-status" role="status"><span id="keep-awake-badge" aria-hidden="true"></span><span id="keep-awake-badge-label"></span></p>
+                </div>`;
+                panel = byId('keep-awake-panel');
+            } else if (panel.parentElement !== target) target.appendChild(panel);
+            core.refreshPowerLabels();
+            core.checkBatteryPresence();
+            listen(byId('toggle-keep-awake-toggle'), 'click', () => {
+                if (typeof state?.enabled === 'boolean')
+                    command('toggle', 'enabled', !state.enabled, enabled => Host.call('setKeepAwake', { enabled }));
+            });
+            listen(byId('toggle-keep-awake-battery'), 'click', () => {
+                if (typeof state?.autoDisableOnBattery === 'boolean')
+                    command('battery', 'autoDisableOnBattery', !state.autoDisableOnBattery,
+                        autoDisableOnBattery => Host.call('setKeepAwakeSafety', { autoDisableOnBattery }));
+            });
+            listen(byId('keep-awake-max-input'), 'input', () => { editingMinutes = true; });
+            listen(byId('keep-awake-max-input'), 'change', changeMinutes);
+        }
 
-            const pref = e.target.closest('#pref-keep-awake-toggle');
-            if (!pref) return;
+        function disposeListeners() {
+            ++keepAwakeRequestSequence;
+            ++keepAwakeEventRevision;
+            while (disposers.length) disposers.pop()();
+            panel = null;
+        }
 
-            const cfg = normalizeKeepAwake();
-            const next = !cfg.enabled;
-            cfg.enabled = next;
-            cfg.lastChangedUtc = new Date().toISOString();
-            keepAwakeState = { enabled: next, applied: next };
-            syncKeepAwakeUi();
-            if (Host.available) {
-                const eventRevision = keepAwakeEventRevision;
-                try {
-                    const state = await Host.call('setKeepAwake', { enabled: next });
-                    if (eventRevision === keepAwakeEventRevision)
-                        applyKeepAwakeState(state);
-                } catch (err) {
-                    if (eventRevision !== keepAwakeEventRevision) return;
-                    cfg.enabled = !next;
-                    keepAwakeState = { enabled: !next, applied: !next };
-                    const status = document.getElementById('keep-awake-status');
-                    Host.fail(err, (msg) => {
-                        if (status) status.textContent = msg;
-                    });
-                    syncKeepAwakeUi();
-                }
-            } else {
-                scheduleSave();
-            }
-        });
-
-        listen(document, 'change', (e) => {
-            if (!settings || e.target.id !== 'keep-awake-max-input') return;
-            let v = parseInt(e.target.value, 10);
-            if (!Number.isFinite(v) || v < 0) v = 0;
-            if (v > 1440) v = 1440;
-            normalizeKeepAwake().maxMinutes = v;
-            e.target.value = String(v);
-            pushKeepAwakeSafety();
-        });
-
-        onHost('keepAwakeChanged', (state) => {
+        // Other tabs can save the shared settings cache even before this sheet is first opened.
+        const off = Host.on('keepAwakeChanged', state => {
             keepAwakeEventRevision += 1;
             applyKeepAwakeState(state);
         });
-        keepAwakeWired = true;
-    }
+        if (typeof off === 'function') disposers.push(off);
 
-
-        function setup() {
-            if (!settings) return;
-            mountKeepAwakeUi();
-            wireKeepAwakeUi();
-            syncKeepAwakeUi();
-            if (!keepAwakeState) {
-                const cfg = normalizeKeepAwake();
-                keepAwakeState = { enabled: cfg.enabled, applied: cfg.enabled };
-            }
-            renderKeepAwakeState(keepAwakeState);
-        }
         const descriptor = {
             matches(route) {
                 return (route.view === 'power' && route.subviews.power === 'awake') ||
                     (route.view === 'power-plans' && route.subviews['power-plans'] === 'keep-awake');
             },
-            init() { initialized = true; setup(); },
+            init() { mount(); },
             activate() {
-                setup();
+                active = true;
+                mount();
                 refreshKeepAwakeState();
             },
-            deactivate() {},
-            dispose() { disposeListeners(); keepAwakeWired = false; }
+            deactivate() { active = false; },
+            dispose() { active = false; disposeListeners(); },
         };
         core.lifecycle.register('keep-awake', descriptor);
         return {
-            load(nextSettings) { settings = nextSettings; if (initialized) setup(); },
-            languageChanged() { if (initialized) { refreshPowerLabels(); renderKeepAwakeState(keepAwakeState); } },
+            load(nextSettings) {
+                settings = nextSettings;
+                syncConfirmedSettings();
+                if (pending?.revision === keepAwakeEventRevision) stageSharedPreference();
+                if (active) { mount(); render(); }
+            },
+            refreshAfterSave() { if (pending) pending.sharedSave = true; },
+            languageChanged() { render(); },
             descriptor,
         };
     };

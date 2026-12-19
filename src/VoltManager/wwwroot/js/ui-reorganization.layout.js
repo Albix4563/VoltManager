@@ -202,7 +202,6 @@
                     <div id="vm-power-source" class="vm-stack"></div>
                 </section>`, false)}
                 ${panel('power-plans', 'keep-awake', `<section class="vm-ui-panel vm-section-card">
-                    <h3 class="vm-section-title"><span class="material-symbols-outlined">bedtime_off</span><span data-vm-i18n="keep_awake_primary"></span></h3>
                     <div id="vm-keep-awake"></div>
                 </section>`, false)}
                 ${panel('power-plans', 'advanced', `<section class="vm-ui-panel vm-section-card">
@@ -237,8 +236,15 @@
                     </details>
                 </section>`, true)}
                 ${panel('automations', 'profiles', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="profiles_hint"></p><div id="vm-automation-profiles" class="vm-ui-group"></div></section>', false)}
-                ${panel('automations', 'gaming', '<section class="vm-ui-panel vm-section-card"><div id="vm-automation-gaming" class="vm-stack vm-ui-group"></div></section><section class="vm-ui-panel vm-section-card vm-protections-card"><h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">health_and_safety</span><span data-vm-i18n="tab_protections"></span></h3><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="protections_hint"></p><div id="vm-automation-protections" class="vm-stack vm-ui-group"></div></section>', false)}
-                ${panel('automations', 'scheduled', '<section class="vm-ui-panel vm-section-card"><p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="scheduled_hint"></p><div id="vm-system-scheduled" class="vm-ui-group"></div></section>', false)}
+                ${panel('automations', 'gaming', `<section class="vm-ui-panel vm-section-card vm-gaming-stack">
+                    <div id="vm-automation-gaming"></div>
+                    <div id="vm-automation-detection"></div>
+                    <div id="vm-automation-protections"></div>
+                    <div id="vm-gaming-detection-settings"></div>
+                    <div id="vm-gaming-idle-settings"></div>
+                    <div id="vm-gaming-app-rules"></div>
+                </section>`, false)}
+                ${panel('automations', 'scheduled', '<section class="vm-ui-panel vm-section-card"><div id="vm-system-scheduled" class="vm-ui-group"></div></section>', false)}
             `));
     }
 

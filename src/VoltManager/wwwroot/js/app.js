@@ -186,45 +186,78 @@
         section.innerHTML = systemViewHtml();
         if (settingsView) settingsView.parentElement.insertBefore(section, settingsView);
         else mainContent.appendChild(section);
+        cleanScheduleDraft = scheduleDraftValues();
         refreshSystemLabels();
         document.dispatchEvent(new CustomEvent('navmounted'));
+    }
+
+    function schedulePanelHtml() {
+        return `<section class="glass-panel rounded-xl p-lg" id="schedule-panel">
+            <h3 class="text-title-lg system-schedule-title"></h3>
+            <div class="schedule-feedback-row">
+                <p id="schedule-feedback" role="status" aria-atomic="true"></p>
+                <button id="btn-check-schedule" type="button" class="hidden schedule-secondary" data-schedule-label="checkSchedule"></button>
+            </div>
+            <div id="schedule-active" class="hidden">
+                <span class="material-symbols-outlined schedule-state-icon" aria-hidden="true">schedule</span>
+                <div class="schedule-active-body">
+                    <p id="schedule-active-label" class="schedule-label"></p>
+                    <h4 id="schedule-active-text"></h4>
+                    <p id="schedule-active-when"></p>
+                    <p id="schedule-active-countdown" aria-live="off"></p>
+                </div>
+                <div class="schedule-actions">
+                    <button id="btn-edit-schedule" type="button" class="schedule-secondary" data-schedule-label="editSchedule"></button>
+                    <button id="btn-cancel-schedule" type="button" class="schedule-quiet" data-schedule-label="cancelSchedule"></button>
+                </div>
+            </div>
+            <form id="schedule-editor" novalidate>
+                <fieldset id="schedule-inputs">
+                    <label class="schedule-field"><span class="schedule-label system-action"></span>
+                        <select id="scheduled-power-action" required>
+                            <option value="" hidden data-schedule-label="chooseAction"></option>
+                            <option value="shutdown" selected class="sys-opt-shutdown"></option>
+                            <option value="restart" class="sys-opt-restart" hidden disabled></option>
+                            <option value="sleep" class="sys-opt-sleep"></option>
+                        </select>
+                    </label>
+                    <div class="schedule-mode-tabs" id="schedule-mode-tabs" role="tablist">
+                        <button type="button" class="schedule-mode-tab schedule-mode-relative" id="schedule-tab-relative" data-mode="relative" role="tab" aria-controls="schedule-relative-content" aria-selected="true"></button>
+                        <button type="button" class="schedule-mode-tab schedule-mode-daily" id="schedule-tab-daily" data-mode="daily" role="tab" aria-controls="schedule-daily-content" aria-selected="false" tabindex="-1"></button>
+                    </div>
+                    <div id="schedule-relative-content" role="tabpanel" aria-labelledby="schedule-tab-relative">
+                        <span class="schedule-label" id="schedule-duration-label" data-schedule-label="duration"></span>
+                        <div id="schedule-presets" role="group" aria-labelledby="schedule-duration-label">${schedulePresets.map(([value, key]) => `<button type="button" data-minutes="${value}" data-schedule-label="${key}" aria-pressed="${value === '30'}"></button>`).join('')}</div>
+                        <div id="schedule-custom-fields" class="hidden">
+                            <label><span class="schedule-label schedule-hours"></span><input id="schedule-custom-hours" type="number" inputmode="numeric" min="0" max="168" step="1" value="0"></label>
+                            <label><span class="schedule-label schedule-minutes"></span><input id="schedule-custom-minutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="30"></label>
+                        </div>
+                    </div>
+                    <div id="schedule-daily-content" role="tabpanel" aria-labelledby="schedule-tab-daily" class="hidden">
+                        <label class="schedule-field"><span class="schedule-label" data-schedule-label="localTime"></span><input id="scheduled-power-time" type="time" step="60" value="23:00"></label>
+                    </div>
+                    <div class="schedule-actions schedule-submit-row">
+                        <button id="btn-schedule-action" type="submit" class="schedule-primary"></button>
+                        <button id="btn-discard-schedule" type="button" class="schedule-quiet hidden" data-schedule-label="discardSchedule"></button>
+                    </div>
+                </fieldset>
+            </form>
+            <footer id="schedule-immediate">
+                <h4 class="schedule-label system-immediate-title"></h4>
+                <div class="schedule-actions">
+                    <button type="button" data-power-action="shutdown" class="schedule-immediate-button system-shutdown-now"><span class="material-symbols-outlined" aria-hidden="true">power_settings_new</span><span data-schedule-label="shutdownNow"></span></button>
+                    <button type="button" data-power-action="restart" class="schedule-immediate-button system-restart-now"><span class="material-symbols-outlined" aria-hidden="true">restart_alt</span><span data-schedule-label="restartNow"></span></button>
+                </div>
+            </footer>
+            <p class="text-label-md text-on-surface-variant hidden" id="system-status"></p>
+        </section>`;
     }
 
     function systemViewHtml() {
         return '<div class="max-w-4xl mx-auto space-y-lg relative z-10 w-full">' +
             '<div class="mb-xl"><h2 class="text-headline-lg text-on-surface mb-xs system-title"></h2><p class="text-body-md text-on-surface-variant system-sub"></p></div>' +
             '<div class="grid grid-cols-12 gap-gutter">' +
-            // Schedule panel — new: relative + daily dual-mode
-            '<div class="col-span-12 lg:col-span-6 flex flex-col gap-gutter">' +
-            '<div class="glass-panel rounded-xl p-lg space-y-md" id="schedule-panel"><h3 class="text-title-lg text-on-surface flex items-center gap-xs"><span class="material-symbols-outlined text-secondary-container">schedule</span><span class="system-schedule-title"></span></h3><p class="text-body-md text-on-surface-variant system-schedule-sub"></p>' +
-            '<div class="pt-sm border-t border-white/10"><p class="text-label-md font-medium text-on-surface system-immediate-title"></p><p class="text-label-sm text-on-surface-variant mt-1 system-immediate-sub"></p><div class="flex items-center gap-sm mt-sm">' +
-            '<button type="button" data-power-action="shutdown" class="system-icon-action system-icon-action--danger system-shutdown-now"><span class="material-symbols-outlined" aria-hidden="true">power_settings_new</span></button>' +
-            '<button type="button" data-power-action="restart" class="system-icon-action system-icon-action--accent system-restart-now"><span class="material-symbols-outlined" aria-hidden="true">restart_alt</span></button>' +
-            '</div></div>' +
-            // Mode tabs — compact labels, same segmented language as subnav
-            '<div class="schedule-mode-tabs" id="schedule-mode-tabs" role="tablist">' +
-            '<button type="button" class="schedule-mode-tab schedule-mode-relative" data-mode="relative" role="tab" aria-selected="true"></button>' +
-            '<button type="button" class="schedule-mode-tab schedule-mode-daily" data-mode="daily" role="tab" aria-selected="false"></button>' +
-            '</div>' +
-            // Relative mode content
-            '<div id="schedule-relative-content">' +
-            '<div class="flex flex-wrap gap-xs pt-sm" id="schedule-presets"></div>' +
-            '<div id="schedule-custom-fields" class="hidden flex items-center gap-sm pt-sm"><input id="schedule-custom-hours" type="number" min="0" max="168" value="0" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 w-20 text-body-md focus:outline-none focus:border-secondary-container" placeholder="h" /> <span class="text-label-sm text-on-surface-variant schedule-hours"></span> <input id="schedule-custom-minutes" type="number" min="0" max="59" value="30" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 w-20 text-body-md focus:outline-none focus:border-secondary-container" placeholder="min" /> <span class="text-label-sm text-on-surface-variant schedule-minutes"></span></div>' +
-            '<div class="flex items-center gap-sm pt-sm"><span class="text-label-sm text-on-surface-variant system-action"></span><select id="scheduled-power-action" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container"><option value="shutdown" class="sys-opt-shutdown"></option><option value="sleep" class="sys-opt-sleep"></option></select></div>' +
-            '<p id="schedule-summary" class="text-label-md text-on-surface-variant hidden pt-xs"></p>' +
-            '<button id="btn-schedule-action" class="w-full mt-md py-2.5 px-4 rounded-lg font-medium text-body-md bg-secondary-container/20 text-secondary-container border border-secondary-container/30 hover:bg-secondary-container/30 transition-colors system-confirm"></button>' +
-            '</div>' +
-            // Daily mode content
-            '<div id="schedule-daily-content" class="hidden">' +
-            '<label class="flex items-center justify-between gap-md pt-sm"><span class="text-label-sm text-on-surface-variant system-time"></span><input id="scheduled-power-time" type="time" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container" /></label>' +
-            '<label class="flex items-center justify-between gap-md pt-sm"><span class="text-label-sm text-on-surface-variant system-action"></span><select id="scheduled-daily-action" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container"><option value="shutdown" class="sys-opt-shutdown"></option><option value="restart" class="sys-opt-restart"></option><option value="sleep" class="sys-opt-sleep"></option></select></label>' +
-            '<p id="schedule-daily-status" class="text-label-md text-on-surface-variant hidden pt-xs"></p>' +
-            '<button id="btn-schedule-daily" class="w-full mt-md py-2.5 px-4 rounded-lg font-medium text-body-md bg-secondary-container/20 text-secondary-container border border-secondary-container/30 hover:bg-secondary-container/30 transition-colors system-confirm"></button>' +
-            '</div>' +
-            // Active schedule display
-            '<div id="schedule-active" class="hidden pt-md border-t border-white/10"><p class="text-label-sm text-on-surface-variant system-active-title"></p><div class="flex items-center gap-sm pt-xs"><div class="flex-1"><p id="schedule-active-text" class="text-body-md text-on-surface font-medium"></p><p id="schedule-active-countdown" class="text-label-md text-secondary-container"></p></div><button id="btn-cancel-schedule" class="py-1.5 px-3 rounded-lg text-label-md font-medium text-error border border-error/30 hover:bg-error/10 transition-colors system-cancel"></button></div></div>' +
-            '<p class="text-label-md text-on-surface-variant hidden" id="system-status"></p></div>' +
-            '</div>' +
+            '<div class="col-span-12 lg:col-span-6 flex flex-col gap-gutter">' + schedulePanelHtml() + '</div>' +
             // Keep-awake panel
             '<div class="col-span-12 lg:col-span-6">' +
             '<div class="glass-panel rounded-xl p-lg space-y-md"><h3 class="text-title-lg text-on-surface flex items-center gap-xs"><span class="material-symbols-outlined text-secondary-container">bedtime_off</span><span class="system-keepawake-title"></span></h3><p class="text-body-md text-on-surface-variant system-keepawake-sub"></p>' +
@@ -258,8 +291,6 @@
             ['.system-immediate-title','immediateTitle'], ['.system-immediate-sub','immediateSub'],
             ['.system-action','action'], ['.system-time','time'],
             ['.system-keepawake-title','keepAwakeTitle'], ['.system-keepawake-sub','keepAwakeSub'],
-            ['.system-confirm','confirm'], ['.system-cancel','cancel'],
-            ['.system-active-title','activeTitle'],
             ['.schedule-mode-relative','relative'], ['.schedule-mode-daily','daily'],
             ['.system-switch-on','on'], ['.system-switch-off','off'],
             ['.schedule-hours','hours'], ['.schedule-minutes','minutes'],
@@ -285,137 +316,415 @@
         }
         const opts = { '.sys-opt-shutdown': 'shutdown', '.sys-opt-restart': 'restart', '.sys-opt-sleep': 'sleep' };
         Object.entries(opts).forEach(([sel, key]) => document.querySelectorAll(sel).forEach(el => el.textContent = t(key)));
-        // Re-render preset buttons with translated labels
-        renderPresetButtons();
-        // Apply schedule state
-        if (currentScheduleState) applyScheduledPowerActionState(currentScheduleState);
+        const panel = document.getElementById('schedule-panel');
+        if (panel) {
+            panel.querySelectorAll('[data-schedule-label]').forEach(el => { el.textContent = t(el.dataset.scheduleLabel); });
+            scheduleId('schedule-mode-tabs').setAttribute('aria-label', t('scheduleTitle'));
+            renderSchedule();
+            updateScheduleCountdown();
+        }
     }
 
-    // -- New schedule state management --
+    // Keep host truth and the editable form separate. The host owns exactly one job.
+    const schedulePresets = [['30', 'preset30'], ['45', 'preset45'], ['60', 'preset1h'],
+        ['120', 'preset2h'], ['240', 'preset4h'], ['custom', 'custom']];
+    const scheduleId = id => document.getElementById(id);
+    const validDailyTime = value => /^([01]\d|2[0-3]):[0-5]\d$/.test(value || '');
+    let currentScheduleState = null;
+    let scheduleKnown = false;
+    let scheduleVersion = 0;
+    let scheduleReading = false;
+    let scheduleReadId = 0;
+    let schedulePending = false;
+    let scheduleEditing = false;
+    let scheduleMode = 'relative';
+    let schedulePreset = '30';
+    let draftActions = { relative: 'shutdown', daily: 'shutdown' };
+    let cleanScheduleDraft;
+    let scheduleNotice = { key: '', detail: '', error: false };
+    let scheduleCountdownTimer = null;
+    let scheduleRouteVisible = false;
 
-    var currentScheduleState = null;
-    var scheduleCountdownTimer = null;
-    var scheduleCountdownTick = null;
-    var scheduleMode = 'relative';
+    function parseScheduleState(state) {
+        if (!state || typeof state.enabled !== 'boolean') return null;
+        if (!state.enabled) return { enabled: false };
+        const mode = String(state.mode || '').toLowerCase();
+        const action = String(state.action || '').toLowerCase();
+        if (!['shutdown', 'sleep', 'restart', 'hibernate'].includes(action)) return null;
+        if (mode === 'daily' && validDailyTime(state.dailyTime))
+            return { enabled: true, mode, action, dailyTime: state.dailyTime };
+        const executeAt = state.executeAtUtc ? Date.parse(state.executeAtUtc) : NaN;
+        if (mode === 'relative' && Number.isFinite(executeAt))
+            return { enabled: true, mode, action, executeAt, delayMinutes: state.delayMinutes };
+        return null;
+    }
+
+    function sameSchedule(a, b) {
+        return a && b && a.enabled === b.enabled && a.action === b.action && a.mode === b.mode &&
+            a.dailyTime === b.dailyTime && a.executeAt === b.executeAt;
+    }
+
+    function scheduleMatchesRequest(state, request) {
+        if (!request) return state?.enabled === false;
+        return state?.enabled && state.action === request.action && state.mode === request.mode &&
+            (request.mode === 'daily' ? state.dailyTime === request.time : state.delayMinutes === request.delayMinutes);
+    }
 
     function stopScheduleCountdownTimer() {
-        if (scheduleCountdownTimer) {
-            clearInterval(scheduleCountdownTimer);
-            scheduleCountdownTimer = null;
-        }
+        clearTimeout(scheduleCountdownTimer);
+        scheduleCountdownTimer = null;
     }
 
-    function startScheduleCountdownTimer() {
-        if (document.hidden || scheduleCountdownTimer || !scheduleCountdownTick) return;
-        scheduleCountdownTick();
-        if (currentScheduleState && currentScheduleState.enabled && currentScheduleState.remainingSeconds > 0) {
-            scheduleCountdownTimer = setInterval(scheduleCountdownTick, 1000);
+    // One deadline-driven wake, only on the visible schedule page. No ticking live region.
+    function updateScheduleCountdown() {
+        stopScheduleCountdownTimer();
+        const el = scheduleId('schedule-active-countdown');
+        if (!el) return;
+        if (!scheduleKnown || currentScheduleState?.mode !== 'relative') {
+            el.textContent = '';
+            return;
         }
+        if (!scheduleRouteVisible || document.hidden || window.VoltResourceProfile?.uiVisible === false) return;
+        const ms = currentScheduleState.executeAt - Date.now();
+        if (ms <= 0) {
+            // The deadline alone cannot prove execution. Only the host can clear an active job.
+            el.textContent = t('awaitingHost');
+            return;
+        }
+        const total = Math.ceil(ms / 60000);
+        const unit = (value, name) => new Intl.NumberFormat(I18n.getLocale(), {
+            style: 'unit', unit: name, unitDisplay: 'short',
+        }).format(value);
+        const parts = [];
+        if (total >= 60) parts.push(unit(Math.floor(total / 60), 'hour'));
+        if (total < 60 || total % 60) parts.push(unit(total % 60, 'minute'));
+        el.textContent = t('remaining') + ' ' + parts.join(' ');
+        scheduleCountdownTimer = setTimeout(updateScheduleCountdown, ms - (total - 1) * 60000);
     }
 
-    document.addEventListener('visibilitychange', function() {
-        if (document.hidden) {
+    window.VoltViewLifecycle?.register('schedule-countdown', {
+        matches: route => route.view === 'system' ||
+            (route.view === 'automations' && route.subviews.automations === 'scheduled'),
+        init() {
+            document.addEventListener('visibilitychange', updateScheduleCountdown);
+            document.addEventListener('resourceprofilechange', updateScheduleCountdown);
+        },
+        activate() { scheduleRouteVisible = true; updateScheduleCountdown(); },
+        deactivate() { scheduleRouteVisible = false; stopScheduleCountdownTimer(); },
+        dispose() {
             stopScheduleCountdownTimer();
-        } else {
-            startScheduleCountdownTimer();
+            document.removeEventListener('visibilitychange', updateScheduleCountdown);
+            document.removeEventListener('resourceprofilechange', updateScheduleCountdown);
         }
     });
 
-    function renderPresetButtons() {
-        var container = document.getElementById('schedule-presets');
-        if (!container) return;
-        var presets = [
-            { mins: 30, key: 'preset30' },
-            { mins: 45, key: 'preset45' },
-            { mins: 60, key: 'preset1h' },
-            { mins: 120, key: 'preset2h' },
-            { mins: 240, key: 'preset4h' },
-            { mins: -1, key: 'custom' }
-        ];
-        container.innerHTML = presets.map(function(p) {
-            var label = t(p.key);
-            var cls = 'py-1.5 px-3 rounded-lg text-label-md font-medium border border-white/10 hover:bg-secondary-container/20 transition-colors cursor-pointer';
-            if (p.mins === -1) cls += ' schedule-preset-custom';
-            else cls += ' schedule-preset-btn';
-            return '<button type="button" class="' + cls + '" data-minutes="' + p.mins + '" aria-pressed="false">' + esc(label) + '</button>';
-        }).join('');
+    function renderSchedule() {
+        const panel = scheduleId('schedule-panel');
+        if (!panel) return;
+        const state = currentScheduleState;
+        const active = state?.enabled === true;
+        const blocked = !scheduleKnown || schedulePending;
+        const editor = scheduleId('schedule-editor');
+        editor.classList.toggle('hidden', active && !scheduleEditing);
+        editor.setAttribute('aria-busy', String(schedulePending));
+        // Overview observes this exact class, which represents the host's job, never the draft.
+        scheduleId('schedule-active').classList.toggle('hidden', !active);
+        if (active) {
+            scheduleId('schedule-active-label').textContent = t(scheduleKnown ? 'activeTitle' : 'lastConfirmed');
+            scheduleId('schedule-active-text').textContent = t(state.action);
+            const when = state.mode === 'daily' ? state.dailyTime :
+                I18n.date(state.executeAt, null, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+            scheduleId('schedule-active-when').textContent = t(state.mode) + ' · ' + when;
+        }
+        scheduleId('btn-edit-schedule').classList.toggle('hidden', scheduleEditing);
+        scheduleId('btn-edit-schedule').disabled = blocked || !active || scheduleEditing;
+        scheduleId('btn-cancel-schedule').disabled = blocked || !active;
+        const discard = scheduleId('btn-discard-schedule');
+        discard.classList.toggle('hidden', !scheduleEditing || !active);
+        discard.disabled = schedulePending || !scheduleEditing || !active;
+        scheduleId('schedule-inputs').disabled = schedulePending;
+        const submit = scheduleId('btn-schedule-action');
+        submit.disabled = blocked;
+        submit.textContent = t(active ? 'replaceSchedule' : 'confirm');
+        const daily = scheduleMode === 'daily';
+        scheduleId('schedule-relative-content').classList.toggle('hidden', daily);
+        scheduleId('schedule-daily-content').classList.toggle('hidden', !daily);
+        panel.querySelectorAll('#schedule-mode-tabs [data-mode]').forEach(tab => {
+            const selected = tab.dataset.mode === scheduleMode;
+            tab.classList.toggle('active', selected);
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+        });
+        panel.querySelectorAll('#schedule-presets [data-minutes]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.minutes === schedulePreset));
+        });
+        scheduleId('schedule-custom-fields').classList.toggle('hidden', schedulePreset !== 'custom');
+        const action = scheduleId('scheduled-power-action');
+        const restart = action.querySelector('[value="restart"]');
+        restart.hidden = restart.disabled = !daily;
+        if (action.value !== draftActions[scheduleMode]) action.value = draftActions[scheduleMode];
+
+        let message = scheduleNotice.key ? t(scheduleNotice.key) : scheduleNotice.detail;
+        if (!scheduleKnown) message = t(scheduleReading && Host.available ? 'awaitingHost' : 'stateUnavailable');
+        else if (schedulePending && !message) message = t('awaitingHost');
+        const feedback = scheduleId('schedule-feedback');
+        const error = scheduleKnown ? scheduleNotice.error : !scheduleReading;
+        if (feedback.textContent !== message) feedback.textContent = message;
+        feedback.classList.toggle('err', error);
+        const retry = scheduleId('btn-check-schedule');
+        const canCheck = !scheduleKnown && !scheduleReading && !schedulePending && Host.available;
+        retry.classList.toggle('hidden', !canCheck);
+        retry.disabled = !canCheck;
+        // The global search opens the first focusable control. In a pending state the message,
+        // not an obscured control or immediate power button, is the useful landing point.
+        feedback.tabIndex = schedulePending || (!scheduleKnown && !canCheck) ? 0 : -1;
     }
 
-    function applyScheduledPowerActionState(state) {
+    function scheduleFocus(id) {
+        const target = scheduleId(id);
+        if (target && !target.disabled && target.getClientRects().length) target.focus({preventScroll: true});
+    }
+
+    function scheduleFeedback(key = '', detail = '', error = false) {
+        scheduleNotice = { key, detail, error };
+    }
+
+    function showScheduleState(state) {
+        const previous = currentScheduleState;
+        const activeElement = document.activeElement;
+        const wasEditing = scheduleEditing;
         currentScheduleState = state;
-        stopScheduleCountdownTimer();
-        scheduleCountdownTick = null;
-
-        var activeEl = document.getElementById('schedule-active');
-        var relativeContent = document.getElementById('schedule-relative-content');
-        var dailyContent = document.getElementById('schedule-daily-content');
-        var summary = document.getElementById('schedule-summary');
-        var cancelBtn = document.getElementById('btn-cancel-schedule');
-
-        if (!activeEl) return;
-
-        if (state && state.enabled) {
-            activeEl.classList.remove('hidden');
-            relativeContent.classList.add('hidden');
-            dailyContent.classList.add('hidden');
-            cancelBtn.classList.remove('hidden');
-
-            var action = String(state.action || '').toLowerCase();
-            var mode = String(state.mode || '').toLowerCase();
-            var actionName = t(action === 'sleep' ? 'sleep' : (action === 'restart' ? 'restart' : 'shutdown'));
-            var activeText = document.getElementById('schedule-active-text');
-            if (activeText) activeText.textContent = actionName;
-
-            if (mode === 'relative' && state.executeAtUtc && state.remainingSeconds > 0) {
-                var countdownEl = document.getElementById('schedule-active-countdown');
-                var updateCountdown = function() {
-                    if (document.hidden) return;
-                    if (!currentScheduleState || !currentScheduleState.executeAtUtc) return;
-                    var remaining = Math.max(0, Math.floor((new Date(currentScheduleState.executeAtUtc).getTime() - Date.now()) / 1000));
-                    currentScheduleState.remainingSeconds = remaining;
-                    if (countdownEl) {
-                        var h = Math.floor(remaining / 3600);
-                        var m = Math.floor((remaining % 3600) / 60);
-                        var s = remaining % 60;
-                        countdownEl.textContent = t('remaining') + ' ' + h + 'h ' + m + 'm ' + s + 's';
-                    }
-                    if (remaining <= 0) {
-                        stopScheduleCountdownTimer();
-                        scheduleCountdownTick = null;
-                    }
-                };
-                scheduleCountdownTick = updateCountdown;
-                startScheduleCountdownTimer();
-            } else if (mode === 'daily' && state.dailyTime) {
-                var countdownEl = document.getElementById('schedule-active-countdown');
-                if (countdownEl) countdownEl.textContent = t('at') + ' ' + state.dailyTime;
-            }
-        } else {
-            activeEl.classList.add('hidden');
-            relativeContent.classList.remove('hidden');
-            scheduleMode = 'relative';
-            updateScheduleModeUI();
+        scheduleKnown = true;
+        ++scheduleVersion;
+        if (!state.enabled) {
+            // Cancel/expiry removes the host job, not an unsaved edit. Never revive a
+            // discarded draft or promote the previous job's untouched defaults.
+            if (previous?.enabled && (!wasEditing || !hasScheduleDraftEdits())) seedScheduleDraft();
+            scheduleEditing = false;
+        } else if (!previous?.enabled && hasScheduleDraftEdits()) {
+            // A first read or tray push can arrive while a new action is being composed.
+            // Keep that form in place; only an explicit Replace may change the host job.
+            scheduleEditing = true;
+        }
+        if (!sameSchedule(previous, state)) {
+            if (!schedulePending && (wasEditing || scheduleEditing))
+                scheduleFeedback('scheduleChanged');
+            else if (!scheduleNotice.error)
+                scheduleFeedback();
+        }
+        renderSchedule();
+        updateScheduleCountdown();
+        // An external change can hide the control the keyboard user was on.
+        if (activeElement && !schedulePending) {
+            if (activeElement.id === 'btn-check-schedule' || activeElement.id === 'schedule-feedback')
+                scheduleFocus(state.enabled && !scheduleEditing ? 'btn-edit-schedule' : 'scheduled-power-action');
+            else if (scheduleId('schedule-editor')?.contains(activeElement) && state.enabled && !scheduleEditing)
+                scheduleFocus('btn-edit-schedule');
+            else if (!state.enabled && (scheduleId('schedule-active')?.contains(activeElement) ||
+                    activeElement.id === 'btn-discard-schedule'))
+                scheduleFocus('scheduled-power-action');
         }
     }
 
-    function updateScheduleModeUI() {
-        var relativeContent = document.getElementById('schedule-relative-content');
-        var dailyContent = document.getElementById('schedule-daily-content');
-        var tabs = document.querySelectorAll('#schedule-mode-tabs button');
-
-        if (scheduleMode === 'relative') {
-            relativeContent.classList.remove('hidden');
-            dailyContent.classList.add('hidden');
-        } else {
-            relativeContent.classList.add('hidden');
-            dailyContent.classList.remove('hidden');
+    async function readSchedule() {
+        const version = scheduleVersion; // A newer push wins, including a push of "no job".
+        const readId = ++scheduleReadId;
+        scheduleReading = true;
+        renderSchedule();
+        try {
+            const state = parseScheduleState(await Host.call('getScheduledPowerAction'));
+            if (version !== scheduleVersion || readId !== scheduleReadId) return;
+            if (state) showScheduleState(state);
+            else scheduleKnown = false;
+        } catch {
+            if (version === scheduleVersion && readId === scheduleReadId) scheduleKnown = false;
+        } finally {
+            if (readId === scheduleReadId) {
+                scheduleReading = false;
+                renderSchedule();
+            }
         }
+    }
 
-        tabs.forEach(function(btn) {
-            var isActive = btn.dataset.mode === scheduleMode;
-            btn.classList.toggle('active', isActive);
-            btn.setAttribute('aria-selected', String(isActive));
-            btn.setAttribute('aria-pressed', String(isActive));
+    function validDelayPart(input, max) {
+        if (input.validity.badInput || !/^\d*$/.test(input.value)) return NaN;
+        const n = Number(input.value); // A blank component is zero, but blank + blank is invalid.
+        return Number.isInteger(n) && n >= 0 && n <= max ? n : NaN;
+    }
+
+    function invalidSchedule(key, field) {
+        scheduleFeedback(key, '', true);
+        renderSchedule();
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('aria-describedby', 'schedule-feedback');
+        field.focus();
+        return null;
+    }
+
+    function clearScheduleValidation() {
+        scheduleId('schedule-editor').querySelectorAll('[aria-invalid]').forEach(el => {
+            el.removeAttribute('aria-invalid');
+            el.removeAttribute('aria-describedby');
+        });
+    }
+
+    function schedulePayload() {
+        clearScheduleValidation();
+        const select = scheduleId('scheduled-power-action');
+        const action = select.value;
+        const allowed = scheduleMode === 'daily' ? ['shutdown', 'sleep', 'restart'] : ['shutdown', 'sleep'];
+        if (!allowed.includes(action)) return invalidSchedule('chooseAction', select);
+        if (scheduleMode === 'daily') {
+            const field = scheduleId('scheduled-power-time');
+            return validDailyTime(field.value) ? { mode: 'daily', action, time: field.value } :
+                invalidSchedule('invalidTime', field);
+        }
+        let minutes = Number(schedulePreset);
+        if (schedulePreset === 'custom') {
+            const h = scheduleId('schedule-custom-hours'), m = scheduleId('schedule-custom-minutes');
+            const hours = validDelayPart(h, 168), remainder = validDelayPart(m, 59);
+            if (!Number.isInteger(hours)) return invalidSchedule('invalidDuration', h);
+            minutes = hours * 60 + remainder;
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 10080)
+                return invalidSchedule('invalidDuration', m);
+        }
+        return { mode: 'relative', action, delayMinutes: minutes };
+    }
+
+    function scheduleDraftValues() {
+        return [scheduleMode, schedulePreset, draftActions.relative, draftActions.daily,
+            scheduleId('schedule-custom-hours').value, scheduleId('schedule-custom-minutes').value,
+            scheduleId('scheduled-power-time').value];
+    }
+
+    function hasScheduleDraftEdits() {
+        return cleanScheduleDraft && scheduleDraftValues().some((value, i) => value !== cleanScheduleDraft[i]);
+    }
+
+    function seedScheduleDraft(state) {
+        clearScheduleValidation();
+        scheduleMode = state?.mode || 'relative';
+        draftActions = {relative: 'shutdown', daily: 'shutdown'};
+        if (state) {
+            // Tray/legacy jobs can use actions not available here; never silently substitute.
+            draftActions[scheduleMode] = state.action === 'hibernate' || (scheduleMode === 'relative' && state.action === 'restart')
+                ? '' : state.action;
+        }
+        let minutes = 30;
+        if (state?.mode === 'relative') {
+            minutes = Number.isInteger(state.delayMinutes) ? state.delayMinutes :
+                Math.ceil((state.executeAt - Date.now()) / 60000);
+        }
+        const valid = minutes >= 1 && minutes <= 10080;
+        schedulePreset = schedulePresets.some(([value]) => value === String(minutes)) ? String(minutes) : 'custom';
+        scheduleId('schedule-custom-hours').value = valid ? Math.floor(minutes / 60) : '';
+        scheduleId('schedule-custom-minutes').value = valid ? minutes % 60 : '';
+        scheduleId('scheduled-power-time').value = state?.dailyTime || '23:00';
+        cleanScheduleDraft = scheduleDraftValues();
+    }
+
+    function openScheduleDraft() {
+        if (!scheduleKnown || !currentScheduleState?.enabled || schedulePending) return;
+        scheduleEditing = true;
+        seedScheduleDraft(currentScheduleState);
+        scheduleFeedback();
+        renderSchedule();
+        scheduleFocus('scheduled-power-action');
+    }
+
+    async function changeSchedule(request) {
+        if (schedulePending || !scheduleKnown || !Host.available) return;
+        const version = scheduleVersion;
+        const origin = document.activeElement;
+        let nextFocus = request ? 'btn-schedule-action' : 'btn-cancel-schedule';
+        schedulePending = true;
+        scheduleFeedback();
+        renderSchedule();
+        try {
+            // Replacement is one native ScheduleAfter/ScheduleDaily operation; never cancel first.
+            const reply = request ? await Host.call('schedulePowerAction', request) :
+                await Host.call('cancelScheduledPowerAction');
+            const result = parseScheduleState(reply);
+            if (!result) {
+                scheduleFeedback('unconfirmedChange', '', true);
+                scheduleKnown = false;
+                await readSchedule();
+            } else {
+                if (version === scheduleVersion) showScheduleState(result);
+                if (sameSchedule(result, currentScheduleState) && scheduleMatchesRequest(result, request)) {
+                    scheduleEditing = false;
+                    scheduleFeedback(request ? 'scheduled' : 'cancelled');
+                    nextFocus = request ? 'btn-edit-schedule' : 'scheduled-power-action';
+                } else {
+                    scheduleFeedback('scheduleChanged');
+                }
+            }
+        } catch (error) {
+            if (/timeout/i.test(error?.message || '') || error?.code === 'timeout') {
+                // A timeout doesn't say whether the OS accepted the job. Fetch; never retry the write.
+                scheduleFeedback('unconfirmedChange', '', true);
+                scheduleKnown = false;
+                await readSchedule();
+            } else {
+                scheduleFeedback('', error?.message || t('stateUnavailable'), true);
+            }
+        } finally {
+            schedulePending = false;
+            renderSchedule();
+            updateScheduleCountdown();
+            if (document.activeElement === document.body || document.activeElement === origin)
+                scheduleFocus(scheduleKnown ? nextFocus : 'btn-check-schedule');
+        }
+    }
+
+    function wireScheduleUi() {
+        const panel = scheduleId('schedule-panel');
+        if (!panel) return;
+        const editor = scheduleId('schedule-editor');
+        editor.addEventListener('submit', event => {
+            event.preventDefault();
+            if (schedulePending || !scheduleKnown || (currentScheduleState?.enabled && !scheduleEditing)) return;
+            const request = schedulePayload();
+            if (request) changeSchedule(request);
+        });
+        scheduleId('scheduled-power-action').addEventListener('change', event => {
+            draftActions[scheduleMode] = event.target.value;
+        });
+        panel.addEventListener('click', event => {
+            if (schedulePending) return;
+            const target = event.target.closest('button');
+            if (!target) return;
+            if (target.dataset.mode) {
+                scheduleMode = target.dataset.mode;
+                renderSchedule();
+            } else if (target.dataset.minutes) {
+                schedulePreset = target.dataset.minutes;
+                renderSchedule();
+                if (schedulePreset === 'custom') scheduleFocus('schedule-custom-hours');
+            } else if (target.id === 'btn-edit-schedule') {
+                openScheduleDraft();
+            } else if (target.id === 'btn-discard-schedule') {
+                scheduleEditing = false;
+                scheduleFeedback();
+                renderSchedule();
+                scheduleFocus('btn-edit-schedule');
+            } else if (target.id === 'btn-cancel-schedule' && currentScheduleState?.enabled) {
+                changeSchedule(null);
+            } else if (target.id === 'btn-check-schedule' && !scheduleReading && Host.available) {
+                readSchedule().then(() => {
+                    if (document.activeElement === document.body || document.activeElement === target)
+                        scheduleFocus(scheduleKnown && currentScheduleState?.enabled && !scheduleEditing
+                            ? 'btn-edit-schedule' : scheduleKnown ? 'btn-schedule-action' : 'btn-check-schedule');
+                });
+            }
+        });
+        scheduleId('schedule-mode-tabs').addEventListener('keydown', event => {
+            if (schedulePending || !['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return;
+            event.preventDefault();
+            scheduleMode = event.key === 'Home' ? 'relative' : event.key === 'End' ? 'daily' :
+                scheduleMode === 'daily' ? 'relative' : 'daily';
+            renderSchedule();
+            scheduleFocus('schedule-tab-' + scheduleMode);
         });
     }
 
@@ -438,6 +747,7 @@
         document.addEventListener('click', async function(e) {
             var immediateBtn = e.target.closest('[data-power-action]');
             if (immediateBtn && Host.available) {
+                if (immediateBtn.disabled) return;
                 var immediateAction = immediateBtn.dataset.powerAction;
                 var confirmKey = immediateAction === 'restart' ? 'confirmRestart' : 'confirmShutdown';
                 if (!window.confirm(t(confirmKey))) return;
@@ -448,88 +758,6 @@
                     setSystemStatus(err.message, true);
                 } finally {
                     immediateBtn.disabled = false;
-                }
-                return;
-            }
-
-            // Mode tabs
-            var modeBtn = e.target.closest('#schedule-mode-tabs button');
-            if (modeBtn) {
-                scheduleMode = modeBtn.dataset.mode;
-                updateScheduleModeUI();
-                return;
-            }
-
-            // Preset buttons (relative mode)
-            var preset = e.target.closest('.schedule-preset-btn');
-            if (preset) {
-                document.querySelectorAll('.schedule-preset-btn').forEach(function(btn) {
-                    btn.setAttribute('aria-pressed', String(btn === preset));
-                });
-                document.getElementById('schedule-custom-fields')?.classList.add('hidden');
-                return;
-            }
-
-            // Custom preset
-            var custom = e.target.closest('.schedule-preset-custom');
-            if (custom) {
-                document.querySelectorAll('.schedule-preset-btn').forEach(function(btn) { btn.setAttribute('aria-pressed', 'false'); });
-                var fields = document.getElementById('schedule-custom-fields');
-                if (fields) fields.classList.toggle('hidden');
-                return;
-            }
-
-            // Schedule button (relative mode)
-            var scheduleBtn = e.target.closest('#btn-schedule-action');
-            if (scheduleBtn && Host.available) {
-                var hoursEl = document.getElementById('schedule-custom-hours');
-                var minsEl = document.getElementById('schedule-custom-minutes');
-                var hours = hoursEl ? parseInt(hoursEl.value) || 0 : 0;
-                var mins = minsEl ? parseInt(minsEl.value) || 0 : 0;
-                var totalMins = hours * 60 + mins;
-
-                // Check if custom fields are visible, otherwise check if a preset was selected
-                var customFields = document.getElementById('schedule-custom-fields');
-                if (!customFields || customFields.classList.contains('hidden')) {
-                    // Use default of 30 if no preset active
-                    var activePreset = document.querySelector('.schedule-preset-btn[aria-pressed="true"]');
-                    totalMins = activePreset ? parseInt(activePreset.dataset.minutes) : 30;
-                }
-
-                var actionEl = document.getElementById('scheduled-power-action');
-                var action = actionEl ? actionEl.value : 'shutdown';
-                if (totalMins < 1) { setSystemStatus(t('invalidDuration'), true); return; }
-                await scheduleRelativeAction(totalMins, action);
-                return;
-            }
-
-            // Schedule button (daily mode)
-            var dailyBtn = e.target.closest('#btn-schedule-daily');
-            if (dailyBtn && Host.available) {
-                var timeEl = document.getElementById('scheduled-power-time');
-                var dailyActionEl = document.getElementById('scheduled-daily-action');
-                var time = timeEl ? timeEl.value : '23:00';
-                var action = dailyActionEl ? dailyActionEl.value : 'shutdown';
-                if (!/^\d{2}:\d{2}$/.test(time)) { setSystemStatus(t('invalidTime'), true); return; }
-                try {
-                    var result = await Host.call('schedulePowerAction', { mode: 'daily', action: action, time: time });
-                    applyScheduledPowerActionState(result);
-                    setSystemStatus(t('scheduled'), false);
-                } catch (err) {
-                    setSystemStatus(err.message, true);
-                }
-                return;
-            }
-
-            // Cancel button
-            var cancelBtn = e.target.closest('#btn-cancel-schedule');
-            if (cancelBtn && Host.available) {
-                try {
-                    var result = await Host.call('cancelScheduledPowerAction');
-                    applyScheduledPowerActionState(result);
-                    setSystemStatus(t('cancelled'), false);
-                } catch (err) {
-                    setSystemStatus(err.message, true);
                 }
                 return;
             }
@@ -586,16 +814,6 @@
         });
 
         systemWired = true;
-    }
-
-    async function scheduleRelativeAction(minutes, action) {
-        try {
-            var result = await Host.call('schedulePowerAction', { mode: 'relative', action: action, delayMinutes: minutes });
-            applyScheduledPowerActionState(result);
-            setSystemStatus(t('scheduled'), false);
-        } catch (err) {
-            setSystemStatus(err.message, true);
-        }
     }
 
     async function loadStartupApps(force) {
@@ -745,9 +963,10 @@
         try { collapsed = localStorage.getItem(KEY) === '1'; } catch (_) {}
         apply(collapsed, false);
 
-        toggleBtn.addEventListener('click', () => {
+        toggleBtn.addEventListener('click', event => {
             if (window.matchMedia?.('(max-width: 900px)')?.matches) return;
             apply(!collapsed, true);
+            window.VoltUiReorg?.feedbackSidebarToggle?.(toggleBtn, collapsed, event);
         });
     })();
 
@@ -839,6 +1058,7 @@
     }
 
     mountSystemTab();
+    wireScheduleUi();
     wireSystemUi();
     boot();
 
@@ -846,13 +1066,11 @@
         Host.on('gamingModeChanged', applyGamingModeState);
         Host.call('getGamingMode').then(applyGamingModeState).catch(() => {});
 
-        Host.on('scheduledPowerActionChanged', function(state) {
-            applyScheduledPowerActionState(state);
+        Host.on('scheduledPowerActionChanged', data => {
+            const state = parseScheduleState(data);
+            if (state) showScheduleState(state);
         });
-        // Load initial schedule state
-        Host.call('getScheduledPowerAction').then(function(state) {
-            applyScheduledPowerActionState(state);
-        }).catch(function() {});
+        readSchedule();
 
         Host.on('automationStateChanged', () => {
             // Re-fetch settings since they changed

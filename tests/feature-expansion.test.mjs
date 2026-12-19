@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 function source(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -49,9 +50,31 @@ test('global shortcut UI captures and persists native hotkey gestures', () => {
 });
 
 test('power action presets select a delay without scheduling immediately', () => {
-  assert.match(app, /data-minutes=.*aria-pressed="false"/);
-  assert.match(app, /schedule-preset-btn\[aria-pressed="true"\]/);
-  assert.equal((app.match(/scheduleRelativeAction\(/g) || []).length, 2);
+  const buttons = new Map(), writes = [];
+  function element(id) {
+    if (!buttons.has(id)) buttons.set(id, {
+      handlers: {}, value: id === 'scheduled-power-action' ? 'shutdown' : '',
+      addEventListener(name, fn) { this.handlers[name] = fn; },
+      querySelectorAll: () => [],
+    });
+    return buttons.get(id);
+  }
+  const context = {
+    scheduleId: element, renderSchedule() {}, scheduleFocus() {}, changeSchedule: p => writes.push({ ...p }),
+    schedulePending: false, scheduleKnown: true, scheduleEditing: false, currentScheduleState: {enabled:false},
+    schedulePreset: '30', scheduleMode: 'relative',
+  };
+  const payload = app.slice(app.indexOf('    function clearScheduleValidation('), app.indexOf('    function seedScheduleDraft('));
+  const wire = app.slice(app.indexOf('    function wireScheduleUi('), app.indexOf('    function setSystemStatus('));
+  vm.runInNewContext(payload + wire + 'wireScheduleUi();', context);
+  for (const n of ['30','45','60','120','240','custom','60']) {
+    const button = { dataset: {minutes:n} };
+    element('schedule-panel').handlers.click({ target:{ closest: () => button } });
+    assert.equal(context.schedulePreset, n);
+    assert.deepEqual(writes, [], 'selecting a delay must not call the power service');
+  }
+  element('schedule-editor').handlers.submit({ preventDefault() {} });
+  assert.deepEqual(writes, [{mode:'relative', action:'shutdown', delayMinutes:60}]);
 });
 
 test('startup applications expose a client-side search filter', () => {

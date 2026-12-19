@@ -32,7 +32,10 @@
     }
 
     function setToggle(el, on) {
-        if (el) el.dataset.on = on ? 'true' : 'false';
+        if (!el) return;
+        const value = on ? 'true' : 'false';
+        el.dataset.on = value;
+        if (el.getAttribute?.('role') === 'switch') el.setAttribute('aria-checked', value);
     }
 
     function appNameFromPath(path) {
@@ -53,15 +56,20 @@
         // Styles are loaded once from css/power-features.css.
     }
 
-    function optionHtml(id, titleKey, subKey, icon, on) {
+    function optionHtml(id, titleKey, subKey, icon, on, accessible = false) {
+        const tag = accessible ? 'button' : 'div';
+        const attributes = accessible
+            ? ` type="button" role="switch" aria-checked="${!!on}" aria-labelledby="${id}-title" aria-describedby="${id}-sub"`
+            : '';
         return '<div class="heavy-app-option" id="pref-' + id + '"' + (id.endsWith('-battery') ? ' data-vm-laptop-only' : '') + '>' +
             '<div class="flex items-center gap-md">' +
             '<div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center">' +
-            '<span class="material-symbols-outlined text-secondary-container">' + icon + '</span>' +
+            '<span class="material-symbols-outlined text-secondary-container"' + (accessible ? ' aria-hidden="true"' : '') + '>' + icon + '</span>' +
             '</div><div><p class="text-body-md text-on-surface" id="' + id + '-title"></p>' +
             '<p class="text-label-sm text-on-surface-variant" id="' + id + '-sub"></p></div></div>' +
-            '<div class="mini-toggle cursor-pointer" data-on="' + (on ? 'true' : 'false') + '" id="toggle-' + id + '">' +
-            '<div class="mini-toggle-knob"></div></div></div>';
+            '<' + tag + attributes + ' class="mini-toggle cursor-pointer" data-on="' + (on ? 'true' : 'false') + '" id="toggle-' + id + '">' +
+            (accessible ? '<span class="mini-toggle-knob"></span>' : '<div class="mini-toggle-knob"></div>') +
+            '</' + tag + '></div>';
     }
 
     function checkBatteryPresence() {
@@ -75,8 +83,6 @@
             'app-profile-main-sub': 'appProfileToggleSub',
             'app-profile-add-label': 'appProfileAdd',
             'app-profile-detected-label': 'appProfileDetected',
-            'heavy-app-title': 'heavyTitle',
-            'heavy-app-sub': 'heavySub',
             'heavy-main-title': 'heavyToggle',
             'heavy-main-sub': 'heavyToggleSub',
             'heavy-app-target-title': 'heavyTarget',
@@ -92,17 +98,12 @@
             'heavy-plan-powerSaver': 'plan_powerSaver',
             'heavy-plan-balanced': 'plan_balanced',
             'heavy-plan-performance': 'plan_performance',
-            'keep-awake-title': 'keepTitle',
-            'keep-awake-sub': 'keepSub',
             'keep-awake-toggle-title': 'keepToggle',
             'keep-awake-toggle-sub': 'keepToggleSub',
             'keep-awake-battery-title': 'keepBatteryGuard',
-            'keep-awake-battery-sub': 'keepBatteryGuardSub',
             'keep-awake-max-title': 'keepMaxDuration',
             'keep-awake-max-sub': 'keepMaxDurationSub',
             'keep-awake-max-unit': 'keepMaxMinutesUnit',
-            'keep-awake-note': 'keepNote',
-            'idle-sub': 'idleSub',
             'idle-main-title': 'idleToggle',
             'idle-main-sub': 'idleToggleSub',
             'idle-battery-title': 'idleBatteryOnly',
@@ -203,7 +204,17 @@
         }
     }
 
+    // Detection saves a whole settings snapshot; idle uses its own native setter.
+    // Order edits from this panel so an older snapshot cannot undo a later switch.
+    let gamingWrites = Promise.resolve();
+    function runGamingEdit(work) {
+        const next = gamingWrites.then(work);
+        gamingWrites = next.catch(() => {});
+        return next;
+    }
+
     const powerFeatureCore = {
+        runGamingEdit,
         planIds,
         lifecycle: window.VoltViewLifecycle,
         tt,

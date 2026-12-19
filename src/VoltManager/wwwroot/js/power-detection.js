@@ -7,6 +7,9 @@
         let heavyAppStatus = null;
         let initialized = false;
         let statusLoaded = false;
+        let statusRevision = 0;
+        let preferenceRead = 0;
+        let recheckAfterSave = false;
     const disposers = [];
     function listen(target, type, handler, options) {
         target.addEventListener(type, handler, options);
@@ -29,9 +32,7 @@
     const ensurePowerStyles = core.ensurePowerStyles;
     const optionHtml = core.optionHtml;
     const refreshPowerLabels = core.refreshPowerLabels;
-    const checkBatteryPresence = core.checkBatteryPresence;
-    const scheduleSave = core.scheduleSave;
-    const clamp = core.clamp;
+    const byId = id => document.getElementById(id);
     const appNameFromPath = core.appNameFromPath;
 
     function normalizeHeavyAppDetection() {
@@ -80,62 +81,65 @@
         return String(a || '').toLowerCase() === String(b || '').toLowerCase();
     }
 
-    function heavyRulesCardHtml(list, icon) {
-        return '<div class="heavy-rules-card">' +
-            '<div class="flex items-start justify-between gap-sm">' +
-            '<div class="flex items-center gap-sm min-w-0">' +
-            '<span class="material-symbols-outlined text-secondary-container text-[20px]">' + icon + '</span>' +
-            '<div class="min-w-0"><p class="text-body-md text-on-surface" id="heavy-rules-' + list + '-title"></p>' +
-            '<p class="text-label-sm text-on-surface-variant" id="heavy-rules-' + list + '-sub"></p></div></div>' +
-            '<button class="btn-ghost rounded-lg py-1 px-3 text-label-md flex items-center gap-xs whitespace-nowrap heavy-rules-add" data-list="' + list + '" type="button">' +
-            '<span class="material-symbols-outlined text-[18px]">add</span><span id="heavy-rules-' + list + '-add"></span></button></div>' +
-            '<div class="heavy-rules-list" id="heavy-rules-' + list + '-list"></div></div>';
+    function rulesGroup(list, icon) {
+        return `<section class="gaming-rules-group" aria-labelledby="heavy-rules-${list}-title">
+            <div class="gaming-rules-heading"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span>
+            <div><h4 class="text-body-md text-on-surface" id="heavy-rules-${list}-title"></h4>
+            <p class="text-label-sm text-on-surface-variant" id="heavy-rules-${list}-sub"></p></div>
+            <button type="button" class="btn-ghost heavy-rules-add" data-list="${list}" aria-labelledby="heavy-rules-${list}-add heavy-rules-${list}-title">
+            <span class="material-symbols-outlined" aria-hidden="true">add</span><span id="heavy-rules-${list}-add"></span></button></div>
+            <div class="heavy-rules-list" id="heavy-rules-${list}-list"></div></section>`;
+    }
+
+    function updateLabels() {
+        refreshPowerLabels();
+        [['heavy-settings-heading', 'heavySettingsTitle'], ['heavy-rules-heading', 'heavyAppRulesTitle'],
+            ['heavy-results-heading', 'heavyResultsTitle']].forEach(([id, key]) => {
+            if (byId(id)) byId(id).textContent = tt(key);
+        });
     }
 
     function mountHeavyAppUi() {
-        const mount = document.getElementById('vm-automation-gaming') || document.getElementById('heavy-app-mount');
-        const existing = document.getElementById('heavy-app-detection-panel');
+        // Never replace #vm-automation-gaming: Dashboard and Find both retain the relocated manual control.
+        const fallback = byId('heavy-app-mount');
+        const main = byId('vm-automation-detection') || fallback;
+        const settingsSlot = byId('vm-gaming-detection-settings') || fallback;
+        const rulesSlot = byId('vm-gaming-app-rules') || fallback;
+        if (!main || !settingsSlot || !rulesSlot) return;
+        const existing = byId('heavy-app-detection-panel');
         if (existing) {
-            if (mount && existing.parentElement !== mount) mount.appendChild(existing);
+            [[existing, main], [byId('heavy-settings'), settingsSlot], [byId('heavy-rules'), rulesSlot]].forEach(([node, slot]) => {
+                if (node && node.parentElement !== slot) slot.appendChild(node);
+            });
             return;
         }
         ensurePowerStyles();
-        if (!mount) return;
-
-        mount.innerHTML =
-            '<div class="heavy-app-panel-inner" id="heavy-app-detection-panel">' +
-            '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-md mb-lg relative z-10">' +
-            '<p class="text-body-md text-on-surface-variant max-w-2xl" id="heavy-app-sub"></p>' +
-            '<button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs whitespace-nowrap" id="btn-heavy-app-refresh" type="button">' +
-            '<span class="material-symbols-outlined text-[18px]">refresh</span><span id="heavy-app-refresh-label"></span></button></div>' +
-            '<div class="heavy-app-grid"><div class="space-y-sm">' +
-            optionHtml('heavy-main', 'heavyToggle', 'heavyToggleSub', 'bolt', true) +
-            '<div class="heavy-app-option"><div class="flex items-center gap-md">' +
-            '<div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center">' +
-            '<span class="material-symbols-outlined text-secondary-container">speed</span></div>' +
-            '<div><p class="text-body-md text-on-surface" id="heavy-app-target-title"></p>' +
-            '<p class="text-label-sm text-on-surface-variant" id="heavy-app-target-sub"></p></div></div>' +
-            '<select id="heavy-app-target-plan" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container">' +
-            '<option value="performance" id="heavy-plan-performance"></option>' +
-            '<option value="balanced" id="heavy-plan-balanced"></option>' +
-            '<option value="powerSaver" id="heavy-plan-powerSaver"></option></select></div>' +
-            optionHtml('heavy-windows', 'heavyWindows', 'heavyWindowsSub', 'display_settings', true) +
-            optionHtml('heavy-gamepaths', 'heavyGamePaths', 'heavyGamePathsSub', 'folder_special', true) +
-            optionHtml('heavy-resources', 'heavyResources', 'heavyResourcesSub', 'memory', true) +
-            '</div><aside class="glass-card rounded-xl p-md border border-white/10 bg-surface-container-low/30">' +
-            '<div class="flex items-center justify-between gap-md mb-md">' +
-            '<span class="heavy-app-badge" id="heavy-app-state-badge" data-active="false">' +
-            '<span class="material-symbols-outlined text-[16px]">radio_button_checked</span>' +
-            '<span id="heavy-app-state-label"></span></span>' +
-            '<span class="text-label-md text-on-surface-variant"><span id="heavy-app-count">0</span> ' +
-            '<span id="heavy-app-detected-label"></span></span></div>' +
-            '<div class="heavy-app-list" id="heavy-app-list"></div></aside></div>' +
-            '<div class="heavy-rules-grid">' +
-            heavyRulesCardHtml('always', 'sports_esports') +
-            heavyRulesCardHtml('priority', 'workspace_premium') +
-            heavyRulesCardHtml('never', 'block') +
-            '</div></div>';
-        refreshPowerLabels();
+        main.insertAdjacentHTML('beforeend', `<div class="gaming-primary" id="heavy-app-detection-panel">
+            ${optionHtml('heavy-main', 'heavyToggle', 'heavyToggleSub', 'bolt', true, true)}
+            <div class="gaming-reading"><div class="gaming-status" id="heavy-app-state-badge" data-active="false">
+            <span id="heavy-app-state-label"></span><span class="gaming-count"><span id="heavy-app-detected-label"></span>: <span id="heavy-app-count">–</span></span></div>
+            <button type="button" class="btn-ghost gaming-refresh" id="btn-heavy-app-refresh"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span id="heavy-app-refresh-label"></span></button></div>
+            <p id="heavy-app-error" class="gaming-error" role="alert"></p></div>`);
+        settingsSlot.insertAdjacentHTML('beforeend', `<details id="heavy-settings" class="gaming-disclosure">
+            <summary><span class="material-symbols-outlined" aria-hidden="true">tune</span><span id="heavy-settings-heading"></span></summary>
+            <div class="gaming-details-body"><div class="heavy-app-option gaming-field"><div>
+            <label for="heavy-app-target-plan" class="text-body-md text-on-surface" id="heavy-app-target-title"></label>
+            <p class="text-label-sm text-on-surface-variant" id="heavy-app-target-sub"></p></div>
+            <select id="heavy-app-target-plan" aria-describedby="heavy-app-target-sub" class="adv-select">
+            <option value="performance" id="heavy-plan-performance"></option><option value="balanced" id="heavy-plan-balanced"></option>
+            <option value="powerSaver" id="heavy-plan-powerSaver"></option></select></div>
+            ${optionHtml('heavy-windows', 'heavyWindows', 'heavyWindowsSub', 'display_settings', true, true)}
+            ${optionHtml('heavy-gamepaths', 'heavyGamePaths', 'heavyGamePathsSub', 'folder_special', true, true)}
+            ${optionHtml('heavy-resources', 'heavyResources', 'heavyResourcesSub', 'memory', true, true)}
+            <p id="heavy-settings-error" class="gaming-error" role="alert"></p>
+            <div class="gaming-results-heading"><h4 class="text-body-md text-on-surface" id="heavy-results-heading"></h4>
+            <time id="heavy-last-scan" class="text-label-sm text-on-surface-variant"></time></div>
+            <div class="heavy-app-list" id="heavy-app-list"></div></div></details>`);
+        rulesSlot.insertAdjacentHTML('beforeend', `<details id="heavy-rules" class="gaming-disclosure">
+            <summary><span class="material-symbols-outlined" aria-hidden="true">rule</span><span id="heavy-rules-heading"></span></summary>
+            <div class="gaming-details-body"><p id="heavy-rules-error" class="gaming-error" role="alert"></p>
+            ${rulesGroup('always', 'sports_esports')}${rulesGroup('priority', 'workspace_premium')}${rulesGroup('never', 'block')}</div></details>`);
+        updateLabels();
     }
 
     function syncHeavyAppUi() {
@@ -149,22 +153,33 @@
         renderHeavyAppRules();
     }
 
+    function attr(value) { return esc(value).replace(/"/g, '&quot;'); }
+
     function renderHeavyAppStatus(status) {
-        const cfg = settings ? normalizeHeavyAppDetection() : null;
-        const badge = document.getElementById('heavy-app-state-badge');
-        const label = document.getElementById('heavy-app-state-label');
-        const count = document.getElementById('heavy-app-count');
-        const list = document.getElementById('heavy-app-list');
+        const badge = byId('heavy-app-state-badge'), label = byId('heavy-app-state-label');
+        const count = byId('heavy-app-count'), list = byId('heavy-app-list'), stamp = byId('heavy-last-scan');
         if (!badge || !label || !count || !list) return;
 
-        const active = !!(status && status.active);
-        badge.dataset.active = active ? 'true' : 'false';
-        label.textContent = cfg && !cfg.enabled && !active ? tt('statusDisabled') : (active ? tt('statusActive') : tt('statusIdle'));
-        count.textContent = status && typeof status.detectedCount === 'number' ? String(status.detectedCount) : '0';
-
-        const apps = status && Array.isArray(status.activeProcesses) ? status.activeProcesses : [];
+        const known = typeof status?.active === 'boolean';
+        badge.dataset.active = String(known && status.active);
+        // A protected priority app doesn't request a power plan. Even a plan request is not proof
+        // that it won the native priority chain, so never report an applied plan here.
+        if (!known) label.textContent = tt('heavyStatusUnknown');
+        else if (status.planSwitchActive && planIds.includes(status.targetPlan)) {
+            label.textContent = tt('heavyStatusRequest').replace('{plan}', tt('plan_' + status.targetPlan));
+        } else if (status.active && status.explicitPriorityActive) label.textContent = tt('heavyStatusPriority');
+        else if (status.active) label.textContent = tt('statusActive');
+        else label.textContent = tt(status.enabled === false ? 'statusDisabled' : 'statusIdle');
+        count.textContent = Number.isFinite(status?.detectedCount) ? String(status.detectedCount) : '–';
+        const date = status?.lastScanUtc ? new Date(status.lastScanUtc) : null;
+        if (stamp) {
+            stamp.textContent = date && Number.isFinite(date.getTime()) ? tt('heavyLastScan').replace('{time}',
+                date.toLocaleString(window.I18n?.getLang?.(), {dateStyle:'short', timeStyle:'short'})) : '';
+            if (stamp.textContent) stamp.dateTime = date.toISOString(); else stamp.removeAttribute('datetime');
+        }
+        const apps = Array.isArray(status?.activeProcesses) ? status.activeProcesses : [];
         if (!apps.length) {
-            list.innerHTML = '<p class="text-label-md text-on-surface-variant opacity-70 py-3">' + esc(tt('noneDetected')) + '</p>';
+            list.textContent = known ? tt('noneDetected') : tt('heavyStatusUnknown');
             return;
         }
 
@@ -174,19 +189,20 @@
             const level = String(app.confidenceLevel || '');
             const chip = isPriority ? tt('kindPriorityApp') : !isGame ? tt('kindHeavyApp')
                 : (level === 'confirmed' || level === 'probable') ? tt('level_' + level) : tt('kindGame');
-            const reason = tt('reason_' + app.reason);
+            const translated = tt('reason_' + app.reason);
+            const reason = translated === 'reason_' + app.reason ? String(app.reason || '') : translated;
             const mb = Number.isFinite(Number(app.workingSetMb)) ? ' · ' + Number(app.workingSetMb) + ' MB' : '';
             // Evidence codes stay raw: they are diagnostics, not copy, and they must match
             // what the detection log reports.
             const codes = Array.isArray(app.evidence) ? app.evidence.map(e => e.code).join(', ') : '';
             const hint = tt('heavyScore') + ' ' + (Number(app.confidenceScore) || 0) + '/100' + (codes ? ' · ' + codes : '');
-            return '<div class="heavy-app-row" title="' + esc(hint) + '">' +
+            return '<div class="heavy-app-row" title="' + attr(hint) + '">' +
                 '<div class="flex items-center justify-between gap-sm">' +
                 '<span class="flex items-center gap-xs min-w-0">' +
                 '<span class="material-symbols-outlined text-secondary-container text-[16px]">' + (isGame ? 'sports_esports' : 'memory') + '</span>' +
-                '<span class="text-body-md text-on-surface truncate">' + esc(app.name || 'App') + '</span></span>' +
-                '<span class="heavy-app-chip" data-level="' + esc(isGame ? level : 'heavyApp') + '">' + esc(chip) + '</span></div>' +
-                '<span class="heavy-app-path" title="' + esc(app.path || '') + '">' + esc(app.path || '') + '</span>' +
+                '<span class="text-body-md text-on-surface">' + esc(app.name || 'App') + '</span></span>' +
+                '<span class="heavy-app-chip" data-level="' + attr(isGame ? level : 'heavyApp') + '">' + esc(chip) + '</span></div>' +
+                '<span class="heavy-app-path" title="' + attr(app.path || '') + '">' + esc(app.path || '') + '</span>' +
                 '<span class="heavy-app-meta">' + esc(reason + mb) + '</span></div>';
         }).join('');
     }
@@ -206,10 +222,10 @@
 
             list.innerHTML = paths.map(path =>
                 '<div class="heavy-rule-row"><div class="min-w-0 flex-1">' +
-                '<span class="text-label-md text-on-surface truncate block">' + esc(appNameFromPath(path)) + '</span>' +
-                '<span class="heavy-app-path" title="' + esc(path) + '">' + esc(path) + '</span></div>' +
-                '<button class="app-profile-icon-btn heavy-rules-remove" data-list="' + name + '" data-path="' + esc(path) + '" type="button" title="' + esc(tt('heavyRulesRemove')) + '">' +
-                '<span class="material-symbols-outlined text-[18px]">delete</span></button></div>').join('');
+                '<span class="text-label-md text-on-surface block">' + esc(appNameFromPath(path)) + '</span>' +
+                '<span class="heavy-app-path" title="' + attr(path) + '">' + esc(path) + '</span></div>' +
+                '<button class="app-profile-icon-btn heavy-rules-remove" data-list="' + name + '" data-path="' + attr(path) + '" type="button" aria-label="' + attr(tt('heavyRulesRemove') + ': ' + path) + '" title="' + attr(tt('heavyRulesRemove')) + '">' +
+                '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span></button></div>').join('');
         });
     }
 
@@ -242,11 +258,38 @@
         setTimeout(() => { if (toast.parentElement) toast.remove(); }, 12000);
     }
 
-    function updateHeavySetting(update) {
-        const cfg = normalizeHeavyAppDetection();
-        update(cfg);
-        syncHeavyAppUi();
-        scheduleSave();
+    // A concurrent save from a different tab may already have persisted this preference.
+    // Read back just our branch; never replay a rejected save or replace another tab's edits.
+    async function readBackPreference() {
+        const stamp = ++preferenceRead;
+        try {
+            const result = await Host.call('getSettings');
+            if (stamp === preferenceRead && result?.settings?.heavyAppDetection) {
+                settings.heavyAppDetection = result.settings.heavyAppDetection;
+                syncHeavyAppUi();
+            }
+        } catch (err) { console.warn('Cannot verify heavy-app settings after a failed save', err); }
+    }
+
+    function updateHeavySetting(update, errorId = 'heavy-app-error') {
+        return core.runGamingEdit(async () => {
+            ++preferenceRead;
+            recheckAfterSave = false;
+            const previous = structuredClone(normalizeHeavyAppDetection());
+            const error = byId(errorId);
+            if (error) error.textContent = '';
+            update(settings.heavyAppDetection);
+            syncHeavyAppUi(); // normalizes the last enabled criterion as on the native side
+            try {
+                await core.saveNow();
+            } catch (err) {
+                settings.heavyAppDetection = previous;
+                syncHeavyAppUi();
+                Host.fail(err, msg => { if (error) error.textContent = msg; });
+                recheckAfterSave = true;
+                await readBackPreference();
+            }
+        });
     }
 
     function wireHeavyAppUi() {
@@ -260,7 +303,7 @@
                     if (pref.id === 'pref-heavy-windows') cfg.useWindowsGpuPreferences = !cfg.useWindowsGpuPreferences;
                     if (pref.id === 'pref-heavy-gamepaths') cfg.useGameInstallHeuristics = !cfg.useGameInstallHeuristics;
                     if (pref.id === 'pref-heavy-resources') cfg.useResourceHeuristics = !cfg.useResourceHeuristics;
-                });
+                }, pref.id === 'pref-heavy-main' ? 'heavy-app-error' : 'heavy-settings-error');
                 return;
             }
 
@@ -271,7 +314,8 @@
                     const res = await Host.call('pickAppPowerProfileExecutable');
                     if (!res || !res.path) return;
                     const path = String(res.path).trim();
-                    updateHeavySetting(cfg => {
+                    if (!path) return;
+                    await updateHeavySetting(cfg => {
                         // A path can only sit in one list: adding it here removes it from the other.
                         cfg.alwaysGamePaths = cfg.alwaysGamePaths.filter(p => !samePath(p, path));
                         cfg.neverGamePaths = cfg.neverGamePaths.filter(p => !samePath(p, path));
@@ -280,9 +324,9 @@
                             ? cfg.neverGamePaths
                             : addRule.dataset.list === 'priority' ? cfg.priorityApplicationPaths : cfg.alwaysGamePaths;
                         target.push(path);
-                    });
+                    }, 'heavy-rules-error');
                 } catch (err) {
-                    const label = document.getElementById('heavy-app-state-label');
+                    const label = byId('heavy-rules-error');
                     Host.fail(err, (msg) => {
                         if (label) label.textContent = msg;
                     });
@@ -300,21 +344,22 @@
                     if (which === 'never') cfg.neverGamePaths = cfg.neverGamePaths.filter(p => !samePath(p, path));
                     else if (which === 'priority') cfg.priorityApplicationPaths = cfg.priorityApplicationPaths.filter(p => !samePath(p, path));
                     else cfg.alwaysGamePaths = cfg.alwaysGamePaths.filter(p => !samePath(p, path));
-                });
+                }, 'heavy-rules-error');
+                document.querySelector('.heavy-rules-add[data-list="' + which + '"]')?.focus({ preventScroll: true });
                 return;
             }
 
             const refresh = e.target.closest('#btn-heavy-app-refresh');
             if (refresh) {
                 refresh.disabled = true;
+                const revision = ++statusRevision;
+                const error = byId('heavy-app-error');
+                if (error) error.textContent = '';
                 try {
-                    heavyAppStatus = await Host.call('refreshHeavyAppDetection');
-                    renderHeavyAppStatus(heavyAppStatus);
+                    const value = await Host.call('refreshHeavyAppDetection');
+                    if (revision === statusRevision) { heavyAppStatus = value; renderHeavyAppStatus(value); }
                 } catch (err) {
-                    const label = document.getElementById('heavy-app-state-label');
-                    Host.fail(err, (msg) => {
-                        if (label) label.textContent = msg;
-                    });
+                    Host.fail(err, msg => { if (error) error.textContent = msg; });
                 } finally {
                     refresh.disabled = false;
                 }
@@ -324,10 +369,11 @@
         listen(document, 'change', (e) => {
             if (!settings || e.target?.id !== 'heavy-app-target-plan') return;
             const value = planIds.includes(e.target.value) ? e.target.value : 'performance';
-            updateHeavySetting(cfg => { cfg.targetPlan = value; });
+            updateHeavySetting(cfg => { cfg.targetPlan = value; }, 'heavy-settings-error');
         });
 
         onHost('heavyAppActivityChanged', (status) => {
+            ++statusRevision;
             heavyAppStatus = status;
             renderHeavyAppStatus(status);
         });
@@ -338,16 +384,19 @@
 
         function refreshStatus() {
             if (!settings || !Host.available) return Promise.resolve();
+            const revision = ++statusRevision;
             return Host.call('getHeavyAppStatus').then(status => {
+                if (revision !== statusRevision) return;
                 heavyAppStatus = status;
                 renderHeavyAppStatus(status);
-            }).catch(err => console.error('getHeavyAppStatus failed', err));
+            }).catch(err => { statusLoaded = false; console.error('getHeavyAppStatus failed', err); });
         }
         function setup() {
             if (!settings) return;
             mountHeavyAppUi();
             wireHeavyAppUi();
             syncHeavyAppUi();
+            renderHeavyAppStatus(heavyAppStatus);
             if (!statusLoaded) { statusLoaded = true; refreshStatus(); }
         }
         const descriptor = {
@@ -363,8 +412,13 @@
         core.lifecycle.register('heavy-app-detection', descriptor);
         return {
             load(nextSettings) { settings = nextSettings; if (initialized) setup(); },
-            languageChanged() { if (initialized) { refreshPowerLabels(); renderHeavyAppStatus(heavyAppStatus); renderHeavyAppRules(); } },
-            refreshAfterSave: refreshStatus,
+            languageChanged() { if (initialized) { updateLabels(); renderHeavyAppStatus(heavyAppStatus); renderHeavyAppRules(); } },
+            refreshAfterSave() {
+                const read = refreshStatus();
+                if (!recheckAfterSave) return read;
+                recheckAfterSave = false;
+                return Promise.all([read, readBackPreference()]);
+            },
             descriptor,
         };
     };

@@ -28,10 +28,10 @@ def wait(page, expression, arg=None, timeout=4000):
     raise AssertionError('Condition not reached: ' + expression)
 
 
-def open_context(browser, root, battery, width, height):
-    context = browser.new_context(viewport={'width': width, 'height': height}, locale='en-US', timezone_id='UTC')
-    options = {'battery': battery, 'lang': 'en', 'animation': 'high'}
-    context.add_init_script('(' + (HERE / 'host.js').read_text() + ')(' + json.dumps(options) + ')')
+def open_context(browser, root, battery, width, height, *, lang='en', init='', timezone_id='UTC'):
+    context = browser.new_context(viewport={'width': width, 'height': height}, locale='en-US', timezone_id=timezone_id)
+    options = {'battery': battery, 'lang': lang, 'animation': 'high'}
+    context.add_init_script(init + '\n(' + (HERE / 'host.js').read_text() + ')(' + json.dumps(options) + ')')
     errors = []
 
     def serve(route):
