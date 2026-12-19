@@ -16,7 +16,7 @@ public sealed class WebViewBuildCacheTests : IDisposable
 
     private WebViewBuildCache Build(string version = "1.0.523.0", TimeSpan? wait = null) =>
         new(Udf, new Version(version), wait ?? TimeSpan.FromSeconds(2), _ => { });
-    private WebViewCacheProfile Target(Func<Task>? clear = null) => new(Udf, "Default", Profile, false, () =>
+    private WebViewCacheProfile Target(Func<Task>? clear = null) => new(Udf, true, Profile, false, () =>
     {
         _clears++;
         return clear?.Invoke() ?? Task.CompletedTask;
@@ -71,11 +71,26 @@ public sealed class WebViewBuildCacheTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Equivalent_native_directory_spellings_keep_the_same_marker(bool alternateSeparators)
+    {
+        char separator = alternateSeparators ? Path.AltDirectorySeparatorChar : Path.DirectorySeparatorChar;
+        string Spell(string path) => path.Replace(Path.DirectorySeparatorChar, separator) + separator;
+        await Build().BeforeNavigationAsync(() => Target() with { UserDataFolder = Spell(Udf), ProfilePath = Spell(Profile) });
+        Assert.Equal(1, _clears);
+        Assert.Equal("1.0.523.0", File.ReadAllText(Marker));
+    }
+
+    [Theory]
     [InlineData("foreign-udf")]
     [InlineData("foreign-profile")]
     [InlineData("udf-itself")]
     [InlineData("noncanonical")]
-    [InlineData("wrong-name")]
+    [InlineData("network-root")]
+    [InlineData("device-profile")]
+    [InlineData("unowned-controller")]
+    [InlineData("unowned-sibling")]
     [InlineData("private")]
     [InlineData("missing-profile")]
     [InlineData("unreadable-core")]
@@ -91,7 +106,11 @@ public sealed class WebViewBuildCacheTests : IDisposable
             "foreign-profile" => target with { ProfilePath = Directory.CreateDirectory(Path.Combine(Udf + "-sibling", "Default")).FullName },
             "udf-itself" => target with { ProfilePath = Udf },
             "noncanonical" => target with { ProfilePath = Path.Combine(Udf, "EBWebView", "..", "EBWebView", "Default") },
-            "wrong-name" => target with { ProfileName = "Profile 1" },
+            "network-root" => target with { UserDataFolder = "//unused.invalid/share" },
+            "device-profile" => target with { ProfilePath = @"\\?\C:\VoltManager\WebView2\Default" },
+            "unowned-controller" => target with { IsAppDefaultController = false },
+            "unowned-sibling" => target with { IsAppDefaultController = false,
+                ProfilePath = Directory.CreateDirectory(Path.Combine(Udf, "EBWebView", "Other")).FullName },
             "private" => target with { IsInPrivate = true },
             "unreadable-core" => throw new InvalidOperationException("old runtime"),
             _ => target,

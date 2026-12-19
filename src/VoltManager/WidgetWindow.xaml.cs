@@ -151,7 +151,7 @@ public partial class WidgetWindow : Window
         CoreWebView2Environment environment = await environmentTask.WaitAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (_closed || !ReferenceEquals(WebView, webView)) return;
-        await webView.EnsureCoreWebView2Async(environment);
+        await WebViewDiskCacheMaintenance.InitializeDefaultControllerAsync(webView, environment);
         cancellationToken.ThrowIfCancellationRequested();
         if (_closed || !ReferenceEquals(WebView, webView)) return;
 

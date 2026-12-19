@@ -3,7 +3,7 @@ using System.Text;
 
 namespace VoltManager.Services;
 
-internal sealed record WebViewCacheProfile(string UserDataFolder, string ProfileName, string ProfilePath,
+internal sealed record WebViewCacheProfile(string UserDataFolder, bool IsAppDefaultController, string ProfilePath,
     bool IsInPrivate, Func<Task> ClearDiskCache);
 
 /// <summary>One bounded attempt per process, shared by every real surface. No profile tree is deleted.</summary>
@@ -52,14 +52,22 @@ internal sealed class WebViewBuildCache(string expectedUserDataFolder, Version b
     internal static void VerifyProfile(string expected, WebViewCacheProfile profile)
     {
         // WebView2 policy/environment overrides may select a different UDF even if CreateAsync received our path.
-        if (!IsCanonicalLocalPath(expected) || !IsCanonicalLocalPath(profile.UserDataFolder) ||
-            !string.Equals(Path.TrimEndingDirectorySeparator(expected), Path.TrimEndingDirectorySeparator(profile.UserDataFolder), PathComparison) ||
-            profile.IsInPrivate || !string.Equals(profile.ProfileName, "Default", StringComparison.OrdinalIgnoreCase) ||
-            !IsCanonicalLocalPath(profile.ProfilePath) || !IsStrictDescendant(expected, profile.ProfilePath))
-            throw new InvalidDataException("Not the fixed VoltManager default profile.");
-        for (string? path = profile.ProfilePath; path != null; path = Path.GetDirectoryName(path))
+        string fixedRoot = CanonicalLocalPath(expected) ?? throw new InvalidDataException("Invalid fixed WebView2 data folder.");
+        string? actualRoot = CanonicalLocalPath(profile.UserDataFolder);
+        if (actualRoot is null || !string.Equals(fixedRoot, actualRoot, PathComparison))
+            throw new InvalidDataException("Runtime WebView2 data folder does not match the fixed folder.");
+        if (!profile.IsAppDefaultController)
+            throw new InvalidDataException("WebView2 controller was not initialized by VoltManager with the default profile.");
+        if (profile.IsInPrivate) throw new InvalidDataException("InPrivate WebView2 profile.");
+        string actualProfile = CanonicalLocalPath(profile.ProfilePath) ?? throw new InvalidDataException("Noncanonical WebView2 profile path.");
+        if (!IsStrictDescendant(fixedRoot, actualProfile))
+            throw new InvalidDataException("WebView2 profile is not inside the fixed data folder.");
+        for (string? path = actualProfile; path != null; path = Path.GetDirectoryName(path))
         {
-            FileAttributes attributes = File.GetAttributes(path);
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { throw new InvalidDataException("WebView2 profile directory is missing or inaccessible.", ex); }
             if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
                 throw new InvalidDataException("Linked or unverified WebView2 profile directory.");
         }
@@ -68,9 +76,19 @@ internal sealed class WebViewBuildCache(string expectedUserDataFolder, Version b
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    private static bool IsCanonicalLocalPath(string path) =>
-        Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal) &&
-        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), Path.TrimEndingDirectorySeparator(path), PathComparison);
+    private static string? CanonicalLocalPath(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        // Both Win32 DOS separators are equivalent. Do not normalize away traversal, duplicate components or namespaces.
+        string native = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        if (!Path.IsPathFullyQualified(native) || native.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+        try
+        {
+            string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(native));
+            return string.Equals(full, Path.TrimEndingDirectorySeparator(native), PathComparison) ? full : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return null; }
+    }
 
     private static bool IsStrictDescendant(string ancestor, string candidate)
     {

@@ -45,8 +45,9 @@ un processo originale ancora attivo blocca il nuovo workflow.
 ## Cache del browser e preferenze
 
 Al primo utilizzo della dashboard o di un widget con una nuova build, l'app
-chiede a WebView2 di invalidare solo `DiskCache` sul profilo `Default` della
-propria cartella dati. I widget e la dashboard condividono la stessa attesa;
+chiede a WebView2 di invalidare solo `DiskCache` sul profilo predefinito della
+propria cartella dati. Lo riconosce dal controller creato dall’app senza opzioni
+di profilo, non dal nome mostrato dal runtime. I widget e la dashboard condividono la stessa attesa;
 una sessione solo tray non avvia il browser. Un indicatore di versione nella
 cartella `WebView2` viene sostituito soltanto dopo il successo. Errori,
 profili diversi o collegati e timeout non lo aggiornano: un successivo avvio

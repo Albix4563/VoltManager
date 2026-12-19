@@ -261,7 +261,7 @@ public partial class MainWindow : Window
             CoreWebView2Environment environment = await _webViewEnvironment;
             StartupValidationProbe.Mark("webview_environment_ready");
             if (_runtimeStopped != 0 || !ReferenceEquals(WebView, control)) return;
-            await control.EnsureCoreWebView2Async(environment);
+            await WebViewDiskCacheMaintenance.InitializeDefaultControllerAsync(control, environment);
             StartupValidationProbe.Mark("webview_core_ready");
         }
         catch (Exception ex)
@@ -524,7 +524,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await replacement.EnsureCoreWebView2Async(environment);
+            await WebViewDiskCacheMaintenance.InitializeDefaultControllerAsync(replacement, environment);
             cancellationToken.ThrowIfCancellationRequested();
             bool ready = await WireWebViewCoreAsync(replacement, firstBoot: false);
             cancellationToken.ThrowIfCancellationRequested();

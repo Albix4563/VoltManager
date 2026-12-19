@@ -14,6 +14,7 @@ internal sealed partial class WebViewSurface
         const string assetCheck = "ui_smoke_build_cache_local_asset";
         string? originalRoot = Environment.GetEnvironmentVariable(ValidationEnvironment.RootVariable);
         string root = Path.GetFullPath(Path.Combine(outputDirectory, "isolated-appdata", "cache-smoke-" + Guid.NewGuid().ToString("N")));
+        string nameKind = "unobserved";
         try
         {
             Environment.SetEnvironmentVariable(ValidationEnvironment.RootVariable, root);
@@ -33,6 +34,8 @@ internal sealed partial class WebViewSurface
             await using var surface = new WebViewSurface(environment, "cache-preservation");
             await surface.ConfigureVirtualHostAsync("app.local", folder.FullName, "void 0");
             var core = surface._webView.CoreWebView2;
+            try { nameKind = core.Profile.ProfileName switch { null or "" => "empty", "Default" => "Default", _ => "other" }; }
+            catch (Exception) { nameKind = "unavailable"; } // Cosmetic telemetry is not proof of profile ownership.
             WebViewBuildCache.VerifyProfile(udf, WebViewDiskCacheMaintenance.Identify(core));
 
             // A virtual-host resource need not use the HTTP disk cache. Only credit evidence that the runtime labeled explicitly.
@@ -95,14 +98,14 @@ internal sealed partial class WebViewSurface
                     if (after == ("\"old\"", true)) assetStatus = "failed";
                 }
                 return [new(storageCheck, committed && preserved ? "passed" : "failed",
-                            $"Native DiskCache success marker={committed}; preferences survived a document reload={preserved}."),
+                            $"Native DiskCache success marker={committed}; preferences survived a document reload={preserved}; SDK profile name category={nameKind}."),
                         new(assetCheck, assetStatus,
                             $"Stable local asset: seed={seed.Value}; before={before.Value}, fromDiskCache={before.Disk?.ToString() ?? "unknown"}; " +
                             $"after={after.Value}, fromDiskCache={after.Disk?.ToString() ?? "unknown"}. Memory/cold hits cannot establish disk eviction.")];
             }
             finally { if (receiver != null) receiver.DevToolsProtocolEventReceived -= SawResponse; }
         }
-        catch (Exception ex) { return [new(storageCheck, "failed", ex.Message), new(assetCheck, "not_verified", "Native fixture did not complete.")]; }
+        catch (Exception ex) { return [new(storageCheck, "failed", $"{ex.Message} SDK profile name category={nameKind}."), new(assetCheck, "not_verified", "Native fixture did not complete.")]; }
         finally { Environment.SetEnvironmentVariable(ValidationEnvironment.RootVariable, originalRoot); }
     }
 }

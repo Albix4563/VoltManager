@@ -1106,7 +1106,7 @@ internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
     public async Task ConfigureVirtualHostAsync(string hostName, string folder, string documentCreatedScript)
     {
         _window.Show();
-        await _webView.EnsureCoreWebView2Async(_environment);
+        await WebViewDiskCacheMaintenance.InitializeDefaultControllerAsync(_webView, _environment);
         _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(hostName, folder,
             CoreWebView2HostResourceAccessKind.DenyCors);
         await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(documentCreatedScript);
