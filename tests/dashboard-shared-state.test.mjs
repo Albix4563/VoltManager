@@ -29,7 +29,7 @@ function createControl() {
     };
 }
 
-function createHarness({ loaded = false, gamingActive = false, settings = {
+function createHarness({ loaded = false, gamingActive = false, holdSwitch = false, settings = {
     override: { plan: 'balanced' },
     powerSourcePlan: { enabled: false, lowBatteryThresholdPercent: 30 },
 } } = {}) {
@@ -37,6 +37,7 @@ function createHarness({ loaded = false, gamingActive = false, settings = {
     const hostListeners = new Map();
     const calls = [];
     const pending = [];
+    const switchWrites = [];
     const failures = [];
     const renderedOverrides = [];
     let saves = 0;
@@ -62,6 +63,11 @@ function createHarness({ loaded = false, gamingActive = false, settings = {
                 calls.push(method);
                 if (method === 'getPowerSourcePlanState')
                     return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+                if (method === 'setPowerSourcePlanSwitch' && holdSwitch) {
+                    // Capture the state at execution, hold only its already serialized RPC response.
+                    const snapshot = { enabled: payload.enabled, lowBatteryThresholdPercent: settings.powerSourcePlan.lowBatteryThresholdPercent };
+                    return new Promise((resolve, reject) => switchWrites.push({ snapshot, reply: () => resolve(snapshot), reject }));
+                }
                 if (method === 'setPowerSourcePlanSwitch')
                     return Promise.resolve({ enabled: payload.enabled, lowBatteryThresholdPercent: settings.powerSourcePlan.lowBatteryThresholdPercent });
                 throw new Error('Unexpected RPC: ' + method);
@@ -76,7 +82,7 @@ function createHarness({ loaded = false, gamingActive = false, settings = {
     });
     vm.runInContext(settingsHelpers + powerSourceControls + stateBootstrap, context);
     return {
-        window, settings, calls, pending, planToggle, gamingToggle, threshold, planControl,
+        window, settings, calls, pending, switchWrites, planToggle, gamingToggle, threshold, planControl,
         failures, renderedOverrides, get saves() { return saves; },
         publishSettings,
         emitDocument(type, detail) { documentListeners.get(type)?.({ detail }); },
@@ -157,4 +163,33 @@ test('dashboard discards an in-flight initial query after local power-source edi
     assert.equal(h.settings.powerSourcePlan.lowBatteryThresholdPercent, 28);
     assert.equal(h.saves, 1);
     assert.deepEqual(h.calls, ['getPowerSourcePlanState', 'setPowerSourcePlanSwitch']);
+});
+
+test('late switch replies do not undo a newer host event, user toggle, or threshold edit', async () => {
+    const h = createHarness({ loaded: true, holdSwitch: true });
+    const first = h.planControl.emit('click');
+    assert.equal(h.switchWrites[0].snapshot.enabled, true);
+    // Source state can arrive via a host event before the separate Task.Run RPC reply.
+    h.emitHost('powerSourcePlanChanged', { enabled: true, lowBatteryThresholdPercent: 30 });
+    const second = h.planControl.emit('click');
+    assert.equal(h.switchWrites[1].snapshot.enabled, false);
+    h.emitHost('powerSourcePlanChanged', { enabled: false, lowBatteryThresholdPercent: 30 });
+    h.switchWrites[1].reply(); await second;
+    h.switchWrites[0].reply(); await first;
+    assert.equal(h.planToggle.dataset.on, 'false', 'host is off; response from first click must not resurrect on');
+    assert.equal(h.settings.powerSourcePlan.enabled, false);
+
+    const third = h.planControl.emit('click');
+    h.threshold.value = '26'; h.threshold.emit('change');
+    h.switchWrites[2].reply(); await third;
+    assert.equal(h.planToggle.dataset.on, 'true', 'the switch still commits its own value');
+    assert.equal(h.settings.powerSourcePlan.enabled, true);
+    assert.equal(h.threshold.value, '26');
+    assert.equal(h.settings.powerSourcePlan.lowBatteryThresholdPercent, 26);
+
+    const rejected = h.planControl.emit('click');
+    h.emitHost('powerSourcePlanChanged', { enabled: false, lowBatteryThresholdPercent: 26 });
+    h.switchWrites[3].reject(new Error('old response')); await rejected;
+    assert.equal(h.planToggle.dataset.on, 'false', 'late rejection cannot roll back confirmed state');
+    assert.equal(h.settings.powerSourcePlan.enabled, false);
 });

@@ -43,15 +43,9 @@
     }
 
     function powerSource() {
-        const status = ($('power-flow-status')?.textContent || '').toLowerCase();
-        const icon = $('power-flow-status-icon')?.textContent || '';
-        if (/charg|ac|plug|corrente|cargando|充电/.test(status) || /charging|power/.test(icon)) {
-            return api.t('state_ac');
-        }
-        if (/discharg|battery|batteria|descarg|放电/.test(status) || /battery/.test(icon)) {
-            return api.t('state_battery');
-        }
-        return status || api.t('state_unknown');
+        // A decorative icon (or the word "charging" inside "discharging") is not a power reading.
+        const source = $('power-flow-status')?.dataset?.source;
+        return api.t(source === 'ac' ? 'state_ac' : source === 'battery' ? 'state_battery' : 'state_unknown');
     }
 
     function monitoring() {

@@ -302,7 +302,7 @@ internal static partial class Program
         var cspMetaMissing = new List<string>();
         foreach (string page in new[] { "index.html", "widgets.html" })
         {
-            await surface.NavigateAsync("https://app.local/" + page);
+            await surface.NavigateAsync("https://app.local/" + page, dismissScriptDialogs: page == "index.html");
             await Task.Delay(TimeSpan.FromSeconds(2));
             const string cspProbeScript = """
                 (() => ({
@@ -323,7 +323,9 @@ internal static partial class Program
                     await CheckSidebarResizeAsync(surface, report);
                     bool refreshed = await surface.CheckMemoryRestoreAsync();
                     report.Checks.Add(new HarnessCheck("ui_smoke_memory_restore_value", refreshed ? "passed" : "failed",
-                        "Real app.local controls and WebView2 suspend/resume: displayed fixture changes 12.0 → 19.0 GB."));
+                        "Visible in-use/standby/free/total in GB before and after suspend/resume: 12.0/4.0/16.0/32.0 → 19.0/4.0/9.0/32.0."));
+                    try { report.Checks.Add(await surface.CheckScheduledActionsAsync()); }
+                    catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_scheduled_actions", "failed", ex.ToString())); }
                 }
                 finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
             }
@@ -1104,10 +1106,12 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
         await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(documentCreatedScript);
     }
 
-    public async Task NavigateAsync(string uri)
+    public async Task NavigateAsync(string uri, bool dismissScriptDialogs = false)
     {
         _window.Show();
         await _webView.EnsureCoreWebView2Async(_environment);
+        // WebView2 applies this setting when loading the document, not when a button is pressed.
+        _webView.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = !dismissScriptDialogs;
         var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs args) => navigation.TrySetResult(args.IsSuccess);
         _webView.CoreWebView2.NavigationCompleted += Completed;
@@ -1148,15 +1152,106 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
         => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
             JsonSerializer.Serialize(new { type = "mouseMoved", x, y }));
 
-    public async Task PressTabAsync()
+    public Task PressTabAsync(bool backwards = false) => PressKeyAsync("Tab", "Tab", 9, backwards ? 8 : 0);
+
+    private async Task PressKeyAsync(string key, string code, int virtualKey, int modifiers = 0)
     {
         foreach (string type in new[] { "rawKeyDown", "keyUp" })
             await _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
-                JsonSerializer.Serialize(new { type, key = "Tab", code = "Tab", windowsVirtualKeyCode = 9 }));
+                JsonSerializer.Serialize(new { type, key, code, windowsVirtualKeyCode = virtualKey, modifiers }));
     }
 
     public Task<string> ClearViewportAsync()
         => _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
+
+    public async Task<HarnessCheck> CheckScheduledActionsAsync()
+    {
+        var core = _webView.CoreWebView2;
+        var dialogs = new List<string>();
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int powerRequests = 0;
+        void Dismiss(object? sender, CoreWebView2ScriptDialogOpeningEventArgs e)
+        {
+            dialogs.Add(e.Kind == CoreWebView2ScriptDialogKind.Confirm && Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Host == "app.local"
+                ? e.Message : $"Unexpected {e.Kind}: {e.Message}");
+            // Deliberately never call Accept(). No default UI, even if the app opens another dialog.
+        }
+        void Observe(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            if (new Uri(e.Source).Host != "app.local") return;
+            using var json = JsonDocument.Parse(e.WebMessageAsJson);
+            var data = json.RootElement;
+            if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("method", out var method)) return;
+            if (method.GetString() == "executePowerAction")
+            {
+                powerRequests++;
+                // This boundary has no native dispatcher. Refuse even a regressed request so the other button can be tested.
+                core.PostWebMessageAsJson(JsonSerializer.Serialize(new { id = data.GetProperty("id").GetString(), ok = false,
+                    error = "Unexpected power request refused by UI smoke." }));
+            }
+            if (method.GetString() == "bridge.ping" && data.TryGetProperty("payload", out var payload)
+                && payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("uiSmoke", out var marker)
+                && marker.GetString() == "scheduled-complete")
+            {
+                core.PostWebMessageAsJson(JsonSerializer.Serialize(new { id = data.GetProperty("id").GetString(), ok = true, result = true }));
+                drained.TrySetResult();
+            }
+        }
+        core.ScriptDialogOpening += Dismiss;
+        core.WebMessageReceived += Observe;
+        try
+        {
+            await ExecuteAsync("document.querySelector('#nav-list a[data-view=automations]').click(); document.getElementById('vm-tab-automations-scheduled').click()");
+            bool passed = true;
+            var details = new List<string>();
+            foreach (var (lang, shutdown, restart, refresh) in new[] {
+                ("en", "Shut down PC", "Restart PC", "Refresh"), ("it", "Spegni PC", "Riavvia PC", "Aggiorna") })
+            {
+                bool backwards = lang == "en";
+                string action = backwards ? "shutdown" : "restart";
+                string setup = $$"""
+                    (() => {
+                      I18n.setLang({{JsonSerializer.Serialize(lang)}});
+                      const footer = document.querySelector('#vm-panel-automations-scheduled #schedule-immediate');
+                      if (!Host.available || !footer) return false;
+                      footer.scrollIntoView({block:'center', behavior:'instant'});
+                      const buttons = [...footer.querySelectorAll('button')];
+                      const expected = {{JsonSerializer.Serialize(new[] { shutdown, restart })}};
+                      const visibleLabels = buttons.length === 2 && buttons.every((button, i) => {
+                        const label = button.querySelector('[data-schedule-label]');
+                        if (!label || button.disabled || button.tabIndex !== 0 || !label.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return false;
+                        const r = label.getBoundingClientRect();
+                        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return r.width > 1 && r.height > 1 && button.contains(hit)
+                          && label.innerText.trim() === expected[i] && button.getAttribute('aria-label') === expected[i];
+                      });
+                      const refresh = document.getElementById('btn-refresh-startup-apps');
+                      buttons[{{(backwards ? 1 : 0)}}]?.focus();
+                      return visibleLabels && refresh?.getAttribute('aria-label') === {{JsonSerializer.Serialize(refresh)}}
+                        && refresh.dataset.tooltip === refresh.getAttribute('aria-label');
+                    })()
+                    """;
+                bool labelsOk = await ExecuteAsync(setup) == "true";
+                await PressTabAsync(backwards);
+                bool focusOk = await ExecuteAsync($$"""
+                    (() => { const b=document.querySelector('#schedule-immediate button[data-power-action="{{action}}"]');
+                      if (!b || b !== document.activeElement || !b.matches(':focus-visible')) return false;
+                      const s=getComputedStyle(b);
+                      return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== 'none'; })()
+                    """) == "true";
+                details.Add($"{lang}/{action}: labels={labelsOk}, keyboard focus={focusOk}");
+                passed &= labelsOk && focusOk;
+                if (labelsOk && focusOk) await PressKeyAsync(" ", "Space", 32);
+            }
+            // Same-page postMessages are ordered; a missing/dead observer must not pass as zero power calls.
+            await ExecuteAsync("void Host.call('bridge.ping', {uiSmoke:'scheduled-complete'}).catch(() => {})");
+            await drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            passed &= dialogs.SequenceEqual(new[] { "Shut down the PC now?", "Riavviare il PC adesso?" }) && powerRequests == 0;
+            details.Add($"dismissed=[{string.Join(", ", dialogs)}]; executePowerAction messages={powerRequests}");
+            return new HarnessCheck("ui_smoke_scheduled_actions", passed ? "passed" : "failed", string.Join("; ", details));
+        }
+        finally { core.ScriptDialogOpening -= Dismiss; core.WebMessageReceived -= Observe; }
+    }
 
     // Use real WebView2 messages through the production Host bridge, with a deterministic read-only RPC.
     // The host window being visible or logging a restore marker is insufficient.
@@ -1174,13 +1269,21 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
                 result = new { inUseGb = used, totalGb = 32, freeGb = 28-used, standbyGb = 4,
                     inUsePct = used*100.0/32, standbyPct = 12.5 } }));
         }
-        async Task<bool> Displayed(string value, TimeSpan budget)
+        async Task<bool> Displayed(string inUse, string free, TimeSpan budget)
         {
+            string script = $$"""
+                (() => {
+                  const panel = document.querySelector('#vm-panel-system-tools-memory');
+                  const values = {{JsonSerializer.Serialize(new[] { inUse, "4.0 GB", free, "32.0 GB" })}};
+                  return ['ram-val-inuse','ram-val-standby','ram-val-free','ram-total-val'].every((id,i) => {
+                    const el = panel?.querySelector('#' + id);
+                    return el?.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && el.innerText.trim() === values[i];
+                  });
+                })()
+                """;
             var watch = Stopwatch.StartNew();
             while (watch.Elapsed < budget)
             {
-                string script = "document.querySelector('#vm-panel-system-tools-memory')?.getClientRects().length > 0 && " +
-                    "document.querySelector('#ram-val-inuse')?.textContent === " + JsonSerializer.Serialize(value);
                 if (await ExecuteAsync(script) == "true") return true;
                 await Task.Delay(50);
             }
@@ -1193,7 +1296,7 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
         try
         {
             await ExecuteAsync("document.querySelector('#nav-list a[data-view=system-tools]').click(); document.getElementById('vm-tab-system-tools-memory').click()");
-            if (!await Displayed("12.0 GB", TimeSpan.FromSeconds(10))) return false;
+            if (!await Displayed("12.0 GB", "16.0 GB", TimeSpan.FromSeconds(10))) return false;
             SendVisibility(false);
             var hidden = Stopwatch.StartNew();
             while (await ExecuteAsync("window.VoltResourceProfile?.uiVisible === false") != "true")
@@ -1205,7 +1308,7 @@ internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
             used = 19;
             await ResumeAsync();
             SendVisibility(true);
-            return await Displayed("19.0 GB", TimeSpan.FromSeconds(2));
+            return await Displayed("19.0 GB", "9.0 GB", TimeSpan.FromSeconds(2));
         }
         finally { _webView.CoreWebView2.WebMessageReceived -= Reply; }
     }

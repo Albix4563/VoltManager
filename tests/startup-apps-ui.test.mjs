@@ -12,7 +12,7 @@ const systemHandlers = source.slice(
 function createHarness(method, response) {
   const classes = new Set(['hidden']);
   const status = {
-    textContent: '',
+    textContent: '', dataset: {}, hidden: true,
     classList: {
       add: (...names) => names.forEach(name => classes.add(name)),
       remove: (...names) => names.forEach(name => classes.delete(name)),
@@ -23,15 +23,15 @@ function createHarness(method, response) {
   let refreshes = 0;
   const document = {
     addEventListener(name, handler) { handlers.set(name, handler); },
-    getElementById(id) { return id === 'system-status' ? status : null; },
+    getElementById(id) { return id === 'startup-status' ? status : null; },
   };
   const Host = {
     available: true,
     async call(name, payload) {
       calls.push({ name, payload });
-      if (name !== method) throw new Error(`Unexpected RPC ${name}`);
+      if (!(Array.isArray(method) ? method.includes(name) : name === method)) throw new Error(`Unexpected RPC ${name}`);
       if (response instanceof Error) throw response;
-      return response;
+      return typeof response === 'function' ? response(name) : response;
     },
   };
   const context = vm.createContext({
@@ -97,5 +97,32 @@ test('rejected remove and toggle RPC still use the existing error path', async (
     assert.equal(h.status.textContent, `${prefix}synthetic RPC rejection`);
     assert.equal(h.classes.has('err'), true);
     assert.equal(h.refreshes, 0);
+  }
+});
+
+test('cancelling the executable picker leaves inventory and local feedback alone', async () => {
+  const h = createHarness('pickStartupExecutable', { path: null });
+  await h.click('#btn-add-startup-app', {});
+  assert.deepEqual(h.calls.map(x => x.name), ['pickStartupExecutable']);
+  assert.equal(h.refreshes, 0);
+  assert.equal(h.status.textContent, '');
+});
+
+test('add uses only the picked path and requires a confirmed native write', async () => {
+  const picked = 'C:\\Test Apps\\Launch.exe';
+  for (const result of [{ success: true, entry: { path: picked } }, { success: false }, null]) {
+    const h = createHarness(['pickStartupExecutable', 'addStartupApp'],
+      method => method === 'pickStartupExecutable' ? { path: picked } : result);
+    await h.click('#btn-add-startup-app', {});
+    assert.deepEqual(h.calls.map(x => x.name), ['pickStartupExecutable', 'addStartupApp']);
+    assert.equal(JSON.stringify(h.calls[1].payload), JSON.stringify({ path: picked }));
+    if (result?.success) {
+      assert.equal(h.status.textContent, 'added');
+      assert.equal(h.refreshes, 1);
+    } else {
+      assert.match(h.status.textContent, /^addErr/);
+      assert.equal(h.classes.has('err'), true);
+      assert.equal(h.refreshes, 0);
+    }
   }
 });

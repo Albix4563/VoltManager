@@ -96,7 +96,9 @@
         node.style.display = visible ? '' : 'none';
         node.setAttribute('aria-hidden', visible ? 'false' : 'true');
         if (node.matches('button, a, input, select, textarea, [role="tab"], [tabindex]')) {
-            node.tabIndex = visible ? 0 : -1;
+            const selected = node.getAttribute('role') !== 'tab' || node.getAttribute('aria-selected') === 'true';
+            const index = visible && selected ? 0 : -1;
+            if (node.tabIndex !== index) node.tabIndex = index;
         }
     }
 
@@ -227,8 +229,10 @@
 
         const updateButton = $('btn-check-updates');
         move(updateButton && updateButton.closest('.glass-panel'), $('vm-settings-updates'));
-        ['pref-autostart', 'pref-start-maximized', 'pref-tray', 'pref-animation-level', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
-            .forEach(id => move($(id), $('vm-settings-general')));
+        ['pref-autostart', 'pref-start-maximized', 'pref-tray']
+            .forEach(id => move($(id), $('vm-settings-window') || $('vm-settings-general')));
+        ['pref-animation-level', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
+            .forEach(id => move($(id), $('vm-settings-controls') || $('vm-settings-general')));
         ['pref-theme', 'pref-lang', 'pref-font', 'font-specimen-preview']
             .forEach(id => move($(id), $('vm-settings-appearance')));
         move($('pref-backup'), $('vm-settings-maintenance'));
@@ -270,7 +274,7 @@
         document.querySelectorAll('#vm-automation-rules [data-rule][data-field="thresholdPct"]')
             .forEach(input => input.closest('.glass-panel')?.classList.add('vm-rule-row'));
 
-        document.querySelectorAll('#vm-settings-general > *, #vm-settings-appearance > *, #vm-settings-maintenance > *')
+        document.querySelectorAll('#vm-settings-general .vm-setting-group > .vm-legacy-embedded, #vm-settings-general > .vm-legacy-embedded, #vm-settings-appearance > *, #vm-settings-maintenance > *')
             .forEach(node => {
                 node.classList.remove('mt-md');
                 node.classList.add('vm-settings-row');
@@ -339,7 +343,7 @@
     api.feedbackSidebarToggle = (button, collapsed, event) => {
         cancelFeedback();
         // The sidebar width has already changed, even when motion is disabled.
-        revealPowerTab(state.view);
+        revealSelectedTab(state.view);
         if (!wantsFeedback(event)) return;
         for (const glyph of button.querySelectorAll('.side-nav__toggle-glyph')) {
             const visible = glyph.classList.contains('side-nav__toggle-glyph--expand') === collapsed;
@@ -349,12 +353,10 @@
 
     let renderedView = null;
 
-    function powerTabStrip(group) {
-        return group === 'automations' || group === 'power-plans';
-    }
+    const scrollableTabGroups = ['automations', 'power-plans', 'settings'];
 
-    function revealPowerTab(group) {
-        if (!powerTabStrip(group) || state.view !== group) return;
+    function revealSelectedTab(group) {
+        if (!scrollableTabGroups.includes(group) || state.view !== group) return;
         const tab = $('vm-tab-' + group + '-' + state.subviews[group]);
         const rail = tab?.parentElement;
         const width = rail?.clientWidth;
@@ -441,7 +443,7 @@
             try { history.replaceState(null, '', '#' + name); }
             catch (_) { location.hash = name; }
         }
-        revealPowerTab(name);
+        revealSelectedTab(name);
         if (userTransition) animateRoute(target, indicator, previousTop);
         dispatchView(name);
         if (legacy[name]) setTimeout(() => dispatchView(legacy[name]), 0);
@@ -467,7 +469,7 @@
         if (group !== previousGroup) api.activateView(group, true);
         if (route[2] && $(route[2])) $(route[2]).open = true;
         applySubviewDom(group, name);
-        revealPowerTab(group);
+        revealSelectedTab(group);
         if (group === 'settings' && name === 'updates') loadChangelog();
         if (group === 'system-tools' && name === 'startup') dispatchView('system');
 
@@ -543,10 +545,10 @@
 
     function filterWidgets(filter) {
         state.widgetFilter = filter;
-        document.querySelectorAll('[data-widget-filter]').forEach(button => {
+        document.querySelectorAll('.vm-widget-filters [data-widget-filter]').forEach(button => {
             const active = button.dataset.widgetFilter === filter;
             button.classList.toggle('active', active);
-            button.setAttribute('aria-selected', active ? 'true' : 'false');
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         const sections = Array.from(document.querySelectorAll('#widgets-groups > section'));
         sections.forEach(section => {
@@ -565,10 +567,10 @@
     function wireInteractions() {
         // Arrow navigation focuses the next (not yet selected) tab; its single
         // reveal happens in activateSubview. Also reveal a remembered tab on focus.
-        for (const group of ['automations', 'power-plans']) {
+        for (const group of scrollableTabGroups) {
             const rail = document.querySelector(`[data-vm-subnav="${group}"]`);
             rail?.addEventListener('focusin', event => {
-                if (event.target.dataset.vmSubnavTarget === state.subviews[group]) revealPowerTab(group);
+                if (event.target.dataset.vmSubnavTarget === state.subviews[group]) revealSelectedTab(group);
             });
         }
         // Settings loads and saved state may flip checked without a user's click.
@@ -648,7 +650,7 @@
 
             event.preventDefault();
             const next = tabs[nextIndex];
-            if (powerTabStrip(group)) next.focus({ preventScroll: true });
+            if (scrollableTabGroups.includes(group)) next.focus({ preventScroll: true });
             else next.focus();
             api.activateSubview(group, next.dataset.vmSubnavTarget);
         });
@@ -656,6 +658,7 @@
 
     function applyLanguage() {
         api.applyTranslations?.();
+        if (state.view === 'settings') revealSelectedTab('settings');
         document.dispatchEvent(new CustomEvent('voltuistranslated'));
     }
 
@@ -690,7 +693,7 @@
                 api.positionIndicator?.(
                     document.querySelector(`#nav-list .nav-item[data-view="${state.view}"]`)
                 );
-                revealPowerTab(state.view);
+                revealSelectedTab(state.view);
             };
             if (typeof requestAnimationFrame === 'function') resizeRaf = requestAnimationFrame(reposition);
             else reposition();

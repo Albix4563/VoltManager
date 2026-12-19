@@ -7,6 +7,7 @@
         let appProfileStatus = null;
         let initialized = false;
         let statusLoaded = false;
+        let statusRevision = 0;
     const disposers = [];
     function listen(target, type, handler, options) {
         target.addEventListener(type, handler, options);
@@ -24,14 +25,11 @@
     }
     const planIds = core.planIds;
     const tt = core.tt;
-    const esc = core.esc;
     const setToggle = core.setToggle;
     const ensurePowerStyles = core.ensurePowerStyles;
     const optionHtml = core.optionHtml;
     const refreshPowerLabels = core.refreshPowerLabels;
-    const checkBatteryPresence = core.checkBatteryPresence;
     const scheduleSave = core.scheduleSave;
-    const clamp = core.clamp;
     const appNameFromPath = core.appNameFromPath;
 
     function normalizeAppPowerProfiles() {
@@ -78,16 +76,16 @@
 
         mount.innerHTML =
             '<div class="app-profile-panel app-profile-panel-inner rounded-xl p-lg" id="app-power-profile-panel">' +
-            '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-md mb-lg relative z-10">' +
+            '<div class="vm-profile-header flex flex-col sm:flex-row sm:items-start justify-between gap-md mb-lg relative z-10">' +
             '<div><p class="text-body-md text-on-surface-variant max-w-2xl" id="app-profile-sub"></p>' +
             '<div class="mt-sm flex items-center gap-sm"><span class="heavy-app-badge" id="app-profile-state-badge" data-active="false">' +
-            '<span class="material-symbols-outlined text-[16px]">radio_button_checked</span>' +
+            '<span aria-hidden="true" class="material-symbols-outlined text-[16px]">radio_button_checked</span>' +
             '<span id="app-profile-state-label"></span></span>' +
             '<span class="text-label-md text-on-surface-variant"><span id="app-profile-count">0</span> <span id="app-profile-detected-label"></span></span></div></div>' +
             '<button class="btn-primary rounded-lg py-2 px-4 text-label-md flex items-center gap-xs whitespace-nowrap" id="btn-app-profile-add" type="button">' +
-            '<span class="material-symbols-outlined text-[18px]">add</span><span id="app-profile-add-label"></span></button></div>' +
+            '<span aria-hidden="true" class="material-symbols-outlined text-[18px]">add</span><span id="app-profile-add-label"></span></button></div>' +
             '<div class="space-y-sm mb-md relative z-10">' +
-            optionHtml('app-profile-main', 'appProfileToggle', 'appProfileToggleSub', 'app_shortcut', true) +
+            optionHtml('app-profile-main', 'appProfileToggle', 'appProfileToggleSub', 'app_shortcut', true, true) +
             '</div>' +
             '<div class="app-profile-list" id="app-profile-list"></div></div>';
         refreshPowerLabels();
@@ -112,46 +110,96 @@
         count.textContent = status && typeof status.detectedCount === 'number' ? String(status.detectedCount) : '0';
     }
 
+    function createProfileRow(id) {
+        const row = document.createElement('div');
+        row.className = 'app-profile-row';
+        row.dataset.ruleId = id;
+        row.innerHTML = `
+            <div class="min-w-0"><div class="flex items-center gap-xs">
+              <span class="app-profile-icon material-symbols-outlined text-secondary-container text-[18px]" aria-hidden="true"></span>
+              <span class="app-profile-name text-body-md text-on-surface truncate"></span>
+              <span class="text-label-sm app-profile-missing" hidden></span>
+            </div><span class="app-profile-path"></span></div>
+            <select class="app-profile-plan bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container">
+              <option value="performance"></option><option value="balanced"></option><option value="powerSaver"></option>
+            </select>
+            <button type="button" class="app-profile-icon-btn app-profile-keep-awake"><span class="material-symbols-outlined text-[20px]" aria-hidden="true"></span></button>
+            <button type="button" class="app-profile-icon-btn app-profile-toggle-rule"><span class="material-symbols-outlined text-[20px]" aria-hidden="true"></span></button>
+            <button type="button" class="app-profile-icon-btn app-profile-remove-rule"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">delete</span></button>`;
+        row.querySelectorAll('button,select').forEach(el => { el.dataset.ruleId = id; });
+        return row;
+    }
+
+    function syncProfileRow(row, rule, active) {
+        const name = rule.name || appNameFromPath(rule.path);
+        row.querySelector('.app-profile-icon').textContent = active ? 'bolt' : 'app_shortcut';
+        row.querySelector('.app-profile-name').textContent = name;
+        const path = row.querySelector('.app-profile-path');
+        path.textContent = path.title = rule.path;
+        const missing = row.querySelector('.app-profile-missing');
+        missing.hidden = rule.fileExists !== false;
+        missing.textContent = tt('appProfileMissing');
+
+        const select = row.querySelector('select');
+        const keep = row.querySelector('.app-profile-keep-awake');
+        const toggle = row.querySelector('.app-profile-toggle-rule');
+        const remove = row.querySelector('.app-profile-remove-rule');
+        for (const [el, key] of [[select, 'appProfilePlan'], [keep, 'appProfileKeepAwake'],
+                                 [toggle, 'appProfileEnabled'], [remove, 'appProfileRemove']]) {
+            el.title = tt(key) + ': ' + name;
+            el.setAttribute('aria-label', el.title);
+        }
+        for (const option of select.options) {
+            const label = tt('plan_' + option.value);
+            if (option.textContent !== label) option.textContent = label;
+        }
+        if (select.value !== rule.targetPlan) select.value = rule.targetPlan;
+        keep.classList.toggle('text-secondary-container', rule.keepAwake);
+        keep.setAttribute('aria-pressed', String(rule.keepAwake));
+        keep.firstElementChild.textContent = rule.keepAwake ? 'lock_clock' : 'bedtime';
+        toggle.setAttribute('aria-pressed', String(rule.enabled));
+        toggle.firstElementChild.textContent = rule.enabled ? 'toggle_on' : 'toggle_off';
+    }
+
     function renderAppPowerProfiles() {
         if (!settings) return;
         const list = document.getElementById('app-profile-list');
         if (!list) return;
-
         const cfg = normalizeAppPowerProfiles();
         setToggle(document.getElementById('toggle-app-profile-main'), cfg.enabled);
+        const activeIds = new Set((Array.isArray(appProfileStatus?.activeProfiles) ? appProfileStatus.activeProfiles : []).map(p => p.ruleId));
+        const rules = cfg.rules.slice().sort((a, b) => Number(activeIds.has(b.id)) - Number(activeIds.has(a.id))
+            || planPriority(b.targetPlan) - planPriority(a.targetPlan) || a.name.localeCompare(b.name));
 
-        if (!cfg.rules.length) {
-            list.innerHTML = '<p class="text-label-md text-on-surface-variant opacity-70 py-3">' + esc(tt('appProfileEmpty')) + '</p>';
-            return;
+        const oldRows = [...list.querySelectorAll('.app-profile-row')];
+        const focused = document.activeElement;
+        const focusRow = oldRows.findIndex(row => row.contains(focused));
+        const controlIndex = focusRow < 0 ? -1 : [...oldRows[focusRow].querySelectorAll('select,button')].indexOf(focused);
+        const byId = new Map(oldRows.map(row => [row.dataset.ruleId, row]));
+        if (!rules.length) {
+            list.replaceChildren();
+            const empty = document.createElement('p');
+            empty.className = 'text-label-md text-on-surface-variant opacity-70 py-3';
+            empty.textContent = tt('appProfileEmpty');
+            list.appendChild(empty);
+        } else {
+            if (!oldRows.length) list.replaceChildren();
+            rules.forEach((rule, index) => {
+                const row = byId.get(rule.id) || createProfileRow(rule.id);
+                byId.delete(rule.id);
+                syncProfileRow(row, rule, activeIds.has(rule.id));
+                const atIndex = list.children[index] || null;
+                if (row !== atIndex) list.insertBefore(row, atIndex);
+            });
+            byId.forEach(row => row.remove());
         }
-
-        const activeIds = new Set((appProfileStatus && Array.isArray(appProfileStatus.activeProfiles)
-            ? appProfileStatus.activeProfiles
-            : []).map(p => p.ruleId));
-
-        list.innerHTML = cfg.rules
-            .slice()
-            .sort((a, b) => Number(activeIds.has(b.id)) - Number(activeIds.has(a.id)) || planPriority(b.targetPlan) - planPriority(a.targetPlan) || a.name.localeCompare(b.name))
-            .map(rule => {
-                const missing = rule.fileExists === false;
-                const active = activeIds.has(rule.id);
-                return '<div class="app-profile-row" data-rule-id="' + esc(rule.id) + '">' +
-                    '<div class="min-w-0"><div class="flex items-center gap-xs">' +
-                    '<span class="material-symbols-outlined text-secondary-container text-[18px]">' + (active ? 'bolt' : 'app_shortcut') + '</span>' +
-                    '<span class="text-body-md text-on-surface truncate">' + esc(rule.name || appNameFromPath(rule.path)) + '</span>' +
-                    (missing ? '<span class="text-label-sm app-profile-missing">' + esc(tt('appProfileMissing')) + '</span>' : '') +
-                    '</div><span class="app-profile-path" title="' + esc(rule.path) + '">' + esc(rule.path) + '</span></div>' +
-                    '<select class="app-profile-plan bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container" data-rule-id="' + esc(rule.id) + '">' +
-                    '<option value="performance"' + (rule.targetPlan === 'performance' ? ' selected' : '') + '>' + esc(tt('plan_performance')) + '</option>' +
-                    '<option value="balanced"' + (rule.targetPlan === 'balanced' ? ' selected' : '') + '>' + esc(tt('plan_balanced')) + '</option>' +
-                    '<option value="powerSaver"' + (rule.targetPlan === 'powerSaver' ? ' selected' : '') + '>' + esc(tt('plan_powerSaver')) + '</option></select>' +
-                    '<button class="app-profile-icon-btn app-profile-keep-awake' + (rule.keepAwake ? ' text-secondary-container' : '') + '" data-rule-id="' + esc(rule.id) + '" type="button" aria-pressed="' + (rule.keepAwake ? 'true' : 'false') + '" title="' + esc(tt('appProfileKeepAwake')) + '">' +
-                    '<span class="material-symbols-outlined text-[20px]">' + (rule.keepAwake ? 'lock_clock' : 'bedtime') + '</span></button>' +
-                    '<button class="app-profile-icon-btn app-profile-toggle-rule" data-rule-id="' + esc(rule.id) + '" type="button" title="' + esc(rule.enabled ? 'On' : 'Off') + '">' +
-                    '<span class="material-symbols-outlined text-[20px]">' + (rule.enabled ? 'toggle_on' : 'toggle_off') + '</span></button>' +
-                    '<button class="app-profile-icon-btn app-profile-remove-rule" data-rule-id="' + esc(rule.id) + '" type="button" title="' + esc(tt('appProfileRemove')) + '">' +
-                    '<span class="material-symbols-outlined text-[20px]">delete</span></button></div>';
-            }).join('');
+        // Keep the native control alive during refreshes. If sorting moved a
+        // focused row or its rule was removed, return to that control or its peer.
+        if (controlIndex >= 0 && document.activeElement !== focused) {
+            const nextRow = rules.length ? list.children[Math.min(focusRow, rules.length - 1)] : null;
+            const next = focused.isConnected ? focused : nextRow?.querySelectorAll('select,button')[controlIndex];
+            (next || document.getElementById('btn-app-profile-add'))?.focus({ preventScroll: true });
+        }
     }
 
     function updateAppPowerProfiles(update) {
@@ -242,6 +290,7 @@
         });
 
         onHost('appPowerProfileActivityChanged', (status) => {
+            ++statusRevision;
             appProfileStatus = status;
             renderAppPowerProfileStatus(status);
             renderAppPowerProfiles();
@@ -252,7 +301,9 @@
 
         function refreshStatus() {
             if (!settings || !Host.available) return Promise.resolve();
+            const revision = ++statusRevision;
             return Host.call('getAppPowerProfileStatus').then(status => {
+                if (revision !== statusRevision) return;
                 appProfileStatus = status;
                 renderAppPowerProfileStatus(status);
                 renderAppPowerProfiles();

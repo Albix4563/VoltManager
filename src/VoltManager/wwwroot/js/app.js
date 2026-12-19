@@ -10,6 +10,8 @@
 
     let systemWired = false;
     let startupLoaded = false;
+    let startupLoading = false;
+    let startupReadVersion = 0;
     let gamingModeActive = false;
 
     function coerceGamingModeState(data) {
@@ -268,16 +270,18 @@
             '<div class="col-span-12">' +
             '<div class="glass-panel rounded-xl p-lg">' +
             '<div class="flex items-start justify-between gap-md mb-md">' +
-            '<div><h3 class="text-title-lg text-on-surface flex items-center gap-xs"><span class="material-symbols-outlined text-secondary-container">apps</span><span class="system-startup-title"></span></h3><p class="text-body-md text-on-surface-variant mt-1 system-startup-sub"></p></div>' +
+            '<div><h3 class="text-title-lg text-on-surface flex items-center gap-xs"><span class="material-symbols-outlined text-secondary-container" aria-hidden="true">apps</span><span class="system-startup-title"></span></h3><p class="text-body-md text-on-surface-variant mt-1 system-startup-sub"></p></div>' +
             '<button class="system-icon-action system-icon-action--neutral system-icon-action--edge system-startup-refresh" id="btn-refresh-startup-apps" type="button"><span class="material-symbols-outlined" aria-hidden="true">refresh</span></button>' +
             '</div>' +
-            '<div class="grid grid-cols-2 gap-sm mb-md">' +
-            '<div class="startup-summary-card" data-tone="on"><div class="startup-summary-icon"><span class="material-symbols-outlined text-[20px]">rocket_launch</span></div><div><p class="text-title-lg text-on-surface" id="startup-enabled-count">--</p><p class="text-label-sm text-on-surface-variant system-startup-enabled"></p></div></div>' +
-            '<div class="startup-summary-card" data-tone="off"><div class="startup-summary-icon"><span class="material-symbols-outlined text-[20px]">pause_circle</span></div><div><p class="text-title-lg text-on-surface" id="startup-disabled-count">--</p><p class="text-label-sm text-on-surface-variant system-startup-disabled"></p></div></div>' +
+            '<div class="vm-startup-counts grid grid-cols-2 gap-sm mb-md">' +
+            '<div class="startup-summary-card" data-tone="on"><div class="startup-summary-icon" aria-hidden="true"><span class="material-symbols-outlined text-[20px]">rocket_launch</span></div><div><p class="text-title-lg text-on-surface" id="startup-enabled-count">--</p><p class="text-label-sm text-on-surface-variant system-startup-enabled"></p></div></div>' +
+            '<div class="startup-summary-card" data-tone="off"><div class="startup-summary-icon" aria-hidden="true"><span class="material-symbols-outlined text-[20px]">pause_circle</span></div><div><p class="text-title-lg text-on-surface" id="startup-disabled-count">--</p><p class="text-label-sm text-on-surface-variant system-startup-disabled"></p></div></div>' +
             '</div>' +
             '<input id="startup-search" type="search" class="w-full bg-surface-container-low/50 text-on-surface border border-white/10 rounded-lg py-2.5 px-4 mb-md text-body-md focus:outline-none focus:border-secondary-container" />' +
-            '<button class="btn-glow w-full bg-secondary-container text-on-secondary-container text-label-md font-bold px-5 py-3 rounded-lg flex items-center justify-center gap-sm" id="btn-add-startup-app" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span class="system-startup-add"></span></button>' +
-            '<div class="space-y-lg mt-md">' +
+            '<button class="btn-glow w-full bg-secondary-container text-on-secondary-container text-label-md font-bold px-5 py-3 rounded-lg flex items-center justify-center gap-sm" id="btn-add-startup-app" type="button"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span><span class="system-startup-add"></span></button>' +
+            '<p id="startup-status" class="text-body-md" role="status" aria-atomic="true" hidden></p>' +
+            '<p id="startup-filter-empty" class="text-body-md text-on-surface-variant" role="status" aria-atomic="true" hidden></p>' +
+            '<div class="space-y-lg mt-md" id="startup-groups" hidden>' +
             '<div><h4 class="text-label-md uppercase tracking-wider text-secondary-container mb-sm system-startup-enabled"></h4><div class="space-y-sm" id="startup-enabled-list"></div></div>' +
             '<div><h4 class="text-label-md uppercase tracking-wider text-on-surface-variant mb-sm system-startup-disabled"></h4><div class="space-y-sm" id="startup-disabled-list"></div></div>' +
             '</div></div></div></div></div>';
@@ -741,6 +745,20 @@
         }
     }
 
+    function setStartupStatus(text, isError, source = 'write') {
+        const status = document.getElementById('startup-status');
+        if (!status) return;
+        status.dataset.source = source;
+        status.textContent = text;
+        status.hidden = !text;
+        status.classList.remove('err', 'ok');
+        if (text) status.classList.add(isError ? 'err' : 'ok');
+    }
+
+    function confirmStartupWrite(result) {
+        if (result?.success !== true) throw new Error(result?.message || t('startupUnconfirmed'));
+    }
+
     function wireSystemUi() {
         if (systemWired) return;
 
@@ -771,11 +789,11 @@
                 try {
                     var picked = await Host.call('pickStartupExecutable');
                     if (picked && picked.path) {
-                        await Host.call('addStartupApp', { path: picked.path });
-                        setSystemStatus(t('added'), false);
+                        confirmStartupWrite(await Host.call('addStartupApp', { path: picked.path }));
+                        setStartupStatus(t('added'), false);
                         await loadStartupApps(true);
                     }
-                } catch (err) { setSystemStatus(t('addErr') + err.message, true); }
+                } catch (err) { setStartupStatus(t('addErr') + err.message, true); }
                 finally { add.disabled = false; }
                 return;
             }
@@ -788,10 +806,10 @@
                         id: startupToggle.dataset.toggleStartupId,
                         enabled: startupToggle.dataset.toggleStartupEnabled === 'true',
                     });
-                    if (result?.success !== true) throw new Error('Operation not confirmed by the host.');
-                    setSystemStatus(t('toggled'), false);
+                    confirmStartupWrite(result);
+                    setStartupStatus(t('toggled'), false);
                     await loadStartupApps(true);
-                } catch (err) { setSystemStatus(t('toggleErr') + err.message, true); }
+                } catch (err) { setStartupStatus(t('toggleErr') + err.message, true); }
                 finally { startupToggle.disabled = false; }
                 return;
             }
@@ -801,10 +819,10 @@
                 remove.disabled = true;
                 try {
                     var result = await Host.call('removeStartupApp', { id: remove.dataset.removeStartupId });
-                    if (result?.success !== true) throw new Error('Operation not confirmed by the host.');
-                    setSystemStatus(t('removed'), false);
+                    confirmStartupWrite(result);
+                    setStartupStatus(t('removed'), false);
                     await loadStartupApps(true);
-                } catch (err) { setSystemStatus(t('removeErr') + err.message, true); }
+                } catch (err) { setStartupStatus(t('removeErr') + err.message, true); }
                 finally { remove.disabled = false; }
             }
         });
@@ -817,27 +835,42 @@
     }
 
     async function loadStartupApps(force) {
-        if (!Host.available) return;
-        if (startupLoaded && !force) return;
+        if ((startupLoaded || startupLoading) && !force) return;
         const enabledList = document.getElementById('startup-enabled-list');
         const disabledList = document.getElementById('startup-disabled-list');
-        if (!enabledList || !disabledList) return;
-        enabledList.innerHTML = loadingRow();
-        disabledList.innerHTML = loadingRow();
+        const groups = document.getElementById('startup-groups');
+        if (!enabledList || !disabledList || !groups) return;
+
+        const read = ++startupReadVersion;
+        startupLoaded = false;
+        startupLoading = true;
+        groups.hidden = true;
         updateStartupCounters(null, null);
+        if (document.getElementById('startup-status')?.dataset.source === 'read') setStartupStatus('', false);
+        setStartupInventoryMessage(Host.available ? t('loading') : '');
         try {
+            if (!Host.available) {
+                setStartupStatus(t('startupUnavailable'), true, 'read');
+                return;
+            }
             const data = await Host.call('getStartupApps');
-            const enabled = data.enabled || [];
-            const disabled = data.disabled || [];
-            renderStartupList(enabledList, enabled, true);
-            renderStartupList(disabledList, disabled, false);
-            filterStartupApps(document.getElementById('startup-search')?.value || '');
-            updateStartupCounters(enabled.length, disabled.length);
+            if (read !== startupReadVersion) return;
+            if (!Array.isArray(data?.enabled) || !Array.isArray(data?.disabled)) {
+                setStartupStatus(t('startupUnavailable'), true, 'read');
+                setStartupInventoryMessage('');
+                return;
+            }
+            renderStartupList(enabledList, data.enabled, true);
+            renderStartupList(disabledList, data.disabled, false);
+            updateStartupCounters(data.enabled.length, data.disabled.length);
             startupLoaded = true;
+            filterStartupApps(document.getElementById('startup-search')?.value || '');
         } catch (err) {
-            enabledList.innerHTML = errorRow(t('loadErr') + err.message);
-            disabledList.innerHTML = '';
-            updateStartupCounters(null, null);
+            if (read !== startupReadVersion) return;
+            setStartupStatus(t('loadErr') + err.message, true, 'read');
+            setStartupInventoryMessage('');
+        } finally {
+            if (read === startupReadVersion) startupLoading = false;
         }
     }
 
@@ -848,27 +881,33 @@
         if (disabledCount) disabledCount.textContent = disabled == null ? '--' : String(disabled);
     }
 
-    function loadingRow() {
-        return '<div class="text-body-md text-on-surface-variant opacity-70 py-3">' + esc(t('loading')) + '</div>';
-    }
-
-    function errorRow(text) {
-        return '<div class="text-body-md text-on-surface-variant opacity-70 py-3">' + esc(text) + '</div>';
+    function setStartupInventoryMessage(text) {
+        const message = document.getElementById('startup-filter-empty');
+        if (!message) return;
+        if (message.textContent !== text) message.textContent = text;
+        message.hidden = !text;
     }
 
     function filterStartupApps(query) {
+        if (!startupLoaded) return; // Input must not replace a loading or failure message.
         const normalized = String(query || '').trim().toLowerCase();
-        document.querySelectorAll('#startup-enabled-list .startup-card, #startup-disabled-list .startup-card').forEach(card => {
-            const haystack = card.dataset?.searchText || card.textContent.toLowerCase();
-            card.hidden = normalized !== '' && !haystack.includes(normalized);
-        });
+        let total = 0, visible = 0;
+        for (const id of ['startup-enabled-list', 'startup-disabled-list']) {
+            const list = document.getElementById(id);
+            let matches = 0;
+            for (const card of list.children) {
+                card.hidden = normalized !== '' && !card.dataset.searchText.includes(normalized);
+                if (!card.hidden) ++matches;
+            }
+            list.parentElement.hidden = matches === 0;
+            visible += matches;
+            total += list.childElementCount;
+        }
+        document.getElementById('startup-groups').hidden = visible === 0;
+        setStartupInventoryMessage(visible ? '' : t(total ? 'startupNoMatches' : 'empty'));
     }
 
     function renderStartupList(container, apps, fallbackEnabled) {
-        if (!apps.length) {
-            container.innerHTML = '<div class="text-body-md text-on-surface-variant opacity-70 py-3">' + esc(t('empty')) + '</div>';
-            return;
-        }
         container.innerHTML = apps.map(app => {
             const isEnabled = typeof app.enabled === 'boolean' ? app.enabled : !!fallbackEnabled;
             const state = isEnabled ? 'on' : 'off';
@@ -878,18 +917,18 @@
             const nextEnabled = !isEnabled;
             const searchText = (name + ' ' + source + ' ' + command).toLowerCase();
             const managedBadge = app.isManaged
-                ? '<span class="startup-managed-badge"><span class="material-symbols-outlined text-[13px]">verified</span>' + esc(t('managed')) + '</span>'
+                ? '<span class="startup-managed-badge"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">verified</span>' + esc(t('managed')) + '</span>'
                 : '';
             const statusChip = '<span class="startup-status-chip">' + esc(isEnabled ? t('active') : t('inactive')) + '</span>';
             const toggleButton = '<button class="startup-switch" data-state="' + state + '" aria-pressed="' + (isEnabled ? 'true' : 'false') + '" aria-label="' + escAttr((isEnabled ? t('disableStartup') : t('enableStartup')) + ' ' + name) + '" title="' + escAttr(t('switchHint')) + '" data-toggle-startup-id="' + escAttr(app.id) + '" data-toggle-startup-enabled="' + (nextEnabled ? 'true' : 'false') + '" type="button">' +
-                '<span class="startup-switch__track"><span class="startup-switch__label startup-switch__label-on">' + esc(t('on')) + '</span><span class="startup-switch__label startup-switch__label-off">' + esc(t('off')) + '</span><span class="startup-switch__knob"><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-on">check</span><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-off">close</span></span></span>' +
+                '<span class="startup-switch__track" aria-hidden="true"><span class="startup-switch__label startup-switch__label-on">' + esc(t('on')) + '</span><span class="startup-switch__label startup-switch__label-off">' + esc(t('off')) + '</span><span class="startup-switch__knob"><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-on">check</span><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-off">close</span></span></span>' +
                 '</button>';
             const removeButton = app.isManaged
-                ? '<button class="startup-remove-btn" data-remove-startup-id="' + escAttr(app.id) + '" aria-label="' + escAttr(t('remove') + ' ' + name) + '" title="' + escAttr(t('remove')) + '" type="button"><span class="material-symbols-outlined text-[18px]">delete</span></button>'
+                ? '<button class="startup-remove-btn" data-remove-startup-id="' + escAttr(app.id) + '" aria-label="' + escAttr(t('remove') + ' ' + name) + '" title="' + escAttr(t('remove')) + '" type="button"><span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span></button>'
                 : '';
             return '<article class="startup-card" data-state="' + state + '" data-search-text="' + escAttr(searchText) + '">' +
                 '<div class="startup-card__accent"></div>' +
-                '<div class="startup-card__header"><div class="startup-card__title-wrap"><div class="startup-card__app-icon"><span class="material-symbols-outlined">apps</span></div><div class="startup-card__meta"><p class="startup-card__name">' + esc(name) + '</p><div class="startup-card__badges">' + statusChip + managedBadge + '</div></div></div>' +
+                '<div class="startup-card__header"><div class="startup-card__title-wrap"><div class="startup-card__app-icon" aria-hidden="true"><span class="material-symbols-outlined">apps</span></div><div class="startup-card__meta"><p class="startup-card__name">' + esc(name) + '</p><div class="startup-card__badges">' + statusChip + managedBadge + '</div></div></div>' +
                 '<div class="startup-actions">' + toggleButton + removeButton + '</div></div>' +
                 '<div class="startup-card__details">' +
                 '<div class="startup-detail-line"><span class="startup-detail-label">' + esc(t('source')) + '</span><span class="startup-detail-value">' + esc(source) + '</span></div>' +

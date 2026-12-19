@@ -14,6 +14,16 @@
     let timeoutParams    = null;   // current PowerPlanTimeoutSet from backend
     let advSaveTimer     = null;
     let timeoutSaveTimer = null;
+    // The selection outlives the read. A catalog refresh must not pick the active
+    // plan again while an explicitly selected plan is still loading.
+    let advGuid = null, timeoutGuid = null;
+    let advRead = 0, timeoutRead = 0, catalogRead = 0;
+    let catalogReady = false;
+    let catalogWaiters = null; // Only unsent edits waiting for the newest list.
+    const advWrites = new Map(), timeoutWrites = new Map();
+    const advFailures = new Set();
+    const pendingSliders = new Map(); // Debounced input belongs to its captured GUID + setting, not a read.
+    let advRefreshFocus = null;
     let ramSession       = null;   // Owns polling for this visible visit to the RAM panel.
     const ramPending     = new Set(); // Unsettled bridge calls, keyed by their session.
     let advShowDc        = false;  // whether to show battery (DC) column
@@ -40,17 +50,55 @@
     // ══════════════════════════════════════════════════════════════════════════
 
     async function refreshPlanCatalog() {
+        const revision = ++catalogRead;
+        // A visible selector and its controls are one snapshot. Do not expose
+        // yesterday's values while Windows is identifying today's plans.
+        catalogReady = false;
+        catalogWaiters ??= [];
+        if (timeoutActive) invalidateTimeoutRead(timeoutGuid);
+        if (advActive) invalidateAdvRead(advGuid);
         try {
             const plans = await Host.call('listPowerPlans');
+            if (revision !== catalogRead) return powerPlans;
             powerPlans = Array.isArray(plans) ? plans : [];
             const active = powerPlans.find(p => p && p.isActive);
-            activePlanGuid = active ? active.guid : activePlanGuid;
-            fillPlanSelect('power-timeout-plan-select', timeoutParams?.planGuid || activePlanGuid);
-            fillPlanSelect('adv-plan-select', advParams?.planGuid || activePlanGuid);
+            activePlanGuid = active?.guid || null;
+            catalogReady = true;
+            const listed = guid => powerPlans.some(plan => plan.guid === guid);
+            const choose = (guid, follow) => follow && activePlanGuid ? activePlanGuid :
+                listed(guid) ? guid : activePlanGuid || powerPlans[0]?.guid || null;
+            const nextTimeout = choose(timeoutGuid, timeoutFollowActive);
+            const nextAdv = choose(advGuid, advFollowActive);
+            if (timeoutGuid !== nextTimeout) {
+                timeoutGuid = nextTimeout;
+                timeoutFollowActive = timeoutGuid === activePlanGuid;
+                if (!timeoutActive && timeoutMounted) invalidateTimeoutRead(timeoutGuid);
+            }
+            if (advGuid !== nextAdv) {
+                advGuid = nextAdv;
+                advFollowActive = advGuid === activePlanGuid;
+                if (!advActive && advMounted) invalidateAdvRead(advGuid);
+            }
+            for (const edits of [timeoutWrites, advWrites])
+                for (const lane of edits.values()) if (!listed(lane.latest.planGuid)) lane.removed = true;
+            reconcilePendingSliders();
+            fillPlanSelect('power-timeout-plan-select', timeoutGuid || activePlanGuid);
+            fillPlanSelect('adv-plan-select', advGuid || activePlanGuid);
+            if (timeoutActive) void loadTimeoutParams(timeoutGuid);
+            if (advActive) void loadAdvParams(advGuid);
             return powerPlans;
         } catch (err) {
+            if (revision !== catalogRead) return powerPlans;
+            if (timeoutActive) setTimeoutReadState('error');
+            if (advActive) setAdvReadState('error');
             console.error('listPowerPlans failed', err);
             return powerPlans;
+        } finally {
+            if (revision === catalogRead) {
+                const waiting = catalogWaiters;
+                catalogWaiters = null;
+                waiting.forEach(resume => resume());
+            }
         }
     }
 
@@ -62,17 +110,75 @@
 
     function fillPlanSelect(id, selectedGuid) {
         const select = document.getElementById(id);
-        if (!select || !powerPlans.length) return;
+        if (!select) return;
         const wanted = selectedGuid || activePlanGuid || powerPlans[0]?.guid;
+        const plans = [...powerPlans];
+        const params = id === 'adv-plan-select' ? advParams : timeoutParams;
+        if (!plans.length && wanted && params?.planGuid === wanted) {
+            // An empty catalog may still be accompanied by a confirmed active-plan read.
+            plans.push({ guid: wanted, name: params.planName });
+        }
         select.innerHTML = '';
-        powerPlans.forEach(plan => {
+        plans.forEach(plan => {
             const option = document.createElement('option');
             option.value = plan.guid;
             option.textContent = planLabel(plan);
-            option.selected = plan.guid === wanted;
             select.appendChild(option);
         });
-        if (wanted && [...select.options].some(o => o.value === wanted)) select.value = wanted;
+        if (wanted) select.value = wanted;
+        select.disabled = !catalogReady || !select.options.length;
+    }
+
+    // The native setter writes both indexes and verifies them before replying.
+    // Keep at most one call and one newest user intention per GUID/setting.
+    // A client-side deadline cannot cancel a Windows write; never let one
+    // release the next write. Other plans and parameters do not share this lane.
+    async function queuePlanWrite(writes, payload, settled) {
+        const key = payload.planGuid + ':' + payload.settingKey;
+        let lane = writes.get(key);
+        if (lane) { lane.latest = payload; return; }
+        lane = { latest: payload, failed: false, removed: false };
+        writes.set(key, lane);
+        for (;;) {
+            const sent = lane.latest;
+            let success = false;
+            try {
+                success = (await Host.call('setPlanParameter', sent, { timeoutMs: 0 }))?.success === true;
+            } catch (_) { /* A rejected write is reconciled from the host below. */ }
+            if (sent !== lane.latest) {
+                // A concurrent catalog update can remove this plan while the
+                // first write is executing. Do not send its queued successor
+                // until the newest list still identifies the same plan.
+                while (catalogWaiters) await new Promise(resume => catalogWaiters.push(resume));
+                if (catalogReady && !lane.removed) continue;
+            }
+            lane.failed = !success || sent !== lane.latest;
+            writes.delete(key);
+            settled(!lane.failed);
+            return;
+        }
+    }
+
+    function planWrites(writes, guid) {
+        return [...writes.values()].filter(lane => !guid || lane.latest.planGuid === guid);
+    }
+
+    // A read may snapshot the old values while a write is still being verified.
+    // Merge only the exact pending pair, keeping all other controls available.
+    // If that write failed during the read, get its actual (possibly partial)
+    // native result instead of restoring a snapshot taken before the rejection.
+    function mergePlanWrites(params, lanes) {
+        for (const lane of lanes) {
+            const { planGuid, settingKey, acValue, dcValue } = lane.latest;
+            if (params.planGuid !== planGuid) continue;
+            if (lane.failed) return false;
+            const available = v => Number.isInteger(v) && v >= 0 && (settingKey !== 'displayBrightness' || v <= 100);
+            if (available(params[settingKey + 'Ac']) && available(params[settingKey + 'Dc'])) {
+                params[settingKey + 'Ac'] = acValue;
+                params[settingKey + 'Dc'] = dcValue;
+            }
+        }
+        return true;
     }
 
     function formatTimeout(seconds) {
@@ -93,7 +199,13 @@
         const select = document.getElementById(id);
         if (!select) return;
         const base = [0, 60, 120, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 10800, 14400];
-        const value = Math.max(0, Number(currentValue) || 0);
+        if (!Number.isInteger(currentValue) || currentValue < 0) {
+            select.innerHTML = '';
+            select.disabled = true;
+            return;
+        }
+        select.disabled = false;
+        const value = currentValue;
         const values = base.includes(value) ? base : [...base, value].sort((a, b) => a - b);
         select.innerHTML = values.map(v => `<option value="${v}">${esc(formatTimeout(v))}</option>`).join('');
         select.value = String(value);
@@ -106,7 +218,7 @@
         mount.innerHTML = `
 <div class="power-timeout-panel" id="power-timeout-panel">
   <div class="power-timeout-heading">
-    <span class="power-timeout-heading-icon"><span class="material-symbols-outlined">schedule</span></span>
+    <span class="power-timeout-heading-icon"><span aria-hidden="true" class="material-symbols-outlined">schedule</span></span>
     <div><h3 class="text-title-md text-on-surface font-semibold" id="power-timeout-title"></h3>
     <p class="text-label-sm text-on-surface-variant mt-1" id="power-timeout-sub"></p></div>
   </div>
@@ -116,11 +228,16 @@
     </label>
     <span class="text-label-sm text-on-surface-variant" id="power-timeout-plan-note"></span>
   </div>
-  <div class="power-timeout-grid">
+  <p id="power-timeout-loading" class="text-body-md text-on-surface-variant" role="status"></p>
+  <div id="power-timeout-read-error" hidden>
+    <p id="power-timeout-error-text" class="text-body-md text-on-surface-variant" role="status"></p>
+    <button id="power-timeout-retry" type="button" class="plan-history-action mt-sm"></button>
+  </div>
+  <div id="power-timeout-fields" hidden><div class="power-timeout-grid">
     ${buildTimeoutCard('display','desktop_windows')}
     ${buildTimeoutCard('sleep','bedtime')}
     ${buildBrightnessCard()}
-  </div>
+  </div></div>
   <div class="power-timeout-status" id="power-timeout-status" role="status" aria-live="polite"></div>
 </div>`;
         timeoutMounted = true;
@@ -131,42 +248,50 @@
 
     function buildTimeoutCard(key, icon) {
         return `<div class="power-timeout-card">
-  <div class="power-timeout-card-head"><span class="material-symbols-outlined">${icon}</span><div>
+  <div class="power-timeout-card-head"><span aria-hidden="true" class="material-symbols-outlined">${icon}</span><div>
     <p class="text-body-md text-on-surface font-semibold" id="power-timeout-${key}-title"></p>
     <p class="text-label-sm text-on-surface-variant mt-1" id="power-timeout-${key}-sub"></p>
   </div></div>
-  <label class="power-timeout-side"><span class="power-timeout-side-label"><span class="material-symbols-outlined text-[17px]">power</span><span id="power-timeout-${key}-ac-label"></span></span>
-    <select class="power-timeout-select" id="power-timeout-${key}-ac" data-timeout-key="${key}"></select></label>
-  <label class="power-timeout-side timeout-dc-section" data-vm-laptop-only><span class="power-timeout-side-label"><span class="material-symbols-outlined text-[17px]">battery_5_bar</span><span id="power-timeout-${key}-dc-label"></span></span>
-    <select class="power-timeout-select" id="power-timeout-${key}-dc" data-timeout-key="${key}"></select></label>
+  <label class="power-timeout-side"><span class="power-timeout-side-label"><span aria-hidden="true" class="material-symbols-outlined text-[17px]">power</span><span id="power-timeout-${key}-ac-label"></span></span>
+    <select disabled aria-labelledby="power-timeout-${key}-title power-timeout-${key}-ac-label" aria-describedby="power-timeout-${key}-sub" class="power-timeout-select" id="power-timeout-${key}-ac" data-timeout-key="${key}"></select></label>
+  <label class="power-timeout-side timeout-dc-section" data-vm-laptop-only><span class="power-timeout-side-label"><span aria-hidden="true" class="material-symbols-outlined text-[17px]">battery_5_bar</span><span id="power-timeout-${key}-dc-label"></span></span>
+    <select disabled aria-labelledby="power-timeout-${key}-title power-timeout-${key}-dc-label" aria-describedby="power-timeout-${key}-sub" class="power-timeout-select" id="power-timeout-${key}-dc" data-timeout-key="${key}"></select></label>
 </div>`;
     }
 
     function buildBrightnessCard() {
         return `<div class="power-timeout-card power-brightness-card" id="power-plan-brightness-card" data-vm-brightness-only data-vm-laptop-only>
-  <div class="power-timeout-card-head"><span class="material-symbols-outlined">brightness_6</span><div>
+  <div class="power-timeout-card-head"><span aria-hidden="true" class="material-symbols-outlined">brightness_6</span><div>
     <p class="text-body-md text-on-surface font-semibold" id="power-brightness-title"></p>
     <p class="text-label-sm text-on-surface-variant mt-1" id="power-brightness-sub"></p>
   </div></div>
-  <label class="power-timeout-side"><span class="power-timeout-side-label"><span class="material-symbols-outlined text-[17px]">power</span><span id="power-brightness-ac-label"></span></span>
-    <select class="power-timeout-select" id="power-brightness-ac" data-timeout-key="brightness"></select></label>
-  <label class="power-timeout-side timeout-dc-section" data-vm-laptop-only><span class="power-timeout-side-label"><span class="material-symbols-outlined text-[17px]">battery_5_bar</span><span id="power-brightness-dc-label"></span></span>
-    <select class="power-timeout-select" id="power-brightness-dc" data-timeout-key="brightness"></select></label>
+  <label class="power-timeout-side"><span class="power-timeout-side-label"><span aria-hidden="true" class="material-symbols-outlined text-[17px]">power</span><span id="power-brightness-ac-label"></span></span>
+    <select disabled aria-labelledby="power-brightness-title power-brightness-ac-label" aria-describedby="power-brightness-sub" class="power-timeout-select" id="power-brightness-ac" data-timeout-key="brightness"></select></label>
+  <label class="power-timeout-side timeout-dc-section" data-vm-laptop-only><span class="power-timeout-side-label"><span aria-hidden="true" class="material-symbols-outlined text-[17px]">battery_5_bar</span><span id="power-brightness-dc-label"></span></span>
+    <select disabled aria-labelledby="power-brightness-title power-brightness-dc-label" aria-describedby="power-brightness-sub" class="power-timeout-select" id="power-brightness-dc" data-timeout-key="brightness"></select></label>
 </div>`;
     }
 
     function fillBrightnessSelect(id, value) {
         const select = document.getElementById(id);
         if (!select) return;
+        if (!Number.isInteger(value) || value < 0 || value > 100) {
+            select.innerHTML = '';
+            select.disabled = true;
+            return;
+        }
+        select.disabled = false;
         select.innerHTML = Array.from({ length: 101 }, (_, percent) =>
             `<option value="${percent}">${percent}%</option>`).join('');
-        if (value != null) select.value = String(value);
-        select.disabled = value == null;
+        select.value = String(value);
     }
 
     function refreshTimeoutLabels() {
         const map = {
             'power-timeout-title': 'power_timeout_title',
+            'power-timeout-loading': 'changelog_loading',
+            'power-timeout-error-text': 'power_timeout_load_err',
+            'power-timeout-retry': 'setup_retry',
             'power-timeout-sub': 'power_timeout_sub',
             'power-timeout-plan-label': 'power_timeout_plan',
             'power-timeout-plan-note': 'power_timeout_plan_note',
@@ -192,11 +317,12 @@
             if (label) label.textContent = t(side === 'ac' ? 'adv_ac' : 'adv_dc');
         });
         if (timeoutParams) applyTimeoutParams(timeoutParams);
-        fillPlanSelect('power-timeout-plan-select', timeoutParams?.planGuid || activePlanGuid);
+        fillPlanSelect('power-timeout-plan-select', timeoutGuid || activePlanGuid);
     }
 
     function applyTimeoutParams(params) {
         timeoutParams = params;
+        timeoutGuid = params.planGuid;
         fillPlanSelect('power-timeout-plan-select', params.planGuid);
         fillTimeoutSelect('power-timeout-display-ac', params.displayTimeoutAc);
         fillTimeoutSelect('power-timeout-display-dc', params.displayTimeoutDc);
@@ -206,6 +332,12 @@
         if (brightness) brightness.hidden = params.displayBrightnessAc == null && params.displayBrightnessDc == null;
         fillBrightnessSelect('power-brightness-ac', params.displayBrightnessAc);
         fillBrightnessSelect('power-brightness-dc', params.displayBrightnessDc);
+        // The native setter accepts an AC/DC pair. Never substitute another
+        // source's value for one the host couldn't read.
+        for (const prefix of ['power-timeout-display', 'power-timeout-sleep', 'power-brightness']) {
+            const ac = document.getElementById(prefix + '-ac'), dc = document.getElementById(prefix + '-dc');
+            if (ac && dc && (ac.disabled || dc.disabled)) ac.disabled = dc.disabled = true;
+        }
         window.VoltUiReorg?.syncLaptopOnly?.();
     }
 
@@ -221,60 +353,98 @@
         }, 3200);
     }
 
-    async function loadTimeoutParams(planGuid) {
+    function setTimeoutReadState(state) {
+        const ready = state === 'ready';
+        document.getElementById('power-timeout-fields').hidden = !ready;
+        document.getElementById('power-timeout-loading').hidden = state !== 'loading';
+        document.getElementById('power-timeout-read-error').hidden = state !== 'error';
+        if (!ready) document.querySelectorAll('[data-timeout-key]').forEach(el => { el.disabled = true; });
+    }
+
+    function clearTimeoutStatus(busy) {
+        clearTimeout(timeoutSaveTimer);
+        const status = document.getElementById('power-timeout-status');
+        status.textContent = '';
+        status.className = 'power-timeout-status';
+        status.setAttribute('aria-busy', String(busy));
+    }
+
+    function invalidateTimeoutRead(planGuid) {
+        ++timeoutRead;
+        timeoutGuid = planGuid;
+        timeoutParams = null;
+        clearTimeoutStatus(planWrites(timeoutWrites, timeoutGuid).length > 0);
+        fillPlanSelect('power-timeout-plan-select', timeoutGuid);
+        setTimeoutReadState('loading');
+    }
+
+    async function loadTimeoutParams(planGuid, afterFailure = false) {
+        invalidateTimeoutRead(planGuid || activePlanGuid);
+        if (afterFailure) showTimeoutStatus(t('power_timeout_save_err'), true);
+        const revision = timeoutRead, atStart = planWrites(timeoutWrites, timeoutGuid);
         try {
-            const guid = planGuid || document.getElementById('power-timeout-plan-select')?.value || activePlanGuid;
-            const params = await Host.call('getPlanTimeouts', guid ? { planGuid: guid } : {});
-            if (params?.error) throw new Error(params.error);
+            const params = await Host.call('getPlanTimeouts', timeoutGuid ? { planGuid: timeoutGuid } : {});
+            if (revision !== timeoutRead) return;
+            if (params?.error || !params?.planGuid || (timeoutGuid && params.planGuid !== timeoutGuid)) {
+                setTimeoutReadState('error');
+                return;
+            }
+            if (!mergePlanWrites(params, atStart)) return loadTimeoutParams(timeoutGuid, true);
             applyTimeoutParams(params);
+            setTimeoutReadState('ready');
+            if (!afterFailure && planWrites(timeoutWrites, timeoutGuid).length) clearTimeoutStatus(true);
         } catch (err) {
-            showTimeoutStatus(t('power_timeout_load_err'), true);
+            if (revision !== timeoutRead) return;
+            setTimeoutReadState('error');
             console.error('getPlanTimeouts failed', err);
         }
     }
 
-    async function saveTimeoutParam(key) {
-        if (!timeoutParams) return;
+    function saveTimeoutParam(key) {
+        const guid = timeoutParams?.planGuid;
+        if (!timeoutActive || !catalogReady || !guid || document.getElementById('power-timeout-plan-select').value !== guid) return;
         const prefix = key === 'brightness' ? 'power-brightness' : `power-timeout-${key}`;
         const ac = document.getElementById(`${prefix}-ac`);
         const dc = document.getElementById(`${prefix}-dc`);
-        if (!ac || !dc) return;
-        try {
-            const result = await Host.call('setPlanParameter', {
-                planGuid: timeoutParams.planGuid,
-                settingKey: key === 'brightness' ? 'displayBrightness' : key === 'display' ? 'displayTimeout' : 'sleepTimeout',
-                acValue: Number(key === 'brightness' && ac.disabled ? dc.value : ac.value),
-                dcValue: Number(key === 'brightness' && dc.disabled ? ac.value : dc.value),
-            });
-            if (!result?.success) throw new Error('powercfg rejected setting');
+        if (!ac || !dc || ac.disabled || dc.disabled) return;
+        const settingKey = key === 'brightness' ? 'displayBrightness' : key === 'display' ? 'displayTimeout' : 'sleepTimeout';
+        const acValue = Number(ac.value), dcValue = Number(dc.value);
+        // A relabel rebuilds both selects from this model, including edits
+        // awaiting their turn. Never roll the other source back to an old ack.
+        timeoutParams[settingKey + 'Ac'] = acValue;
+        timeoutParams[settingKey + 'Dc'] = dcValue;
+        clearTimeoutStatus(true);
+        void queuePlanWrite(timeoutWrites, { planGuid: guid, settingKey, acValue, dcValue }, success => {
+            if (!timeoutActive || timeoutParams?.planGuid !== guid) return;
+            if (!success) { void loadTimeoutParams(guid, true); return; }
+            if (planWrites(timeoutWrites, guid).length) return;
+            clearTimeoutStatus(false);
             showTimeoutStatus(t('power_timeout_saved'), false);
-        } catch (err) {
-            showTimeoutStatus(t('power_timeout_save_err'), true);
-            await loadTimeoutParams(timeoutParams.planGuid);
-        }
+        });
     }
 
     function wireTimeoutUi() {
         if (timeoutWired) return;
+        document.getElementById('power-timeout-retry')?.addEventListener('click', () =>
+            catalogReady ? loadTimeoutParams(timeoutGuid) : refreshPlanCatalog());
         document.addEventListener('change', e => {
             const el = e.target;
-            if (el?.id === 'power-timeout-plan-select') {
+            if (el?.id === 'power-timeout-plan-select' && timeoutActive && !el.disabled) {
                 timeoutFollowActive = el.value === activePlanGuid;
-                timeoutParams = null;
                 loadTimeoutParams(el.value);
                 return;
             }
             const key = el?.dataset?.timeoutKey;
+            if (el?.disabled || (el?.id?.endsWith('-dc') && document.documentElement.dataset.vmHasBattery !== 'true')) return;
             if (key === 'display' || key === 'sleep' || key === 'brightness') saveTimeoutParam(key);
         });
         timeoutWired = true;
     }
 
-    async function activateTimeoutPanel() {
+    function activateTimeoutPanel() {
         mountTimeoutUi();
         wireTimeoutUi();
-        await refreshPlanCatalog();
-        if (!timeoutParams) await loadTimeoutParams(activePlanGuid);
+        void refreshPlanCatalog();
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -320,84 +490,61 @@
       <select class="adv-plan-select" id="adv-plan-select"></select>
     </label>
     <div class="flex items-center gap-sm" id="adv-toggle-dc-row" data-vm-laptop-only>
-      <div class="mini-toggle cursor-pointer" id="adv-toggle-dc" data-on="false"><div class="mini-toggle-knob"></div></div>
+      <button type="button" class="mini-toggle cursor-pointer" id="adv-toggle-dc" data-on="false" role="switch" aria-checked="false" aria-labelledby="adv-show-dc-label"><span class="mini-toggle-knob"></span></button>
       <span class="text-body-sm text-on-surface" id="adv-show-dc-label"></span>
     </div>
   </div>
   <div class="adv-status-bar opacity-0" id="adv-status-bar"></div>
-  <p class="text-label-sm text-on-surface-variant mt-1 mb-md hidden" id="adv-status-msg"></p>
-  <div id="adv-loading" class="text-body-md text-on-surface-variant opacity-70 py-6 text-center">
-    <span class="material-symbols-outlined text-secondary-container animate-spin inline-block">refresh</span>
+  <p class="text-label-sm text-on-surface-variant mt-1 mb-md hidden" id="adv-status-msg" role="status"></p>
+  <p id="adv-loading" class="text-body-md text-on-surface-variant" role="status" data-adv-i18n="changelog_loading"></p>
+  <div id="adv-read-error" hidden>
+    <p class="text-body-md text-on-surface-variant" role="status" data-adv-i18n="adv_load_err"></p>
+    <button id="adv-retry" type="button" class="plan-history-action mt-sm" data-adv-i18n="setup_retry"></button>
   </div>
   <div class="hidden" id="adv-rows">
     ${buildAdvGroup('developer_board','adv_group_cpu','adv_group_cpu_sub', `
-      ${buildParamRow('processorMin', 'slider', 0, 100, 5, 'adv-proc-min', 'adv-proc-min-sub', '%')}
-      ${buildParamRow('processorMax', 'slider', 0, 100, 100, 'adv-proc-max', 'adv-proc-max-sub', '%')}
-      ${buildParamRow('processorEpp', 'slider', 0, 100, 50, 'adv-epp', 'adv-epp-sub', '%')}
-      ${buildParamRow('boostMode', 'select', 0, 6, 2, 'adv-boost', 'adv-boost-sub', '', boostOptions)}
-      ${buildParamRow('coreParkingMin', 'slider', 0, 100, 10, 'adv-core-parking', 'adv-core-parking-sub', '%')}`)}
+      ${buildParamRow('processorMin', 'slider', 0, 100)}
+      ${buildParamRow('processorMax', 'slider', 0, 100)}
+      ${buildParamRow('processorEpp', 'slider', 0, 100)}
+      ${buildParamRow('boostMode', 'select', 0, 6, boostOptions)}
+      ${buildParamRow('coreParkingMin', 'slider', 0, 100)}`)}
     ${buildAdvGroup('memory_alt','adv_group_devices','adv_group_devices_sub', `
-      ${buildParamRow('pcieLinkState', 'select', 0, 2, 0, 'adv-pcie', 'adv-pcie-sub', '', pcieOptions)}
-      ${buildParamRow('diskIdle', 'select', 0, 3600, 0, 'adv-disk', 'adv-disk-sub', '', diskOptions)}
-      ${buildParamRow('wakeTimers', 'select', 0, 2, 2, 'adv-wake', 'adv-wake-sub', '', wakeOptions)}`)}
+      ${buildParamRow('pcieLinkState', 'select', 0, 2, pcieOptions)}
+      ${buildParamRow('diskIdle', 'select', 0, 3600, diskOptions)}
+      ${buildParamRow('wakeTimers', 'select', 0, 2, wakeOptions)}`)}
   </div>
 </div>`;
     }
 
     function buildAdvGroup(icon, titleKey, subKey, content) {
         return `<section class="adv-group">
-  <div class="adv-group-head"><span class="adv-group-icon material-symbols-outlined">${icon}</span><div>
+  <div class="adv-group-head"><span aria-hidden="true" class="adv-group-icon material-symbols-outlined">${icon}</span><div>
     <p class="adv-group-title" data-adv-i18n="${titleKey}"></p><p class="adv-group-sub" data-adv-i18n="${subKey}"></p>
   </div></div>${content}</section>`;
     }
 
-    /**
-     * Builds a single parameter row HTML string.
-     * @param {string} key   - settingKey sent to the backend
-     * @param {string} type  - 'slider' | 'select'
-     * @param {number} min
-     * @param {number} max
-     * @param {number} defVal
-     * @param {string} labelKey - i18n key for the title
-     * @param {string} subKey   - i18n key for the subtitle
-     * @param {string} unit     - '%' or ''
-     * @param {Array}  options  - for select only: [{v, k}]
-     */
-    function buildParamRow(key, type, min, max, defVal, labelKey, subKey, unit, options) {
-        const controlAc = type === 'slider'
-            ? `<input type="range" class="adv-slider" id="adv-${key}-ac"
-                min="${min}" max="${max}" value="${defVal}">
-               <span class="adv-slider-val" id="adv-${key}-ac-val">${defVal}${unit}</span>`
-            : `<select class="adv-select" id="adv-${key}-ac">
-                ${(options||[]).map(o=>`<option value="${o.v}" id="adv-opt-${key}-ac-${o.v}"></option>`).join('')}
-               </select>`;
-        const controlDc = type === 'slider'
-            ? `<input type="range" class="adv-slider" id="adv-${key}-dc"
-                min="${min}" max="${max}" value="${defVal}">
-               <span class="adv-slider-val" id="adv-${key}-dc-val">${defVal}${unit}</span>`
-            : `<select class="adv-select" id="adv-${key}-dc">
-                ${(options||[]).map(o=>`<option value="${o.v}" id="adv-opt-${key}-dc-${o.v}"></option>`).join('')}
-               </select>`;
-
-        return `
-<div class="adv-param-row" id="adv-row-${key}">
-  <div class="flex items-start justify-between gap-md mb-sm">
-    <div>
-      <p class="text-body-md text-on-surface font-semibold" id="adv-lbl-${key}"></p>
-      <p class="text-label-sm text-on-surface-variant mt-1" id="adv-sub-${key}"></p>
-    </div>
-  </div>
-  <div class="space-y-sm">
-    <div>
-      <span class="adv-col-tag adv-col-ac" id="adv-ac-tag-${key}"></span>
-      <div class="adv-slider-wrap">${controlAc}</div>
-    </div>
-    <div class="adv-dc-section hidden" id="adv-dc-section-${key}">
-      <span class="adv-col-tag adv-col-dc" id="adv-dc-tag-${key}"></span>
-      <div class="adv-slider-wrap">${controlDc}</div>
-    </div>
-  </div>
-</div>`;
+    function buildParamRow(key, type, min, max, options = []) {
+        const source = side => {
+            const id = `adv-${key}-${side}`;
+            const name = `aria-labelledby="adv-lbl-${key} adv-${side}-tag-${key}" aria-describedby="adv-sub-${key}"`;
+            const control = type === 'slider'
+                ? `<input disabled type="range" class="adv-slider" id="${id}" min="${min}" max="${max}" ${name}>
+                   <span class="adv-slider-val" id="${id}-val"></span>`
+                : `<select disabled class="adv-select" id="${id}" ${name}>
+                   ${options.map(o => `<option value="${o.v}" id="adv-opt-${key}-${side}-${o.v}"></option>`).join('')}</select>`;
+            return `<div${side === 'dc' ? ` class="adv-dc-section hidden" id="adv-dc-section-${key}"` : ''}>
+              <span class="adv-col-tag adv-col-${side}" id="adv-${side}-tag-${key}"></span>
+              <div id="adv-control-${key}-${side}"><div class="adv-slider-wrap">${control}</div></div>
+              <span hidden class="text-label-sm text-on-surface-variant" id="adv-unavailable-${key}-${side}" data-adv-i18n="plan_value_unavailable"></span>
+            </div>`;
+        };
+        return `<div class="adv-param-row" id="adv-row-${key}">
+          <div class="flex items-start justify-between gap-md mb-sm"><div>
+            <p class="text-body-md text-on-surface font-semibold" id="adv-lbl-${key}"></p>
+            <p class="text-label-sm text-on-surface-variant mt-1" id="adv-sub-${key}"></p>
+          </div></div>
+          <div class="space-y-sm">${source('ac')}${source('dc')}</div>
+        </div>`;
     }
 
     function refreshAdvLabels() {
@@ -447,13 +594,16 @@
                 });
             });
         });
-        fillPlanSelect('adv-plan-select', advParams?.planGuid || activePlanGuid);
+        fillPlanSelect('adv-plan-select', advGuid || activePlanGuid);
         updateDcVisibility();
     }
 
     function updateDcVisibility() {
         const toggle = document.getElementById('adv-toggle-dc');
-        if (toggle) toggle.dataset.on = advShowDc ? 'true' : 'false';
+        if (toggle) {
+            toggle.dataset.on = String(advShowDc);
+            toggle.setAttribute('aria-checked', String(advShowDc));
+        }
         document.querySelectorAll('.adv-dc-section').forEach(el => {
             el.classList.toggle('hidden', !advShowDc);
         });
@@ -476,51 +626,46 @@
         }
     }
 
-    /** Populate controls from the loaded PlanParameterSet */
+    // Only the four optional settings below have native support flags. For
+    // all settings the setter needs both reported indexes, including on desktop.
     function applyAdvParams(params) {
         advParams = params;
-        fillPlanSelect('adv-plan-select', params.planGuid);
-
-        setSliderOrSelect('processorMin', 'ac', params.processorMinAc, 0, 100, '%');
-        setSliderOrSelect('processorMin', 'dc', params.processorMinDc, 0, 100, '%');
-        setSliderOrSelect('processorMax', 'ac', params.processorMaxAc, 0, 100, '%');
-        setSliderOrSelect('processorMax', 'dc', params.processorMaxDc, 0, 100, '%');
-        setSliderOrSelect('processorEpp', 'ac', params.processorEppAc, 0, 100, '%');
-        setSliderOrSelect('processorEpp', 'dc', params.processorEppDc, 0, 100, '%');
-        setSliderOrSelect('boostMode', 'ac', params.boostModeAc, 0, 6, '');
-        setSliderOrSelect('boostMode', 'dc', params.boostModeDc, 0, 6, '');
-        setSliderOrSelect('coreParkingMin', 'ac', params.coreParkingMinAc, 0, 100, '%');
-        setSliderOrSelect('coreParkingMin', 'dc', params.coreParkingMinDc, 0, 100, '%');
-        setSliderOrSelect('pcieLinkState', 'ac', params.pcieLinkStateAc, 0, 2, '');
-        setSliderOrSelect('pcieLinkState', 'dc', params.pcieLinkStateDc, 0, 2, '');
-        setSliderOrSelect('diskIdle', 'ac', params.diskIdleAc, 0, 3600, '');
-        setSliderOrSelect('diskIdle', 'dc', params.diskIdleDc, 0, 3600, '');
-        setSliderOrSelect('wakeTimers', 'ac', params.wakeTimersAc, 0, 2, '');
-        setSliderOrSelect('wakeTimers', 'dc', params.wakeTimersDc, 0, 2, '');
-
-        setAdvSupported('processorEpp', params.processorEppSupported);
-        setAdvSupported('coreParkingMin', params.coreParkingSupported);
-        setAdvSupported('diskIdle', params.diskIdleSupported);
-        setAdvSupported('wakeTimers', params.wakeTimersSupported);
-
-        document.getElementById('adv-loading')?.classList.add('hidden');
-        document.getElementById('adv-rows')?.classList.remove('hidden');
+        advGuid = params.planGuid;
+        fillPlanSelect('adv-plan-select', advGuid);
+        const flags = {
+            processorEpp: 'processorEppSupported', coreParkingMin: 'coreParkingSupported',
+            diskIdle: 'diskIdleSupported', wakeTimers: 'wakeTimersSupported',
+        };
+        for (const key of ['processorMin','processorMax','processorEpp','boostMode','coreParkingMin','pcieLinkState','diskIdle','wakeTimers']) {
+            const supported = !flags[key] || params[flags[key]] === true;
+            const values = { ac: params[key + 'Ac'], dc: params[key + 'Dc'] };
+            const hasValue = side => supported && Number.isInteger(values[side]) && values[side] >= 0;
+            const canWrite = hasValue('ac') && hasValue('dc');
+            for (const side of ['ac', 'dc']) {
+                const control = document.getElementById(`adv-${key}-${side}`);
+                control.disabled = !canWrite;
+                document.getElementById(`adv-control-${key}-${side}`).hidden = !hasValue(side);
+                document.getElementById(`adv-unavailable-${key}-${side}`).hidden = hasValue(side);
+                if (hasValue(side)) setSliderOrSelect(key, side, values[side]);
+            }
+        }
+        setAdvReadState('ready');
+        if (advRefreshFocus?.guid === advGuid && advActive && document.activeElement === document.body) {
+            advRefreshFocus.field.focus({ preventScroll: true });
+        }
+        advRefreshFocus = null;
     }
 
-    function setAdvSupported(key, supported) {
-        const row = document.getElementById(`adv-row-${key}`);
-        if (row) row.dataset.supported = supported === false ? 'false' : 'true';
-    }
-
-    function setSliderOrSelect(key, side, value, min, max, unit) {
+    function setSliderOrSelect(key, side, value) {
         const el = document.getElementById(`adv-${key}-${side}`);
         if (!el) return;
         if (el.tagName === 'INPUT') {
+            const min = +el.min, max = +el.max;
             el.value = value;
             const pct = max > min ? Math.round((value - min) / (max - min) * 100) : 0;
             el.style.setProperty('--pct', pct + '%');
             const valEl = document.getElementById(`adv-${key}-${side}-val`);
-            if (valEl) valEl.textContent = value + unit;
+            if (valEl) valEl.textContent = value + '%';
         } else {
             const stringValue = String(value);
             if (![...el.options].some(o => o.value === stringValue)) {
@@ -547,43 +692,119 @@
         }, 3000);
     }
 
-    async function loadAdvParams(planGuid) {
-        if (!advParams) {
-            document.getElementById('adv-loading')?.classList.remove('hidden');
-            document.getElementById('adv-rows')?.classList.add('hidden');
+    function setAdvReadState(state) {
+        document.getElementById('adv-loading').hidden = state !== 'loading';
+        document.getElementById('adv-read-error').hidden = state !== 'error';
+        document.getElementById('adv-rows').classList.toggle('hidden', state !== 'ready');
+        if (state !== 'ready') document.querySelectorAll('#adv-rows input, #adv-rows select')
+            .forEach(el => { el.disabled = true; });
+    }
+
+    function clearAdvStatus(busy) {
+        clearTimeout(advSaveTimer);
+        const status = document.getElementById('adv-status-msg');
+        status.textContent = '';
+        status.classList.add('hidden');
+        status.setAttribute('aria-busy', String(busy));
+        document.getElementById('adv-status-bar').className = 'adv-status-bar opacity-0';
+    }
+
+    function invalidateAdvRead(planGuid) {
+        ++advRead;
+        const field = document.activeElement;
+        if (advActive && advGuid === planGuid && field?.matches('#adv-rows input, #adv-rows select, #adv-plan-select')) {
+            advRefreshFocus = { guid: planGuid, field };
         }
+        advGuid = planGuid;
+        advParams = null;
+        fillPlanSelect('adv-plan-select', advGuid);
+        advFailures.clear();
+        clearAdvStatus(planWrites(pendingSliders, advGuid).length > 0 || planWrites(advWrites, advGuid).length > 0);
+        setAdvReadState('loading');
+    }
+
+    async function loadAdvParams(planGuid, afterFailure = false) {
+        invalidateAdvRead(planGuid || activePlanGuid);
+        if (afterFailure) showAdvStatus(t('adv_save_err'), true);
+        const revision = advRead;
+        const atStart = [...planWrites(advWrites, advGuid), ...planWrites(pendingSliders, advGuid)];
         try {
-            const guid = planGuid || document.getElementById('adv-plan-select')?.value || activePlanGuid;
-            const p = await Host.call('getPlanParameters', guid ? { planGuid: guid } : {});
-            if (p?.error) throw new Error(p.error);
-            applyAdvParams(p);
+            const params = await Host.call('getPlanParameters', advGuid ? { planGuid: advGuid } : {});
+            if (revision !== advRead) return;
+            if (params?.error || !params?.planGuid || (advGuid && params.planGuid !== advGuid)) {
+                setAdvReadState('error');
+                return;
+            }
+            // A staged slider may have entered (and even finished) its native
+            // lane since this read took its snapshot. Inspect that lane's outcome.
+            if (!mergePlanWrites(params, atStart.map(edit => edit.lane || edit))) return loadAdvParams(advGuid, true);
+            applyAdvParams(params);
+            if (!afterFailure) clearAdvStatus(planWrites(pendingSliders, advGuid).length > 0 || planWrites(advWrites, advGuid).length > 0);
         } catch (err) {
-            showAdvStatus(t('adv_load_err'), true);
-            document.getElementById('adv-loading')?.classList.add('hidden');
-            document.getElementById('adv-rows')?.classList.remove('hidden');
+            if (revision !== advRead) return;
+            setAdvReadState('error');
             console.error('getPlanParameters failed', err);
         }
     }
 
-    async function saveSingleParam(key, acVal, dcVal) {
-        if (!advParams) return;
-        try {
-            const result = await Host.call('setPlanParameter', {
-                planGuid: advParams.planGuid,
-                settingKey: key,
-                acValue: acVal,
-                dcValue: dcVal,
-            });
-            if (!result?.success) throw new Error('powercfg rejected setting');
-            showAdvStatus(t('adv_save_ok'), false);
-        } catch (err) {
-            showAdvStatus(t('adv_save_err'), true);
-            await loadAdvParams(advParams.planGuid);
+    function cancelPendingSliders(guid) {
+        for (const [key, edit] of pendingSliders) {
+            if (guid && edit.latest.planGuid !== guid) continue;
+            clearTimeout(edit.timer);
+            pendingSliders.delete(key);
         }
+    }
+
+    // Called at the original debounce deadline and on acceptance of the
+    // newest catalog. A failed/obsolete catalog neither writes nor discards.
+    function reconcilePendingSliders() {
+        if (!catalogReady) return;
+        for (const [key, edit] of pendingSliders) {
+            if (!powerPlans.some(plan => plan.guid === edit.latest.planGuid)) {
+                clearTimeout(edit.timer);
+                pendingSliders.delete(key);
+            } else if (edit.timer === null) {
+                pendingSliders.delete(key);
+                saveSingleParam(edit.latest);
+                edit.lane = advWrites.get(key);
+            }
+        }
+    }
+
+    function saveSingleParam(payload) {
+        const { planGuid, settingKey } = payload;
+        if (advActive && advGuid === planGuid) {
+            advFailures.delete(settingKey);
+            clearAdvStatus(true);
+        }
+        void queuePlanWrite(advWrites, payload, success => {
+            if (!advActive || advParams?.planGuid !== planGuid || pendingSliders.has(planGuid + ':' + settingKey)) return;
+            if (!success) advFailures.add(settingKey);
+            const staged = planWrites(pendingSliders, planGuid).length;
+            if (advFailures.size && !staged) { void loadAdvParams(planGuid, true); return; }
+            if (staged || planWrites(advWrites, planGuid).length) return;
+            clearAdvStatus(false);
+            showAdvStatus(t('adv_save_ok'), false);
+        });
+        // Recover a failed field without cancelling other gestures or waiting
+        // for an unrelated native acknowledgement.
+        if (advActive && advGuid === planGuid && advFailures.size && !planWrites(pendingSliders, planGuid).length) {
+            void loadAdvParams(planGuid, true);
+        }
+    }
+
+    function editedPair(key) {
+        if (!advActive || !catalogReady || !advParams || document.getElementById('adv-plan-select').value !== advParams.planGuid) return null;
+        const ac = document.getElementById(`adv-${key}-ac`);
+        const dc = document.getElementById(`adv-${key}-dc`);
+        if (!ac || !dc || ac.disabled || dc.disabled) return null;
+        return { planGuid: advParams.planGuid, settingKey: key, acValue: +ac.value, dcValue: +dc.value };
     }
 
     function wireAdvancedUi() {
         if (advWired) return;
+        document.getElementById('adv-retry')?.addEventListener('click', () =>
+            catalogReady ? loadAdvParams(advGuid) : refreshPlanCatalog());
 
         document.addEventListener('click', e => {
             const cleanup = e.target.closest('#btn-clean-extra-plans');
@@ -594,51 +815,56 @@
         // DC toggle
         document.addEventListener('click', e => {
             const dcToggle = e.target.closest('#adv-toggle-dc');
-            if (dcToggle) {
+            if (dcToggle && document.documentElement.dataset.vmHasBattery === 'true') {
                 advShowDc = !advShowDc;
                 updateDcVisibility();
             }
         });
 
         // Sliders — live update value display, debounced save
-        let sliderTimer = null;
         document.addEventListener('input', e => {
             const el = e.target;
             if (!el || el.tagName !== 'INPUT' || el.type !== 'range') return;
             const match = el.id && el.id.match(/^adv-([\w]+)-(ac|dc)$/);
             if (!match) return;
             const [, key, side] = match;
+            if (el.disabled || (side === 'dc' && !advShowDc)) return;
             const min = +el.min, max = +el.max, val = +el.value;
             const pct = max > min ? Math.round((val - min) / (max - min) * 100) : 0;
             el.style.setProperty('--pct', pct + '%');
             const unit = ['processorMin','processorMax','processorEpp','coreParkingMin'].includes(key) ? '%' : '';
             const valEl = document.getElementById(`adv-${key}-${side}-val`);
             if (valEl) valEl.textContent = val + unit;
-            // Debounced save
-            clearTimeout(sliderTimer);
-            sliderTimer = setTimeout(() => {
-                const acEl = document.getElementById(`adv-${key}-ac`);
-                const dcEl = document.getElementById(`adv-${key}-dc`);
-                if (acEl && dcEl) saveSingleParam(key, +acEl.value, +dcEl.value);
+            const payload = editedPair(key);
+            if (!payload) return;
+            advFailures.delete(key);
+            clearAdvStatus(true);
+            const id = payload.planGuid + ':' + key;
+            clearTimeout(pendingSliders.get(id)?.timer);
+            const edit = { latest: payload, timer: null };
+            edit.timer = setTimeout(() => {
+                edit.timer = null;
+                reconcilePendingSliders();
             }, 600);
+            pendingSliders.set(id, edit);
         });
 
         // Selects — immediate save
         document.addEventListener('change', e => {
             const el = e.target;
             if (!el || el.tagName !== 'SELECT') return;
-            if (el.id === 'adv-plan-select') {
+            if (el.id === 'adv-plan-select' && advActive && !el.disabled) {
+                if (el.value !== advGuid) cancelPendingSliders(advGuid);
                 advFollowActive = el.value === activePlanGuid;
-                advParams = null;
                 loadAdvParams(el.value);
                 return;
             }
             const match = el.id && el.id.match(/^adv-([\w]+)-(ac|dc)$/);
             if (!match) return;
-            const [, key] = match;
-            const acEl = document.getElementById(`adv-${key}-ac`);
-            const dcEl = document.getElementById(`adv-${key}-dc`);
-            if (acEl && dcEl) saveSingleParam(key, +acEl.value, +dcEl.value);
+            const [, key, side] = match;
+            if (el.disabled || (side === 'dc' && !advShowDc)) return;
+            const payload = editedPair(key);
+            if (payload) saveSingleParam(payload);
         });
 
         advWired = true;
@@ -790,12 +1016,10 @@
     // View lifecycle — mount + auto-refresh when accordion opens
     // ══════════════════════════════════════════════════════════════════════════
 
-    async function activateAdvPanel() {
+    function activateAdvPanel() {
         mountAdvancedUi();
         wireAdvancedUi();
-        await refreshPlanCatalog();
-        const selected = advParams?.planGuid || document.getElementById('adv-plan-select')?.value || activePlanGuid;
-        if (!advParams || (selected && advParams.planGuid !== selected)) await loadAdvParams(selected);
+        void refreshPlanCatalog();
     }
 
     function syncRamVisibility() {
@@ -848,9 +1072,12 @@
                 (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced'),
             init() { mountAdvancedUi(); wireAdvancedUi(); },
             activate() { advActive = true; void activateAdvPanel(); },
-            deactivate() { advActive = false; },
+            deactivate() { advActive = false; advRefreshFocus = null; },
             dispose() {
                 advActive = false;
+                ++advRead;
+                cancelPendingSliders();
+                advRefreshFocus = null;
                 clearTimeout(advSaveTimer);
                 advSaveTimer = null;
             },
@@ -872,24 +1099,11 @@
         if (timeoutMounted) refreshTimeoutLabels();
         if (advMounted) refreshAdvLabels();
         if (ramMounted) refreshRamLabels();
-        refreshPlanCatalog();
     });
 
     // Keep "follow active plan" behavior until the user explicitly chooses a
     // different plan from either selector.
-    Host.on('activePlanChanged', async () => {
-        await refreshPlanCatalog();
-        if (timeoutFollowActive) {
-            timeoutParams = null;
-            if (timeoutMounted) await loadTimeoutParams(activePlanGuid);
-        }
-        if (advFollowActive) {
-            advParams = null;
-            if (advActive) {
-                await loadAdvParams(activePlanGuid);
-            }
-        }
-    });
+    Host.on('activePlanChanged', refreshPlanCatalog);
 
     window.VoltAdvanced = Object.assign(window.VoltAdvanced || {}, {
         reloadPowerPlans: refreshPlanCatalog,

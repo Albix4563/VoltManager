@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { createDocumentHarness, FakeNode } from './helpers/dom-harness.mjs';
 
@@ -310,13 +309,40 @@ test('widgets are split into Widget, Appearance and Launcher subviews', () => {
   assert.match(router, /vm-widget-filter-empty/);
 });
 
-test('the real Home overview markup is pinned against accidental redesign', () => {
-  const source = layout.replace(/\r\n/g, '\n');
-  const start = source.indexOf('    function overview()');
-  const end = source.indexOf('    function monitoring()');
-  assert.ok(start >= 0 && end > start, 'overview() must stay a standalone function');
-  const hash = createHash('sha256').update(source.slice(start, end)).digest('hex');
-  assert.equal(hash, '8d83c2d969394c098460b5cb810f85a6dac72f1e14c8b21e5f066d7c76853df2');
+test('overview keeps every live reading and action, with real metrics inside the suggestions mount', () => {
+  const document = createDocumentHarness();
+  const main = document.registerId(new FakeNode({ id: 'main-content' }));
+  const window = {};
+  vm.runInNewContext(layout, { document, window });
+  window.VoltUiReorg.installViews();
+  const overview = main.children[0].children.find(node => node.dataset.vmView === 'overview');
+  assert.equal(overview.id, 'view-overview');
+  const html = overview.innerHTML;
+  const mount = '<div class="vm-overview-grid">';
+  assert.equal(html.split(mount).length, 2, 'one anchor for the tour and suggestions module');
+
+  // Inspect the mounted template rather than hashing its copy, spacing or button styles.
+  const start = html.indexOf(mount) + mount.length;
+  const elements = html.slice(start).matchAll(/<\/?div\b[^>]*>/g);
+  let depth = 1, end = -1;
+  for (const tag of elements) {
+    depth += tag[0].startsWith('</') ? -1 : 1;
+    if (depth === 0) { end = start + tag.index; break; }
+  }
+  assert.ok(end > start);
+  const primary = html.slice(start, end);
+  const ids = (source, prefix) => [...source.matchAll(new RegExp(`\\bid="${prefix}([^" ]+)"`, 'g'))].map(m => m[1]);
+  assert.deepEqual(ids(primary, 'ov-status-'), ['plan','power','monitoring','override','automation']);
+  assert.deepEqual([...primary.matchAll(/data-vm-action="([^"]+)"/g)].map(m => m[1]),
+    ['saver','balanced','performance','automatic','gaming','keep-awake']);
+  assert.deepEqual(ids(primary, 'ov-metric-'), ['cpu','gpu','ram','disk']);
+  assert.deepEqual(ids(primary, 'ov-meter-'), ['cpu','gpu','ram','disk']);
+  assert.match(primary, /data-vm-go="monitoring"/);
+  const secondary = html.slice(end);
+  assert.match(secondary, /id="vm-brightness-card"[^>]*data-vm-brightness-only[^>]*data-vm-laptop-only/);
+  for (const control of ['decrease','range','increase','value']) assert.ok(secondary.includes(`id="vm-brightness-${control}"`));
+  assert.deepEqual(ids(secondary, 'ov-auto-'), ['rules','profile','gaming','scheduled']);
+  assert.match(secondary, /data-vm-go="automations"/);
 });
 
 test('power, automations and system panels separate primary tasks from advanced actions', () => {
@@ -354,10 +380,10 @@ test('new empty and compact states are localized in every supported locale', () 
   const namespace = context.window.VoltI18nCatalogs.namespaces.uiReorganization;
   const keys = [
     'tab_widgets_catalog', 'tab_widgets_appearance', 'tab_widgets_launcher',
-    'widgets_catalog_hint', 'widget_filter_empty', 'widget_filter_show_all',
+    'widget_filter_empty', 'widget_filter_show_all',
     'advanced_cleanup_title', 'advanced_cleanup_hint', 'power_source_behavior_title',
-    'rules_sampling_details', 'profiles_hint', 'tab_protections',
-    'tab_scheduled', 'startup_hint', 'memory_hint',
+    'rules_sampling_details', 'tab_protections',
+    'tab_scheduled', 'memory_hint', 'settings_window_group', 'settings_controls_group',
     'changelog_compact_hint',
   ];
   for (const locale of ['it', 'en', 'es', 'zh']) {

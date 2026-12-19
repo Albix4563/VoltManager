@@ -50,17 +50,71 @@
         if (!hide) setText(element, Math.round(value) + ' MHz');
     }
 
+    // null = this sensor has not answered; false = it answered without usable data.
+    const batteryReadings = { health: null, flow: null, history: null };
+    let hasBattery = null;
+    let batteryGeneration = 0;
+    let batteryStatus = null;
+    const powerSources = { plan: '', flow: '' };
+
+    function projectPowerSource() {
+        const source = hasBattery === true ? powerSources.plan || powerSources.flow : '';
+        if (powerFlowStatus.dataset.source !== source) powerFlowStatus.dataset.source = source;
+    }
+
+    function receivePowerSource(channel, source) {
+        if (hasBattery === false) return;
+        const other = channel === 'flow' ? 'plan' : 'flow';
+        powerSources[channel] = source;
+        // Never revive an older reading contradicted by a newer one. Loss of one sensor
+        // alone does not disprove independent, agreeing evidence from the other.
+        if (source && powerSources[other] !== source) powerSources[other] = '';
+        if (source || channel === 'plan') powerSourceReceipt++;
+        projectPowerSource();
+    }
+
+    function receivePlanSource(state) {
+        if (typeof state?.powerSourceKnown !== 'boolean') return;
+        const known = state.powerSourceKnown && typeof state.pluggedIn === 'boolean';
+        receivePowerSource('plan', known ? (state.pluggedIn ? 'ac' : 'battery') : '');
+    }
+
+    function show(node, visible) {
+        if (node && node.classList.contains('hidden') === visible) node.classList.toggle('hidden', !visible);
+    }
+
+    function syncBatteryStatus() {
+        // The dashboard loads before the shell inserts the monitoring panel.
+        batteryStatus ||= document.getElementById('battery-data-status');
+        if (!batteryStatus) return;
+        const { health, flow, history } = batteryReadings;
+        const needed = hasBattery === true && !health && !flow && !history;
+        const pending = health === null || flow === null || history === null;
+        setText(batteryStatus, needed ? I18n.t(pending ? 'dash_battery_loading' : 'dash_battery_unavailable') : '');
+        show(batteryStatus, needed);
+    }
+
+    function reportBatteryReading(sensor, usable) {
+        if (batteryReadings[sensor] === usable) return;
+        batteryReadings[sensor] = usable;
+        syncBatteryStatus();
+    }
+    document.addEventListener('voltuiready', syncBatteryStatus);
+    document.addEventListener('langchanged', syncBatteryStatus);
+
     // ----- Battery health (wear level) -----
     let lastBatteryHealth = null;
 
     function renderBatteryHealth(state) {
         lastBatteryHealth = state;
-        const ok = state && state.available && state.healthPercent != null;
-        batteryHealthSection.classList.toggle('hidden', !ok);
+        const ok = hasBattery === true && state?.available === true && Number.isFinite(state.healthPercent);
+        reportBatteryReading('health', ok);
+        show(batteryHealthSection, ok);
         if (!ok) return;
 
         const health = state.healthPercent;
-        batteryHealthRating.textContent = I18n.t('dash_battery_health_rating_' + state.rating);
+        batteryHealthRating.textContent = ['excellent','good','fair','poor'].includes(state.rating)
+            ? I18n.t('dash_battery_health_rating_' + state.rating) : '--';
         const wear = state.wearPercent != null ? state.wearPercent : (100 - health);
         const designWh = state.designedCapacityMwh ? (state.designedCapacityMwh / 1000).toFixed(1) : '--';
         const fullWh = state.fullChargedCapacityMwh != null ? (state.fullChargedCapacityMwh / 1000).toFixed(1) : '--';
@@ -82,8 +136,7 @@
     // ----- Power flow (live battery charge/discharge wattage) -----
     let lastPowerFlow = null;
     let powerFlowTimer = null;
-    let powerFlowPolling = false;
-    let hasBattery = null;
+    let powerFlowPolling = null;
     let batteryRouteActive = false;
     let activeOverride = null;
     let overrideTimer = null;
@@ -104,17 +157,25 @@
         return m + 'm';
     }
 
-    function renderPowerFlow(state) {
-        lastPowerFlow = state;
-        const ok = state && state.available;
-        if (powerFlowSection.classList.contains('hidden') !== !ok)
-            powerFlowSection.classList.toggle('hidden', !ok);
-        if (!ok) return;
+    function renderPowerFlow(state, freshSource = true) {
+        const ok = hasBattery === true && state?.available === true;
+        lastPowerFlow = ok ? state : null;
+        reportBatteryReading('flow', ok);
+        show(powerFlowSection, ok);
+        const source = ok ? (state.onAc === true ? 'ac' : state.onAc === false ? 'battery' : '') : '';
+        if (freshSource) receivePowerSource('flow', source);
+        if (!ok) {
+            // These readouts also feed the global battery chip. A hidden card is not a fresh sample.
+            setText(powerFlowPercent, '--');
+            setText(powerFlowStatus, '--');
+            setText(powerFlowStatusIcon, '');
+            return;
+        }
 
         const status = state.status || 'unknown';
-        powerFlowStatus.textContent = I18n.t('power_flow_status_' + status);
+        setText(powerFlowStatus, I18n.t('power_flow_status_' + status));
         const iconName = POWER_FLOW_ICON[status] || POWER_FLOW_ICON.unknown;
-        powerFlowStatusIcon.textContent = iconName;
+        setText(powerFlowStatusIcon, iconName);
         powerFlowIcon.textContent = status === 'discharging' ? 'battery_horiz_050' : 'bolt';
 
         const watts = state.powerWatts;
@@ -127,7 +188,7 @@
             powerFlowWatts.textContent = (watts > 0 ? '+' : '') + watts.toFixed(1) + ' W';
         }
 
-        powerFlowPercent.textContent = state.batteryPercent != null ? state.batteryPercent + '%' : '--';
+        setText(powerFlowPercent, state.batteryPercent != null ? state.batteryPercent + '%' : '--');
 
         if (state.timeKind === 'toEmpty' || state.timeKind === 'toFull') {
             powerFlowTimeLabel.textContent = I18n.t(
@@ -140,7 +201,7 @@
 
         powerFlowVoltage.textContent = state.voltageVolts != null ? state.voltageVolts.toFixed(2) + ' V' : '--';
 
-        const acText = state.onAc ? I18n.t('power_flow_plugged') : I18n.t('power_flow_on_battery');
+        const acText = source === 'ac' ? I18n.t('power_flow_plugged') : source === 'battery' ? I18n.t('power_flow_on_battery') : '--';
         const capText = (state.remainingCapacityMwh != null && state.fullChargedCapacityMwh != null)
             ? ' · ' + (state.remainingCapacityMwh / 1000).toFixed(1) + ' / '
               + (state.fullChargedCapacityMwh / 1000).toFixed(1) + ' Wh'
@@ -155,15 +216,20 @@
 
     async function pollPowerFlow() {
         if (document.hidden) return;
-        if (!Host.available || powerFlowPolling) return;
-        powerFlowPolling = true;
+        const generation = batteryGeneration;
+        if (!Host.available || powerFlowPolling === generation) return;
+        powerFlowPolling = generation;
+        const sourceReceipt = powerSourceReceipt;
         try {
             const state = await Host.call('getBatteryPower');
-            renderPowerFlow(state);
+            if (generation === batteryGeneration) renderPowerFlow(state, sourceReceipt === powerSourceReceipt);
         } catch (err) {
-            console.error('getBatteryPower failed', err);
+            if (generation === batteryGeneration) {
+                renderPowerFlow(null, sourceReceipt === powerSourceReceipt);
+                console.error('getBatteryPower failed', err);
+            }
         } finally {
-            powerFlowPolling = false;
+            if (powerFlowPolling === generation) powerFlowPolling = null;
         }
     }
 
@@ -180,7 +246,7 @@
     }
 
     document.addEventListener('langchanged', () => {
-        if (lastPowerFlow) renderPowerFlow(lastPowerFlow);
+        if (lastPowerFlow) renderPowerFlow(lastPowerFlow, false);
     });
 
     // ----- Battery history (charge % sparkline over time) -----
@@ -196,20 +262,32 @@
     const batteryHistoryRangeButtons = Array.from(document.querySelectorAll('.battery-history-range-btn'));
     let lastBatteryHistory = null;
     let batteryHistoryTimer = null;
-    let batteryHistoryPolling = false;
+    let batteryHistoryPolling = null;
     const batteryHistoryRequests = window.VoltManagerBatteryHistory.createBatteryHistoryRequestCoordinator({
         initialHours: 24,
-        request: hours => Host.call('getBatteryHistory', { hours }),
-        render: (payload, hours) => renderBatteryHistory(payload, hours),
+        async request(hours) {
+            const generation = batteryGeneration;
+            try { return { generation, payload: await Host.call('getBatteryHistory', { hours }) }; }
+            catch (err) {
+                console.error('getBatteryHistory failed', err);
+                return { generation, payload: null };
+            }
+        },
+        render(result, hours) {
+            // The coordinator rejects superseded ranges, including unsuccessful reads.
+            if (result.generation === batteryGeneration) renderBatteryHistory(result.payload, hours);
+        },
     });
 
     function renderBatteryHistory(payload, requestedHours = batteryHistoryRequests.getHours()) {
         lastBatteryHistory = { payload, hours: requestedHours };
-        const samples = (payload && payload.samples) || [];
-        const raw = samples.filter(s => s.pct != null);
+        const samples = Array.isArray(payload?.samples) ? payload.samples : [];
+        const raw = samples.filter(s => Number.isFinite(s?.pct) && Number.isFinite(s.t));
         // Need at least two points to draw a trend; otherwise hide the whole card.
-        batteryHistorySection.classList.toggle('hidden', raw.length < 2);
-        if (raw.length < 2) return;
+        const ok = hasBattery === true && raw.length >= 2;
+        reportBatteryReading('history', ok);
+        show(batteryHistorySection, ok);
+        if (!ok) return;
         const pts = raw;
 
         const W = 100, H = 32, padY = 2;
@@ -273,14 +351,15 @@
 
     async function pollBatteryHistory() {
         if (document.hidden) return;
-        if (!Host.available || batteryHistoryPolling) return;
-        batteryHistoryPolling = true;
+        const generation = batteryGeneration;
+        if (!Host.available || batteryHistoryPolling === generation) return;
+        batteryHistoryPolling = generation;
         try {
             await batteryHistoryRequests.refresh();
         } catch (err) {
             console.error('getBatteryHistory failed', err);
         } finally {
-            batteryHistoryPolling = false;
+            if (batteryHistoryPolling === generation) batteryHistoryPolling = null;
         }
     }
 
@@ -391,11 +470,15 @@
 
     // ----- Top Processes -----
     const processesList = document.getElementById('processes-list');
+    const processesStatus = document.getElementById('processes-status');
     const PROC_COUNT = 8;
-    let procRows = [];
+    const procRows = [];
+    let processTable = null;
+    let lastProcesses = null;
+    let failedProcessReadAt = null;
+    let processMessage = 'dash_proc_loading';
     let processesTimer = null;
     let processesPolling = false;
-    let procBuilt = false;
     let processRouteActive = false;
 
     function clampPercent(value) {
@@ -444,9 +527,7 @@
     }
 
     function buildProcessRows() {
-        if (procBuilt) return;
-        procBuilt = true;
-        processesList.innerHTML = '';
+        if (processTable) return;
 
         var table = document.createElement('div');
         table.className = 'process-table';
@@ -470,7 +551,7 @@
 
         for (var i = 0; i < PROC_COUNT; i++) {
             var row = document.createElement('div');
-            row.className = 'process-row';
+            row.className = 'process-row hidden';
 
             var nameCell = document.createElement('div');
             nameCell.className = 'process-name-cell';
@@ -512,12 +593,37 @@
             });
         }
 
+        processTable = table;
         processesList.appendChild(table);
     }
 
+    function setProcessMessage(key) {
+        if (processMessage === key) return;
+        processMessage = key;
+        if (key) processesStatus.dataset.i18n = key;
+        else processesStatus.removeAttribute('data-i18n');
+        setText(processesStatus, key ? I18n.t(key) : '');
+        show(processesStatus, !!key);
+    }
+
+    function sameProcess(p, previous) {
+        return p.pid === previous.pid && p.name === previous.name && p.instances === previous.instances &&
+            p.cpuPercent === previous.cpuPercent && p.ramMb === previous.ramMb;
+    }
+
     function renderProcesses(procs) {
-        if (!procs || procs.length === 0) return;
+        if (!Array.isArray(procs)) {
+            setProcessMessage(lastProcesses?.length ? 'dash_proc_stale' : 'dash_proc_error');
+            return;
+        }
+        setProcessMessage(procs.length ? null : 'dash_proc_empty');
+        // The bridge may replay a cached array, or deserialize identical rows afresh.
+        // Neither case requires scanning or writing the DOM.
+        if (lastProcesses?.length === procs.length && procs.every((p,i) => sameProcess(p,lastProcesses[i]))) return;
+        lastProcesses = procs;
+        if (procs.length === 0 && !processTable) return;
         buildProcessRows();
+        show(processTable, procs.length > 0);
 
         var maxRam = Math.max.apply(null, procs.map(function (p) { return Number(p.ramMb) || 0; }).concat([1]));
 
@@ -533,16 +639,14 @@
                 if (r.row.classList.contains('hidden')) r.row.classList.remove('hidden');
                 if (r.row.dataset.load !== load) r.row.dataset.load = load;
                 setText(r.rankEl, '#' + (i + 1));
-                setText(r.nameEl, p.name || 'Process');
-                setText(r.metaEl, (instances > 1 ? instances + '× · ' : '') + 'PID ' + p.pid);
+                setText(r.nameEl, p.name || I18n.t('dash_proc_name'));
+                setText(r.metaEl, (instances > 1 ? instances + '× · ' : '') + 'PID ' + (p.pid ?? '--'));
                 setText(r.cpuEl, cpu.toFixed(1) + '%');
                 setText(r.ramEl, formatRam(ram));
                 setProcessMeter(r.cpuFill, cpu);
                 setProcessMeter(r.ramFill, (ram / maxRam) * 100);
-            } else {
-                if (!r.row.classList.contains('hidden')) r.row.classList.add('hidden');
-                setProcessMeter(r.cpuFill, 0);
-                setProcessMeter(r.ramFill, 0);
+            } else if (!r.row.classList.contains('hidden')) {
+                r.row.classList.add('hidden');
             }
         }
     }
@@ -551,10 +655,21 @@
         if (document.hidden || processesList.closest('.hidden') ||
             window.VoltResourceProfile?.allowProcessPolling === false) return;
         if (!Host.available || processesPolling) return;
+        // Inside the resource throttle the bridge replays its cache (initially []).
+        // After a rejection only a new native read can confirm that list is current.
+        const cacheMs = Number(window.VoltResourceProfile?.processPollingIntervalMs) || 0;
+        if (failedProcessReadAt !== null && Date.now() - failedProcessReadAt < cacheMs) return;
         processesPolling = true;
+        let dispatchedAt = Date.now();
         try {
-            renderProcesses(await Host.call('getTopProcesses', { count: PROC_COUNT }));
+            const request = Host.call('getTopProcesses', { count: PROC_COUNT });
+            dispatchedAt = Date.now();
+            const result = await request;
+            failedProcessReadAt = Array.isArray(result) ? null : dispatchedAt;
+            renderProcesses(result);
         } catch (err) {
+            failedProcessReadAt = dispatchedAt;
+            setProcessMessage(lastProcesses?.length ? 'dash_proc_stale' : 'dash_proc_error');
             console.error('getTopProcesses failed', err);
         } finally {
             processesPolling = false;
@@ -612,12 +727,6 @@
     document.addEventListener('perftierchange', () => {
         stopProcessPolling();
         startProcessPolling();
-    });
-
-    document.addEventListener('langchanged', () => {
-        procBuilt = false;
-        procRows = [];
-        if (processRouteActive) pollProcesses();
     });
 
     if (window.VoltViewLifecycle) {
@@ -930,13 +1039,18 @@
     powerSourcePlanHome?.addEventListener('click', async () => {
         if (!Host.available) return;
         const enable = powerSourcePlanHomeToggle?.dataset.on !== 'true';
+        const revision = ++powerSwitchRevision;
         powerSourcePlanRevision++;
         setMiniToggle(powerSourcePlanHomeToggle, enable);
         try {
             const state = await Host.call('setPowerSourcePlanSwitch', { enabled: enable });
-            renderPowerSourcePlanState(state);
+            // This command owns the switch, not a threshold edited while its reply was in flight.
+            if (revision === powerSwitchRevision && typeof state?.enabled === 'boolean')
+                renderPowerSourcePlanState({ enabled: state.enabled });
         } catch (err) {
-            setMiniToggle(powerSourcePlanHomeToggle, !enable);
+            if (revision !== powerSwitchRevision) return;
+            const confirmed = window.__voltSettings?.get?.()?.powerSourcePlan?.enabled;
+            setMiniToggle(powerSourcePlanHomeToggle, typeof confirmed === 'boolean' ? confirmed : !enable);
             Host.fail(err);
         }
     });
@@ -973,6 +1087,8 @@
     });
 
     let powerSourcePlanRevision = 0;
+    let powerSwitchRevision = 0;
+    let powerSourceReceipt = 0;
     let lastPowerSourcePlanEvent = null;
     let dashboardSettingsReady = false;
 
@@ -990,12 +1106,17 @@
         // The runtime switch is authoritative; query only after settings are ready.
         if (!Host.available) return;
         const revision = powerSourcePlanRevision;
+        const receipt = powerSourceReceipt;
         Host.call('getPowerSourcePlanState').then(state => {
+            if (receipt === powerSourceReceipt && typeof state?.powerSourceKnown === 'boolean') receivePlanSource(state);
             if (state && revision === powerSourcePlanRevision) renderPowerSourcePlanState(state);
         }).catch(() => {});
     }
 
     Host.on('powerSourcePlanChanged', state => {
+        if (typeof state?.powerSourceKnown === 'boolean') receivePlanSource(state);
+        if (typeof state?.enabled !== 'boolean') return;
+        powerSwitchRevision++;
         powerSourcePlanRevision++;
         lastPowerSourcePlanEvent = state;
         renderPowerSourcePlanState(state);
@@ -1033,18 +1154,31 @@
     }
 
     function applyBatteryPresence(present) {
+        if (hasBattery === present) return;
         hasBattery = present;
-        // No battery -> never poll the firmware power flow (section stays hidden).
-        if (present !== false) {
+        const generation = ++batteryGeneration;
+        if (present) {
+            // Read health once for a confirmed battery, not on every visit or capability event.
+            batteryReadings.health = batteryReadings.flow = batteryReadings.history = null;
+            projectPowerSource();
+            syncBatteryStatus();
+            Host.call('getBatteryHealth').then(state => {
+                if (generation === batteryGeneration) renderBatteryHealth(state);
+            }).catch(() => {
+                if (generation === batteryGeneration) renderBatteryHealth(null);
+            });
             startPowerFlowPolling();
             startBatteryHistoryPolling();
         } else {
+            powerSources.flow = powerSources.plan = '';
+            powerSourceReceipt++;
+            projectPowerSource();
             stopPowerFlowPolling();
             stopBatteryHistoryPolling();
-            powerFlowSection.classList.add('hidden');
-            powerFlowSection.style.display = 'none';
-            batteryHistorySection.classList.add('hidden');
-            batteryHistorySection.style.display = 'none';
+            renderBatteryHealth(null);
+            renderPowerFlow(null);
+            renderBatteryHistory(null);
+            syncBatteryStatus();
         }
     }
 
@@ -1055,7 +1189,6 @@
             if (p && p.planId) reflectPlan(p.planId);
         }).catch(() => {});
         Host.call('getActivePlanReason').then(renderActivePlanReason).catch(() => renderActivePlanReason(null));
-        Host.call('getBatteryHealth').then(renderBatteryHealth).catch(() => {});
         syncDashboardVisibility();
     }
 })();

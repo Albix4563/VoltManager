@@ -1,4 +1,6 @@
 using System.IO;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace VoltManager.Tests;
 
@@ -103,21 +105,65 @@ public class UiReorganizationContractTests
     }
 
     [Fact]
-    public void Compact_system_actions_use_icons_with_localized_hover_labels()
+    public void Scheduled_footer_pairs_each_immediate_action_with_a_decorative_icon_and_a_localized_label()
+    {
+        var footer = ReadTemplateElement(LocateWebAsset("js", "app.js"), "footer", "schedule-immediate");
+        Assert.Collection(footer.Descendants("button"),
+            button => CheckButton(button, "shutdown", "power_settings_new", "shutdownNow"),
+            button => CheckButton(button, "restart", "restart_alt", "restartNow"));
+
+        string css = LocateWebAsset("css", "power-features.css");
+        Assert.Contains("#schedule-panel .schedule-immediate-button:hover", css);
+        Assert.Contains("#schedule-panel :is(button,input,select):focus-visible", css);
+
+        static void CheckButton(XElement button, string action, string glyph, string labelKey)
+        {
+            Assert.Equal("button", (string?)button.Attribute("type"));
+            Assert.Equal(action, (string?)button.Attribute("data-power-action"));
+            Assert.Contains("schedule-immediate-button", ClassTokens(button));
+            var icon = Assert.Single(button.Descendants().Where(e => ClassTokens(e).Contains("material-symbols-outlined")));
+            Assert.Equal("true", (string?)icon.Attribute("aria-hidden"));
+            Assert.Equal(glyph, icon.Value.Trim());
+            var label = Assert.Single(button.Descendants().Where(e => e.Attribute("data-schedule-label") != null));
+            Assert.Equal(labelKey, (string?)label.Attribute("data-schedule-label"));
+            Assert.DoesNotContain(label.AncestorsAndSelf(), e => e.Attribute("hidden") != null
+                || (string?)e.Attribute("aria-hidden") == "true" || ClassTokens(e).Contains("hidden"));
+        }
+    }
+
+    [Fact]
+    public void Startup_refresh_remains_an_icon_only_button_with_a_localized_hover_and_focus_tooltip()
     {
         string app = LocateWebAsset("js", "app.js");
         string polish = LocateWebAsset("css", "polish.css");
 
-        Assert.Contains("system-icon-action system-icon-action--danger system-shutdown-now", app);
-        Assert.Contains(">power_settings_new</span>", app);
-        Assert.Contains("system-icon-action system-icon-action--accent system-restart-now", app);
-        Assert.Contains(">restart_alt</span>", app);
-        Assert.Contains("system-icon-action system-icon-action--neutral system-icon-action--edge", app);
+        var refresh = ReadTemplateElement(app, "button", "btn-refresh-startup-apps");
+        foreach (var token in new[] { "system-icon-action", "system-icon-action--neutral", "system-icon-action--edge", "system-startup-refresh" })
+            Assert.Contains(token, ClassTokens(refresh));
+        Assert.Equal("button", (string?)refresh.Attribute("type"));
+        var icon = Assert.Single(refresh.Elements());
+        Assert.Contains("material-symbols-outlined", ClassTokens(icon));
+        Assert.Equal("true", (string?)icon.Attribute("aria-hidden"));
+        Assert.Equal("refresh", icon.Value.Trim());
+        Assert.Equal("refresh", refresh.Value.Trim());
+        Assert.Contains("['.system-startup-refresh', 'refresh']", app);
         Assert.Contains("setAttribute('data-tooltip', label)", app);
         Assert.Contains("setAttribute('aria-label', label)", app);
         Assert.Contains(".system-icon-action::after", polish);
         Assert.Contains(".system-icon-action:hover::after", polish);
         Assert.Contains(".system-icon-action:focus-visible::after", polish);
+    }
+
+    private static string[] ClassTokens(XElement element) =>
+        ((string?)element.Attribute("class") ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    // Both fragments are static markup inside app.js templates, not a document to parse wholesale.
+    private static XElement ReadTemplateElement(string source, string tag, string id)
+    {
+        var match = Regex.Match(source, $"""<{tag}\b(?=[^>]*\sid=["']{id}["'])[^>]*>[\s\S]*?</{tag}>""",
+            RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        Assert.True(match.Success, $"Missing {tag}#{id} template element.");
+        return XElement.Parse(match.Value);
     }
 
     private static string LocateWebAsset(params string[] pathParts)

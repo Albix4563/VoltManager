@@ -460,7 +460,9 @@
     let currentWidgetsState = null;
 
     function setToggle(el, on) {
-        if (el) el.dataset.on = on ? 'true' : 'false';
+        if (!el) return;
+        el.dataset.on = on ? 'true' : 'false';
+        if (el.getAttribute?.('role') === 'switch') el.setAttribute('aria-checked', el.dataset.on);
     }
 
     const WIDGET_ANCHORS = [
@@ -1984,7 +1986,7 @@
             return;
         }
 
-        const target = document.getElementById('vm-settings-general') || document.getElementById('pref-tray')?.parentElement;
+        const target = document.getElementById('vm-settings-controls') || document.getElementById('vm-settings-general') || document.getElementById('pref-tray')?.parentElement;
         if (!target) return;
         const rows = hotkeyFields.map(([field]) =>
             '<label class="flex items-center justify-between gap-md rounded-xl border border-white/10 bg-surface-container-low/40 px-3 py-2">' +
