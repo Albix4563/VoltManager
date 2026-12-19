@@ -103,8 +103,10 @@ test('il pannello Mantieni PC attivo usa tutta la larghezza della scheda', () =>
 test('Settings exposes Maintenance and relocates backup and diagnostics into it', () => {
   assert.match(layout, /\{ id: 'maintenance', icon: 'build', label: 'tab_maintenance' \}/);
   assert.match(layout, /panel\('settings', 'maintenance',[\s\S]*id="vm-settings-maintenance"/);
-  assert.match(router, /move\(\$\('pref-backup'\), \$\('vm-settings-maintenance'\)\)/);
-  assert.match(router, /btn-export-diagnostics[\s\S]*vm-settings-maintenance/);
+  assert.match(router, /move\(\$\('pref-backup'\), \$\('vm-detail-panel-maintenance-backup'\)/);
+  assert.match(router, /move\(\$\('pref-diagnostics'\), \$\('vm-detail-panel-maintenance-diagnostics'\)/);
+  assert.match(router, /move\(\$\('vm-auto-update-preferences'\), \$\('vm-detail-panel-maintenance-auto'\)/);
+  assert.match(indexHtml, /id="pref-diagnostics"[\s\S]*?id="btn-export-diagnostics"[\s\S]*?id="btn-open-logs"/);
 });
 
 test('ordinary view, panel and contents are never animated as a group', () => {

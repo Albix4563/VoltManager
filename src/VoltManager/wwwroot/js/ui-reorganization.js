@@ -16,6 +16,7 @@
             settings: 'general',
             widgets: 'widget'
         },
+        settingsDetails: { updates: 'current', maintenance: 'backup' },
         widgetFilter: 'all',
         hasBattery: null
     };
@@ -40,14 +41,15 @@
     };
     const aliases = {
         home: ['power-plans', 'active'], power: ['automations', 'rules'],
-        system: ['automations', 'scheduled'], changelog: ['settings', 'updates', 'vm-changelog-disclosure'],
+        system: ['automations', 'scheduled'], changelog: ['settings', 'updates', 'vm-changelog-disclosure', 'history'],
         'monitoring/storage': ['system-tools', 'storage'],
         'power-plans/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
         'power/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
         'power/idle': ['automations', 'gaming'],
         'automations/protections': ['automations', 'gaming'],
         'system-tools/scheduled': ['automations', 'scheduled'],
-        'settings/info': ['settings', 'updates'], 'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure']
+        'settings/info': ['settings', 'updates', null, 'info'],
+        'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure', 'history']
     };
 
     function resolveRoute(view, subview) {
@@ -64,11 +66,12 @@
             getComputedStyle(node).display === 'none';
     }
 
-    function move(node, target, preserveVisibility) {
+    function move(node, target, preserveVisibility, before) {
         if (!node || !target) return false;
         const wasHidden = node.classList.contains('hidden');
         const aria = node.getAttribute('aria-hidden');
-        target.appendChild(node);
+        if (before) target.insertBefore(node, before);
+        else target.appendChild(node);
         node.classList.add('vm-legacy-embedded');
         if (!preserveVisibility) {
             node.classList.remove('hidden');
@@ -235,9 +238,9 @@
             .forEach(id => move($(id), $('vm-settings-controls') || $('vm-settings-general')));
         ['pref-theme', 'pref-lang', 'pref-font', 'font-specimen-preview']
             .forEach(id => move($(id), $('vm-settings-appearance')));
-        move($('pref-backup'), $('vm-settings-maintenance'));
-        const diagnosticsButton = $('btn-export-diagnostics');
-        move(diagnosticsButton && diagnosticsButton.closest('.glass-panel'), $('vm-settings-maintenance'));
+        move($('pref-backup'), $('vm-detail-panel-maintenance-backup'), false, $('vm-backup-status'));
+        move($('vm-auto-update-preferences'), $('vm-detail-panel-maintenance-auto'));
+        move($('pref-diagnostics'), $('vm-detail-panel-maintenance-diagnostics'), false, $('vm-diagnostics-status'));
         const info = $('info-version');
         const infoPanel = info && info.closest('.glass-panel');
         move(infoPanel, $('vm-settings-info'));
@@ -274,7 +277,7 @@
         document.querySelectorAll('#vm-automation-rules [data-rule][data-field="thresholdPct"]')
             .forEach(input => input.closest('.glass-panel')?.classList.add('vm-rule-row'));
 
-        document.querySelectorAll('#vm-settings-general .vm-setting-group > .vm-legacy-embedded, #vm-settings-general > .vm-legacy-embedded, #vm-settings-appearance > *, #vm-settings-maintenance > *')
+        document.querySelectorAll('#vm-settings-general .vm-setting-group > .vm-legacy-embedded, #vm-settings-general > .vm-legacy-embedded, #vm-settings-appearance > *, #pref-backup, #pref-diagnostics')
             .forEach(node => {
                 node.classList.remove('mt-md');
                 node.classList.add('vm-settings-row');
@@ -344,6 +347,7 @@
         cancelFeedback();
         // The sidebar width has already changed, even when motion is disabled.
         revealSelectedTab(state.view);
+        if (state.view === 'settings') updateDetailOrientation(state.subviews.settings);
         if (!wantsFeedback(event)) return;
         for (const glyph of button.querySelectorAll('.side-nav__toggle-glyph')) {
             const visible = glyph.classList.contains('side-nav__toggle-glyph--expand') === collapsed;
@@ -386,11 +390,56 @@
         });
     }
 
+    // These are two indexes inside Settings, not routes. One selection per index
+    // survives a visit to another section; only an explicit history intent opens details.
+    api.activateSettingsDetail = function (group, key) {
+        const tab = $('vm-detail-tab-' + group + '-' + key);
+        const list = tab?.closest('[data-vm-detail-list]');
+        if (!list || list.dataset.vmDetailList !== group) return;
+        state.settingsDetails[group] = key;
+        for (const item of list.querySelectorAll('[data-vm-detail-tab]')) {
+            const active = item === tab;
+            item.setAttribute('aria-selected', String(active));
+            item.tabIndex = active ? 0 : -1;
+            const panel = $(item.getAttribute('aria-controls'));
+            if (panel) panel.hidden = !active;
+        }
+        if (group === 'updates' && key === 'history') {
+            const disclosure = $('vm-changelog-disclosure');
+            if (disclosure) disclosure.open = true;
+        }
+        syncHistoryVisibility();
+    };
+
+    let historyVisible = false;
+    function syncHistoryVisibility() {
+        const visible = state.view === 'settings' && state.subviews.settings === 'updates' &&
+            state.settingsDetails.updates === 'history' && !!$('vm-changelog-disclosure')?.open;
+        const entering = visible && !historyVisible;
+        historyVisible = visible;
+        // The real changelog owns its successful cache and in-flight request. A failed
+        // read can retry on a subsequent visit, never on a background rerender.
+        if (entering) dispatchView('changelog');
+    }
+
+    function applyRouteIntent(route) {
+        if (route[3]) api.activateSettingsDetail(route[1], route[3]);
+        if (route[2] && $(route[2])) $(route[2]).open = true;
+    }
+
+    function updateDetailOrientation(group) {
+        const list = document.querySelector(`[data-vm-detail-list="${group}"]`);
+        if (!list) return;
+        const vertical = getComputedStyle(list).flexDirection === 'column';
+        list.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
+        return vertical;
+    }
+
     api.activateView = function (name, updateHash, event) {
         const route = resolveRoute(name);
         if (!route) return;
         name = route[0];
-        if (route[2] && $(route[2])) $(route[2]).open = true;
+        applyRouteIntent(route);
         if (route[1]) api.activateSubview(name, route[1]);
         const target = document.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
         if (!target) return;
@@ -447,7 +496,8 @@
         if (userTransition) animateRoute(target, indicator, previousTop);
         dispatchView(name);
         if (legacy[name]) setTimeout(() => dispatchView(legacy[name]), 0);
-        if (name === 'settings' && state.subviews.settings === 'updates') loadChangelog();
+        if (name === 'settings') updateDetailOrientation(state.subviews.settings);
+        syncHistoryVisibility();
         syncLifecycle();
         document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
 
@@ -466,11 +516,15 @@
         cancelFeedback();
         const previousGroup = group;
         [group, name] = route;
+        applyRouteIntent(route);
         if (group !== previousGroup) api.activateView(group, true);
-        if (route[2] && $(route[2])) $(route[2]).open = true;
         applySubviewDom(group, name);
+        if (route[3] && state.view !== group) api.activateView(group, true);
         revealSelectedTab(group);
-        if (group === 'settings' && name === 'updates') loadChangelog();
+        if (group === 'settings' && state.view === 'settings') {
+            updateDetailOrientation(name);
+            syncHistoryVisibility();
+        }
         if (group === 'system-tools' && name === 'startup') dispatchView('system');
 
         syncLifecycle();
@@ -478,10 +532,6 @@
             detail: { group, view: name }
         }));
     };
-
-    function loadChangelog() {
-        dispatchView('changelog');
-    }
 
     async function quickAction(action) {
         if (['saver', 'balanced', 'performance'].includes(action)) {
@@ -565,6 +615,28 @@
     }
 
     function wireInteractions() {
+        for (const list of document.querySelectorAll('[data-vm-detail-list]')) {
+            const group = list.dataset.vmDetailList;
+            list.addEventListener('click', event => {
+                const tab = event.target.closest('[data-vm-detail-tab]');
+                if (tab) api.activateSettingsDetail(group, tab.dataset.vmDetailTab);
+            });
+            list.addEventListener('keydown', event => {
+                const current = event.target.closest('[data-vm-detail-tab]');
+                if (!current) return;
+                const vertical = updateDetailOrientation(group);
+                const back = vertical ? 'ArrowUp' : 'ArrowLeft', forward = vertical ? 'ArrowDown' : 'ArrowRight';
+                if (!['Home', 'End', back, forward].includes(event.key)) return;
+                const tabs = Array.from(list.querySelectorAll('[data-vm-detail-tab]'));
+                const index = tabs.indexOf(current);
+                const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] :
+                    tabs[(index + (event.key === forward ? 1 : -1) + tabs.length) % tabs.length];
+                event.preventDefault();
+                api.activateSettingsDetail(group, next.dataset.vmDetailTab);
+                next.focus();
+            });
+        }
+        $('vm-changelog-disclosure')?.addEventListener('toggle', syncHistoryVisibility);
         // Arrow navigation focuses the next (not yet selected) tab; its single
         // reveal happens in activateSubview. Also reveal a remembered tab on focus.
         for (const group of scrollableTabGroups) {
@@ -694,6 +766,7 @@
                     document.querySelector(`#nav-list .nav-item[data-view="${state.view}"]`)
                 );
                 revealSelectedTab(state.view);
+                if (state.view === 'settings') updateDetailOrientation(state.subviews.settings);
             };
             if (typeof requestAnimationFrame === 'function') resizeRaf = requestAnimationFrame(reposition);
             else reposition();
@@ -702,6 +775,11 @@
         Object.entries(state.subviews).forEach(([group, name]) =>
             applySubviewDom(group, name));
         api.activateView(initialView(), false);
+        window.addEventListener('hashchange', () => {
+            const hash = location.hash.slice(1);
+            // Handle only these compatibility entry points; do not turn other fragments into new routes.
+            if (['changelog', 'settings/changelog', 'settings/info'].includes(hash)) api.activateView(hash, false);
+        });
         document.dispatchEvent(new CustomEvent('voltuiready'));
     }
 

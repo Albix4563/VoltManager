@@ -425,7 +425,8 @@
         document.body.appendChild(toast);
         document.getElementById('updated-toast-close')?.addEventListener('click', () => toast.remove());
         document.getElementById('updated-toast-changelog')?.addEventListener('click', () => {
-            document.querySelector('#nav-list a[data-view="changelog"]')?.click();
+            if (window.VoltUiReorg?.ready) window.VoltUiReorg.activateView('changelog', true);
+            else location.hash = 'changelog';
             toast.remove();
         });
         setTimeout(() => { if (toast.parentElement) toast.remove(); }, 12000);
@@ -1457,28 +1458,6 @@
         return settings.autoUpdates;
     }
 
-    function mountAutoUpdateUi() {
-        if (document.getElementById('pref-auto-updates')) return;
-        const tray = document.getElementById('pref-tray');
-        if (!tray) return;
-        tray.insertAdjacentHTML('afterend',
-            '<div class="flex items-center justify-between group cursor-pointer" id="pref-auto-updates">' +
-            '  <div>' +
-            '    <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" id="pref-auto-updates-title"></p>' +
-            '    <p class="text-label-sm text-on-surface-variant" id="pref-auto-updates-sub"></p>' +
-            '  </div>' +
-            '  <div class="mini-toggle" data-on="true" id="toggle-auto-updates"><div class="mini-toggle-knob"></div></div>' +
-            '</div>' +
-            '<div class="flex items-center justify-between group cursor-pointer mt-md" id="pref-silent-auto-updates">' +
-            '  <div>' +
-            '    <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" id="pref-silent-auto-updates-title"></p>' +
-            '    <p class="text-label-sm text-on-surface-variant" id="pref-silent-auto-updates-sub"></p>' +
-            '  </div>' +
-            '  <div class="mini-toggle" data-on="true" id="toggle-silent-auto-updates"><div class="mini-toggle-knob"></div></div>' +
-            '</div>');
-        refreshAutoUpdateLabels();
-    }
-
     function refreshAutoUpdateLabels() {
         const title = document.getElementById('pref-auto-updates-title');
         const sub = document.getElementById('pref-auto-updates-sub');
@@ -1491,15 +1470,16 @@
     }
 
     function syncAutoUpdateToggles(autoUpdates) {
-        autoUpdates = autoUpdates || { enabled: true, silentInstallEnabled: true };
-        setToggle(document.getElementById('toggle-auto-updates'), autoUpdates.enabled !== false);
-        setToggle(document.getElementById('toggle-silent-auto-updates'), autoUpdates.silentInstallEnabled !== false);
-        const silentPref = document.getElementById('pref-silent-auto-updates');
-        if (silentPref) {
-            const enabled = autoUpdates.enabled !== false;
-            silentPref.classList.toggle('opacity-50', !enabled);
-            silentPref.classList.toggle('pointer-events-none', !enabled);
-        }
+        const auto = document.getElementById('toggle-auto-updates');
+        const silent = document.getElementById('toggle-silent-auto-updates');
+        const enabled = autoUpdates.enabled !== false;
+        setToggle(auto, enabled);
+        setToggle(silent, autoUpdates.silentInstallEnabled !== false);
+        if (auto) auto.disabled = false;
+        if (silent) silent.disabled = !enabled;
+        const row = document.getElementById('pref-silent-auto-updates');
+        row?.classList.toggle('opacity-50', !enabled);
+        row?.classList.toggle('pointer-events-none', !enabled);
     }
 
     // Reflects the selected channel in the dropdown + the card badge.
@@ -1669,9 +1649,10 @@
         normalizeAutoUpdates(settings).updateChannel = channel;
         try {
             await Host.call('setUpdateChannel', { channel });
-        } catch {
+        } catch (error) {
             setChannelUi(previousChannel);
             normalizeAutoUpdates(settings).updateChannel = previousChannel;
+            setStatus(tr('msg_err', lt('err')) + error.message, true);
         }
     }
 
@@ -1682,14 +1663,17 @@
             if (pref && window.__voltSettings) {
                 const settings = window.__voltSettings.get ? window.__voltSettings.get() : window.__voltSettings;
                 const toggle = document.getElementById('toggle-auto-updates');
-                const enable = toggle?.dataset.on !== 'true';
-                setToggle(toggle, enable);
-                normalizeAutoUpdates(settings).enabled = enable;
+                if (!toggle || toggle.disabled) return;
+                const enable = toggle.dataset.on !== 'true';
+                const autoUpdates = normalizeAutoUpdates(settings);
+                autoUpdates.enabled = enable;
+                syncAutoUpdateToggles(autoUpdates);
                 try {
-                    await Host.call('setAutoUpdateChecks', { enabled: enable });
+                    const result = await Host.call('setAutoUpdateChecks', { enabled: enable });
+                    if (result?.autoUpdates && autoUpdates.enabled === enable)
+                        autoUpdates.snoozedUntilUtc = result.autoUpdates.snoozedUntilUtc || null;
                 } catch {
-                    setToggle(toggle, !enable);
-                    normalizeAutoUpdates(settings).enabled = !enable;
+                    autoUpdates.enabled = !enable;
                 }
                 syncAutoUpdateToggles(normalizeAutoUpdates(settings));
                 return;
@@ -1701,7 +1685,8 @@
                 const autoUpdates = normalizeAutoUpdates(settings);
                 if (autoUpdates.enabled === false) return;
                 const toggle = document.getElementById('toggle-silent-auto-updates');
-                const enable = toggle?.dataset.on !== 'true';
+                if (!toggle || toggle.disabled) return;
+                const enable = toggle.dataset.on !== 'true';
                 setToggle(toggle, enable);
                 autoUpdates.silentInstallEnabled = enable;
                 try {
@@ -1717,6 +1702,7 @@
 
         const channelSelect = document.getElementById('update-channel-select');
         if (channelSelect) {
+            let pending = false;
             channelSelect.addEventListener('change', async () => {
                 if (!window.__voltSettings) return;
                 const settings = window.__voltSettings.get ? window.__voltSettings.get() : window.__voltSettings;
@@ -1726,15 +1712,18 @@
                 // Revert UI immediately; apply only after warning acceptance (if needed).
                 channelSelect.value = prev;
 
-                if (channel === 'preview' || channel === 'dev') {
-                    const accepted = await showChannelRiskConfirm(channel);
-                    if (!accepted) {
-                        setChannelUi(prev);
-                        return;
+                if (pending || channel === prev) return;
+                pending = true;
+                try {
+                    if (channel === 'preview' || channel === 'dev') {
+                        const accepted = await showChannelRiskConfirm(channel);
+                        channelSelect.focus({ preventScroll: true });
+                        if (!accepted) return;
                     }
+                    await applyUpdateChannel(channel, prev);
+                } finally {
+                    pending = false;
                 }
-
-                await applyUpdateChannel(channel, prev);
             });
         }
         autoUpdatesWired = true;
@@ -2217,6 +2206,7 @@
         refreshGlobalHotkeyLabels();
     }
 
+    refreshAutoUpdateLabels();
     document.addEventListener('settingsloaded', () => {
         const s = window.__voltSettings;
         if (!s) return;
@@ -2225,10 +2215,12 @@
         wireAnimationLevelUi();
         refreshAnimationLevelUi();
 
-        mountAutoUpdateUi();
+        refreshAutoUpdateLabels();
         const autoUpdates = normalizeAutoUpdates(settings);
         syncAutoUpdateToggles(autoUpdates);
         setChannelUi(autoUpdates.updateChannel);
+        const channelSelect = document.getElementById('update-channel-select');
+        if (channelSelect) channelSelect.disabled = false;
         wireAutoUpdateUi();
 
         mountWidgetsUi();
@@ -2320,7 +2312,8 @@
     document.addEventListener('perftierchange', refreshAnimationLevelUi);
     document.addEventListener('systeminfoloaded', refreshAnimationLevelUi);
 
-    window.VoltSettingsCore = { lt, tr, setStatus, setToggle };
+    // The WPF suspension extension and the two native switches project one authoritative state.
+    window.VoltSettingsCore = { lt, tr, setStatus, setToggle, syncAutoUpdateToggles };
 
     Host.on('powerSourcePlanChanged', (state) => {
         if (!state || !window.__voltSettings) return;

@@ -41,7 +41,7 @@
         { id: 'protections', labelKey: 'tab_protections', descriptionKey: 'search_desc_protections', keywords: ['search_kw_protections'], icon: 'health_and_safety', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-automation-protections' },
         { id: 'widgets-appearance', labelKey: 'tab_widgets_appearance', descriptionKey: 'search_desc_widgets_appearance', keywords: ['search_kw_widgets'], icon: 'palette', category: 'widgets', view: 'widgets', subview: 'appearance', targetId: 'vm-widgets-appearance' },
         { id: 'widgets-launcher', labelKey: 'tab_widgets_launcher', descriptionKey: 'search_desc_widgets_launcher', keywords: ['search_kw_launcher'], icon: 'apps', category: 'widgets', view: 'widgets', subview: 'launcher', targetId: 'vm-widgets-launcher' },
-        { id: 'settings-changelog', labelKey: 'changelog_panel', descriptionKey: 'search_desc_updates', keywords: ['search_kw_history', 'search_kw_update'], icon: 'history', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-changelog', disclosureId: 'vm-changelog-disclosure' },
+        { id: 'settings-changelog', labelKey: 'changelog_panel', descriptionKey: 'search_desc_updates', keywords: ['search_kw_history', 'search_kw_update'], icon: 'history', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-changelog', detail: 'history', focusId: 'vm-changelog-summary', disclosureId: 'vm-changelog-disclosure' },
         { id: 'system-startup', labelKey: 'tab_startup', descriptionKey: 'search_desc_startup', keywords: ['search_kw_startup', 'search_kw_apps'], icon: 'rocket_launch', category: 'system', view: 'system-tools', subview: 'startup', targetId: 'vm-system-startup' },
         { id: 'system-memory', labelKey: 'tab_memory', descriptionKey: 'search_desc_memory', keywords: ['search_kw_ram', 'search_kw_memory'], icon: 'memory', category: 'system', view: 'system-tools', subview: 'memory', targetId: 'vm-system-memory' },
 
@@ -51,9 +51,12 @@
         { id: 'settings-language', labelKey: 'set_pref_lang', descriptionKey: 'search_desc_language', keywords: ['search_kw_language', 'search_kw_locale'], icon: 'language', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'pref-lang' },
         { id: 'settings-theme', labelKey: 'set_pref_theme', descriptionKey: 'search_desc_theme', keywords: ['search_kw_theme', 'search_kw_color'], icon: 'palette', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'pref-theme' },
         { id: 'settings-font', labelKey: 'set_pref_font', descriptionKey: 'search_desc_font', keywords: ['search_kw_font', 'search_kw_text'], icon: 'text_fields', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'pref-font' },
-        { id: 'settings-maintenance', labelKey: 'tab_maintenance', descriptionKey: 'search_desc_maintenance', keywords: ['search_kw_backup', 'search_kw_diagnostics'], icon: 'build', category: 'settings', view: 'settings', subview: 'maintenance', targetId: 'vm-settings-maintenance' },
-        { id: 'settings-updates', labelKey: 'tab_updates', descriptionKey: 'search_desc_updates', keywords: ['search_kw_update', 'search_kw_channel'], icon: 'system_update', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-updates' },
-        { id: 'settings-info', labelKey: 'tab_info', descriptionKey: 'search_desc_info', keywords: ['search_kw_info', 'search_kw_version'], icon: 'info', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-info' },
+        { id: 'settings-maintenance', labelKey: 'tab_maintenance', descriptionKey: 'search_desc_maintenance', keywords: ['search_kw_backup', 'search_kw_diagnostics'], icon: 'build', category: 'settings', view: 'settings', subview: 'maintenance', targetId: 'pref-backup', detail: 'backup', focusId: 'btn-export-settings' },
+        { id: 'settings-updates', labelKey: 'tab_updates', descriptionKey: 'search_desc_updates', keywords: ['search_kw_update', 'search_kw_channel'], icon: 'system_update', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-updates', detail: 'current', focusId: 'btn-check-updates' },
+        { id: 'settings-info', labelKey: 'tab_info', descriptionKey: 'search_desc_info', keywords: ['search_kw_info', 'search_kw_version'], icon: 'info', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-info', detail: 'info', focusId: 'vm-info-heading' },
+        { id: 'settings-backup', labelKey: 'set_backup', descriptionKey: 'set_backup_sub', keywords: ['search_kw_backup'], icon: 'backup', category: 'settings', view: 'settings', subview: 'maintenance', targetId: 'pref-backup', detail: 'backup', focusId: 'btn-export-settings' },
+        { id: 'settings-automatic', labelKey: 'detail_automatic', descriptionKey: 'search_desc_automatic_updates', keywords: ['search_kw_update'], icon: 'autorenew', category: 'settings', view: 'settings', subview: 'maintenance', targetId: 'vm-auto-update-preferences', detail: 'auto', focusId: 'toggle-auto-updates' },
+        { id: 'settings-diagnostics', labelKey: 'set_diagnostics', descriptionKey: 'set_diagnostics_sub', keywords: ['search_kw_diagnostics'], icon: 'build', category: 'settings', view: 'settings', subview: 'maintenance', targetId: 'pref-diagnostics', detail: 'diagnostics', focusId: 'btn-export-diagnostics' },
     ];
 
     let dialog = null;
@@ -356,8 +359,15 @@
             return { navigated: false, focused: false };
         }
 
+        // Select the requested Settings page before showing it: restoring a remembered
+        // History in between would issue a live read for an unrelated search result.
+        const settingsPage = entry.view === 'settings' && entry.subview;
+        if (settingsPage) {
+            if (entry.detail) router.activateSettingsDetail?.(entry.subview, entry.detail);
+            router.activateSubview?.(entry.view, entry.subview);
+        }
         router.activateView(entry.view, true);
-        if (entry.subview && typeof router.activateSubview === 'function') {
+        if (entry.subview && !settingsPage && typeof router.activateSubview === 'function') {
             router.activateSubview(entry.view, entry.subview);
         }
 
@@ -369,18 +379,26 @@
         const target = await waitForTarget(entry.targetId);
         let focused = false;
         if (target) {
-            target.scrollIntoView({
+            let focusable = entry.focusId ? document.getElementById(entry.focusId) : findFocusable(target);
+            if (entry.detail && focusable?.disabled) {
+                // Settings may still be loading. Focus the selected tab now; never steal focus later.
+                const tabId = target.closest('[data-vm-detail-panel]')?.getAttribute('aria-labelledby');
+                focusable = tabId ? document.getElementById(tabId) : null;
+            }
+            // A long release timeline can extend well below its summary. Reveal
+            // the actual explicit focus target, not the midpoint of the timeline.
+            const destination = entry.focusId && focusable ? focusable : target;
+            destination.scrollIntoView({
                 behavior: prefersReducedMotion() ? 'auto' : 'smooth',
                 block: 'center',
                 inline: 'nearest'
             });
-            const focusable = findFocusable(target);
             if (focusable) {
                 try { focusable.focus({ preventScroll: true }); }
                 catch (_) { focusable.focus(); }
-                focused = true;
+                focused = entry.focusId ? document.activeElement === focusable : true;
             }
-            highlightTarget(target);
+            highlightTarget(destination);
         }
         return { navigated: true, focused };
     }

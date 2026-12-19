@@ -290,6 +290,27 @@
             `));
     }
 
+    // The local index is deliberately separate from the page router's subnav.
+    // Each entry owns a single persistent panel; only its visibility changes.
+    function settingsDetails(group, entries) {
+        const caption = 'vm-detail-caption-' + group;
+        const tabId = key => 'vm-detail-tab-' + group + '-' + key;
+        const panelId = key => 'vm-detail-panel-' + group + '-' + key;
+        return `<div class="vm-detail-nav">
+            <p class="vm-detail-caption" id="${caption}" data-vm-i18n="detail_index"></p>
+            <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="${group}"
+                 aria-labelledby="vm-tab-settings-${group} ${caption}" aria-orientation="horizontal">
+                ${entries.map(({key, icon, label}, i) => `<button type="button" role="tab"
+                    id="${tabId(key)}" data-vm-detail-tab="${key}" aria-controls="${panelId(key)}"
+                    aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">
+                    <span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span data-vm-i18n="${label}"></span></button>`).join('')}
+            </div>
+        </div>
+        ${entries.map(({key, body}, i) => `<section class="vm-detail-pane" role="tabpanel"
+            id="${panelId(key)}" data-vm-detail-panel="${key}" aria-labelledby="${tabId(key)}"
+            ${key === 'info' ? 'tabindex="0"' : ''}${i === 0 ? '' : ' hidden'}>${body}</section>`).join('')}`;
+    }
+
     function settings() {
         return view('settings', 'settings_title', 'settings_subtitle',
             denseShell('settings', [
@@ -311,16 +332,31 @@
                 ${panel('settings', 'appearance', `<section class="vm-ui-panel vm-section-card">
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="settings_appearance_hint"></p><div id="vm-settings-appearance" class="vm-settings-list"></div>
                 </section>`, false)}
-                ${panel('settings', 'maintenance', `<section class="vm-ui-panel vm-section-card">
-                    <div id="vm-settings-maintenance" class="vm-settings-list"></div>
-                </section>`, false)}
-                ${panel('settings', 'updates', `<section class="vm-ui-panel vm-section-card vm-updates-primary"><div id="vm-settings-updates" class="vm-stack vm-ui-group"></div></section>
-                    <section class="vm-ui-panel vm-section-card vm-updates-history"><details class="vm-disclosure" id="vm-changelog-disclosure">
-                    <summary><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="changelog_panel"></span></summary>
-                    <div class="vm-disclosure__body"><div class="vm-section-title-row">
-                    <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="changelog_compact_hint"></p>
-                    <div id="vm-changelog-actions"></div></div><div id="vm-settings-changelog" class="vm-stack"></div></div></details></section>
-                    <section class="vm-ui-panel vm-section-card vm-info-panel"><div id="vm-settings-info" class="vm-ui-group"></div></section>`, false)}
+                ${panel('settings', 'maintenance', `<div id="vm-settings-maintenance" class="vm-detail-index" data-vm-detail-group="maintenance">
+                    ${settingsDetails('maintenance', [
+                        { key: 'backup', icon: 'backup', label: 'detail_backup', body:
+                            '<p id="vm-backup-status" class="vm-detail-status" role="status" aria-live="polite"></p>' },
+                        { key: 'auto', icon: 'autorenew', label: 'detail_automatic', body:
+                            '<h3 class="vm-detail-heading" data-vm-i18n="detail_automatic"></h3>' },
+                        { key: 'diagnostics', icon: 'build', label: 'detail_diagnostics', body:
+                            '<p id="vm-diagnostics-status" class="vm-detail-status" role="status" aria-live="polite"></p>' }
+                    ])}</div>`, false)}
+                ${panel('settings', 'updates', `<div class="vm-detail-index" data-vm-detail-group="updates">
+                    ${settingsDetails('updates', [
+                        { key: 'current', icon: 'system_update', label: 'detail_updates', body:
+                            '<div id="vm-settings-updates" class="vm-stack vm-ui-group"></div>' },
+                        { key: 'history', icon: 'history', label: 'changelog_panel', body: `
+                            <details class="vm-disclosure" id="vm-changelog-disclosure">
+                                <summary id="vm-changelog-summary"><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="changelog_panel"></span></summary>
+                                <div class="vm-disclosure__body"><div class="vm-section-title-row">
+                                    <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="changelog_compact_hint"></p>
+                                    <div id="vm-changelog-actions"></div>
+                                </div><div id="vm-settings-changelog" class="vm-stack"></div></div>
+                            </details>` },
+                        { key: 'info', icon: 'info', label: 'tab_info', body: `
+                            <h3 class="vm-detail-heading"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="detail_system_info"></span></h3>
+                            <div id="vm-settings-info" class="vm-ui-group"></div>` }
+                    ])}</div>`, false)}
             `));
     }
 

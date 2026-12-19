@@ -21,6 +21,8 @@ WIRE = """window.createQaPowerFixture = ({send,settings}) => {
     };
     const defaults = {
         getStartupApps: () => inventory,
+        getReleaseHistory: () => ({status:'ok',releases:Array.from({length:12}, (_,i) =>
+            ({version:'2.0.'+i,notes:'Fixture release notes '+i}))}),
         pickStartupExecutable: () => ({path:null}),
         addStartupApp: () => ({success:false}), setStartupAppEnabled: () => ({success:false}), removeStartupApp: () => ({success:false}),
         setStartWithWindows: p=>({success:true,enabled:settings.startWithWindows=p.enabled}),
@@ -248,7 +250,10 @@ class StartupSettings(unittest.TestCase):
                     p.keyboard.press('ArrowRight')
                     expect(tabs.last).to_be_focused()
                     self.assertLessEqual(max(reflow_selection(p,'settings','updates','#btn-check-updates')),1)
-                    # Keep real nonzero vertical content scroll while the selected label is re-exposed.
+                    # Current updates now fit without scrolling. Use real release entries in the
+                    # history detail so this still tests a nonzero scroll, not a clamped zero.
+                    p.locator('#vm-detail-tab-updates-history').click()
+                    expect(p.locator('#changelog-list h4')).to_have_count(12)
                     tabs.last.evaluate('e=>e.parentElement.scrollLeft=0')
                     p.locator('#main-content').evaluate('e=>e.scrollTop=150')
                     self.assertEqual(geometry(tabs.last)['main'],150)

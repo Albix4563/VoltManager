@@ -42,9 +42,13 @@ test('automatic update lifecycle starts before the minimized-tray branch', () =>
     assert.match(updateCoordinatorSource, /UpdateSchedulePolicy\.AutomaticCheckInterval/);
 });
 
-test('main WebView injects the suspension settings module after navigation', () => {
+test('the Windows smoke injects the same versioned suspension module as the main WebView', () => {
     assert.match(mainWindowSource, /LoadUpdateSuspensionUi\(core\)/);
-    assert.match(mainWindowSource, /update-suspension\.js\?v=suspend1/);
+    const asset = /s\.src='(js\/update-suspension\.js\?v=[^']+)'/;
+    const mainAsset = mainWindowSource.match(asset)?.[1];
+    assert.ok(mainAsset, 'main WebView must inject a versioned asset');
+    const smoke = fs.readFileSync(new URL('./VoltManager.WindowsHarness/SettingsIndexSmoke.cs', import.meta.url), 'utf8');
+    assert.equal(smoke.match(asset)?.[1], mainAsset);
 });
 
 test('manual update check remains wired to the normal checkForUpdates RPC', () => {

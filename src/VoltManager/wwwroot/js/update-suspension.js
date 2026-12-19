@@ -211,13 +211,9 @@
             autoUpdates.enabled = true;
             autoUpdates.snoozedUntilUtc = result?.autoUpdates?.snoozedUntilUtc || null;
 
-            const toggle = document.getElementById('toggle-auto-updates');
-            if (toggle) toggle.dataset.on = 'true';
-            const silentPref = document.getElementById('pref-silent-auto-updates');
-            if (silentPref) {
-                silentPref.classList.remove('opacity-50');
-                silentPref.classList.remove('pointer-events-none');
-            }
+            if (typeof result?.autoUpdates?.silentInstallEnabled === 'boolean')
+                autoUpdates.silentInstallEnabled = result.autoUpdates.silentInstallEnabled;
+            window.VoltSettingsCore?.syncAutoUpdateToggles(autoUpdates);
             sync();
         } catch (error) {
             const status = document.getElementById('update-suspension-status');

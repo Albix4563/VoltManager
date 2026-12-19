@@ -1,6 +1,6 @@
 /**
- * Changelog: full GitHub release history (live, no cache).
- * Lazy-loads on first view; refresh button re-fetches.
+ * Fetch release history on demand. Reuse successful reads until manual refresh;
+ * allow a later visible visit to retry a failed read.
  */
 (function () {
     if (!Host.available) return;
@@ -9,7 +9,6 @@
     const statusEl = document.getElementById('changelog-status');
     const btnRefresh = document.getElementById('btn-refresh-changelog');
 
-    let loaded = false;
     let loading = false;
     let lastData = null;
 
@@ -124,15 +123,15 @@
     async function load(force) {
         if (!Host.available || !listEl) return;
         if (loading) return;
-        if (loaded && !force) return;
+        if (!force && (lastData?.status === 'ok' || lastData?.status === 'norelease')) return;
         loading = true;
+        lastData = null;
         listEl.innerHTML = '<p class="text-body-md text-on-surface-variant opacity-70">' + esc(I18n.t('changelog_loading')) + '</p>';
         setStatus('', false);
         try {
             const data = await Host.call('getReleaseHistory');
-            lastData = data;
             render(data);
-            loaded = true;
+            lastData = data;
         } catch (err) {
             setStatus(I18n.t('changelog_error') + ' ' + err.message, true);
             listEl.innerHTML = '<p class="text-body-md text-on-surface-variant opacity-70">' + esc(I18n.t('changelog_error')) + '</p>';
@@ -157,6 +156,6 @@
     }
 
     document.addEventListener('langchanged', () => {
-        if (loaded && lastData) render(lastData);
+        if (lastData) render(lastData);
     });
 })();

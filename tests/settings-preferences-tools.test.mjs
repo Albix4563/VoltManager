@@ -48,6 +48,8 @@ function createHarness({
     ['btn-export-diagnostics', createElement('btn-export-diagnostics')],
     ['btn-open-logs', createElement('btn-open-logs')],
     ['update-status', createElement('update-status')],
+    ['vm-backup-status', createElement('vm-backup-status')],
+    ['vm-diagnostics-status', createElement('vm-diagnostics-status')],
   ]);
 
   const documentListeners = new Map();
@@ -278,4 +280,33 @@ test('dispose removes preference click listeners cleanly', async () => {
   await h.elements.get('pref-start-maximized').trigger('click');
 
   assert.equal(h.calls.length, 0);
+});
+
+// Replies have the native SettingsRpcHandler/MonitoringRpcHandler shape. A missing
+// result is a failure, not a cancelled dialog or a report successfully written.
+test('maintenance replies only update their originating live region; import reloads only on success', async () => {
+  let reply, reloads = 0;
+  const h = createHarness({ callHandler: async () => { if (reply instanceof Error) throw reply; return reply; } });
+  h.window.location.reload = () => { reloads++; };
+  h.elements.get('update-status').textContent = 'Current release up to date';
+  for (const [button, method, result, text, region] of [
+    ['btn-export-settings', 'exportSettings', {success:true,path:'test.json'}, 'test.json', 'backup'],
+    ['btn-export-settings', 'exportSettings', {success:false,cancelled:true}, 'cancelled', 'backup'],
+    ['btn-export-settings', 'exportSettings', null, 'Could not', 'backup'],
+    ['btn-import-settings', 'importSettings', {success:false,cancelled:true}, 'cancelled', 'backup'],
+    ['btn-import-settings', 'importSettings', new Error('Invalid settings'), 'Invalid settings', 'backup'],
+    ['btn-export-diagnostics', 'exportDiagnostics', {success:true,path:'test.txt'}, 'test.txt', 'diagnostics'],
+    ['btn-export-diagnostics', 'exportDiagnostics', undefined, 'Could not', 'diagnostics'],
+    ['btn-open-logs', 'openLogFolder', {success:false,error:'Unavailable'}, 'Unavailable', 'diagnostics'],
+  ]) {
+    reply = result;
+    await h.elements.get(button).trigger('click');
+    assert.equal(h.calls.at(-1).method, method);
+    assert.ok(h.elements.get(`vm-${region}-status`).textContent.includes(text), method);
+    assert.equal(h.elements.get('update-status').textContent, 'Current release up to date');
+    assert.equal(reloads, 0);
+  }
+  reply = {success:true};
+  await h.elements.get('btn-import-settings').trigger('click');
+  assert.equal(reloads, 1);
 });

@@ -89,55 +89,55 @@
         }
     }
 
-    async function onExportSettings() {
-        try { await Host.call('exportSettings'); }
-        catch (err) { Host.fail(err, msg => core.setStatus(core.tr('msg_err', core.lt('err')) + msg, true)); }
+    function feedback(id, key, fallback, detail) {
+        const node = document.getElementById(id);
+        if (node) node.textContent = core.tr(key, fallback) + (detail ? ' ' + detail : '');
     }
 
-    async function onImportSettings() {
+    async function onExportSettings() {
+        const id = 'vm-backup-status';
         try {
-            const res = await Host.call('importSettings');
-            if (res && res.success) location.reload();
+            const result = await Host.call('exportSettings');
+            if (result?.cancelled) feedback(id, 'set_diagnostics_cancelled', 'Export cancelled.');
+            else if (result?.success) feedback(id, 'set_backup_export_ok', 'Settings exported.', result.path);
+            else feedback(id, 'set_backup_export_fail', 'Could not export settings.', result?.error);
         } catch (err) {
-            Host.fail(err, msg => core.setStatus(core.tr('msg_err', core.lt('err')) + msg, true));
+            Host.fail(err, msg => feedback(id, 'set_backup_export_fail', 'Could not export settings.', msg));
         }
     }
 
-    function diagMsg(key, fallback) {
-        return window.I18n && I18n.t ? I18n.t(key) : fallback;
+    async function onImportSettings() {
+        const id = 'vm-backup-status';
+        try {
+            const result = await Host.call('importSettings');
+            if (result?.cancelled) feedback(id, 'set_backup_import_cancelled', 'Import cancelled.');
+            else if (result?.success) location.reload();
+            else feedback(id, 'set_backup_import_fail', 'Could not import settings.', result?.error);
+        } catch (err) {
+            Host.fail(err, msg => feedback(id, 'set_backup_import_fail', 'Could not import settings.', msg));
+        }
     }
 
     async function onExportDiagnostics() {
-        const status = document.getElementById('update-status');
+        const id = 'vm-diagnostics-status';
         try {
-            const res = await Host.call('exportDiagnostics');
-            if (!res || res.cancelled) {
-                if (status) status.textContent = diagMsg('set_diagnostics_cancelled', 'Export cancelled.');
-                return;
-            }
-            if (res.success) {
-                if (status) status.textContent = diagMsg('set_diagnostics_ok', 'Diagnostics exported.') + (res.path ? ' ' + res.path : '');
-            } else if (status) {
-                status.textContent = diagMsg('set_diagnostics_fail', 'Could not export diagnostics.');
-            }
+            const result = await Host.call('exportDiagnostics');
+            if (result?.cancelled) feedback(id, 'set_diagnostics_cancelled', 'Export cancelled.');
+            else if (result?.success) feedback(id, 'set_diagnostics_ok', 'Diagnostics exported.', result.path);
+            else feedback(id, 'set_diagnostics_fail', 'Could not export diagnostics.', result?.error);
         } catch (err) {
-            console.error('exportDiagnostics failed', err);
-            if (status) status.textContent = diagMsg('set_diagnostics_fail', 'Could not export diagnostics.');
+            Host.fail(err, msg => feedback(id, 'set_diagnostics_fail', 'Could not export diagnostics.', msg));
         }
     }
 
     async function onOpenLogs() {
-        const status = document.getElementById('update-status');
+        const id = 'vm-diagnostics-status';
         try {
-            const res = await Host.call('openLogFolder');
-            if (status) {
-                status.textContent = res && res.success
-                    ? diagMsg('set_logs_ok', 'Log folder opened.')
-                    : diagMsg('set_logs_fail', 'Could not open log folder.') + (res && res.error ? ' ' + res.error : '');
-            }
+            const result = await Host.call('openLogFolder');
+            if (result?.success) feedback(id, 'set_logs_ok', 'Log folder opened.');
+            else feedback(id, 'set_logs_fail', 'Could not open log folder.', result?.error);
         } catch (err) {
-            console.error('openLogFolder failed', err);
-            if (status) status.textContent = diagMsg('set_logs_fail', 'Could not open log folder.');
+            Host.fail(err, msg => feedback(id, 'set_logs_fail', 'Could not open log folder.', msg));
         }
     }
 

@@ -5,16 +5,16 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>VOLT MANAGER</title>
-<link href="css/app.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/motion.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/redesign.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/polish.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/effects.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/theme-colors.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/power-features.css?v=20261219-3" rel="stylesheet"/>
-<link href="css/energy-suggestions.css?v=20261219-3" rel="stylesheet"/>
-<script src="js/asset-version.js?v=20261219-3"></script>
-<script src="js/theme.js?v=20261219-3"></script>
+<link href="css/app.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/motion.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/redesign.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/polish.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/effects.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/theme-colors.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/power-features.css?v=20261219-4" rel="stylesheet"/>
+<link href="css/energy-suggestions.css?v=20261219-4" rel="stylesheet"/>
+<script src="js/asset-version.js?v=20261219-4"></script>
+<script src="js/theme.js?v=20261219-4"></script>
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
@@ -615,13 +615,13 @@
           <!-- Update Card -->
           <div class="glass-panel rounded-xl p-lg relative overflow-hidden group">
             <div class="vm-update-layout relative z-10">
-              <div>
+              <div class="vm-update-summary">
                 <h3 class="text-headline-md text-on-surface flex items-center gap-xs">
                   <span class="material-symbols-outlined text-secondary-container">update</span>
                   <span data-i18n="set_updates_title">Software Updates</span>
                 </h3>
                 <p class="text-body-md text-on-surface-variant mt-1" data-i18n="set_updates_sub">Keep VOLT MANAGER optimized with the latest performance enhancements.</p>
-                <div class="mt-sm flex flex-wrap items-center gap-xs">
+                <div class="vm-update-badges mt-sm flex flex-wrap items-center gap-xs">
                   <div class="inline-flex items-center gap-xs px-3 py-1 rounded-full bg-surface-container-high border border-white/5">
                     <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse theme-pulse-dot"></span>
                     <span class="text-label-md text-on-surface-variant" id="version-badge">Current Version: v1.0.0</span>
@@ -631,12 +631,12 @@
                     <span class="text-label-md text-on-surface-variant" id="update-channel-badge-text">Canale: Stabile</span>
                   </div>
                 </div>
-                <p class="text-label-md text-on-surface-variant mt-sm hidden" id="update-status"></p>
+                <p class="text-label-md text-on-surface-variant mt-sm hidden" id="update-status" role="status" aria-live="polite"></p>
               </div>
               <div class="vm-update-controls flex flex-col gap-sm items-stretch">
                 <div class="update-channel-field">
                   <label class="text-label-sm text-on-surface-variant" for="update-channel-select" data-i18n="set_channel_label">Canale aggiornamenti</label>
-                  <select id="update-channel-select" class="text-label-md text-on-surface vm-settings-select">
+                  <select id="update-channel-select" disabled class="text-label-md text-on-surface vm-settings-select">
                     <option value="stable" data-i18n="set_channel_stable">Stabile</option>
                     <option value="preview" data-i18n="set_channel_preview">Preview (Beta)</option>
                     <option value="dev" data-i18n="set_channel_dev">Dev (Alpha)</option>
@@ -715,6 +715,25 @@
                   <span data-i18n="set_show_tour_btn">Avvia</span>
                 </button>
               </div>
+              <!-- One movable slot for both switches and the native suspension extension. -->
+              <div id="vm-auto-update-preferences">
+                <div class="flex items-center justify-between gap-md group cursor-pointer" id="pref-auto-updates">
+                  <div>
+                    <p class="text-body-md text-on-surface" id="pref-auto-updates-title"></p>
+                    <p class="text-label-sm text-on-surface-variant" id="pref-auto-updates-sub"></p>
+                  </div>
+                  <button type="button" class="mini-toggle shrink-0" id="toggle-auto-updates" role="switch" disabled
+                    aria-checked="false" aria-labelledby="pref-auto-updates-title" aria-describedby="pref-auto-updates-sub"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
+                </div>
+                <div class="flex items-center justify-between gap-md group cursor-pointer mt-md" id="pref-silent-auto-updates">
+                  <div>
+                    <p class="text-body-md text-on-surface" id="pref-silent-auto-updates-title"></p>
+                    <p class="text-label-sm text-on-surface-variant" id="pref-silent-auto-updates-sub"></p>
+                  </div>
+                  <button type="button" class="mini-toggle shrink-0" id="toggle-silent-auto-updates" role="switch" disabled
+                    aria-checked="false" aria-labelledby="pref-silent-auto-updates-title" aria-describedby="pref-silent-auto-updates-sub"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
+                </div>
+              </div>
               <div class="flex items-center justify-between group mt-md" id="pref-backup">
                 <div>
                   <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_backup">Backup impostazioni</p>
@@ -731,7 +750,7 @@
                   </button>
                 </div>
               </div>
-              <div class="flex items-center justify-between group mt-md">
+              <div class="flex items-center justify-between group mt-md" id="pref-diagnostics">
                 <div>
                   <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_diagnostics">Diagnostica</p>
                   <p class="text-label-sm text-on-surface-variant" data-i18n="set_diagnostics_sub">Esporta report (sistema, piano, batteria, log) o apri la cartella log</p>
@@ -822,7 +841,7 @@
               <div class="absolute inset-0 bg-secondary-container/20 blur-xl rounded-full scale-150"></div>
               <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-16 h-16 object-cover rounded-xl relative z-10" />
             </div>
-            <h3 class="text-headline-md text-on-surface">VOLT MANAGER</h3>
+            <h3 class="text-headline-md text-on-surface" id="vm-info-heading" tabindex="-1">VOLT MANAGER</h3>
             <p class="text-body-md text-secondary-fixed-dim mt-1" id="info-version">v1.0.0</p>
             <div class="w-full h-px bg-white/10 my-md"></div>
             <div class="flex justify-between w-full text-body-md">
@@ -1465,36 +1484,36 @@
   </section>
 </div>
 
-<script src="js/bridge.js?v=20261219-3"></script>
-<script src="js/bootstrap-loader.js?v=20261219-3"></script>
-<script src="js/font.js?v=20261219-3"></script>
-<script src="js/i18n.catalogs.js?v=20261219-3"></script>
-<script src="js/i18n.js?v=20261219-3"></script>
-<script src="js/view-lifecycle.js?v=20261219-3"></script>
-<script src="js/app.js?v=20261219-3"></script>
-<script src="js/effects.js?v=20261219-3"></script>
-<script src="js/animation-level.js?v=20261219-3"></script>
-<script src="js/perf-guard.js?v=20261219-3"></script>
-<script src="js/battery-history-request.js?v=20261219-3"></script>
-<script src="js/dashboard.js?v=20261219-3"></script>
-<script src="js/brightness.js?v=20261219-3"></script>
-<script src="js/widget-appearance-helpers.js?v=20261219-3"></script>
-<script src="js/settings.js?v=20261219-3"></script>
-<script src="js/settings-preferences-tools.js?v=20261219-3"></script>
-<script src="js/welcome.js?v=20261219-3"></script>
-<script src="js/tour.js?v=20261219-3"></script>
-<script src="js/tips.js?v=20261219-3"></script>
-<script src="js/changelog.js?v=20261219-3"></script>
-<script src="js/setup.js?v=20261219-3"></script>
-<script src="js/setup-extra-plans.js?v=20261219-3"></script>
+<script src="js/bridge.js?v=20261219-4"></script>
+<script src="js/bootstrap-loader.js?v=20261219-4"></script>
+<script src="js/font.js?v=20261219-4"></script>
+<script src="js/i18n.catalogs.js?v=20261219-4"></script>
+<script src="js/i18n.js?v=20261219-4"></script>
+<script src="js/view-lifecycle.js?v=20261219-4"></script>
+<script src="js/app.js?v=20261219-4"></script>
+<script src="js/effects.js?v=20261219-4"></script>
+<script src="js/animation-level.js?v=20261219-4"></script>
+<script src="js/perf-guard.js?v=20261219-4"></script>
+<script src="js/battery-history-request.js?v=20261219-4"></script>
+<script src="js/dashboard.js?v=20261219-4"></script>
+<script src="js/brightness.js?v=20261219-4"></script>
+<script src="js/widget-appearance-helpers.js?v=20261219-4"></script>
+<script src="js/settings.js?v=20261219-4"></script>
+<script src="js/settings-preferences-tools.js?v=20261219-4"></script>
+<script src="js/welcome.js?v=20261219-4"></script>
+<script src="js/tour.js?v=20261219-4"></script>
+<script src="js/tips.js?v=20261219-4"></script>
+<script src="js/changelog.js?v=20261219-4"></script>
+<script src="js/setup.js?v=20261219-4"></script>
+<script src="js/setup-extra-plans.js?v=20261219-4"></script>
 <!-- Settings bootstrap also wires Home, welcome, appearance and widgets. -->
-<script src="js/power-app-profiles.js?v=20261219-3"></script>
-<script src="js/power-detection.js?v=20261219-3"></script>
-<script src="js/power-keep-awake.js?v=20261219-3"></script>
-<script src="js/power-protections.js?v=20261219-3"></script>
-<script src="js/power-history.js?v=20261219-3"></script>
-<script src="js/power.js?v=20261219-3"></script>
-<script src="js/energy-suggestions.js?v=20261219-3"></script>
+<script src="js/power-app-profiles.js?v=20261219-4"></script>
+<script src="js/power-detection.js?v=20261219-4"></script>
+<script src="js/power-keep-awake.js?v=20261219-4"></script>
+<script src="js/power-protections.js?v=20261219-4"></script>
+<script src="js/power-history.js?v=20261219-4"></script>
+<script src="js/power.js?v=20261219-4"></script>
+<script src="js/energy-suggestions.js?v=20261219-4"></script>
 <!-- advanced.js: lazy-loaded on first open of power/settings (app.js) -->
 </body>
 </html>

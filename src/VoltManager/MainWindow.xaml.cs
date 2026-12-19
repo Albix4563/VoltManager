@@ -437,7 +437,7 @@ public partial class MainWindow : Window
         _ = core.ExecuteScriptAsync(
             "(()=>{if(document.querySelector('script[data-update-suspension]'))return;" +
             "const s=document.createElement('script');s.dataset.updateSuspension='true';" +
-            "s.src='js/update-suspension.js?v=suspend1';document.head.appendChild(s);})();");
+            "s.src='js/update-suspension.js?v=suspend2';document.head.appendChild(s);})();");
     }
 
     private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)

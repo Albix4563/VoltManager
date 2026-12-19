@@ -331,6 +331,11 @@ internal static partial class Program
             }
         }
 
+        // A separate surface has its inert native reply handler in place before the real document boots.
+        await using var settingsSurface = new WebViewSurface(environment, "settings-index");
+        try { report.Checks.Add(await settingsSurface.CheckSettingsIndexAsync(wwwroot)); }
+        catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_settings_index", "failed", ex.Message)); }
+
         bool cspPassed = cspMetaMissing.Count == 0 && cspViolations.Count == 0;
         string firstViolations = cspViolations.Count == 0
             ? "none"
@@ -1056,7 +1061,7 @@ internal static partial class Program
     private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new() { PropertyNameCaseInsensitive = true };
 }
 
-internal sealed class WebViewSurface : IDisposable, IAsyncDisposable
+internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
 {
     private readonly CoreWebView2Environment _environment;
     private readonly Window _window;
