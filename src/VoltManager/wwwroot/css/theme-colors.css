@@ -84,7 +84,6 @@ body,
     border-color: color-mix(in srgb, var(--vm-border) 72%, transparent);
 }
 
-.bg-surface-container\/70,
 .glass-panel,
 .glass-modal {
     background-color: color-mix(in srgb, var(--vm-panel) 88%, transparent);
@@ -367,9 +366,7 @@ option {
     background: linear-gradient(135deg, var(--vm-text), var(--vm-muted)) !important;
 }
 
-.ambient-glow,
-.vm-aurora__orb--1,
-.vm-aurora__orb--2 {
+.ambient-glow {
     background: radial-gradient(circle, rgb(var(--vm-accent-rgb) / .16), transparent 68%) !important;
 }
 

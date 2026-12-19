@@ -93,15 +93,6 @@ public class UpdateServiceTests
         }
     }
 
-    private static UpdateService CreateService(TimeSpan? downloadInactivityTimeout = null)
-    {
-        string settingsPath = Path.Combine(Path.GetTempPath(), $"voltmanager-update-test-{Guid.NewGuid():N}.json");
-        var settings = new SettingsService(settingsPath);
-        return downloadInactivityTimeout is { } timeout
-            ? new UpdateService(settings, timeout)
-            : new UpdateService(settings);
-    }
-
     private static void DeleteIfExists(string path)
     {
         try

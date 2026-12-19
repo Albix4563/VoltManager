@@ -103,17 +103,6 @@ namespace VoltManager.Setup
             return 0;
         }
 
-        private static async Task<int> RunUpdate(int pid)
-        {
-            var engine = new InstallEngine();
-            string version = GetVersion();
-            SetupUpdateLog.Info($"Update to {version} started (waiting for pid {pid}).");
-            await new UpdateInstallCoordinator(engine).UpdateAsync(pid, version);
-            engine.RelaunchUpdatedApp();
-            SetupUpdateLog.Info($"Update to {version} completed.");
-            return 0;
-        }
-
         private async Task RunLegacyUpdateWindowAsync(SetupArgs args, UpdateWindow window)
         {
             var engine = new InstallEngine();

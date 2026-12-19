@@ -634,10 +634,6 @@
     }
 
     function widgetAnchorLabel(anchor) {
-        var key = 'widget_position_' + String(anchor || 'topRight')
-            .replace(/([A-Z])/g, '_$1')
-            .toLowerCase()
-            .replace(/^_/, '');
         // Map camelCase anchors to i18n keys:
         // topLeft -> widget_position_top_left
         var map = {

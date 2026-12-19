@@ -291,12 +291,11 @@
         document.querySelectorAll('.system-nav-label').forEach(el => el.textContent = t('nav'));
         const pairs = [
             ['.system-title','title'], ['.system-sub','sub'],
-            ['.system-schedule-title','scheduleTitle'], ['.system-schedule-sub','scheduleSub'],
-            ['.system-immediate-title','immediateTitle'], ['.system-immediate-sub','immediateSub'],
-            ['.system-action','action'], ['.system-time','time'],
+            ['.system-schedule-title','scheduleTitle'],
+            ['.system-immediate-title','immediateTitle'],
+            ['.system-action','action'],
             ['.system-keepawake-title','keepAwakeTitle'], ['.system-keepawake-sub','keepAwakeSub'],
             ['.schedule-mode-relative','relative'], ['.schedule-mode-daily','daily'],
-            ['.system-switch-on','on'], ['.system-switch-off','off'],
             ['.schedule-hours','hours'], ['.schedule-minutes','minutes'],
             ['.system-startup-title','startupTitle'], ['.system-startup-sub','startupSub'],
             ['.system-startup-add','add'],

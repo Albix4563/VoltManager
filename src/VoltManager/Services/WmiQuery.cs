@@ -117,12 +117,6 @@ internal static class WmiQuery
         throw new TimeoutException($"WMI query timed out after {effectiveTimeout.TotalSeconds:F0}s: {query}");
     }
 
-    internal static BoundedOperationResult<T> RunBounded<T>(
-        Func<T> operation,
-        TimeSpan timeout,
-        IBoundedOperationExecutor? executor = null)
-        => (executor ?? DefaultExecutor).Run(operation, timeout);
-
     private static List<T> ReadCore<T>(
         string namespacePath,
         string query,

@@ -52,10 +52,6 @@
         return settings.cpuAutomation;
     }
 
-    function ensurePowerStyles() {
-        // Styles are loaded once from css/power-features.css.
-    }
-
     function optionHtml(id, titleKey, subKey, icon, on, accessible = false) {
         const tag = accessible ? 'button' : 'div';
         const attributes = accessible
@@ -220,7 +216,6 @@
         tt,
         esc,
         setToggle,
-        ensurePowerStyles,
         optionHtml,
         refreshPowerLabels,
         checkBatteryPresence,
@@ -266,7 +261,6 @@
     });
 
     // Accordion: collapse/expand the power feature groups.
-    ensurePowerStyles();
     document.addEventListener('click', (e) => {
         const header = e.target.closest('#view-power .vm-acc-header');
         if (!header) return;

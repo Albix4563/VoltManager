@@ -24,7 +24,7 @@
         { id: 'tip8', icon: 'tune',                title: 'tip8_title', body: 'tip8_body' },
     ];
 
-    let overlay, modal, iconEl, titleEl, bodyEl, counterEl, dotsEl, btnPrev, btnNext, btnClose, btnOpen;
+    let overlay, iconEl, titleEl, bodyEl, counterEl, dotsEl, btnPrev, btnNext, btnClose, btnOpen;
     let order = tips.map((_, i) => i); // current (possibly shuffled) display order
     let pos = 0;                        // index into `order`
     let active = false;
@@ -142,7 +142,6 @@
     function wire() {
         if (wired) return;
         overlay = document.getElementById('energy-tips-overlay');
-        modal = document.getElementById('energy-tips-modal');
         iconEl = document.getElementById('energy-tip-icon');
         titleEl = document.getElementById('energy-tip-title');
         bodyEl = document.getElementById('energy-tip-body');

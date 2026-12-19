@@ -29,7 +29,6 @@
     const tt = core.tt;
     const esc = core.esc;
     const setToggle = core.setToggle;
-    const ensurePowerStyles = core.ensurePowerStyles;
     const optionHtml = core.optionHtml;
     const refreshPowerLabels = core.refreshPowerLabels;
     const byId = id => document.getElementById(id);
@@ -113,7 +112,6 @@
             });
             return;
         }
-        ensurePowerStyles();
         main.insertAdjacentHTML('beforeend', `<div class="gaming-primary" id="heavy-app-detection-panel">
             ${optionHtml('heavy-main', 'heavyToggle', 'heavyToggleSub', 'bolt', true, true)}
             <div class="gaming-reading"><div class="gaming-status" id="heavy-app-state-badge" data-active="false">

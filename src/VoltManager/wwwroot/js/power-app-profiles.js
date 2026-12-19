@@ -26,7 +26,6 @@
     const planIds = core.planIds;
     const tt = core.tt;
     const setToggle = core.setToggle;
-    const ensurePowerStyles = core.ensurePowerStyles;
     const optionHtml = core.optionHtml;
     const refreshPowerLabels = core.refreshPowerLabels;
     const scheduleSave = core.scheduleSave;
@@ -71,7 +70,6 @@
             if (mount && existing.parentElement !== mount) mount.appendChild(existing);
             return;
         }
-        ensurePowerStyles();
         if (!mount) return;
 
         mount.innerHTML =
