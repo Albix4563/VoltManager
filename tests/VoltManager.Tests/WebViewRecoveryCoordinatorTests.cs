@@ -133,7 +133,7 @@ public sealed class WebViewRecoveryCoordinatorTests
         }
 
         public bool DashboardReady => true;
-        public bool IsVisible => false;
+        public bool OwnerVisible => true;
         public int ReloadCalls { get; private set; }
         public int LoadingCalls { get; private set; }
         public int ErrorCalls { get; private set; }

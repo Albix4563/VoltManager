@@ -349,69 +349,127 @@ public sealed class WebViewTrayCoordinatorTests
     }
 
     [Fact]
-    public async Task HiddenExplicitStartupDoesNotSuspendItselfAndJoinsUntilActionable()
+    public async Task Explicit_hard_request_shows_owner_before_creating_controller_and_publishes_only_at_ready()
     {
         var surface = new FakeDashboardSurface();
-        using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(false);
-        Assert.True(coordinator.TryStartHiddenOpen(out var epoch));
-        await surface.EnsureWebViewAsync(epoch); // Real WPF wiring navigates in Ensure.
-        coordinator.SetVisible(false);
-        coordinator.SetVisible(true);
-        await coordinator.ShowFromTrayAsync();
-        Assert.False(coordinator.TryStartHiddenOpen(out _));
-        Assert.False(coordinator.CanPresent(epoch));
-        Assert.Equal(0, surface.ShowCalls);
-        Assert.Equal(0, surface.SuspendCalls);
-        Assert.Equal(1, surface.EnsureCalls);
-
-        surface.Events.Clear();
-        coordinator.CommitHiddenOpen(epoch, showShell: true, surfaceVisible: true);
-        Assert.True(coordinator.CanPresent(epoch));
-        Assert.True(surface.Events.IndexOf("webview:visible") < surface.Events.IndexOf("shell"));
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(false);
+        CancellationToken epoch = default;
+        Task? joined = null;
+        surface.OnShow = () => { Assert.True(epoch.CanBeCanceled); joined = c.ShowFromTrayAsync(); };
+        Task first = c.OpenHardTrayAsync(true, e => { epoch = e; surface.Events.Add("request"); }, () => true);
+        await first;
+        Assert.Same(first, joined);
+        Assert.Equal(["request", "shell", "ensure"], surface.Events.Where(e => e is "request" or "shell" or "ensure"));
+        Assert.Equal(0, surface.PublishCalls);
+        Assert.Equal(0, surface.NavigateAppCalls); // Wiring in Ensure started the document.
+        Assert.True(c.TryCompleteHardOpen(epoch, () => true));
+        Assert.False(c.TryCompleteHardOpen(epoch, () => true));
+        Assert.Equal(1, surface.ShowCalls);
         Assert.Equal(1, surface.PublishCalls);
-        Assert.Equal(1, surface.ShowCalls);
-        coordinator.CommitHiddenOpen(epoch, showShell: true, surfaceVisible: true);
-        Assert.Equal(1, surface.ShowCalls);
     }
 
     [Fact]
-    public void SlowFallbackIsNotDashboardVisibilityAndARealMinimizeIsRespected()
+    public async Task Same_generation_failure_during_show_cannot_attach_or_publish()
     {
         var surface = new FakeDashboardSurface();
-        using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(false);
-        Assert.True(coordinator.TryStartHiddenOpen(out var epoch));
-        coordinator.PresentWaitingShell(epoch);
-        Assert.Equal(1, surface.ShowCalls);
-        Assert.False(coordinator.CanPresent(epoch));
-        coordinator.CommitHiddenOpen(epoch, showShell: false, surfaceVisible: false);
-        Assert.Equal(1, surface.SuspendCalls);
-        Assert.Equal(1, surface.ShowCalls);
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(false);
+        bool healthy = true;
+        surface.OnShow = () => healthy = false;
+        CancellationToken epoch = default;
+        await c.OpenHardTrayAsync(true, e => epoch = e, () => healthy);
+        Assert.False(epoch.IsCancellationRequested);
+        Assert.Equal(0, surface.EnsureCalls);
+        Assert.False(c.TryCompleteHardOpen(epoch, () => true));
         Assert.Equal(0, surface.PublishCalls);
-        Assert.Equal(0, surface.ReleaseCalls);
+        c.AbortHardOpen(epoch);
+        Assert.True(epoch.IsCancellationRequested); // It still owned the failure/deadline path.
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TimeoutOrCloseInvalidatesInitAndACanceledGenerationCannotAffectRetry(bool hardClose)
+    public async Task Same_generation_failure_or_navigation_during_publish_cannot_complete_request(bool failed)
     {
         var surface = new FakeDashboardSurface();
-        using var coordinator = new WebViewTrayCoordinator(surface);
-        coordinator.Start(false);
-        Assert.True(coordinator.TryStartHiddenOpen(out var old));
-        if (hardClose) coordinator.HideToTray(); else coordinator.AbortHiddenOpen(old);
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(false);
+        bool healthy = true, sameDocument = true;
+        CancellationToken epoch = default;
+        await c.OpenHardTrayAsync(true, e => epoch = e, () => healthy);
+        surface.OnPublish = () => { if (failed) healthy = false; else sameDocument = false; };
+        Assert.False(c.TryCompleteHardOpen(epoch, () => sameDocument));
+        Assert.False(epoch.IsCancellationRequested);
+        if (!failed)
+        {
+            surface.OnPublish = null;
+            Assert.True(c.TryCompleteHardOpen(epoch, () => true)); // A matching new acknowledgement can finish.
+        }
+        else
+        {
+            Assert.False(c.TryCompleteHardOpen(epoch, () => true));
+            c.AbortHardOpen(epoch);
+            Assert.True(epoch.IsCancellationRequested); // Failure, never success, retains ownership.
+        }
+        Assert.Equal(1, surface.ShowCalls);
+    }
+
+    [Fact]
+    public async Task Intentional_occlusion_during_show_defers_boot_until_visible_and_does_not_activate_again()
+    {
+        var surface = new FakeDashboardSurface();
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(false);
+        CancellationToken epoch = default;
+        surface.OnShow = () => { surface.OwnerVisible = false; c.SetVisible(false); };
+        await c.OpenHardTrayAsync(true, e => epoch = e, () => true);
+        Assert.False(c.CanPresent(epoch));
+        Assert.False(c.TryCompleteHardOpen(epoch, () => true));
+        Assert.Equal(0, surface.EnsureCalls);
+        Assert.Equal(0, surface.ReleaseCalls);
+        surface.CompleteSuspend(true);
+        surface.OwnerVisible = true;
+        await c.ShowFromTrayAsync(activateWindow: false); // Actual uncover without a tray click.
+        Assert.True(c.TryCompleteHardOpen(epoch, () => true));
+        Assert.Equal(1, surface.EnsureCalls);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(0, surface.ErrorCalls);
+    }
+
+    [Theory]
+    [InlineData("close")]
+    [InlineData("exit")]
+    [InlineData("deadline")]
+    public async Task Close_exit_and_timeout_revoke_the_original_flight_before_any_late_callback(string end)
+    {
+        var surface = new FakeDashboardSurface { HoldEnsure = true };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(false);
+        CancellationToken old = default;
+        Task first = c.OpenHardTrayAsync(true, e => old = e, () => true);
+        if (end == "close") c.HideToTray();
+        else if (end == "exit") c.Stop();
+        else c.AbortHardOpen(old);
         Assert.True(old.IsCancellationRequested);
         Assert.Equal(1, surface.ReleaseCalls);
-        Assert.True(coordinator.TryStartHiddenOpen(out var retry));
-        coordinator.CommitHiddenOpen(old, showShell: true, surfaceVisible: true);
-        coordinator.PresentWaitingShell(old);
-        coordinator.AbortHiddenOpen(old);
-        Assert.False(retry.IsCancellationRequested);
-        Assert.Equal(0, surface.ShowCalls);
-        coordinator.CommitHiddenOpen(retry, showShell: true, surfaceVisible: true);
-        Assert.Equal(1, surface.ShowCalls);
+        Assert.False(c.TryCompleteHardOpen(old, () => true));
+        CancellationToken retry = default;
+        if (end != "exit")
+        {
+            surface.HoldEnsure = false;
+            await c.OpenHardTrayAsync(end == "close", e => retry = e, () => true);
+            Assert.NotEqual(old, retry);
+            c.AbortHardOpen(old);
+            Assert.False(retry.IsCancellationRequested);
+            Assert.True(c.TryCompleteHardOpen(retry, () => true));
+        }
+        else await c.OpenHardTrayAsync(true, _ => Assert.Fail("Stopped runtime started a request"), () => true);
+        surface.CompleteEnsure();
+        await first;
+        Assert.Equal(end == "exit" ? 0 : 1, surface.PublishCalls);
+        Assert.Equal(end == "close" ? 2 : 1, surface.ShowCalls);
+        Assert.Equal(0, surface.ErrorCalls);
     }
 
     private sealed class FakeDashboardSurface : IDashboardSurface
@@ -420,7 +478,7 @@ public sealed class WebViewTrayCoordinatorTests
         private readonly TaskCompletionSource<bool> _suspend = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<bool> _recovery = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool DashboardReady => true;
-        public bool IsVisible => Visible;
+        public bool OwnerVisible { get; set; }
         public bool Visible { get; private set; } = true;
         public bool Resumed { get; private set; }
         public int ResumeCalls { get; private set; }
@@ -438,12 +496,14 @@ public sealed class WebViewTrayCoordinatorTests
         public Action? OnSuspendStarted { get; set; }
         public Task PendingSuspend => _suspend.Task;
         public Action? OnHide { get; set; }
+        public Action? OnShow { get; set; }
+        public Action? OnPublish { get; set; }
         public Func<Task>? NextEnsure { get; set; }
         public int ReleaseCalls { get; private set; }
         public int PublishCalls { get; private set; }
         public void ReleaseDashboard() => ReleaseCalls++;
-        public void HideWindow() { Visible = false; OnHide?.Invoke(); }
-        public void ShowAndActivateWindow() { Events.Add("shell"); Visible = true; ShowCalls++; }
+        public void HideWindow() { OwnerVisible = false; Visible = false; OnHide?.Invoke(); }
+        public void ShowAndActivateWindow() { Events.Add("shell"); OwnerVisible = true; ShowCalls++; OnShow?.Invoke(); }
         public Task EnsureWebViewAsync(CancellationToken _)
         {
             Events.Add("ensure"); EnsureCalls++;
@@ -473,7 +533,7 @@ public sealed class WebViewTrayCoordinatorTests
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
         public Task RecoverBrowserAsync(CancellationToken _) { RecoverCalls++; return _recovery.Task; }
-        public void PublishFreshState(bool newDocument = false) => PublishCalls++;
+        public void PublishFreshState(bool newDocument = false) { PublishCalls++; OnPublish?.Invoke(); }
         public void FailRecovery() => _recovery.TrySetException(new InvalidOperationException("late failure"));
         public void CompleteSuspend(bool success) => _suspend.TrySetResult(success);
         public void CompleteEnsure() => _ensure.TrySetResult(true);

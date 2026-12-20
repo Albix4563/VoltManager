@@ -127,6 +127,61 @@ class TrayReveal(unittest.TestCase):
             self.ask(p,'4','overview')
             self.assertEqual(self.replies(p),['ready:4:overview'])
 
+    def test_user_route_before_or_after_first_challenge_supersedes_delayed_scheduler(self):
+        for before in (False, True):
+            with self.subTest(before=before), self.page('automations/scheduled', hold=['getScheduledPowerAction']) as p:
+                wait(p, "qa.calls.some(([m])=>m==='getScheduledPowerAction')")
+                if not before:
+                    self.ask(p, '1', 'automations/scheduled')
+                p.locator('#nav-list [data-view="settings"]').click()
+                self.assertTrue(p.locator('#vm-panel-settings-general').is_visible())
+                if before:
+                    self.ask(p, '1', 'automations/scheduled')
+                self.assertEqual(p.evaluate('qa.checkpoints.slice(-2)'), ['settings/general', 'select:1:settings/general'])
+                p.evaluate("qa.power.release('getScheduledPowerAction')")
+                self.assertEqual(self.replies(p), [])
+                self.ask(p, '2', 'settings/general')
+                self.ready(p, '2', 'settings/general')
+
+    def test_selected_destination_still_must_finish_its_own_controls(self):
+        with self.page('automations/scheduled', hold=['getScheduledPowerAction', 'getStorageDrives']) as p:
+            self.ask(p, '1', 'automations/scheduled')
+            p.locator('#nav-list [data-view="system-tools"]').click()
+            self.assertEqual(p.evaluate('qa.checkpoints.at(-1)'), 'select:1:system-tools/storage')
+            self.ask(p, '2', 'system-tools/storage')
+            p.evaluate("qa.power.release('getScheduledPowerAction')")
+            self.assertEqual(self.replies(p), [])
+            p.evaluate("qa.power.release('getStorageDrives')")
+            self.ready(p, '2', 'system-tools/storage')
+
+    def test_newer_tray_scheduler_fences_an_in_flight_choice_but_not_a_later_click(self):
+        with self.page('automations/scheduled', hold=['getScheduledPowerAction']) as p:
+            self.ask(p, '1', 'automations/scheduled')
+            p.locator('#nav-list [data-view="settings"]').click()
+            self.assertIn('select:1:settings/general', p.evaluate('qa.checkpoints'))
+
+            # Even when native still believes Scheduler is selected, this newer explicit
+            # request must navigate there and revoke the earlier choice in the same event.
+            p.evaluate("""qa.post('dashboardPrepareReveal', {token:'2', route:'automations/scheduled', openScheduler:true})""")
+            self.assertTrue(p.locator('#vm-panel-automations-scheduled').is_visible())
+            self.assertNotIn('select:2:settings/general', p.evaluate('qa.checkpoints'))
+            self.ask(p, '1', 'settings/general')  # Delayed challenge cannot replace token 2.
+            p.locator('#nav-list [data-view="settings"]').click()
+            self.assertEqual(p.evaluate('qa.checkpoints.at(-1)'), 'select:2:settings/general')
+            self.ask(p, '3', 'settings/general')
+            p.evaluate("qa.power.release('getScheduledPowerAction')")
+            self.ready(p, '3', 'settings/general')
+
+    def test_click_after_javascript_ack_still_can_supersede_native_dispatcher_commit(self):
+        with self.page() as p:
+            self.ask(p, '1', 'overview')
+            self.ready(p, '1', 'overview')
+            p.locator('#nav-list [data-view="settings"]').click()
+            self.assertEqual(p.evaluate('qa.checkpoints.at(-1)'), 'select:1:settings/general')
+            self.ask(p, '2', 'settings/general')
+            wait(p, "qa.checkpoints.includes('ready:2:settings/general')")
+            self.assertEqual(self.replies(p), ['ready:1:overview', 'ready:2:settings/general'])
+
     def test_actionable_legitimate_overlays_with_no_hidden_paint(self):
         for flags,surface in (({'missing':True},'setup'),({'failSetup':True},'setup'),({'welcome':True},'welcome'),({'extra':True},'extra-plans')):
             with self.subTest(surface=surface,flags=flags),self.page(noPaint=True,**flags) as p:
@@ -159,8 +214,21 @@ class TrayReveal(unittest.TestCase):
                     p.evaluate("qa.power.release('getSystemInfo')")
                     self.ready(p,'1',wanted if battery else fallback)
                     checkpoints=p.evaluate('qa.checkpoints')
+                    self.assertFalse(any(item.startswith('select:') for item in checkpoints))
                     actual=wanted if battery else fallback
                     self.assertIn(actual,[s.removeprefix('mounted:') for s in checkpoints[:checkpoints.index('ready:1:'+actual)]])
+
+    def test_editing_the_visible_battery_fallback_is_an_explicit_choice_not_a_capability_reply(self):
+        with self.page('power-plans/source/battery', hold=['getSystemInfo'], battery=True) as p:
+            self.ask(p, '1', 'power-plans/source/battery')
+            editor = p.locator('#power-timeout-retry')
+            editor.wait_for(state='visible')
+            editor.focus()
+            self.assertEqual(p.evaluate('qa.checkpoints.at(-1)'), 'select:1:power-plans/source')
+            p.evaluate("qa.power.release('getSystemInfo')")
+            self.ask(p, '2', 'power-plans/source')
+            self.ready(p, '2', 'power-plans/source')
+            self.assertTrue(editor.evaluate('e=>document.activeElement===e'))
 
     def test_restored_dashboard_widget_catalog_operable_without_a_frame(self):
         with self.page('widgets/widget',noPaint=True) as p:

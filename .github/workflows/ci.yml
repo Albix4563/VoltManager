@@ -53,28 +53,50 @@ jobs:
         run: dotnet run --project tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj -c Release --no-build -- --mode ui-smoke --output TestResults/ui-smoke
 
       - name: Verify the native dashboard and widgets across tray transitions
-        timeout-minutes: 5
+        timeout-minutes: 7
         shell: pwsh
         run: |
           $harness = 'tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj'
-          foreach ($case in 'cold-empty','warm-empty','warm-widget') {
-            $output = "TestResults/tray/$case"
-            $report = Join-Path $output "tray-lifecycle.json"
-            if (Test-Path $report) { throw "Refusing stale native tray evidence: $report" }
-            # Splat one argument array, never a conditional scalar string (which splats as characters).
-            [string[]]$harnessArgs = @('run','--project',$harness,'-c','Release','--no-build','--',
-              '--mode','tray-lifecycle','--scenario',$case,'--supervised','--output',$output)
-            if ($case -eq 'cold-empty') { $harnessArgs += '--minimized' }
-            & dotnet @harnessArgs
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            # Even an unexpectedly clean process exit is not a pass without this case's evidence.
-            $r = Get-Content -Raw -ErrorAction Stop $report | ConvertFrom-Json
-            if ($r.status -ne 'passed' -or $r.scenario -ne $case -or $r.reopenIntervals.Count -ne 2) { throw "Incomplete $case verification" }
-            foreach ($m in $r.reopenIntervals) {
-              if ($null -eq $m.ShowSignalToObservedVisibleHwndMs -or $null -eq $m.ShowSignalToRouteFrameAndReadonlyRpcMs -or
-                  $m.ShowSignalToRouteFrameAndReadonlyRpcMs -lt $m.ShowSignalToObservedVisibleHwndMs) { throw "Unverified endpoints: $case" }
+          $failedCases = @()
+          foreach ($case in 'visual-empty','visual-widget','cold-empty','warm-empty','warm-widget') {
+            try {
+              $output = "TestResults/tray/$case"
+              $report = Join-Path $output "tray-lifecycle.json"
+              if (Test-Path $report) { throw "Refusing stale native tray evidence: $report" }
+              # Splat one argument array, never a conditional scalar string (which splats as characters).
+              [string[]]$harnessArgs = @('run','--project',$harness,'-c','Release','--no-build','--',
+                '--mode','tray-lifecycle','--scenario',$case,'--supervised','--output',$output)
+              if ($case -eq 'cold-empty') { $harnessArgs += '--minimized' }
+              & dotnet @harnessArgs
+              if ($LASTEXITCODE -ne 0) { throw "Tray harness returned $LASTEXITCODE" }
+              # Even an unexpectedly clean process exit is not a pass without this case's evidence.
+              $r = Get-Content -Raw -ErrorAction Stop $report | ConvertFrom-Json
+              if ($r.status -ne 'passed' -or $r.scenario -ne $case) { throw "Incomplete $case verification" }
+              if ($case.StartsWith('visual-')) {
+                $v = $r.visualEvidence
+                if ($r.rendererRequested -ne 'production-default' -or $r.rendererFallbackRequested -ne $false -or $v.SyntheticControlsPassed -ne $true -or
+                    $v.TrayEventsSent -ne 1 -or $v.NativeOpenRequests -ne 1 -or $v.NativeAttachments -ne 1 -or $v.NativeReadyEvents -ne 1 -or
+                    $v.LifecycleOrdered -ne $true -or $v.OwnerVisibleAtAttachment -ne $true -or
+                    $v.RequestedRoute -ne 'overview' -or $v.ReadyRoute -ne 'overview' -or $v.Startup.Stable -ne $true -or $v.Reopened.Stable -ne $true -or
+                    $v.Hardware.Stable -ne $true -or $v.Returned.Stable -ne $true -or
+                    $v.Startup.ConsecutiveMatches -lt 4 -or $v.Reopened.ConsecutiveMatches -lt 4 -or
+                    $v.Hardware.ConsecutiveMatches -lt 4 -or $v.Returned.ConsecutiveMatches -lt 4) { throw "Missing composed client evidence: $case" }
+                continue
+              }
+              if ($r.reopenIntervals.Count -ne 2) { throw "Missing route/duplicate intent intervals: $case" }
+              foreach ($m in $r.reopenIntervals) {
+                if ($m.OwnerVisibleAtAttachment -ne $true -or $null -eq $m.VisibleHwndToReadyHandshakeMs -or
+                    $m.VisibleHwndToReadyHandshakeMs -lt 0 -or $null -eq $m.ShowSignalToObservedVisibleHwndMs -or
+                    $null -eq $m.ShowSignalToRouteFrameAndReadonlyRpcMs -or
+                    $m.ShowSignalToRouteFrameAndReadonlyRpcMs -lt $m.ShowSignalToObservedVisibleHwndMs) { throw "Unverified endpoints: $case" }
+              }
+            } catch {
+              # Try the other independent fresh processes once; never retry a red case or release on partial evidence.
+              Write-Warning "Tray case not verified: $case ($($_.Exception.Message))"
+              $failedCases += $case
             }
           }
+          if ($failedCases.Count) { throw "Required tray gates failed: $($failedCases -join ', ')" }
 
       - name: Run JavaScript regression tests
         shell: pwsh

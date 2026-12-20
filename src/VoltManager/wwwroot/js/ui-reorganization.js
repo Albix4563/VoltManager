@@ -66,7 +66,7 @@
     // Only the active canonical destination crosses the host boundary. Compound search/tour
     // transitions change view, tab and detail in one stack: send the final one, never their intermediates.
     let shellMounted = false, didReportMount = false, checkpointQueued = false, lastCheckpoint = null;
-    let waitingForBattery = null;
+    let waitingForBattery = null, chosenRoute = null;
     function selectedDetail(view, tab) {
         return detailRoutes[tab]?.[0] === view ? state.details[tab] : null;
     }
@@ -81,7 +81,10 @@
         return [view, tab, encodedDetail(tab, selectedDetail(view, tab))].filter(Boolean).join('/');
     }
 
-    function queueCheckpoint(force = false) {
+    function queueCheckpoint(force = false, explicit = false) {
+        // A real router selection can precede the native challenge on a visible child.
+        // Boot and capability reconciliation are checkpoints, never user choices.
+        if (explicit && shellMounted) chosenRoute = activeCheckpoint();
         if (force) lastCheckpoint = null;
         if (!shellMounted || checkpointQueued || !window.chrome?.webview?.postMessage) return;
         checkpointQueued = true;
@@ -178,18 +181,18 @@
             const owner = waitingForBattery;
             waitingForBattery = null;
             if (hasBattery) {
-                if (owner === 'source') api.activateDetail('source', 'battery');
-                else api.activateSubview('monitoring', 'battery');
+                if (owner === 'source') api.activateDetail('source', 'battery', false);
+                else api.activateSubview('monitoring', 'battery', false);
             }
         }
-        if (!hasBattery && state.details.source === 'battery') api.activateDetail('source', 'screen');
+        if (!hasBattery && state.details.source === 'battery') api.activateDetail('source', 'screen', false);
         const batteryTab = document.querySelector(
             '[data-vm-subnav-group="monitoring"][data-vm-subnav-target="battery"]');
         setBatteryOnlyVisible(batteryTab, hasBattery);
         setBatteryOnlyVisible($('pref-power-source-plan-home'), hasBattery);
 
         if (!hasBattery && state.subviews.monitoring === 'battery') {
-            api.activateSubview('monitoring', 'hardware');
+            api.activateSubview('monitoring', 'hardware', false);
         }
 
         const batteryChip = $('vm-top-battery-chip');
@@ -473,13 +476,13 @@
         return true;
     }
 
-    api.activateSettingsDetail = api.activateDetail = function (group, key) {
+    api.activateSettingsDetail = api.activateDetail = function (group, key, explicit = true) {
         if (!applyDetailDom(group, key)) return;
         if (state.subviews[state.view] !== group || detailRoutes[group][0] !== state.view) return;
         waitingForBattery = null;
         if (group === 'updates') syncHistoryVisibility();
         syncLifecycle();
-        queueCheckpoint();
+        queueCheckpoint(false, explicit);
     };
 
     let historyVisible = false;
@@ -507,13 +510,13 @@
         return vertical;
     }
 
-    api.activateView = function (name, updateHash, event) {
+    api.activateView = function (name, updateHash, event, explicit = true) {
         const route = resolveRoute(name);
         if (!route) return;
         waitingForBattery = null;
         name = route[0];
         applyRouteIntent(route);
-        if (route[1]) api.activateSubview(name, route[1]);
+        if (route[1]) api.activateSubview(name, route[1], explicit);
         const target = document.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
         if (!target) return;
         cancelFeedback();
@@ -522,6 +525,7 @@
                 try { history.replaceState(null, '', '#' + name); }
                 catch (_) { location.hash = name; }
             }
+            queueCheckpoint(false, explicit);
             return;
         }
         const userTransition = renderedView !== null && wantsFeedback(event);
@@ -573,7 +577,7 @@
         syncHistoryVisibility();
         syncLifecycle();
         document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
-        queueCheckpoint();
+        queueCheckpoint(false, explicit);
 
         // Pull deferred advanced.js without blocking the visual section switch.
         const needPower = name === 'power-plans' || name === 'system-tools' || name === 'automations';
@@ -584,7 +588,7 @@
         }
     };
 
-    api.activateSubview = function (group, name) {
+    api.activateSubview = function (group, name, explicit = true) {
         const route = resolveRoute(group, name);
         if (!route || !route[1]) return;
         if (group === state.view) waitingForBattery = null;
@@ -593,7 +597,7 @@
         [group, name] = route;
         applyRouteIntent(route);
         applySubviewDom(group, name);
-        if ((group !== previousGroup || route[3]) && state.view !== group) api.activateView(group, true);
+        if ((group !== previousGroup || route[3]) && state.view !== group) api.activateView(group, true, undefined, explicit);
         revealSelectedTab(group);
         if (group === state.view) {
             updateDetailOrientation(name);
@@ -605,7 +609,7 @@
         document.dispatchEvent(new CustomEvent('voltuisubviewchanged', {
             detail: { group, view: name }
         }));
-        queueCheckpoint();
+        queueCheckpoint(false, group === state.view && explicit);
     };
 
     // Compound intent from search or tour: choose the detail before a visible
@@ -727,7 +731,10 @@
         // A person who starts editing the visible fallback keeps that page,
         // even if an old battery restore request receives its capability later.
         const cancelPendingSource = event => {
-            if (waitingForBattery === 'source' && event.target.matches?.('input, select, button')) waitingForBattery = null;
+            if (waitingForBattery === 'source' && event.target.matches?.('input, select, button')) {
+                waitingForBattery = null;
+                queueCheckpoint(false, true);
+            }
         };
         for (const event of ['focusin', 'input', 'change'])
             $('power-timeouts-mount')?.addEventListener(event, cancelPendingSource);
@@ -920,18 +927,31 @@
         return null;
     }
 
+    function hasNewChoice(request) { return chosenRoute && chosenRoute !== request.route; }
+
     function checkReveal() {
-        if (!revealRequest || revealQueued) return;
+        if (!revealRequest || revealQueued || (revealRequest.ready && !hasNewChoice(revealRequest))) return;
         revealQueued = true;
         queueMicrotask(() => {
             revealQueued = false;
-            if (!revealRequest) return;
-            const surface = usableSurface(revealRequest);
-            if (!surface) return;
-            const token = revealRequest.token;
-            revealRequest = null;
+            const request = revealRequest;
+            if (!request) return;
+            let signal;
+            if (hasNewChoice(request) && chosenRoute === lastCheckpoint && chosenRoute === activeCheckpoint()) {
+                // Commit first, then ask for a new challenge; this is not a readiness ACK.
+                signal = 'select:' + request.token + ':' + chosenRoute;
+                revealRequest = null;
+            } else {
+                if (request.ready) return;
+                const surface = usableSurface(request);
+                if (!surface) return;
+                signal = 'ready:' + request.token + ':' + surface;
+                // WPF commits on its dispatcher. A later choice must still be able to
+                // revoke this message before that turn, without repeated ready notifications.
+                request.ready = true;
+            }
             observePanel(null);
-            try { window.chrome.webview.postMessage('volt:dashboard-route:ready:' + token + ':' + surface); }
+            try { window.chrome.webview.postMessage('volt:dashboard-route:' + signal); }
             catch (_) { /* Host retired this document. */ }
         });
     }
@@ -945,9 +965,17 @@
         const { token, route } = request;
         if (token.length < newestToken.length || (token.length === newestToken.length && token <= newestToken)) return;
         newestToken = token;
+        if (request.openScheduler === true && route === 'automations/scheduled') openScheduler();
         revealRequest = { token, route };
         observePanel(null);
         checkReveal();
+    }
+
+    function openScheduler() {
+        chosenRoute = null; // Earlier local input cannot outrank a newer, explicit tray command.
+        if (revealRequest?.route !== 'automations/scheduled') { revealRequest = null; observePanel(null); }
+        api.activateView('system', true, undefined, false); // Navigation only, never a power action.
+        queueCheckpoint(true);
     }
 
     function mountInitialRoute() {
@@ -1006,11 +1034,7 @@
         document.addEventListener('dashboardPrepareReveal', prepareReveal);
         document.addEventListener('settingsloaded', checkReveal);
         document.addEventListener('voltbatteryavailabilitychanged', checkReveal);
-        document.addEventListener('dashboardOpenScheduler', () => {
-            if (revealRequest?.route !== 'automations/scheduled') { revealRequest = null; observePanel(null); }
-            api.activateView('system', true); // bounded native intent; no power action is executed
-            queueCheckpoint(true);
-        });
+        document.addEventListener('dashboardOpenScheduler', openScheduler);
         window.addEventListener('hashchange', () => {
             const hash = location.hash.slice(1);
             // Handle only these compatibility entry points; do not turn other fragments into new routes.

@@ -3,6 +3,7 @@ namespace VoltManager.Services;
 internal interface IDashboardSurface
 {
     bool DashboardReady { get; }
+    bool OwnerVisible { get; }
     void HideWindow();
     void ReleaseDashboard();
     void ShowAndActivateWindow();
@@ -37,7 +38,8 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     private WebViewFailureBudget _rendererBudget = new();
     private bool _rendererBudgetExhausted;
     private Task? _recoveryTask, _showTask, _suspendTask;
-    private bool _started, _staging, _visible, _showingShell, _activatedForShow, _disposed;
+    private Func<bool>? _hardOpen; // Request-local health, independent of owner visibility.
+    private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
     private long _visibilityRevision;
 
     public WebViewTrayCoordinator(IDashboardSurface surface,
@@ -76,7 +78,8 @@ internal sealed class WebViewTrayCoordinator : IDisposable
 
     private void EndDashboardGeneration()
     {
-        _staging = _visible = false;
+        _hardOpen = null;
+        _visible = false;
         ++_visibilityRevision;
         bool hadControllerGeneration = _lifecycle.Stop();
         _recoveryTask = _showTask = _suspendTask = null;
@@ -85,54 +88,36 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         if (hadControllerGeneration) _surface.ReleaseDashboard();
     }
 
-    // A genuine tray open owns a controller generation but is not physically visible.
-    // The WPF surface starts initialization only after it has installed its request/deadlines.
-    internal bool TryStartHiddenOpen(out CancellationToken epoch)
+    internal Task OpenHardTrayAsync(bool activateWindow, Action<CancellationToken> installRequest, Func<bool> healthy)
     {
-        epoch = default;
-        if (!_started || _lifecycle.IsStarted) return false;
-        _rendererBudget = new();
-        _rendererBudgetExhausted = false;
-        _staging = true;
-        epoch = _lifecycle.Start();
+        if (!_started || _lifecycle.IsStarted) return Task.CompletedTask;
+        _hardOpen = healthy;
+        return StartShowAsync(activateWindow, installRequest);
+    }
+
+    internal void AbortHardOpen(CancellationToken epoch)
+    {
+        if (_hardOpen != null && _lifecycle.IsCurrent(epoch)) EndDashboardGeneration();
+    }
+
+    internal bool TryCompleteHardOpen(CancellationToken epoch, Func<bool> currentDocument)
+    {
+        var request = _hardOpen;
+        bool Current() => request != null && ReferenceEquals(request, _hardOpen) && CanPresent(epoch) &&
+            _surface.OwnerVisible && request() && currentDocument();
+        if (!Current()) return false;
+        _surface.PublishFreshState(newDocument: true);
+        // Publishing can synchronously close, fail, navigate or request a new destination.
+        if (!Current()) return false;
+        _hardOpen = null;
         return true;
     }
 
-    internal void PresentWaitingShell(CancellationToken epoch)
-    {
-        if (_staging && _lifecycle.IsCurrent(epoch)) PresentShell();
-    }
+    public Task ShowFromTrayAsync(bool activateWindow = true) => StartShowAsync(activateWindow);
 
-    internal void AbortHiddenOpen(CancellationToken epoch)
+    private Task StartShowAsync(bool activateWindow, Action<CancellationToken>? installRequest = null)
     {
-        if (_lifecycle.IsCurrent(epoch)) EndDashboardGeneration();
-    }
-
-    internal bool CommitHiddenOpen(CancellationToken epoch, bool showShell, bool surfaceVisible, Func<bool>? stillReady = null)
-    {
-        if (!_staging || !_lifecycle.IsCurrent(epoch) || stillReady?.Invoke() == false) return false;
-        if (surfaceVisible)
-        {
-            // A new hard-open controller was never suspended. Do not call browser Resume or
-            // replay its memory policy. Prepare its child before showing the actual window.
-            _surface.SetWebViewVisible(true);
-            if (!_staging || !_lifecycle.IsCurrent(epoch)) return false;
-            if (stillReady?.Invoke() == false) { _surface.SetWebViewVisible(false); return false; }
-        }
-        _staging = false;
-        _visible = true;
-        if (!surfaceVisible) SetVisible(false); // The user minimized/covered the fallback; don't steal it back.
-        else
-        {
-            if (showShell) PresentShell();
-            if (CanPresent(epoch)) _surface.PublishFreshState(newDocument: true);
-        }
-        return _lifecycle.IsCurrent(epoch);
-    }
-
-    public Task ShowFromTrayAsync(bool activateWindow = true)
-    {
-        if (!_started || _staging) return Task.CompletedTask;
+        if (!_started) return Task.CompletedTask;
         if (!_lifecycle.IsStarted)
         {
             _rendererBudget = new();
@@ -151,14 +136,22 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         _showTask = completion.Task;
         _activatedForShow = false;
         long revision = _visibilityRevision;
+        var request = _hardOpen;
         try
         {
-            if (activateWindow) PresentShell(); // Native window now, never after Chromium startup.
-            _ = RestoreVisibleAsync(completion, epoch, revision);
+            installRequest?.Invoke(epoch); // Both deadlines, route and request identity precede even a reentrant Show().
+            if (CanRestore(epoch, revision, request) && activateWindow && !_activatedForShow) PresentShell();
+            if (CanRestore(epoch, revision, request) && request != null && !_surface.OwnerVisible)
+                SetVisible(false); // A synchronous minimize/cover during Show must win.
+            _ = RestoreVisibleAsync(completion, epoch, revision, request);
         }
         catch (Exception ex) { completion.TrySetException(ex); }
         return completion.Task;
     }
+
+    private bool CanRestore(CancellationToken epoch, long revision, Func<bool>? request)
+        => CanPresent(epoch) && revision == _visibilityRevision &&
+           (request == null || ReferenceEquals(request, _hardOpen) && request());
 
     private void PresentShell()
     {
@@ -171,7 +164,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     public void SetVisible(bool visible)
     {
         // A visibility notification has no authority to open a dormant dashboard.
-        if (_staging || _showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
+        if (_showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
         if (visible) { _ = ShowFromTrayAsync(activateWindow: false); return; }
 
         _visible = false;
@@ -195,11 +188,12 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         finally { completion.TrySetResult(); }
     }
 
-    private async Task RestoreVisibleAsync(TaskCompletionSource completion, CancellationToken epoch, long revision)
+    private async Task RestoreVisibleAsync(TaskCompletionSource completion, CancellationToken epoch, long revision, Func<bool>? request)
     {
-        bool Current() => CanPresent(epoch) && revision == _visibilityRevision;
+        bool Current() => CanRestore(epoch, revision, request);
         try
         {
+            if (!Current()) return; // A close/failure/minimize during Show already revoked this flight.
             await (_suspendTask ?? Task.CompletedTask).WaitAsync(epoch);
             if (!Current()) return;
             Task? recoveryAtStart = _recoveryTask;
@@ -216,9 +210,13 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             }
             if (!Current() || !_surface.DashboardReady) return;
             _surface.Resume();
+            if (!Current()) return;
             _surface.SetWebViewVisible(true);
+            // WireWebViewCore already navigated the fresh controller. Only the matching
+            // route acknowledgement publishes this open's initial snapshot.
+            if (!Current() || request != null) return;
             _surface.NavigateApp();
-            _surface.PublishFreshState();
+            if (Current()) _surface.PublishFreshState();
         }
         catch (Exception) when (!Current()) { }
         catch (Exception ex)
@@ -274,7 +272,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         {
             if (!_lifecycle.IsCurrent(epoch)) return;
             Logger.Error("WebView re-init after browser exit failed", ex);
-            if (_visible || _staging) _surface.ShowLoadError();
+            if (_visible || _hardOpen != null) _surface.ShowLoadError();
         }
         finally { completion.TrySetResult(); }
     }

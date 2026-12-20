@@ -74,7 +74,7 @@ public partial class MainWindow
             new Action(() =>
             {
                 if (navigation != _adaptiveNavigationStart || revision != _dashboardRevision) return; // A newer document began before idle.
-                if (_publishedTrayNavigation == (revision, navigation.Id)) return; // Hidden boot already published its initial snapshot at reveal.
+                if (_trayOpen != null || _publishedTrayNavigation == (revision, navigation.Id)) return; // This explicit open publishes once, at its route acknowledgement.
                 PublishFreshAdaptiveState(navigation.Epoch);
                 if (ValidationEnvironment.IsActive)
                     Logger.Info("Validation marker: fresh adaptive state published after navigation.");
@@ -187,7 +187,7 @@ public partial class MainWindow
         bool hidFromVisible = _wasAdaptiveVisible && !visible;
         _wasAdaptiveVisible = visible;
         _adaptiveWindowActive = active;
-        _webViewTray.SetVisible(visible);
+        UpdateWebViewVisibility();
         _app.ResourcePressure.SetUiVisible(visible);
         if (visible) _adaptiveUiMetricsPublisher.ResetCadence();
         SyncAdaptiveMemoryUsageTarget();

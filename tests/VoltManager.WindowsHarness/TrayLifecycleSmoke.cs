@@ -35,7 +35,8 @@ internal sealed partial class TrayLifecycleSmoke
         public double? NativeDispatchToReadyHandshakeMs { get; set; }
         public double? ShowSignalToReadyHandshakeMs { get; set; }
         public string? ReadyRoute { get; set; }
-        public double? ReadyHandshakeToObservedVisibleHwndMs { get; set; }
+        public double? VisibleHwndToReadyHandshakeMs { get; set; }
+        public bool OwnerVisibleAtAttachment { get; set; }
         public double? ShowSignalToObservedVisibleHwndMs { get; set; }
         public double? ShowSignalToFirstHitTestMs { get; set; }
         public double? ShowSignalToRouteFrameAndReadonlyRpcMs { get; set; }
@@ -57,12 +58,22 @@ internal sealed partial class TrayLifecycleSmoke
     {
         var probe = new TrayLifecycleSmoke();
         string? failure = null;
+        bool visual = options.Scenario is "visual-empty" or "visual-widget", notVerified = false;
+        void RecordFailure(Exception ex)
+        {
+            if (ex is DesktopNotVerified) { notVerified = true; failure = ex.Message; }
+            else if (!visual) failure = ex.ToString(); // Existing route/duplicate/fault reports.
+            else failure = ex is VisualMismatch ? ex.Message :
+                $"Visual gate did not finish {probe._visual?.Stage ?? "isolated startup"} ({ex.GetType().Name}).";
+        }
         int? appExitCode = null;
         Dispatcher? observedDispatcher = null;
         Exception? firstDispatcherException = null;
         void ObserveDispatcher(object _, DispatcherUnhandledExceptionEventArgs e) => firstDispatcherException ??= e.Exception;
         try
         {
+            if (visual && (!IsHostedDesktop || !IsDefaultInputDesktop()))
+                throw new DesktopNotVerified("Needs an active, unlocked, disposable GitHub-hosted Windows desktop.");
             Require(OperatingSystem.IsWindows() && Environment.UserInteractive &&
                     Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted",
                 "Requires the disposable, interactive GitHub-hosted Windows runner; no personal desktop is used.");
@@ -73,17 +84,17 @@ internal sealed partial class TrayLifecycleSmoke
             // Report only recognized switch names, never an argument value or an unknown token.
             string observed = string.Join(", ", switches.Select(s => AllowedSwitch(s) ? s : "<unrecognized>"));
             Require(switches.All(AllowedSwitch) && args.Contains("--supervised", StringComparer.Ordinal) &&
-                    options.Scenario is "cold-empty" or "warm-empty" or "warm-widget" &&
+                    (visual || options.Scenario is "cold-empty" or "warm-empty" or "warm-widget") &&
                     args.Contains("--minimized", StringComparer.Ordinal) == cold,
                 $"Unexpected app arguments. Expected --supervised {(cold ? "with" : "without")} --minimized; received {args.Length} arguments, switches [{observed}].");
             string runnerTemp = Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException("Missing private runner temp.");
             string profile = Path.Combine(runnerTemp, "volt-tray-" + Guid.NewGuid().ToString("N"));
             StartupBenchmarkRunner.PrepareProfile(profile, "fresh");
             Environment.SetEnvironmentVariable(ValidationEnvironment.RootVariable, profile);
-            Environment.SetEnvironmentVariable(ValidationEnvironment.RendererVariable, "swiftshader");
+            Environment.SetEnvironmentVariable(ValidationEnvironment.RendererVariable, visual ? "hardware" : "swiftshader");
             Environment.SetEnvironmentVariable(ValidationEnvironment.SuppressPowerVariable, "1");
             Require(ValidationEnvironment.IsActive && ValidationEnvironment.ApplicationDataRoot == profile &&
-                    ValidationEnvironment.SuppressPowerChanges && ValidationEnvironment.RendererVariant == WebViewRendererVariant.SwiftShader,
+                    ValidationEnvironment.SuppressPowerChanges && ValidationEnvironment.RendererVariant == (visual ? WebViewRendererVariant.HardwareDefault : WebViewRendererVariant.SwiftShader),
                 "Not an isolated validation build. Refusing to start.");
             Require(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER")) &&
                     string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")),
@@ -91,7 +102,7 @@ internal sealed partial class TrayLifecycleSmoke
             Require(File.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html")) &&
                     !File.Exists(Path.Combine(AppContext.BaseDirectory, "VoltManagerPlanSwitch.exe")), "Expected harness assets without jump-list helper.");
             AppBenchmarkRunner.WriteBenchmarkSettings(profile,
-                options with { Scenario = options.Scenario == "warm-widget" ? "tray-widget" : "dashboard-active" }, Environment.ProcessPath!);
+                options with { Scenario = options.Scenario is "warm-widget" or "visual-widget" ? "tray-widget" : "dashboard-active" }, Environment.ProcessPath!);
             var cfg = new SettingsService().Current;
             Require(cfg.CloseToTray && cfg.WelcomeCompleted && cfg.TourCompleted && !cfg.MasterAutomationEnabled && !cfg.AutoUpdates.Enabled &&
                     !cfg.StartWithWindows && !StartupService.NeedsMigration(cfg.AutostartTaskSchemaVersion) && !cfg.KeepAwake.Enabled &&
@@ -108,23 +119,27 @@ internal sealed partial class TrayLifecycleSmoke
             app.Startup += (_, _) => app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
             {
                 try { await probe.ExerciseAsync(app, options.Scenario); finished = true; }
-                catch (Exception ex) { failure = ex.ToString(); }
+                catch (Exception ex) { RecordFailure(ex); }
                 finally { app.ExitApp(); }
             }));
             appExitCode = app.Run();
             Require(failure is not null || (finished && appExitCode == 0), $"App exited without verified completion (exit {appExitCode}).");
             // The owned profile stays exclusively in RUNNER_TEMP, not in the uploaded diagnostics or user AppData.
         }
-        catch (Exception ex) { failure = ex.ToString(); }
+        catch (Exception ex) { RecordFailure(ex); }
         finally { if (observedDispatcher != null) observedDispatcher.UnhandledException -= ObserveDispatcher; }
+        bool rendererFallbackRequested = WebViewSoftwareRendererFallback.IsRequested;
+        if (visual && rendererFallbackRequested)
+            RecordFailure(new DesktopNotVerified("Runtime requested SwiftShader; cannot certify the default-arguments path."));
         // A rethrown fatal fault or a secondary shutdown exception must not leak its full text through 'failure'.
         if (firstDispatcherException != null)
             failure = appExitCode is { } code ? $"Unhandled dispatcher exception (app exit {code})." : "Unhandled dispatcher exception.";
-        var report = new { scenario = options.Scenario, status = failure == null ? "passed" : "failed", failure,
+        var report = new { scenario = options.Scenario, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
             appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
             coldInterruption = probe._coldInterruption,
-            rendererRequested = "swiftshader", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
-            usabilityEndpoint = "Raw: native dispatch to accepted readiness on the current controller, first observed owned visible HWND, first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
+            visualEvidence = probe._visual, rendererFallbackRequested, rendererRequested = !visual ? "swiftshader" : rendererFallbackRequested ? "swiftshader-recovery-requested" : "production-default", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
+            usabilityEndpoint = visual ? "Passive same-Overview pixels after ordered native readiness, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
+                "Native owner reveal before attachment; route readiness and first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
             comparison = "Candidate-only observations with no matched baseline or claimed speedup.",
             checks = probe._passed, reopenIntervals = probe._intervals };
         string json = JsonSerializer.Serialize(report, ReportJson);
@@ -160,6 +175,21 @@ internal sealed partial class TrayLifecycleSmoke
 
     private async Task ExerciseWindowAsync(App app, MainWindow window, string scenario)
     {
+        if (scenario is "visual-empty" or "visual-widget")
+        {
+            try { await ExerciseVisualAsync(app, window, scenario == "visual-widget"); }
+            catch (Exception ex) when (ex is TimeoutException or InvalidDataException or VisualMismatch)
+            {
+                // Coverage can suppress the app's own route acknowledgement before the pixel wait even starts.
+                // Keep a missing desktop distinct from a genuinely blank, eligible window; both still block release.
+                if (!IsDefaultInputDesktop())
+                    throw new DesktopNotVerified("Visual check lost its active, unlocked input desktop.");
+                if (window.IsVisible && ReadClientPixels(window, out _, eligibilityOnly: true) is { } unavailable)
+                    throw new DesktopNotVerified("No eligible client at the failed visual check: " + unavailable);
+                throw;
+            }
+            return;
+        }
         if (scenario == "cold-empty")
         {
             await ObserveTrayAsync(app, window, null);
@@ -181,7 +211,7 @@ internal sealed partial class TrayLifecycleSmoke
                 try
                 {
                     _coldInterruption.Add("controller-attached");
-                    Require(!window.IsVisible && !IsWindowVisible(new WindowInteropHelper(window).Handle) &&
+                    Require(window.IsVisible && IsWindowVisible(new WindowInteropHelper(window).Handle) &&
                         (view.CoreWebView2 is null || string.IsNullOrEmpty(view.CoreWebView2.Source) || view.CoreWebView2.Source == "about:blank"),
                         "Missed the controller creation race; no evidence for interruption during initialization.");
                     ulong? navigation = null;
@@ -198,7 +228,7 @@ internal sealed partial class TrayLifecycleSmoke
             {
                 AppBenchmarkRunner.SignalShowWindow();
                 await interrupted.Task.WaitAsync(Timeout);
-                await UntilAsync(() => closingObserved && !window.IsVisible && window.WebView is null, "actual close and detach during hidden controller creation");
+                await UntilAsync(() => closingObserved && !window.IsVisible && window.WebView is null, "actual close and detach during owner-visible controller creation");
                 _coldInterruption.Add("hidden-and-detached");
             }
             finally { window.Closing -= SawClosing; }
@@ -343,6 +373,9 @@ internal sealed partial class TrayLifecycleSmoke
                     if (icon != 0) openingCopy = CopyIcon(icon);
                     break;
                 case "attached" when !secondaryIntentSent:
+                    ObserveVisible();
+                    interval.OwnerVisibleAtAttachment = firstShowRequested && window.IsVisible && IsWindowVisible(hwnd);
+                    if (!interval.OwnerVisibleAtAttachment) failure ??= "Dashboard controller attached before its native owner was visible.";
                     secondaryIntentSent = true;
                     // The initial private signal is consumed. Exercise a genuine second entry, while the
                     // first controller awaits initialization, without racing a second observer thread.
@@ -360,8 +393,10 @@ internal sealed partial class TrayLifecycleSmoke
                     interval.ReadyRoute = destination;
                     readyCore = window.WebView?.CoreWebView2;
                     if (destination != route || readyCore == null || !DashboardRouteSession.IsDashboardDocument(readyCore.Source) ||
-                        firstShowRequested || window.IsVisible || IsWindowVisible(hwnd))
-                        failure ??= $"The live {route} checkpoint did not precede the first owner reveal (received {destination}).";
+                        !interval.OwnerVisibleAtAttachment || !window.IsVisible || !IsWindowVisible(hwnd))
+                        failure ??= $"The live {route} checkpoint did not follow its visible owner and attached controller (received {destination}).";
+                    if (interval.ShowSignalToObservedVisibleHwndMs is { } visibleMs)
+                        interval.VisibleHwndToReadyHandshakeMs = interval.ShowSignalToReadyHandshakeMs - visibleMs;
                     break;
                 case "slow" or "timeout":
                     interval.ObservedFallback = true;
@@ -375,23 +410,18 @@ internal sealed partial class TrayLifecycleSmoke
             if (interval.ShowSignalToObservedVisibleHwndMs is not null || !IsWindowVisible(hwnd)) return;
             long visible = Stopwatch.GetTimestamp();
             interval.ShowSignalToObservedVisibleHwndMs = Stopwatch.GetElapsedTime(request, visible).TotalMilliseconds;
-            if (ready == 0) failure ??= "The owned Win32 dashboard was visible before the page readiness handshake.";
-            else interval.ReadyHandshakeToObservedVisibleHwndMs = Stopwatch.GetElapsedTime(ready, visible).TotalMilliseconds;
         }
 
         nint Win32Visibility(nint handle, int message, nint wparam, nint lparam, ref bool handled)
         {
             if (handle != hwnd || request == 0) return 0;
             // WPF's IsVisibleChanged alone is not proof of a physical reveal. Observe the actual HWND's
-            // WM_SHOWWINDOW / SetWindowPos show flag before the window proc can paint a placeholder.
+            // WM_SHOWWINDOW / SetWindowPos show flag separately from the later attachment and readiness.
             if (message == 0x0018 && wparam != 0 || message is 0x0046 or 0x0047 && lparam != 0 &&
                 (Marshal.PtrToStructure<NativeWindowPos>(lparam).Flags & 0x0040) != 0)
             {
                 firstShowRequested = true;
-                if (readyCore == null || !ReferenceEquals(window.WebView?.CoreWebView2, readyCore) ||
-                    window.WebView?.Visibility != Visibility.Visible || window.DashboardStatusPanel.Visibility == Visibility.Visible ||
-                    window.DashboardTrayWait.Visibility == Visibility.Visible)
-                    failure ??= "Win32 began to show the dashboard without the prepared WebView or with a native status surface.";
+                if (dispatch == 0) failure ??= "The owner was shown before the explicit open request.";
             }
             if (message is 0x0018 or 0x0046 or 0x0047) ObserveVisible();
             return 0;
@@ -422,7 +452,7 @@ internal sealed partial class TrayLifecycleSmoke
             {
                 ObserveVisible();
                 return failure != null || (window.IsVisible && window.WindowState != WindowState.Minimized &&
-                    window.WebView?.IsVisible == true && interval.ShowSignalToObservedVisibleHwndMs != null);
+                    window.WebView?.IsVisible == true && readyCore != null && interval.ShowSignalToObservedVisibleHwndMs != null);
             }, "actual owned Win32 reveal");
             Require(failure == null, failure ?? "");
             Require(OwnedHandle(window) == hwnd && firstShowRequested && secondaryIntentSent && readyCore != null,

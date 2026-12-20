@@ -511,8 +511,11 @@ public partial class MainWindow : Window
         if (!_webViewLifecycleBinding.IsCurrent(core) || _dashboardLoadFailed ||
             _controllerLifetime is not { IsCancellationRequested: false }) return;
         _dashboardMount.Mounted(); // A soft-occluded but mounted document is healthy too.
-        if (_trayOpen != null || !_webViewVisible || WebView is not { } control) return;
+        if (!_webViewVisible || !HasVisibleResourceSurface || WebView is not { } control) return;
         control.Visibility = Visibility.Visible;
+        // A visible child is necessary for the new native surface, not a confirmation of paint.
+        if (_trayOpen != null) { DashboardTrayWait.Visibility = Visibility.Collapsed; return; }
+        if (_dashboardLoadFailed || !_webViewLifecycleBinding.IsCurrent(core)) return;
         HideDashboardStatusState();
         PresentDashboardLauncherChangesIfReady();
     }
@@ -670,7 +673,12 @@ public partial class MainWindow : Window
 
     private void UpdateWebViewVisibility()
     {
-        bool visible = IsVisible && WindowState != WindowState.Minimized && !_adaptiveFullscreenCovered;
+        bool visible = HasVisibleResourceSurface;
+        if (_trayOpen is { } open && OwnsTrayOpen(open))
+        {
+            if (visible) ArmTrayDeadlines(open);
+            else open.PauseDeadlines();
+        }
         _webViewTray.SetVisible(visible);
     }
 
@@ -978,6 +986,7 @@ public partial class MainWindow : Window
         _trayRetryTarget = null;
         EndTrayPresentation();
         _webViewTray.HideToTray();
+        _dashboardLoadFailed = false;
         HideDashboardStatusState();
     }
 
@@ -990,11 +999,12 @@ public partial class MainWindow : Window
         if (activateWindow)
         {
             ++_explicitOpenRevision;
-            if (_trayOpen is { } open)
+            if (_trayOpen != null)
             {
-                // Duplicate tray/shortcut requests join even after Ensure returned at Navigate.
-                if (open.ShellPresented && IsVisible && WindowState == WindowState.Minimized)
-                    _webViewTray.PresentWaitingShell(open.Epoch);
+                // Duplicate tray/shortcut requests join the same request; a deliberate click
+                // can restore an intentionally minimized owner, never an unsolicited ready/timeout.
+                if (IsVisible && WindowState == WindowState.Minimized && !_dashboardLoadFailed)
+                    await _webViewTray.ShowFromTrayAsync();
                 return;
             }
             if (_trayRetryTarget != null)
@@ -1049,7 +1059,9 @@ public partial class MainWindow : Window
     {
         if (_exiting || _runtimeStopped != 0) return;
         long beforeShow = _hardCloseRevision;
-        bool Current() => !_exiting && _runtimeStopped == 0 && beforeShow == _hardCloseRevision;
+        var open = _trayOpen;
+        bool Current() => !_exiting && _runtimeStopped == 0 && beforeShow == _hardCloseRevision &&
+            (open == null || OwnsTrayOpen(open) && !_dashboardLoadFailed);
         WindowState targetState = MainWindowStatePolicy.GetRestoreFromTrayState(
             _hasShownWindow,
             !_hasShownWindow && _app.Settings.Current.StartMaximized,
@@ -1061,12 +1073,12 @@ public partial class MainWindow : Window
         ShowInTaskbar = true;
         if (!Current()) return;
         Show();
-        if (Current() && IsVisible && !IsActive) Activate();
+        if (Current() && IsVisible && WindowState != WindowState.Minimized && !IsActive) Activate();
     }
 
     private void ShowDashboardLoadingState()
     {
-        if (_trayOpen != null) return; // Recovery joins the bounded hidden open; never resurrect its old card.
+        if (_trayOpen != null) return; // The owner-first open already has bounded slow/error feedback.
         _dashboardLoadFailed = false;
         DashboardStatusMessage.Text = "Caricamento dell'interfaccia…";
         DashboardLoadingIndicator.Visibility = Visibility.Visible;
@@ -1097,7 +1109,6 @@ public partial class MainWindow : Window
 
     private void HideDashboardStatusState()
     {
-        _dashboardLoadFailed = false;
         DashboardStatusPanel.Visibility = Visibility.Collapsed;
         DashboardRetryButton.Visibility = Visibility.Collapsed;
     }
@@ -1423,6 +1434,7 @@ public partial class MainWindow : Window
 
         public DashboardSurface(MainWindow owner) => _owner = owner;
 
+        public bool OwnerVisible => _owner.HasVisibleResourceSurface;
         public bool DashboardReady => _owner._webViewReady && _owner._webViewLifecycleBinding.Current != null;
         public void ReleaseDashboard() => Run(_owner.ReleaseDashboardControl);
 
@@ -1451,7 +1463,14 @@ public partial class MainWindow : Window
                 control.Visibility = visible && _owner.IsDashboardRouterMounted && !_owner._dashboardLoadFailed
                     ? Visibility.Visible : Visibility.Hidden;
             if (visible && _owner.IsDashboardRouterMounted && !_owner._dashboardLoadFailed)
-                _owner.HideDashboardStatusState();
+            {
+                if (_owner._trayOpen == null) _owner.HideDashboardStatusState();
+                else if (_owner._webViewLifecycleBinding.Current is { } core)
+                {
+                    _owner.DashboardTrayWait.Visibility = Visibility.Collapsed;
+                    _owner.RequestTrayReveal(core);
+                }
+            }
         });
 
         public Task<bool> SuspendAsync(CancellationToken cancellationToken)

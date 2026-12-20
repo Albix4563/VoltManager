@@ -43,16 +43,17 @@ public partial class MainWindow
         string? liveSource;
         try { liveSource = core.Source; }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { return; }
-        if (json.StartsWith(DashboardRouteSession.JsonPrefix + "ready:", StringComparison.Ordinal))
+        bool selection = json.StartsWith(DashboardRouteSession.JsonPrefix + "select:", StringComparison.Ordinal);
+        if (selection || json.StartsWith(DashboardRouteSession.JsonPrefix + "ready:", StringComparison.Ordinal))
         {
-            OnTrayReady(core, source, liveSource, json);
+            OnTrayMessage(core, source, liveSource, json, selection);
             return;
         }
         bool wasMounted = _dashboardRoute.Mounted;
         if (!_dashboardRoute.Accept(core, _webViewLifecycleBinding.Current, source, liveSource, json)) return;
 
         if (!wasMounted) OnDashboardRouterMounted(core);
-        if (_dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
+        if (_trayOpen == null && _dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
         RequestTrayReveal(core);
     }
 
@@ -62,12 +63,12 @@ public partial class MainWindow
     {
         // Record before showing: the new WebView may not exist yet, or may already be navigating.
         _dashboardRoute.RequestScheduler();
-        _trayOpen?.RequestScheduler();
+        _trayOpen?.RequestScheduler(mounted: _dashboardRoute.Mounted);
         if (_trayRetryTarget != null) _trayRetryTarget = DashboardRouteSession.Scheduler;
         ShowFromTray();
         if (_dashboardRoute.Mounted && _dashboardMount.CanReceiveCheckpoints && _webViewLifecycleBinding.Current is { } core)
         {
-            if (_dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
+            if (_trayOpen == null && _dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
             RequestTrayReveal(core);
         }
     }
