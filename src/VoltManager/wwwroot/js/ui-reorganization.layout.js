@@ -198,26 +198,17 @@
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="active_plan_hint"></p><div id="vm-power-active" class="vm-power-module"></div>
                 </section><section class="vm-ui-panel vm-section-card vm-plan-history-card"><details class="vm-disclosure" id="vm-power-history-disclosure"><summary><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="tab_plan_history"></span></summary><div class="vm-disclosure__body"><div id="vm-power-history"></div></div></details></section>`, true)}
                 ${panel('power-plans', 'source', `<section class="vm-ui-panel vm-section-card">
-                    <div id="power-timeouts-mount"></div>
-                    <div data-vm-laptop-only>
-                        <div class="vm-divider"></div>
-                        <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span data-vm-i18n="power_source_behavior_title"></span></h3>
-                        <div id="vm-power-source" class="vm-stack"></div>
-                    </div>
+                    <div class="vm-detail-index" data-vm-detail-group="source">${detailIndex('power-plans', 'source', [
+                        { key: 'screen', icon: 'bedtime', label: 'detail_screen', body: '<div id="power-timeouts-mount"></div>' },
+                        { key: 'battery', icon: 'battery_horiz_075', label: 'detail_battery', body: `
+                            <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span data-vm-i18n="power_source_behavior_title"></span></h3>
+                            <div id="vm-power-source" class="vm-stack"></div>` }
+                    ])}</div>
                 </section>`, false)}
                 ${panel('power-plans', 'keep-awake', `<section class="vm-ui-panel vm-section-card">
                     <div id="vm-keep-awake"></div>
                 </section>`, false)}
-                ${panel('power-plans', 'advanced', `<section class="vm-ui-panel vm-section-card">
-                    <div class="vm-advanced-warning"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="advanced_hint"></span></div>
-                    <div id="vm-power-advanced"></div>
-                    <div class="vm-divider"></div>
-                    <div class="vm-advanced-cleanup">
-                        <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span><span data-vm-i18n="advanced_cleanup_title"></span></h3>
-                        <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="advanced_cleanup_hint"></p>
-                        <div id="vm-power-advanced-actions" class="vm-panel-actions"></div>
-                    </div>
-                </section>`, false)}
+                ${panel('power-plans', 'advanced', `<section class="vm-ui-panel vm-section-card">${advancedIndex()}</section>`, false)}
             `));
     }
 
@@ -244,9 +235,11 @@
                     <div id="vm-automation-gaming"></div>
                     <div id="vm-automation-detection"></div>
                     <div id="vm-automation-protections"></div>
-                    <div id="vm-gaming-detection-settings"></div>
-                    <div id="vm-gaming-idle-settings"></div>
-                    <div id="vm-gaming-app-rules"></div>
+                    <div class="vm-detail-index" data-vm-detail-group="gaming">${detailIndex('automations', 'gaming', [
+                        { key: 'detection', icon: 'tune', label: 'detail_detection', body: '<div id="vm-gaming-detection-settings"></div>' },
+                        { key: 'rules', icon: 'rule', label: 'detail_rules', body: '<div id="vm-gaming-app-rules"></div>' },
+                        { key: 'idle', icon: 'schedule', label: 'detail_idle', body: '<div id="vm-gaming-idle-settings"></div>' }
+                    ])}</div>
                 </section>`, false)}
                 ${panel('automations', 'scheduled', '<section class="vm-ui-panel vm-section-card"><div id="vm-system-scheduled" class="vm-ui-group"></div></section>', false)}
             `));
@@ -292,23 +285,52 @@
 
     // The local index is deliberately separate from the page router's subnav.
     // Each entry owns a single persistent panel; only its visibility changes.
-    function settingsDetails(group, entries) {
+    function detailNav(view, group, entries) {
         const caption = 'vm-detail-caption-' + group;
-        const tabId = key => 'vm-detail-tab-' + group + '-' + key;
-        const panelId = key => 'vm-detail-panel-' + group + '-' + key;
-        return `<div class="vm-detail-nav">
+        return `<div class="vm-detail-nav"${group === 'source' ? ' data-vm-laptop-only' : ''}>
             <p class="vm-detail-caption" id="${caption}" data-vm-i18n="detail_index"></p>
             <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="${group}"
-                 aria-labelledby="vm-tab-settings-${group} ${caption}" aria-orientation="horizontal">
+                 aria-labelledby="vm-tab-${view}-${group} ${caption}" aria-orientation="horizontal">
                 ${entries.map(({key, icon, label}, i) => `<button type="button" role="tab"
-                    id="${tabId(key)}" data-vm-detail-tab="${key}" aria-controls="${panelId(key)}"
+                    id="vm-detail-tab-${group}-${key}" data-vm-detail-tab="${key}" aria-controls="vm-detail-panel-${group}-${key}"
                     aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">
                     <span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span data-vm-i18n="${label}"></span></button>`).join('')}
             </div>
-        </div>
-        ${entries.map(({key, body}, i) => `<section class="vm-detail-pane" role="tabpanel"
-            id="${panelId(key)}" data-vm-detail-panel="${key}" aria-labelledby="${tabId(key)}"
-            ${key === 'info' ? 'tabindex="0"' : ''}${i === 0 ? '' : ' hidden'}>${body}</section>`).join('')}`;
+        </div>`;
+    }
+
+    function detailPane(group, key, body, first) {
+        return `<section class="vm-detail-pane" role="tabpanel"
+            id="vm-detail-panel-${group}-${key}" data-vm-detail-panel="${key}" aria-labelledby="vm-detail-tab-${group}-${key}"
+            ${key === 'info' ? 'tabindex="0"' : ''}${first ? '' : ' hidden'}>${body}</section>`;
+    }
+
+    function detailIndex(view, group, entries) {
+        return detailNav(view, group, entries) +
+            entries.map(({key, body}, i) => detailPane(group, key, body, i === 0)).join('');
+    }
+
+    function advancedIndex() {
+        // The two reader panels share one toolbar, read state and parameter snapshot.
+        // Cleanup is independent and can be entered without ever mounting the editor.
+        return `<div class="vm-detail-index" data-vm-detail-group="advanced">
+            ${detailNav('power-plans', 'advanced', [
+                { key: 'cpu', icon: 'developer_board', label: 'detail_cpu' },
+                { key: 'devices', icon: 'memory_alt', label: 'detail_devices' },
+                { key: 'cleanup', icon: 'delete_sweep', label: 'detail_cleanup' }
+            ])}
+            <div class="vm-detail-pane">
+                <div id="vm-advanced-editor">
+                    <div class="vm-advanced-warning"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="advanced_hint"></span></div>
+                    <div id="vm-power-advanced"><div class="hidden" id="adv-rows">
+                        ${detailPane('advanced', 'cpu', '', true)}${detailPane('advanced', 'devices', '', false)}
+                    </div></div>
+                </div>
+                ${detailPane('advanced', 'cleanup', `<div class="vm-advanced-cleanup">
+                    <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span><span data-vm-i18n="advanced_cleanup_title"></span></h3>
+                    <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="advanced_cleanup_hint"></p>
+                    <div id="vm-power-advanced-actions" class="vm-panel-actions"></div></div>`, false)}
+            </div></div>`;
     }
 
     function settings() {
@@ -320,20 +342,19 @@
                 { id: 'updates', icon: 'system_update', label: 'tab_updates' }
             ], `
                 ${panel('settings', 'general', `<section class="vm-ui-panel vm-section-card">
-                    <div id="vm-settings-general" class="vm-settings-list">
-                        <section class="vm-setting-group" id="vm-settings-window" aria-labelledby="vm-settings-window-heading">
-                            <h3 id="vm-settings-window-heading" class="vm-setting-group-title" data-vm-i18n="settings_window_group"></h3>
-                        </section>
-                        <section class="vm-setting-group" id="vm-settings-controls" aria-labelledby="vm-settings-controls-heading">
-                            <h3 id="vm-settings-controls-heading" class="vm-setting-group-title" data-vm-i18n="settings_controls_group"></h3>
-                        </section>
+                    <div id="vm-settings-general" class="vm-detail-index" data-vm-detail-group="general">
+                        ${detailIndex('settings', 'general', [
+                            { key: 'window', icon: 'desktop_windows', label: 'settings_window_group', body: '<div class="vm-setting-group" id="vm-settings-window"></div>' },
+                            { key: 'interface', icon: 'tour', label: 'settings_controls_group', body: '<div class="vm-setting-group" id="vm-settings-controls"></div>' },
+                            { key: 'shortcuts', icon: 'key', label: 'detail_shortcuts', body: '<div class="vm-setting-group" id="vm-settings-shortcuts"></div>' }
+                        ])}
                     </div>
                 </section>`, true)}
                 ${panel('settings', 'appearance', `<section class="vm-ui-panel vm-section-card">
                     <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="settings_appearance_hint"></p><div id="vm-settings-appearance" class="vm-settings-list"></div>
                 </section>`, false)}
                 ${panel('settings', 'maintenance', `<div id="vm-settings-maintenance" class="vm-detail-index" data-vm-detail-group="maintenance">
-                    ${settingsDetails('maintenance', [
+                    ${detailIndex('settings', 'maintenance', [
                         { key: 'backup', icon: 'backup', label: 'detail_backup', body:
                             '<p id="vm-backup-status" class="vm-detail-status" role="status" aria-live="polite"></p>' },
                         { key: 'auto', icon: 'autorenew', label: 'detail_automatic', body:
@@ -342,7 +363,7 @@
                             '<p id="vm-diagnostics-status" class="vm-detail-status" role="status" aria-live="polite"></p>' }
                     ])}</div>`, false)}
                 ${panel('settings', 'updates', `<div class="vm-detail-index" data-vm-detail-group="updates">
-                    ${settingsDetails('updates', [
+                    ${detailIndex('settings', 'updates', [
                         { key: 'current', icon: 'system_update', label: 'detail_updates', body:
                             '<div id="vm-settings-updates" class="vm-stack vm-ui-group"></div>' },
                         { key: 'history', icon: 'history', label: 'changelog_panel', body: `

@@ -46,8 +46,8 @@
                 ${optionHtml('idle-main', 'idleToggle', 'idleToggleSub', 'hourglass_empty', false, true)}
                 <p id="idle-status" class="gaming-reading gaming-idle-reading text-label-sm text-on-surface-variant"></p>
                 <p id="idle-error" class="gaming-error" role="alert"></p></div>`);
-            settingsSlot.insertAdjacentHTML('beforeend', `<details id="idle-settings" class="gaming-disclosure">
-                <summary><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span id="idle-settings-heading"></span></summary>
+            settingsSlot.insertAdjacentHTML('beforeend', `<section id="idle-settings" aria-labelledby="idle-settings-heading">
+            <h3 class="vm-detail-heading"><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span id="idle-settings-heading"></span></h3>
                 <div class="gaming-details-body"><div class="heavy-app-option gaming-field">
                 <label for="idle-minutes-input" class="text-body-md text-on-surface" id="idle-min-title"></label>
                 <div class="flex items-center gap-xs"><input type="number" min="1" max="120" step="1" id="idle-minutes-input" class="adv-select" />
@@ -56,7 +56,7 @@
                 <select id="idle-target-plan" class="adv-select"><option value="powerSaver" id="idle-plan-powerSaver"></option>
                 <option value="balanced" id="idle-plan-balanced"></option><option value="performance" id="idle-plan-performance"></option></select></div>
                 ${optionHtml('idle-battery', 'idleBatteryOnly', 'idleBatteryOnlySub', 'battery_full', true, true)}
-                <p id="idle-settings-error" class="gaming-error" role="alert"></p></div></details>`);
+                <p id="idle-settings-error" class="gaming-error" role="alert"></p></div></section>`);
             labels();
             core.checkBatteryPresence();
         }

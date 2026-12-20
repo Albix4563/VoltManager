@@ -42,9 +42,11 @@ def bounds(p, css):
     return p.locator(css).evaluate('''e=>{ const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom] }''')
 
 
-def details(p, selector):
-    summary=p.locator(selector+'>summary'); summary.focus(); p.keyboard.press('Enter')
-    assert p.locator(selector).evaluate('e=>e.open'); return summary
+def settings_detail(p, key, control):
+    tab=p.locator('#vm-detail-tab-gaming-'+key)
+    tab.press('Enter')
+    expect(tab).to_be_focused()
+    expect(p.locator('#vm-detail-panel-gaming-'+key).locator(control)).to_be_visible()
 
 
 def check_default(p,width,height):
@@ -55,7 +57,11 @@ def check_default(p,width,height):
         sw=p.locator(s);expect(sw).to_have_role('switch');assert sw.get_attribute('type')=='button'
         assert sw.evaluate("e=>!!document.getElementById(e.getAttribute('aria-labelledby'))?.textContent.trim()")
         assert sw.evaluate('''e=>{ const r=e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)); }''')
-    assert p.locator('#vm-panel-automations-gaming details[open]').count()==0
+    index=p.locator('[data-vm-detail-list="gaming"]')
+    expect(index.get_by_role('tab')).to_have_count(3)
+    expect(index.get_by_role('tab',selected=True)).to_have_count(1)
+    expect(p.locator('#vm-detail-panel-gaming-detection')).to_be_visible()
+    assert p.locator(MAIN[-1]).evaluate('(e,list)=>!!(e.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)',index.element_handle())
     return pos
 
 
@@ -80,11 +86,11 @@ def keyboard_and_quick_action(p):
 
 
 def settings_flow(p,battery):
-    ds=details(p,'#heavy-settings'); p.locator('#heavy-app-target-plan').select_option('balanced')
+    settings_detail(p,'detection','#heavy-app-target-plan');p.locator('#heavy-app-target-plan').select_option('balanced')
     for id in ('heavy-gamepaths','heavy-resources','heavy-windows'):
         switch=p.locator('#toggle-'+id); switch.focus(); n=len(calls(p,'saveSettings'));p.keyboard.press('Space');wait(p,'n=>qa.calls.filter(c=>c[0]==="saveSettings").length>n',n);assert len(calls(p,'saveSettings'))==n+1
     cfg=native(p,'heavyAppDetection');assert cfg['targetPlan']=='balanced' and cfg['useWindowsGpuPreferences'] and not cfg['useGameInstallHeuristics'] and not cfg['useResourceHeuristics'],cfg
-    ds.click();details(p,'#idle-settings');expect(p.locator('#toggle-idle-battery')).to_be_visible(visible=battery)
+    settings_detail(p,'idle','#idle-minutes-input');expect(p.locator('#toggle-idle-battery')).to_be_visible(visible=battery)
     if battery:
         # Measure the rendered text, not the fixed-width icon badge: a name
         # absent from the bundled font spills many ems outside its container.
@@ -102,11 +108,10 @@ def settings_flow(p,battery):
     if battery:p.locator('#toggle-idle-battery').press('Enter')
     idle=native(p,'idlePowerGuard');assert idle['idleMinutes']==16 and idle['targetPlan']=='performance' and idle['onlyOnBattery']==(not battery),idle
     assert len(calls(p,'saveSettings'))==n,'Dedicated idle setter must not duplicate persistence with a full settings snapshot'
-    p.locator('#idle-settings>summary').click()
 
 
 def rules(p,width,screenshot=None):
-    details(p,'#heavy-rules'); count=len(calls(p,'saveSettings')); p.evaluate('qa.power.pick(null)');p.locator('.heavy-rules-add[data-list=always]').click();expect(p.locator('.heavy-rules-add[data-list=always]')).to_be_enabled();assert len(calls(p,'saveSettings'))==count
+    settings_detail(p,'rules','.heavy-rules-add[data-list=always]'); count=len(calls(p,'saveSettings')); p.evaluate('qa.power.pick(null)');p.locator('.heavy-rules-add[data-list=always]').click();expect(p.locator('.heavy-rules-add[data-list=always]')).to_be_enabled();assert len(calls(p,'saveSettings'))==count
     for name in ('always','priority','never'):
         p.evaluate('s=>qa.power.pick(s)',STEAM);p.locator(f'.heavy-rules-add[data-list={name}]').click();row='#heavy-rules-'+name+'-list .heavy-rule-row'; text=p.locator(row+' .heavy-app-path');expect(text).to_have_text(STEAM)
         assert p.locator('#heavy-rules .heavy-rule-row').count()==1
@@ -119,14 +124,13 @@ def rules(p,width,screenshot=None):
     delay(p,'saveSettings','deny');p.locator('#heavy-rules-never-list .heavy-rules-remove').press('Enter');release(p,'saveSettings');expect(p.locator('#heavy-rules-error')).to_contain_text('QA_DENIED_saveSettings');expect(p.locator('#heavy-rules-never-list .heavy-app-path')).to_have_text(STEAM)
     assert native(p,'heavyAppDetection')['neverGamePaths']==[STEAM]
     p.locator('#heavy-rules-never-list .heavy-rules-remove').click();expect(p.locator('#heavy-rules .heavy-rule-row')).to_have_count(0);assert native(p,'heavyAppDetection')['neverGamePaths']==[]
-    p.locator('#heavy-rules>summary').click()
 
 
 def statuses(p):
     row={'kind':'priorityApp','name':'Fixture Editor','path':STEAM,'reason':'priorityApplication','confidenceScore':0,'confidenceLevel':'ignored','workingSetMb':100,'evidence':[]}
     p.evaluate('a=>qa.power.update("heavy",{enabled:false,active:true,planSwitchActive:false,explicitPriorityActive:true,detectedCount:13,activeProcesses:Array.from({length:8},(_,i)=>({...a,name:a.name+i}))})',row)
     expect(p.locator('#heavy-app-count')).to_have_text('13');label=p.locator('#heavy-app-state-label');expect(label).to_have_text(p.evaluate('I18n.feature("power","heavyStatusPriority",I18n.getLang())'))
-    summary=details(p,'#heavy-settings');expect(p.locator('#heavy-app-list .heavy-app-row')).to_have_count(8);expect(p.locator('#heavy-app-list .heavy-app-path').last).to_have_text(STEAM);summary.click()
+    settings_detail(p,'detection','#heavy-app-list');expect(p.locator('#heavy-app-list .heavy-app-row')).to_have_count(8);expect(p.locator('#heavy-app-list .heavy-app-path').last).to_have_text(STEAM)
     p.evaluate('qa.power.update("heavy",{enabled:true,planSwitchActive:true,targetPlan:"balanced"})');expect(label).to_contain_text(p.evaluate('I18n.feature("power","plan_balanced",I18n.getLang())'))
     p.evaluate('qa.power.update("idle",{enabled:true,active:false,idleSeconds:120,idleMinutes:10,message:"waiting"})');expect(p.locator('#idle-status')).to_contain_text('2');expect(p.locator('#idle-status')).to_contain_text('10')
     p.evaluate('qa.power.update("idle",{active:true,targetPlan:"performance",message:"active"})');expect(p.locator('#idle-status')).to_contain_text(p.evaluate('I18n.feature("power","plan_performance",I18n.getLang())'))

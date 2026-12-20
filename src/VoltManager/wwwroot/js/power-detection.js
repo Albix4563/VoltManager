@@ -118,8 +118,8 @@
             <span id="heavy-app-state-label"></span><span class="gaming-count"><span id="heavy-app-detected-label"></span>: <span id="heavy-app-count">–</span></span></div>
             <button type="button" class="btn-ghost gaming-refresh" id="btn-heavy-app-refresh"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span id="heavy-app-refresh-label"></span></button></div>
             <p id="heavy-app-error" class="gaming-error" role="alert"></p></div>`);
-        settingsSlot.insertAdjacentHTML('beforeend', `<details id="heavy-settings" class="gaming-disclosure">
-            <summary><span class="material-symbols-outlined" aria-hidden="true">tune</span><span id="heavy-settings-heading"></span></summary>
+        settingsSlot.insertAdjacentHTML('beforeend', `<section id="heavy-settings" aria-labelledby="heavy-settings-heading">
+            <h3 class="vm-detail-heading"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span id="heavy-settings-heading"></span></h3>
             <div class="gaming-details-body"><div class="heavy-app-option gaming-field"><div>
             <label for="heavy-app-target-plan" class="text-body-md text-on-surface" id="heavy-app-target-title"></label>
             <p class="text-label-sm text-on-surface-variant" id="heavy-app-target-sub"></p></div>
@@ -132,11 +132,11 @@
             <p id="heavy-settings-error" class="gaming-error" role="alert"></p>
             <div class="gaming-results-heading"><h4 class="text-body-md text-on-surface" id="heavy-results-heading"></h4>
             <time id="heavy-last-scan" class="text-label-sm text-on-surface-variant"></time></div>
-            <div class="heavy-app-list" id="heavy-app-list"></div></div></details>`);
-        rulesSlot.insertAdjacentHTML('beforeend', `<details id="heavy-rules" class="gaming-disclosure">
-            <summary><span class="material-symbols-outlined" aria-hidden="true">rule</span><span id="heavy-rules-heading"></span></summary>
+            <div class="heavy-app-list" id="heavy-app-list"></div></div></section>`);
+        rulesSlot.insertAdjacentHTML('beforeend', `<section id="heavy-rules" aria-labelledby="heavy-rules-heading">
+            <h3 class="vm-detail-heading"><span class="material-symbols-outlined" aria-hidden="true">rule</span><span id="heavy-rules-heading"></span></h3>
             <div class="gaming-details-body"><p id="heavy-rules-error" class="gaming-error" role="alert"></p>
-            ${rulesGroup('always', 'sports_esports')}${rulesGroup('priority', 'workspace_premium')}${rulesGroup('never', 'block')}</div></details>`);
+            ${rulesGroup('always', 'sports_esports')}${rulesGroup('priority', 'workspace_premium')}${rulesGroup('never', 'block')}</div></section>`);
         updateLabels();
     }
 

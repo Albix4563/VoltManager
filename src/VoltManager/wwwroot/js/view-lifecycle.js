@@ -13,6 +13,7 @@
         return {
             view: route && route.view ? String(route.view) : null,
             subviews: { ...((route && route.subviews) || {}) },
+            detail: route?.detail || null,
         };
     }
 

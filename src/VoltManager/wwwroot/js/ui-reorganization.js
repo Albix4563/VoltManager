@@ -6,6 +6,16 @@
 
     const api = window.VoltUiReorg = window.VoltUiReorg || {};
     const $ = id => document.getElementById(id);
+    // Owner, default, then the only other accepted destinations. Do not copy
+    // arbitrary route fragments or a remembered detail from another parent.
+    const detailRoutes = {
+        advanced: ['power-plans', 'cpu', 'devices', 'cleanup'],
+        source: ['power-plans', 'screen', 'battery'],
+        gaming: ['automations', 'detection', 'rules', 'idle'],
+        general: ['settings', 'window', 'interface', 'shortcuts'],
+        maintenance: ['settings', 'backup', 'auto', 'diagnostics'],
+        updates: ['settings', 'current', 'history', 'info']
+    };
     const state = api.state = {
         view: 'overview',
         subviews: {
@@ -16,10 +26,11 @@
             settings: 'general',
             widgets: 'widget'
         },
-        settingsDetails: { updates: 'current', maintenance: 'backup' },
+        details: Object.fromEntries(Object.entries(detailRoutes).map(([group, values]) => [group, values[1]])),
         widgetFilter: 'all',
         hasBattery: null
     };
+    state.settingsDetails = state.details; // compatibility with the first two Settings indexes
     let keepAwakeInFlight = false;
     const legacy = {
         overview: 'home',
@@ -45,8 +56,8 @@
         'monitoring/storage': ['system-tools', 'storage'],
         'power-plans/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
         'power/history': ['power-plans', 'active', 'vm-power-history-disclosure'],
-        'power/idle': ['automations', 'gaming'],
-        'automations/protections': ['automations', 'gaming'],
+        'power/idle': ['automations', 'gaming', null, 'idle'],
+        'automations/protections': ['automations', 'gaming', null, 'idle'],
         'system-tools/scheduled': ['automations', 'scheduled'],
         'settings/info': ['settings', 'updates', null, 'info'],
         'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure', 'history']
@@ -55,7 +66,15 @@
     // Only the active canonical destination crosses the host boundary. Compound search/tour
     // transitions change view, tab and detail in one stack: send the final one, never their intermediates.
     let shellMounted = false, didReportMount = false, checkpointQueued = false, lastCheckpoint = null;
-    let waitingForBattery = false;
+    let waitingForBattery = null;
+    function selectedDetail(view, tab) {
+        return detailRoutes[tab]?.[0] === view ? state.details[tab] : null;
+    }
+    function encodedDetail(tab, key) {
+        // Old Settings routes always include the detail; the four new indexes
+        // retain their pre-index two-part route as the canonical default.
+        return key && (tab === 'updates' || tab === 'maintenance' || key !== detailRoutes[tab][1]) ? key : null;
+    }
 
     function queueCheckpoint(force = false) {
         if (force) lastCheckpoint = null;
@@ -64,7 +83,7 @@
         queueMicrotask(() => {
             checkpointQueued = false;
             const view = state.view, tab = state.subviews[view];
-            const detail = view === 'settings' && state.settingsDetails[tab];
+            const detail = encodedDetail(tab, selectedDetail(view, tab));
             const id = [view, tab, detail].filter(Boolean).join('/');
             if (id === lastCheckpoint) return;
             try {
@@ -152,9 +171,14 @@
         syncLaptopOnly();
         const hasBattery = state.hasBattery === true;
         if (waitingForBattery && state.hasBattery !== null) {
-            waitingForBattery = false;
-            if (hasBattery) api.activateSubview('monitoring', 'battery');
+            const owner = waitingForBattery;
+            waitingForBattery = null;
+            if (hasBattery) {
+                if (owner === 'source') api.activateDetail('source', 'battery');
+                else api.activateSubview('monitoring', 'battery');
+            }
         }
+        if (!hasBattery && state.details.source === 'battery') api.activateDetail('source', 'screen');
         const batteryTab = document.querySelector(
             '[data-vm-subnav-group="monitoring"][data-vm-subnav-target="battery"]');
         setBatteryOnlyVisible(batteryTab, hasBattery);
@@ -228,6 +252,7 @@
         move($('active-plan-reason'), $('vm-power-active'), true);
         move($('pref-power-source-plan-home'), $('vm-power-source'), true);
         move($('pref-low-battery-threshold-home'), $('vm-power-source'), true);
+        // The button may already be wired in the fallback shell; carry its state with it.
         move($('btn-clean-extra-plans'), $('vm-power-advanced-actions'));
 
         const ruleItem = document.querySelector('.vm-acc-item[data-pm="rules"]');
@@ -261,8 +286,9 @@
         move(updateButton && updateButton.closest('.glass-panel'), $('vm-settings-updates'));
         ['pref-autostart', 'pref-start-maximized', 'pref-tray']
             .forEach(id => move($(id), $('vm-settings-window') || $('vm-settings-general')));
-        ['pref-animation-level', 'pref-show-welcome', 'pref-show-tour', 'pref-global-hotkeys']
+        ['pref-animation-level', 'pref-show-welcome', 'pref-show-tour']
             .forEach(id => move($(id), $('vm-settings-controls') || $('vm-settings-general')));
+        move($('pref-global-hotkeys'), $('vm-settings-shortcuts'));
         ['pref-theme', 'pref-lang', 'pref-font', 'font-specimen-preview']
             .forEach(id => move($(id), $('vm-settings-appearance')));
         move($('pref-backup'), $('vm-detail-panel-maintenance-backup'), false, $('vm-backup-status'));
@@ -320,7 +346,8 @@
     function syncLifecycle() {
         window.VoltViewLifecycle?.transition({
             view: state.view,
-            subviews: state.subviews
+            subviews: state.subviews,
+            detail: selectedDetail(state.view, state.subviews[state.view])
         });
     }
 
@@ -374,7 +401,7 @@
         cancelFeedback();
         // The sidebar width has already changed, even when motion is disabled.
         revealSelectedTab(state.view);
-        if (state.view === 'settings') updateDetailOrientation(state.subviews.settings);
+        updateDetailOrientation(state.subviews[state.view]);
         if (!wantsFeedback(event)) return;
         for (const glyph of button.querySelectorAll('.side-nav__toggle-glyph')) {
             const visible = glyph.classList.contains('side-nav__toggle-glyph--expand') === collapsed;
@@ -417,13 +444,16 @@
         });
     }
 
-    // These are two indexes inside Settings, not routes. One selection per index
-    // survives a visit to another section; only an explicit history intent opens details.
-    api.activateSettingsDetail = function (group, key) {
+    // Selection only changes visibility; the owning modules keep their native
+    // listeners, controls, pending writes and already loaded data.
+    function applyDetailDom(group, key) {
+        const keys = detailRoutes[group];
+        if (!Array.isArray(keys) || !keys.includes(key, 1) ||
+            (group === 'source' && key === 'battery' && state.hasBattery !== true)) return false;
         const tab = $('vm-detail-tab-' + group + '-' + key);
         const list = tab?.closest('[data-vm-detail-list]');
-        if (!list || list.dataset.vmDetailList !== group) return;
-        state.settingsDetails[group] = key;
+        if (!list || list.dataset.vmDetailList !== group) return false;
+        state.details[group] = key;
         for (const item of list.querySelectorAll('[data-vm-detail-tab]')) {
             const active = item === tab;
             item.setAttribute('aria-selected', String(active));
@@ -431,18 +461,27 @@
             const panel = $(item.getAttribute('aria-controls'));
             if (panel) panel.hidden = !active;
         }
+        if (group === 'advanced') $('vm-advanced-editor').hidden = key === 'cleanup';
         if (group === 'updates' && key === 'history') {
             const disclosure = $('vm-changelog-disclosure');
             if (disclosure) disclosure.open = true;
         }
-        syncHistoryVisibility();
+        return true;
+    }
+
+    api.activateSettingsDetail = api.activateDetail = function (group, key) {
+        if (!applyDetailDom(group, key)) return;
+        if (state.subviews[state.view] !== group || detailRoutes[group][0] !== state.view) return;
+        waitingForBattery = null;
+        if (group === 'updates') syncHistoryVisibility();
+        syncLifecycle();
         queueCheckpoint();
     };
 
     let historyVisible = false;
     function syncHistoryVisibility() {
         const visible = state.view === 'settings' && state.subviews.settings === 'updates' &&
-            state.settingsDetails.updates === 'history' && !!$('vm-changelog-disclosure')?.open;
+            state.details.updates === 'history' && !!$('vm-changelog-disclosure')?.open;
         const entering = visible && !historyVisible;
         historyVisible = visible;
         // The real changelog owns its successful cache and in-flight request. A failed
@@ -451,11 +490,12 @@
     }
 
     function applyRouteIntent(route) {
-        if (route[3]) api.activateSettingsDetail(route[1], route[3]);
+        if (route[3]) applyDetailDom(route[1], route[3]);
         if (route[2] && $(route[2])) $(route[2]).open = true;
     }
 
     function updateDetailOrientation(group) {
+        if (!Object.hasOwn(detailRoutes, group)) return;
         const list = document.querySelector(`[data-vm-detail-list="${group}"]`);
         if (!list) return;
         const vertical = getComputedStyle(list).flexDirection === 'column';
@@ -466,7 +506,7 @@
     api.activateView = function (name, updateHash, event) {
         const route = resolveRoute(name);
         if (!route) return;
-        waitingForBattery = false;
+        waitingForBattery = null;
         name = route[0];
         applyRouteIntent(route);
         if (route[1]) api.activateSubview(name, route[1]);
@@ -525,7 +565,7 @@
         if (userTransition) animateRoute(target, indicator, previousTop);
         dispatchView(name);
         if (legacy[name]) setTimeout(() => dispatchView(legacy[name]), 0);
-        if (name === 'settings') updateDetailOrientation(state.subviews.settings);
+        updateDetailOrientation(state.subviews[name]);
         syncHistoryVisibility();
         syncLifecycle();
         document.dispatchEvent(new CustomEvent('voltuiviewchanged', { detail: { view: name } }));
@@ -543,18 +583,17 @@
     api.activateSubview = function (group, name) {
         const route = resolveRoute(group, name);
         if (!route || !route[1]) return;
-        if (group === state.view) waitingForBattery = false;
+        if (group === state.view) waitingForBattery = null;
         cancelFeedback();
         const previousGroup = group;
         [group, name] = route;
         applyRouteIntent(route);
-        if (group !== previousGroup) api.activateView(group, true);
         applySubviewDom(group, name);
-        if (route[3] && state.view !== group) api.activateView(group, true);
+        if ((group !== previousGroup || route[3]) && state.view !== group) api.activateView(group, true);
         revealSelectedTab(group);
-        if (group === 'settings' && state.view === 'settings') {
+        if (group === state.view) {
             updateDetailOrientation(name);
-            syncHistoryVisibility();
+            if (group === 'settings') syncHistoryVisibility();
         }
         if (group === 'system-tools' && name === 'startup') dispatchView('system');
 
@@ -563,6 +602,19 @@
             detail: { group, view: name }
         }));
         queueCheckpoint();
+    };
+
+    // Compound intent from search or tour: choose the detail before a visible
+    // lifecycle transition. A remembered cleanup/battery/history must never
+    // momentarily activate its sibling's reader (or vice versa).
+    api.navigateTo = function (view, tab, detail) {
+        const route = resolveRoute(view, tab);
+        if (!route) return false;
+        const [owner, section] = route;
+        if (detail && (detailRoutes[section]?.[0] !== owner || !applyDetailDom(section, detail))) return false;
+        if (section) api.activateSubview(owner, section);
+        api.activateView(owner, true);
+        return true;
     };
 
     async function quickAction(action) {
@@ -651,7 +703,7 @@
             const group = list.dataset.vmDetailList;
             list.addEventListener('click', event => {
                 const tab = event.target.closest('[data-vm-detail-tab]');
-                if (tab) api.activateSettingsDetail(group, tab.dataset.vmDetailTab);
+                if (tab) api.activateDetail(group, tab.dataset.vmDetailTab);
             });
             list.addEventListener('keydown', event => {
                 const current = event.target.closest('[data-vm-detail-tab]');
@@ -664,10 +716,17 @@
                 const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] :
                     tabs[(index + (event.key === forward ? 1 : -1) + tabs.length) % tabs.length];
                 event.preventDefault();
-                api.activateSettingsDetail(group, next.dataset.vmDetailTab);
+                api.activateDetail(group, next.dataset.vmDetailTab);
                 next.focus();
             });
         }
+        // A person who starts editing the visible fallback keeps that page,
+        // even if an old battery restore request receives its capability later.
+        const cancelPendingSource = event => {
+            if (waitingForBattery === 'source' && event.target.matches?.('input, select, button')) waitingForBattery = null;
+        };
+        for (const event of ['focusin', 'input', 'change'])
+            $('power-timeouts-mount')?.addEventListener(event, cancelPendingSource);
         $('vm-changelog-disclosure')?.addEventListener('toggle', syncHistoryVisibility);
         // Arrow navigation focuses the next (not yet selected) tab; its single
         // reveal happens in activateSubview. Also reveal a remembered tab on focus.
@@ -784,9 +843,10 @@
         if (!Object.prototype.hasOwnProperty.call(routes, view)) return null;
         if (view === 'overview') return parts.length === 1 ? parts : null;
         if (!routes[view].includes(tab)) return null;
-        if (view === 'settings' && Object.prototype.hasOwnProperty.call(state.settingsDetails, tab)) {
-            const item = $('vm-detail-tab-' + tab + '-' + detail);
-            return parts.length === 3 && item?.dataset.vmDetailTab === detail ? parts : null;
+        const keys = detailRoutes[tab];
+        if (keys?.[0] === view) {
+            if (parts.length === 2) return tab === 'maintenance' || tab === 'updates' ? null : parts;
+            return parts.length === 3 && keys.includes(detail, 1) && encodedDetail(tab, detail) ? parts : null;
         }
         return parts.length === 2 ? parts : null;
     }
@@ -795,14 +855,17 @@
         const resume = takeBootRoute();
         if (!resume) { api.activateView(initialView(), false); return; }
         let [view, tab, detail] = resume;
-        const needsBattery = view === 'monitoring' && tab === 'battery' && state.hasBattery !== true;
-        if (needsBattery) tab = 'hardware';
-        if (detail) api.activateSettingsDetail(tab, detail);
+        const batteryOwner = view === 'monitoring' && tab === 'battery' ? 'monitoring' :
+            view === 'power-plans' && tab === 'source' && detail === 'battery' ? 'source' : null;
+        if (batteryOwner && state.hasBattery !== true) {
+            if (batteryOwner === 'monitoring') tab = 'hardware';
+            else detail = 'screen';
+        }
+        if (detail) applyDetailDom(tab, detail);
         if (tab) applySubviewDom(view, tab);
         api.activateView(view, true);
-        // Keep unavailable controls hidden. A late laptop capability may finish this restoration,
-        // but never override a route or monitoring tab the person selected in the meantime.
-        waitingForBattery = needsBattery && state.hasBattery === null;
+        // Only while the original fallback is still selected and untouched.
+        waitingForBattery = state.hasBattery === null ? batteryOwner : null;
     }
 
     function boot() {
@@ -832,7 +895,7 @@
                     document.querySelector(`#nav-list .nav-item[data-view="${state.view}"]`)
                 );
                 revealSelectedTab(state.view);
-                if (state.view === 'settings') updateDetailOrientation(state.subviews.settings);
+                updateDetailOrientation(state.subviews[state.view]);
             };
             if (typeof requestAnimationFrame === 'function') resizeRaf = requestAnimationFrame(reposition);
             else reposition();

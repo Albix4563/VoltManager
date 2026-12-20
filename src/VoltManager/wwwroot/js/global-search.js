@@ -17,36 +17,43 @@
         { id: 'automations', labelKey: 'automations_title', descriptionKey: 'search_desc_automations', keywords: ['search_kw_automation', 'search_kw_rules'], icon: 'automation', category: 'automations', view: 'automations', subview: 'rules', targetId: 'vm-automation-rules' },
         { id: 'system-tools', labelKey: 'system_title', descriptionKey: 'search_desc_system', keywords: ['search_kw_system', 'search_kw_tools'], icon: 'construction', category: 'system', view: 'system-tools', subview: 'storage', targetId: 'storage-summary' },
         { id: 'widgets', labelKey: 'widgets_title', descriptionKey: 'search_desc_widgets', keywords: ['search_kw_widgets', 'search_kw_desktop'], icon: 'widgets', category: 'widgets', view: 'widgets', subview: null, targetId: 'vm-widgets-content' },
-        { id: 'settings', labelKey: 'settings_title', descriptionKey: 'search_desc_settings', keywords: ['search_kw_settings', 'search_kw_preferences'], icon: 'settings', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-general' },
+        { id: 'settings', labelKey: 'settings_title', descriptionKey: 'search_desc_settings', keywords: ['search_kw_settings', 'search_kw_preferences'], icon: 'settings', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-window', detail: 'window', focusId: 'toggle-autostart' },
 
         { id: 'monitor-hardware', labelKey: 'tab_hardware', descriptionKey: 'search_desc_hardware', keywords: ['search_kw_cpu', 'search_kw_gpu', 'search_kw_ram', 'search_kw_disk'], icon: 'memory', category: 'monitoring', view: 'monitoring', subview: 'hardware', targetId: 'vm-monitoring-hardware' },
         { id: 'monitor-processes', labelKey: 'tab_processes', descriptionKey: 'search_desc_processes', keywords: ['search_kw_processes', 'search_kw_tasks'], icon: 'process_chart', category: 'monitoring', view: 'monitoring', subview: 'processes', targetId: 'vm-monitoring-processes' },
         { id: 'monitor-battery', labelKey: 'tab_battery', descriptionKey: 'search_desc_battery', keywords: ['search_kw_battery', 'search_kw_health'], icon: 'battery_horiz_075', category: 'monitoring', view: 'monitoring', subview: 'battery', targetId: 'vm-monitoring-battery', laptopOnly: true },
 
         { id: 'power-active', labelKey: 'tab_active_plan', descriptionKey: 'search_desc_active_plan', keywords: ['search_kw_plan', 'search_kw_power'], icon: 'bolt', category: 'power', view: 'power-plans', subview: 'active', targetId: 'vm-power-active' },
-        { id: 'power-source', labelKey: 'tab_power_source', descriptionKey: 'search_desc_power_source', keywords: ['search_kw_ac', 'search_kw_battery', 'search_kw_source'], icon: 'power', category: 'power', view: 'power-plans', subview: 'source', targetId: 'vm-power-source' },
-        { id: 'power-timeouts', labelKey: 'power_timeout_title', descriptionKey: 'search_desc_timeouts', keywords: ['search_kw_sleep', 'search_kw_screen', 'search_kw_timeout'], icon: 'bedtime', category: 'power', view: 'power-plans', subview: 'source', targetId: 'power-timeouts-mount' },
+        { id: 'power-source', labelKey: 'tab_power_source', descriptionKey: 'search_desc_timeouts', keywords: ['search_kw_power', 'search_kw_screen', 'search_kw_source'], icon: 'power', category: 'power', view: 'power-plans', subview: 'source', targetId: 'power-timeouts-mount', detail: 'screen', focusId: 'power-timeout-plan-select' },
+        { id: 'power-timeouts', labelKey: 'power_timeout_title', descriptionKey: 'search_desc_timeouts', keywords: ['search_kw_sleep', 'search_kw_screen', 'search_kw_timeout'], icon: 'bedtime', category: 'power', view: 'power-plans', subview: 'source', targetId: 'power-timeouts-mount', detail: 'screen', focusId: 'power-timeout-display-ac' },
+        { id: 'source-battery', labelKey: 'detail_battery', descriptionKey: 'search_desc_power_source', keywords: ['search_kw_ac', 'search_kw_battery', 'search_kw_source'], icon: 'battery_horiz_075', category: 'power', view: 'power-plans', subview: 'source', targetId: 'vm-power-source', detail: 'battery', focusId: 'toggle-power-source-plan-home', laptopOnly: true },
         { id: 'power-keep-awake', labelKey: 'tab_keep_awake', descriptionKey: 'search_desc_keep_awake', keywords: ['search_kw_awake', 'search_kw_sleep'], icon: 'bedtime_off', category: 'power', view: 'power-plans', subview: 'keep-awake', targetId: 'vm-keep-awake' },
         { id: 'power-history', labelKey: 'tab_plan_history', descriptionKey: 'search_desc_history', keywords: ['search_kw_history', 'search_kw_plan'], icon: 'history', category: 'power', view: 'power-plans', subview: 'active', targetId: 'vm-power-history', disclosureId: 'vm-power-history-disclosure' },
-        { id: 'power-advanced', labelKey: 'tab_advanced', descriptionKey: 'search_desc_advanced', keywords: ['search_kw_advanced', 'search_kw_cpu', 'search_kw_pcie'], icon: 'tune', category: 'power', view: 'power-plans', subview: 'advanced', targetId: 'vm-panel-power-plans-advanced' },
+        { id: 'power-advanced', labelKey: 'tab_advanced', descriptionKey: 'search_desc_advanced', keywords: ['search_kw_advanced', 'search_kw_cpu'], icon: 'tune', category: 'power', view: 'power-plans', subview: 'advanced', targetId: 'vm-power-advanced', detail: 'cpu', focusId: 'adv-plan-select' },
+        { id: 'advanced-devices', labelKey: 'detail_devices', descriptionKey: 'adv_group_devices_sub', keywords: ['search_kw_pcie', 'search_kw_disk'], icon: 'memory_alt', category: 'power', view: 'power-plans', subview: 'advanced', targetId: 'vm-detail-panel-advanced-devices', detail: 'devices', focusId: 'adv-pcieLinkState-ac' },
+        { id: 'advanced-cleanup', labelKey: 'detail_cleanup', descriptionKey: 'advanced_cleanup_hint', keywords: ['search_kw_advanced', 'search_kw_plan'], icon: 'delete_sweep', category: 'power', view: 'power-plans', subview: 'advanced', targetId: 'vm-power-advanced-actions', detail: 'cleanup', focusId: 'btn-clean-extra-plans' },
 
         { id: 'automation-rules', labelKey: 'tab_cpu_rules', descriptionKey: 'search_desc_rules', keywords: ['search_kw_cpu', 'search_kw_rules', 'search_kw_threshold'], icon: 'tune', category: 'automations', view: 'automations', subview: 'rules', targetId: 'vm-automation-rules' },
         { id: 'automation-master', labelKey: 'power_master_title', descriptionKey: 'search_desc_master_automation', keywords: ['search_kw_automation', 'search_kw_background'], icon: 'autorenew', category: 'automations', view: 'automations', subview: 'rules', targetId: 'master-toggle' },
         { id: 'automation-profiles', labelKey: 'tab_app_profiles', descriptionKey: 'search_desc_profiles', keywords: ['search_kw_apps', 'search_kw_profiles', 'search_kw_plan'], icon: 'app_shortcut', category: 'automations', view: 'automations', subview: 'profiles', targetId: 'vm-automation-profiles' },
-        { id: 'automation-gaming', labelKey: 'tab_gaming', descriptionKey: 'search_desc_gaming', keywords: ['search_kw_gaming', 'search_kw_heavy'], icon: 'sports_esports', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-automation-gaming' },
-        { id: 'automation-gaming-mode', labelKey: 'dash_gaming_title', descriptionKey: 'search_desc_gaming_mode', keywords: ['search_kw_gaming', 'search_kw_performance'], icon: 'sports_esports', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'pref-gaming-mode-home' },
+        { id: 'automation-gaming', labelKey: 'tab_gaming', descriptionKey: 'search_desc_gaming', keywords: ['search_kw_gaming', 'search_kw_heavy'], icon: 'sports_esports', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-automation-gaming', detail: 'detection', focusId: 'toggle-gaming-mode-home' },
+        { id: 'automation-gaming-mode', labelKey: 'dash_gaming_title', descriptionKey: 'search_desc_gaming_mode', keywords: ['search_kw_gaming', 'search_kw_performance'], icon: 'sports_esports', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'pref-gaming-mode-home', detail: 'detection', focusId: 'toggle-gaming-mode-home', highlightRow: true },
+        { id: 'gaming-detection', labelKey: 'detail_detection', descriptionKey: 'search_desc_gaming', keywords: ['search_kw_gaming', 'search_kw_heavy'], icon: 'tune', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-gaming-detection-settings', detail: 'detection', focusId: 'heavy-app-target-plan' },
+        { id: 'gaming-rules', labelKey: 'detail_rules', descriptionKey: 'search_desc_gaming', keywords: ['search_kw_apps', 'search_kw_gaming', 'search_kw_rules'], icon: 'rule', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-gaming-app-rules', detail: 'rules' },
 
         { id: 'system-scheduled', labelKey: 'tab_scheduled', descriptionKey: 'search_desc_scheduled', keywords: ['search_kw_schedule', 'search_kw_shutdown', 'search_kw_restart'], icon: 'schedule', category: 'automations', view: 'automations', subview: 'scheduled', targetId: 'vm-system-scheduled' },
         { id: 'storage', labelKey: 'tab_storage', descriptionKey: 'search_desc_storage', keywords: ['search_kw_storage'], icon: 'hard_drive', category: 'system', view: 'system-tools', subview: 'storage', targetId: 'storage-summary' },
-        { id: 'protections', labelKey: 'tab_protections', descriptionKey: 'search_desc_protections', keywords: ['search_kw_protections'], icon: 'health_and_safety', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-automation-protections' },
+        { id: 'protections', labelKey: 'tab_protections', descriptionKey: 'search_desc_protections', keywords: ['search_kw_protections'], icon: 'health_and_safety', category: 'automations', view: 'automations', subview: 'gaming', targetId: 'vm-gaming-idle-settings', detail: 'idle', focusId: 'idle-minutes-input' },
         { id: 'widgets-appearance', labelKey: 'tab_widgets_appearance', descriptionKey: 'search_desc_widgets_appearance', keywords: ['search_kw_widgets'], icon: 'palette', category: 'widgets', view: 'widgets', subview: 'appearance', targetId: 'vm-widgets-appearance' },
         { id: 'widgets-launcher', labelKey: 'tab_widgets_launcher', descriptionKey: 'search_desc_widgets_launcher', keywords: ['search_kw_launcher'], icon: 'apps', category: 'widgets', view: 'widgets', subview: 'launcher', targetId: 'vm-widgets-launcher' },
         { id: 'settings-changelog', labelKey: 'changelog_panel', descriptionKey: 'search_desc_updates', keywords: ['search_kw_history', 'search_kw_update'], icon: 'history', category: 'settings', view: 'settings', subview: 'updates', targetId: 'vm-settings-changelog', detail: 'history', focusId: 'vm-changelog-summary', disclosureId: 'vm-changelog-disclosure' },
         { id: 'system-startup', labelKey: 'tab_startup', descriptionKey: 'search_desc_startup', keywords: ['search_kw_startup', 'search_kw_apps'], icon: 'rocket_launch', category: 'system', view: 'system-tools', subview: 'startup', targetId: 'vm-system-startup' },
         { id: 'system-memory', labelKey: 'tab_memory', descriptionKey: 'search_desc_memory', keywords: ['search_kw_ram', 'search_kw_memory'], icon: 'memory', category: 'system', view: 'system-tools', subview: 'memory', targetId: 'vm-system-memory' },
 
-        { id: 'settings-general', labelKey: 'tab_general', descriptionKey: 'search_desc_general', keywords: ['search_kw_settings', 'search_kw_preferences'], icon: 'settings', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-general' },
-        { id: 'settings-autostart', labelKey: 'set_pref_autostart', descriptionKey: 'search_desc_autostart_setting', keywords: ['search_kw_startup', 'search_kw_windows'], icon: 'login', category: 'settings', view: 'settings', subview: 'general', targetId: 'pref-autostart' },
+        { id: 'settings-general', labelKey: 'tab_general', descriptionKey: 'search_desc_general', keywords: ['search_kw_settings', 'search_kw_preferences'], icon: 'settings', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-window', detail: 'window', focusId: 'toggle-autostart' },
+        { id: 'settings-autostart', labelKey: 'set_pref_autostart', descriptionKey: 'search_desc_autostart_setting', keywords: ['search_kw_startup', 'search_kw_windows'], icon: 'login', category: 'settings', view: 'settings', subview: 'general', targetId: 'pref-autostart', detail: 'window', focusId: 'toggle-autostart' },
+        { id: 'settings-interface', labelKey: 'settings_controls_group', descriptionKey: 'set_show_tour_sub', keywords: ['set_show_tour', 'set_show_welcome', 'set_animation_label'], icon: 'tour', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-controls', detail: 'interface', focusId: 'animation-level-select' },
+        { id: 'settings-shortcuts', labelKey: 'detail_shortcuts', descriptionKey: 'hotkeysSub', descriptionFeature: 'settings', keywords: ['detail_shortcuts'], icon: 'key', category: 'settings', view: 'settings', subview: 'general', targetId: 'vm-settings-shortcuts', detail: 'shortcuts', focusId: 'toggle-global-hotkeys' },
         { id: 'settings-appearance', labelKey: 'tab_appearance', descriptionKey: 'search_desc_appearance', keywords: ['search_kw_theme', 'search_kw_language', 'search_kw_font'], icon: 'palette', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'vm-settings-appearance' },
         { id: 'settings-language', labelKey: 'set_pref_lang', descriptionKey: 'search_desc_language', keywords: ['search_kw_language', 'search_kw_locale'], icon: 'language', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'pref-lang' },
         { id: 'settings-theme', labelKey: 'set_pref_theme', descriptionKey: 'search_desc_theme', keywords: ['search_kw_theme', 'search_kw_color'], icon: 'palette', category: 'settings', view: 'settings', subview: 'appearance', targetId: 'pref-theme' },
@@ -65,7 +72,7 @@
     let selectedIndex = 0;
     let visibleResults = [];
     let previousFocus = null;
-    let highlightTimer = 0;
+    let highlightTimer = 0, navigation = 0;
 
     function normalize(value) {
         return String(value == null ? '' : value)
@@ -121,9 +128,8 @@
         return catalog.filter(entry => !entry.laptopOnly || document.documentElement?.dataset.vmHasBattery === 'true').map(entry => ({
             ...entry,
             label: translate(entry.labelKey),
-            description: translate(entry.descriptionKey),
-            keywords: entry.keywords.filter(key => entry.id !== 'power-source' || key !== 'search_kw_battery' ||
-                document.documentElement?.dataset.vmHasBattery === 'true').map(translate),
+            description: entry.descriptionFeature && window.I18n?.feature ? I18n.feature(entry.descriptionFeature, entry.descriptionKey) : translate(entry.descriptionKey),
+            keywords: entry.keywords.map(translate),
         }));
     }
 
@@ -264,6 +270,7 @@
     function open() {
         ensureDialog();
         if (!dialog.classList.contains('hidden')) return;
+        ++navigation;
         previousFocus = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement
             ? document.activeElement : null;
         selectedIndex = 0;
@@ -272,7 +279,7 @@
         dialog.classList.remove('hidden');
         dialog.setAttribute('aria-hidden', 'false');
         document.documentElement.classList.add('vm-search-open');
-        const focusInput = () => input.focus({ preventScroll: true });
+        const focusInput = () => { if (!dialog.classList.contains('hidden')) input.focus({ preventScroll: true }); };
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusInput);
         else setTimeout(focusInput, 0);
     }
@@ -324,17 +331,25 @@
         return document.getElementById(targetId);
     }
 
+    const focusSelector = 'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+    function visible(element) {
+        return !!element && element.isConnected !== false && !element.hidden &&
+            !element.closest?.('[hidden], [inert], [aria-hidden="true"]') &&
+            (!element.getClientRects || element.getClientRects().length > 0) &&
+            (!window.getComputedStyle || window.getComputedStyle(element).visibility === 'visible');
+    }
+
     function canFocus(element) {
-        if (!element || element.disabled) return false;
-        return element.matches('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        return visible(element) && !element.disabled && element.getAttribute?.('aria-disabled') !== 'true';
     }
 
     function findFocusable(target) {
         if (!target) return null;
-        if (canFocus(target)) return target;
-        return target.querySelector?.(
-            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        ) || null;
+        if (target.matches(focusSelector) && canFocus(target)) return target;
+        const first = target.querySelector?.(focusSelector);
+        if (canFocus(first)) return first;
+        return Array.from(target.querySelectorAll?.(focusSelector) || []).find(canFocus);
     }
 
     function prefersReducedMotion() {
@@ -359,55 +374,55 @@
             return { navigated: false, focused: false };
         }
 
-        // Select the requested Settings page before showing it: restoring a remembered
-        // History in between would issue a live read for an unrelated search result.
-        const settingsPage = entry.view === 'settings' && entry.subview;
-        if (settingsPage) {
-            if (entry.detail) router.activateSettingsDetail?.(entry.subview, entry.detail);
-            router.activateSubview?.(entry.view, entry.subview);
+        const token = ++navigation;
+        if (router.navigateTo) {
+            if (!router.navigateTo(entry.view, entry.subview, entry.detail)) return { navigated: false, focused: false };
+        } else {
+            router.activateView(entry.view, true);
+            if (entry.subview) router.activateSubview?.(entry.view, entry.subview);
         }
-        router.activateView(entry.view, true);
-        if (entry.subview && !settingsPage && typeof router.activateSubview === 'function') {
-            router.activateSubview(entry.view, entry.subview);
-        }
-
         if (entry.disclosureId) {
             const disclosure = document.getElementById(entry.disclosureId);
             if (disclosure) disclosure.open = true;
         }
+
+        const before = document.activeElement;
         await waitFrame();
-        const target = await waitForTarget(entry.targetId);
-        let focused = false;
-        if (target) {
-            let focusable = entry.focusId ? document.getElementById(entry.focusId) : findFocusable(target);
-            if (entry.detail && focusable?.disabled) {
-                // Settings may still be loading. Focus the selected tab now; never steal focus later.
-                const tabId = target.closest('[data-vm-detail-panel]')?.getAttribute('aria-labelledby');
-                focusable = tabId ? document.getElementById(tabId) : null;
-            }
-            // A long release timeline can extend well below its summary. Reveal
-            // the actual explicit focus target, not the midpoint of the timeline.
-            const destination = entry.focusId && focusable ? focusable : target;
+        // Indexed pages have a real, persistent selected tab. If a lazy control
+        // is missing or disabled now, focus the tab once, not the control later.
+        const target = entry.detail ? document.getElementById(entry.targetId) : await waitForTarget(entry.targetId);
+        const state = router.state;
+        if (token !== navigation || (state && (state.view !== entry.view ||
+            (entry.subview && state.subviews[state.view] !== entry.subview) ||
+            (entry.detail && state.details[entry.subview] !== entry.detail))) ||
+            (document.activeElement && document.activeElement !== before && document.activeElement !== document.body))
+            return { navigated: true, focused: false, cancelled: true };
+
+        let focusable = entry.focusId ? document.getElementById(entry.focusId) : findFocusable(target);
+        if (!canFocus(focusable)) {
+            const tabs = [entry.detail && 'vm-detail-tab-' + entry.subview + '-' + entry.detail,
+                entry.subview && 'vm-tab-' + entry.view + '-' + entry.subview];
+            focusable = tabs.map(id => id && document.getElementById(id)).find(canFocus);
+        }
+        const destination = focusable && (entry.detail || entry.focusId) ? focusable : visible(target) ? target : focusable;
+        if (destination) {
             destination.scrollIntoView({
                 behavior: prefersReducedMotion() ? 'auto' : 'smooth',
                 block: 'center',
                 inline: 'nearest'
             });
-            if (focusable) {
-                try { focusable.focus({ preventScroll: true }); }
-                catch (_) { focusable.focus(); }
-                focused = entry.focusId ? document.activeElement === focusable : true;
-            }
-            highlightTarget(destination);
+            if (focusable) focusable.focus({ preventScroll: true });
+            highlightTarget(entry.highlightRow && visible(target) ? target : destination);
         }
-        return { navigated: true, focused };
+        return { navigated: true, focused: !!focusable && document.activeElement === focusable };
     }
 
     async function openResult(entry) {
         const origin = previousFocus;
         close({ restoreFocus: false });
         const result = await navigate(entry);
-        if (!result.focused && origin && document.contains(origin)) {
+        if (!result.focused && !result.cancelled && origin && document.contains(origin) &&
+            (!document.activeElement || document.activeElement === document.body || document.activeElement === input)) {
             origin.focus({ preventScroll: true });
         }
     }

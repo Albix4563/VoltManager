@@ -135,9 +135,12 @@ def advanced(p,laptop):
     p.wait_for_timeout(680)  # cross the product debounce, including stale callbacks
     assert all(w=={'planGuid':'plan-a','settingKey':'processorMin','acValue':12,'dcValue':13}
                for w in writes(p)), writes(p)
+    p.locator('#vm-detail-tab-advanced-devices').click()
+    expect(p.locator('#adv-row-wakeTimers')).to_be_visible()
     expect(p.locator('#adv-row-wakeTimers')).to_contain_text(tr(p,'plan_value_unavailable'))
     expect(p.locator('#adv-wakeTimers-ac')).to_be_disabled()
     expect(p.locator('#adv-wakeTimers-ac')).to_be_hidden()
+    p.locator('#vm-detail-tab-advanced-cpu').click()
     value.press('ArrowRight');wait(p,"qa.calls.some(([m,v])=>m==='setPlanParameter' && v.planGuid==='plan-b')")
     assert writes(p)[-1]=={'planGuid':'plan-b','settingKey':'processorMin','acValue':22,'dcValue':23}
     # A rejected old write must not trigger a retry/read/status for B after the switch.
@@ -161,9 +164,11 @@ def screen(p,laptop):
     expect(value).to_have_accessible_name(re.compile(re.escape(tr(p,'adv_ac'))))
     switch=p.locator('#toggle-power-source-plan-home')
     if laptop:
+        p.locator('#vm-detail-tab-source-battery').click()
         expect(switch).to_have_role('switch');expect(switch).to_have_accessible_name(tr(p,'dash_power_source_title'))
         switch.press('Space');expect(switch).not_to_be_checked()
         assert writes(p,'setPowerSourcePlanSwitch')==[{'enabled':False}]
+        p.locator('#vm-detail-tab-source-screen').click()
         expect(p.locator('#power-timeout-display-dc')).to_be_visible()
     else:
         expect(switch).to_be_hidden()
@@ -199,8 +204,10 @@ def ordered_edits(p,laptop,adv):
         assert len(writes(p))==start, 'newer native write overtook a held write to the same pair'
         p.evaluate("I18n.setLang(I18n.getLang()==='es'?'it':'es')")
         expect(ac).to_have_value(new);expect(ac).to_be_enabled()
+        if adv: p.locator('#vm-detail-tab-advanced-devices').click()
         hold(p,'setPlanParameter','other');other.select_option(('2' if not rejected else '0') if adv else ('300' if not rejected else '120'))
         wait(p,"planFixture.pending('other')");release(p,'other')
+        if adv: p.locator('#vm-detail-tab-advanced-cpu').click()
         expect(status).to_be_empty()
         hold(p,'setPlanParameter','second');release(p,'first',rejected);wait(p,"planFixture.pending('second')")
         assert writes(p)[-1]=={'planGuid':'plan-a','settingKey':key,'acValue':int(new),'dcValue':original_dc}
@@ -229,11 +236,13 @@ def ordered_edits(p,laptop,adv):
     hold(p,'setPlanParameter','hung');ac.select_option(new)
     hold(p,read,'snapshot');p.evaluate("void VoltAdvanced.reloadPowerPlans()");wait(p,"planFixture.pending('snapshot')")
     release(p,'snapshot');expect(ac).to_have_value(new);expect(other).to_be_enabled()
+    if adv: p.locator('#vm-detail-tab-advanced-devices').click()
     initial=other.input_value()
     hold(p,'setPlanParameter','independent-failure');other.select_option('2' if adv else '120')
     release(p,'independent-failure',True)
     expect(other).to_have_value(initial);expect(status).to_have_text(tr(p,'adv_save_err' if adv else 'power_timeout_save_err'))
     assert p.evaluate("planFixture.pending('hung')"), 'an unrelated native write remains outstanding'
+    if adv: p.locator('#vm-detail-tab-advanced-cpu').click()
     release(p,'hung');expect(ac).to_have_value(new)
     for removed in (False,True):
         hold(p,'setPlanParameter','b');ac.select_option(old);ac.select_option(new);n=len(writes(p))

@@ -72,7 +72,12 @@ internal sealed partial class WebViewSurface
             await Until("document.querySelector('script[data-update-suspension][data-smoke-loaded]') != null && !window.__voltSettings", "suspension script loaded before settings reply");
             holdSettings = false;
             foreach (string id in waiting) core.PostWebMessageAsJson(BridgeRpc.FormatSuccess(id, settingsReply));
-            await Until("!!window.__voltSettings && document.querySelectorAll('[data-vm-detail-list]').length===2 && matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark')", "two real settings indexes under the app's dark theme");
+            await Until("""
+                !!window.__voltSettings && ['maintenance','updates'].every(group=>{
+                    const lists=document.getElementById('vm-panel-settings-'+group)?.querySelectorAll('[data-vm-detail-list]');
+                    return lists?.length===1 && lists[0].dataset.vmDetailList===group;
+                }) && matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark')
+                """, "one real settings index in each maintenance and updates panel under the app's dark theme");
             await Click("#nav-list a[data-view=settings]");
             foreach (var (group, items) in new[] {
                 ("updates", new[] { ("current", "btn-check-updates"), ("history", "vm-changelog-summary"), ("info", "vm-info-heading") }),

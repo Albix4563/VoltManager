@@ -54,6 +54,9 @@ internal sealed class DashboardRouteSession
     private static bool IsCanonicalRoute(string route) => route is
         "overview" or "monitoring/hardware" or "monitoring/processes" or "monitoring/battery" or
         "power-plans/active" or "power-plans/source" or "power-plans/keep-awake" or "power-plans/advanced" or
+        "power-plans/source/battery" or "power-plans/advanced/devices" or "power-plans/advanced/cleanup" or
+        "automations/gaming/rules" or "automations/gaming/idle" or
+        "settings/general/interface" or "settings/general/shortcuts" or
         "automations/rules" or "automations/profiles" or "automations/gaming" or Scheduler or
         "system-tools/storage" or "system-tools/startup" or "system-tools/memory" or
         "widgets/widget" or "widgets/appearance" or "widgets/launcher" or

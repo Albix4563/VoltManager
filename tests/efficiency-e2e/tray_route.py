@@ -100,6 +100,12 @@ class TrayRoutes(unittest.TestCase):
     def test_invalid_or_ambiguous_hints_never_become_a_route_and_explicit_legacy_link_wins(self):
         for suffix,selector in (
               ('&resume=settings%2Fupdates%2Fwrong','#view-overview'),
+              ('&resume=power-plans%2Fadvanced%2Fcpu','#view-overview'),
+              ('&resume=power-plans%2Fadvanced%2Fbattery','#view-overview'),
+              ('&resume=power-plans%2Fsource%2Fscreen','#view-overview'),
+              ('&resume=automations%2Fgaming%2Fdetection','#view-overview'),
+              ('&resume=settings%2Fgeneral%2Fwindow','#view-overview'),
+              ('&resume=settings%2Fgeneral%2Finterface%2Fextra','#view-overview'),
               ('&resume=not-a-route','#view-overview'),
               ('&resume=system','#view-overview'),
               ('&resume=settings%2Fgeneral&resume=automations%2Fscheduled','#view-overview'),

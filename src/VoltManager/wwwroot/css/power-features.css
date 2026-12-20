@@ -319,6 +319,18 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 @media(max-width:760px){.power-timeout-grid{grid-template-columns:1fr}.adv-toolbar,.power-timeout-toolbar{align-items:stretch;flex-direction:column}
   .adv-plan-field,.power-timeout-plan-field{min-width:0;width:100%}.power-timeout-side{grid-template-columns:1fr;gap:7px}}
 
+/* Only a confirmed laptop shares this space with a local index. Two cards
+   need 2 × (34px of padding/border + a 257px row) and a 12px gutter. */
+:root[data-vm-has-battery="true"] #vm-detail-panel-source-screen { container: vm-screen-controls / inline-size; }
+@container vm-screen-controls (width < 594px) {
+    .power-timeout-grid { grid-template-columns: minmax(0, 1fr); }
+    .power-timeout-toolbar { flex-direction: column; align-items: stretch; }
+    .power-timeout-plan-field { min-width: 0; }
+}
+@container vm-screen-controls (width < 291px) {
+    .power-timeout-side { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+}
+
 /* ── RAM status ─────────────────────────────────────────────────── */
 .ram-panel{position:relative;overflow:hidden;}
 .ram-bar-outer{width:100%;height:20px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.06);
@@ -466,21 +478,9 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
     min-height: 28px; font-size: 12px; line-height: 16px;
 }
 .vm-gaming-stack :is(.gaming-refresh, .heavy-rules-add) .material-symbols-outlined { font-size: 16px; }
-.vm-gaming-stack .gaming-disclosure { min-width: 0; border-top: 1px solid var(--gaming-line); }
-.vm-gaming-stack .gaming-disclosure > summary {
-    display: flex; align-items: center; gap: 8px; padding: 9px 2px; min-height: 36px;
-    color: var(--md-sys-color-on-surface, #edf2fb); cursor: pointer; list-style: none; font-size: 13px; font-weight: 600;
-}
-.vm-gaming-stack .gaming-disclosure > summary::-webkit-details-marker { display:none; }
-.vm-gaming-stack .gaming-disclosure > summary > .material-symbols-outlined,
 .vm-gaming-stack .gaming-rules-heading > .material-symbols-outlined { color: var(--vm-accent); font-size: 18px; }
-.vm-gaming-stack .gaming-disclosure > summary::after {
-    content: ''; margin-left: auto; margin-right: 5px; width: 7px; height: 7px; flex: none;
-    border: solid var(--gaming-quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
-}
-.vm-gaming-stack .gaming-disclosure[open] > summary::after { transform: rotate(225deg); }
-.vm-gaming-stack .gaming-disclosure > summary:hover, .vm-gaming-stack .heavy-app-option:has(.mini-toggle):hover { background: rgb(var(--vm-accent-rgb) / .035); }
-.vm-gaming-stack :is(button, summary, select, input):focus-visible { outline: 2px solid var(--vm-accent); outline-offset: 2px; }
+.vm-gaming-stack .heavy-app-option:has(.mini-toggle):hover { background: rgb(var(--vm-accent-rgb) / .035); }
+.vm-gaming-stack :is(button, select, input):focus-visible { outline: 2px solid var(--vm-accent); outline-offset: 2px; }
 .vm-gaming-stack .gaming-details-body { min-width: 0; padding: 4px 3px 10px; }
 .vm-gaming-stack .gaming-details-body .heavy-app-option { border-top: 1px solid var(--gaming-line); }
 .vm-gaming-stack .gaming-field { flex-wrap: wrap; }

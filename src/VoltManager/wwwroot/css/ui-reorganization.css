@@ -916,19 +916,6 @@
     min-width: 0;
 }
 
-.vm-setting-group + .vm-setting-group {
-    border-top: 1px solid var(--vm-border);
-    margin-top: var(--vm-space-4);
-    padding-top: var(--vm-space-4);
-}
-.vm-setting-group-title {
-    margin: 0;
-    color: var(--vm-text);
-    font-size: 17px;
-    font-weight: 650;
-    line-height: 24px;
-}
-
 .vm-settings-row {
     min-width: 0;
     margin: 0 !important;
@@ -1635,8 +1622,11 @@
 .vm-update-controls > button { white-space: normal; }
 /* Only these Settings panes use a second, local index. Their available width,
    not the window width (or a saved sidebar state), determines its orientation. */
-#vm-panel-settings-maintenance,
-#vm-panel-settings-updates { container: vm-detail-pane / inline-size; }
+#vm-panel-settings-maintenance, #vm-panel-settings-updates, #vm-panel-settings-general,
+#vm-panel-power-plans-advanced, #vm-panel-power-plans-source, #vm-panel-automations-gaming { container: vm-detail-pane / inline-size; }
+/* Without a confirmed battery there is no secondary destination or reserved rail. */
+:root:not([data-vm-has-battery="true"]) [data-vm-detail-group="source"] { display: block; }
+:root:not([data-vm-has-battery="true"]) #vm-detail-panel-source-screen { padding-block-start: 0; }
 [data-vm-dense="settings"] > .vm-dense-shell__rail { container: vm-settings-nav / inline-size; }
 
 .vm-detail-index {

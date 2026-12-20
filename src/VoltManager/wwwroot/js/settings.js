@@ -2149,7 +2149,7 @@
             return;
         }
 
-        const target = document.getElementById('vm-settings-controls') || document.getElementById('vm-settings-general') || document.getElementById('pref-tray')?.parentElement;
+        const target = document.getElementById('vm-settings-shortcuts') || document.getElementById('pref-tray')?.parentElement;
         if (!target) return;
         const rows = hotkeyFields.map(([field]) =>
             '<label class="flex items-center justify-between gap-md rounded-xl border border-white/10 bg-surface-container-low/40 px-3 py-2">' +
@@ -2157,8 +2157,9 @@
             '<input readonly data-hotkey-field="' + field + '" class="w-36 max-w-[45%] bg-surface-container-lowest/70 text-secondary-container font-mono border border-white/10 rounded-lg py-2 px-3 text-label-md text-center focus:outline-none focus:border-secondary-container cursor-pointer" />' +
             '</label>').join('');
 
+        const rowClass = target.id === 'vm-settings-shortcuts' ? 'vm-legacy-embedded vm-settings-row' : 'mt-md';
         target.insertAdjacentHTML('beforeend',
-            '<div class="glass-panel rounded-xl p-lg mt-md" id="pref-global-hotkeys">' +
+            '<div class="glass-panel rounded-xl p-lg ' + rowClass + '" id="pref-global-hotkeys">' +
             '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-md">' +
             '<div><h3 class="text-title-lg text-on-surface" id="global-hotkeys-title"></h3><p class="text-label-sm text-on-surface-variant mt-1" id="global-hotkeys-sub"></p></div>' +
             '<div class="mini-toggle shrink-0" id="toggle-global-hotkeys" role="switch" tabindex="0" aria-checked="false"><div class="mini-toggle-knob"></div></div>' +

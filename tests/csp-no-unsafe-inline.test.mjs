@@ -73,6 +73,8 @@ test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS clas
 
   const mount = {
     innerHTML: '',
+    querySelector: () => null,
+    insertAdjacentHTML(where, html) { assert.equal(where, 'beforeend'); this.innerHTML += html; },
     querySelectorAll: selector => (selector === '.adv-slider' ? sliders : []),
   };
   const ctx = vm.createContext({

@@ -36,7 +36,7 @@
         { view: 'automations',    subview: 'rules',               icon: 'automation',        el: '[data-vm-view="automations"] .vm-subnav',  title: 'tour_power_title',        body: 'tour_power_body' },
         { view: 'system-tools',   subview: 'startup',             icon: 'construction',      el: '[data-vm-view="system-tools"] .vm-subnav', title: 'tour_system_tools_title', body: 'tour_system_tools_body' },
         { view: 'widgets',        subview: 'widget',              icon: 'widgets',           el: '#widgets-card',            title: 'tour_widgets_title',      body: 'tour_widgets_body' },
-        { view: 'settings',       subview: 'general',             icon: 'settings',          el: '#pref-show-tour',          title: 'tour_settings_title',     body: 'tour_settings_body' },
+        { view: 'settings',       subview: 'general', detail: 'interface', icon: 'settings',          el: '#pref-show-tour',          title: 'tour_settings_title',     body: 'tour_settings_body' },
         { el: null,                                               icon: 'check_circle',      title: 'tour_done_title',         body: 'tour_done_body' },
     ];
 
@@ -128,9 +128,13 @@
         blocker.addEventListener('click', (e) => e.stopPropagation());
     }
 
-    function switchView(view, subview, subviewGroup) {
+    function switchView(view, subview, subviewGroup, detail) {
         if (window.VoltUiReorg?.ready) {
             const mappedView = { home: 'overview', power: 'power-plans' }[view] || view;
+            if (subview && window.VoltUiReorg.navigateTo) {
+                window.VoltUiReorg.navigateTo(mappedView, subview, detail);
+                return;
+            }
             window.VoltUiReorg.activateView(mappedView, true);
             if (subview) window.VoltUiReorg.activateSubview?.(subviewGroup || mappedView, subview);
             return;
@@ -148,8 +152,9 @@
         if (!node) return false;
         while (node && !node.classList?.contains('vm-reorg-view')) {
             const isTargetSubview = !!(item.subview && node.classList?.contains('vm-subview') &&
-                node.dataset?.vmPanel === item.subview);
-            if (!isTargetSubview && (node.hidden || node.classList?.contains('hidden') ||
+                node.dataset?.vmPanelGroup === item.view && node.dataset?.vmPanel === item.subview);
+            const isTargetDetail = item.detail && node.id === 'vm-detail-panel-' + item.subview + '-' + item.detail;
+            if (!isTargetSubview && !isTargetDetail && (node.hidden || node.classList?.contains('hidden') ||
                 node.getAttribute?.('aria-hidden') === 'true' || node.style?.display === 'none' ||
                 window.getComputedStyle?.(node)?.display === 'none')) return false;
             node = node.parentElement;
@@ -277,10 +282,10 @@
         const targetSubview = s.subview || null;
         const viewChanged = !!(s.view && s.view !== curView);
         const subviewChanged = !!(targetSubview && targetSubview !== curSubview);
-        if (viewChanged || subviewChanged) {
+        if (viewChanged || subviewChanged || s.detail) {
             curView = targetView;
             curSubview = targetSubview;
-            switchView(targetView, targetSubview, s.subviewGroup);
+            switchView(targetView, targetSubview, s.subviewGroup, s.detail);
         }
         // The route is now visible. Scroll its actual target, then measure after layout.
         measureAndPlace(s);

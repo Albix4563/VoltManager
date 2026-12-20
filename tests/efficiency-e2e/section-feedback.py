@@ -131,6 +131,11 @@ def visible_switch(p,selector):
 def disclosure(p,root,control):
     # Open only the native parent disclosures of this control via actual summary clicks.
     result=root.locator(control)
+    parent = result.locator('xpath=ancestor::*[@data-vm-detail-panel]')
+    if parent.count() and not parent.is_visible():
+        tab = parent.get_attribute('aria-labelledby')
+        p.locator('#'+tab).click()
+        expect(parent).to_be_visible()
     for i in range(result.locator('xpath=ancestor::details').count()):
         d=result.locator('xpath=ancestor::details').nth(i)
         if not d.evaluate('e=>e.open'): d.locator(':scope > summary').click()

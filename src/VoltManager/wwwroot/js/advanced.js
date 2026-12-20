@@ -379,6 +379,7 @@
     }
 
     async function loadTimeoutParams(planGuid, afterFailure = false) {
+        if (!timeoutActive) return;
         invalidateTimeoutRead(planGuid || activePlanGuid);
         if (afterFailure) showTimeoutStatus(t('power_timeout_save_err'), true);
         const revision = timeoutRead, atStart = planWrites(timeoutWrites, timeoutGuid);
@@ -453,15 +454,22 @@
 
     function mountAdvancedUi() {
         const mount = document.getElementById('vm-power-advanced') || document.getElementById('advanced-params-mount');
-        const existing = document.getElementById('adv-panel');
-        if (existing) {
-            if (mount && existing.parentElement !== mount) mount.appendChild(existing);
-            advMounted = true;
-            return;
-        }
         if (!mount) return;
-
-        mount.innerHTML = buildAdvHtml();
+        // The shell supplies both persistent tabpanels before this lazy module
+        // mounts. Attach each existing editor group once, never on tab selection.
+        const indexRows = mount.querySelector(':scope > #adv-rows');
+        let panel = document.getElementById('adv-panel');
+        if (!panel) {
+            mount.insertAdjacentHTML('beforeend', buildAdvHtml());
+            panel = document.getElementById('adv-panel');
+        } else if (panel.parentElement !== mount) mount.appendChild(panel);
+        if (indexRows) {
+            const rows = panel.querySelector('#adv-rows');
+            const groups = Array.from(rows.children);
+            Array.from(indexRows.children).forEach((pane, i) => pane.appendChild(groups[i]));
+            rows.replaceWith(indexRows);
+        }
+        if (advMounted) return;
         mount.querySelectorAll('.adv-slider').forEach((el) => {
             const min = Number(el.min) || 0;
             const max = Number(el.max) || 100;
@@ -651,7 +659,8 @@
         }
         setAdvReadState('ready');
         if (advRefreshFocus?.guid === advGuid && advActive && document.activeElement === document.body) {
-            advRefreshFocus.field.focus({ preventScroll: true });
+            if (!advRefreshFocus.field.disabled && advRefreshFocus.field.getClientRects().length)
+                advRefreshFocus.field.focus({ preventScroll: true });
         }
         advRefreshFocus = null;
     }
@@ -724,6 +733,7 @@
     }
 
     async function loadAdvParams(planGuid, afterFailure = false) {
+        if (!advActive) return;
         invalidateAdvRead(planGuid || activePlanGuid);
         if (afterFailure) showAdvStatus(t('adv_save_err'), true);
         const revision = advRead;
@@ -805,12 +815,6 @@
         if (advWired) return;
         document.getElementById('adv-retry')?.addEventListener('click', () =>
             catalogReady ? loadAdvParams(advGuid) : refreshPlanCatalog());
-
-        document.addEventListener('click', e => {
-            const cleanup = e.target.closest('#btn-clean-extra-plans');
-            if (!cleanup) return;
-            window.ExtraPlansCleanup?.open();
-        });
 
         // DC toggle
         document.addEventListener('click', e => {
@@ -1054,13 +1058,28 @@
     }
 
     if (window.VoltViewLifecycle) {
+        const legacyAdvanced = route => route.view === 'power' && route.subviews.power === 'advanced';
+        // Both shells use this same button. Opening its modal is a user action,
+        // not an effect of visiting a route or mounting the parameter editor.
+        const openCleanup = () => window.ExtraPlansCleanup?.open();
+        VoltViewLifecycle.register('advanced-cleanup', {
+            matches: route => legacyAdvanced(route) ||
+                (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced' && route.detail === 'cleanup'),
+            init() {
+                const button = document.getElementById('btn-clean-extra-plans');
+                if (button) { button.addEventListener('click', openCleanup); button.disabled = false; }
+            },
+            dispose() { document.getElementById('btn-clean-extra-plans')?.removeEventListener('click', openCleanup); },
+        });
+
         VoltViewLifecycle.register('power-timeouts', {
-            matches: route => route.view === 'power-plans' && route.subviews['power-plans'] === 'source',
+            matches: route => route.view === 'power-plans' && route.subviews['power-plans'] === 'source' && route.detail !== 'battery',
             init() { mountTimeoutUi(); wireTimeoutUi(); },
             activate() { timeoutActive = true; void activateTimeoutPanel(); },
-            deactivate() { timeoutActive = false; },
+            deactivate() { timeoutActive = false; ++timeoutRead; },
             dispose() {
                 timeoutActive = false;
+                ++timeoutRead;
                 clearTimeout(timeoutSaveTimer);
                 timeoutSaveTimer = null;
             },
@@ -1068,11 +1087,11 @@
 
         VoltViewLifecycle.register('advanced-parameters', {
             matches: route =>
-                (route.view === 'power' && route.subviews.power === 'advanced') ||
-                (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced'),
+                legacyAdvanced(route) ||
+                (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced' && route.detail !== 'cleanup'),
             init() { mountAdvancedUi(); wireAdvancedUi(); },
             activate() { advActive = true; void activateAdvPanel(); },
-            deactivate() { advActive = false; advRefreshFocus = null; },
+            deactivate() { advActive = false; ++advRead; advRefreshFocus = null; },
             dispose() {
                 advActive = false;
                 ++advRead;

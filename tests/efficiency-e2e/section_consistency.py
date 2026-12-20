@@ -15,6 +15,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from dashboard import HERE, ROUTES, open_context, route, wait
 from selected_rail import geometry
+from detail_inventory import GROUPS as INDEX_GROUPS, inventory
 
 # Given physical dimensions and scale, Chromium lays out this many device-independent
 # CSS pixels. See matrix(): CDP sets both layout viewport and raster DPR. This checks
@@ -79,6 +80,7 @@ def matrix(browser,args,result):
         c=result[key]={'checks':{},'panels':{}};q=c['checks'];regular=z==1
         with app(browser,args.root,profile) as p:
             c['cssViewportAndDPR']=p.evaluate('[innerWidth,innerHeight,devicePixelRatio]')
+            c['hadSettingsIndexes'] = p.locator('[data-vm-detail-list="maintenance"]').count() == 1
             c['views']=p.locator('#nav-list a[data-view]:visible').evaluate_all('(xs)=>xs.map(x=>x.dataset.view)');assert c['views']==list(ROUTES)
             p.evaluate('qa.metric(23)');expect(p.locator('#ov-metric-cpu')).to_have_text('23%')
             for group,tabs in ROUTES.items():
@@ -96,6 +98,9 @@ def matrix(browser,args,result):
                     if sub=='widget':expect(p.locator('[data-widget-row]:visible').first).to_be_visible()
                     if sub=='memory':expect(p.locator('#ram-val-inuse')).to_have_text('12.0 GB',use_inner_text=True)
                     c['panels'][key2]=scope.evaluate('''root=>({controls: [...root.querySelectorAll('button,input,select,summary')].filter(e=>e.checkVisibility() && e.getClientRects().length).length, overflow:Math.max(document.documentElement.scrollWidth-innerWidth,document.getElementById('main-content').scrollWidth-document.getElementById('main-content').clientWidth)})''')
+                    if sub in INDEX_GROUPS:
+                        controls, legacy = inventory(scope, sub)
+                        c['panels'][key2].update(controls=len(legacy), reachableControlKeys=controls)
                     if not regular:
                         clipped=scope.evaluate((HERE/'action-layout.js').read_text());c['panels'][key2]['actions']=clipped
                         check(q,'zoom-action-geometry:'+key2,clipped,not clipped['clipped'] and not clipped['overlaps'])
@@ -199,7 +204,14 @@ def flow(browser,args,q,lang,laptop):
             ghosts=source.locator('[data-vm-i18n="power_source_behavior_title"]:visible,#power-timeout-display-dc:visible,#power-brightness-ac:visible,#power-brightness-dc:visible').count()
             check(q,'desktop-screen-no-laptop-ghosts',ghosts,not ghosts)
         advanced=panel(p,'power-plans','advanced');selector=advanced.locator('#adv-plan-select');slider=advanced.locator('#adv-processorMin-ac');expect(slider).to_have_value('17');expect(selector).to_have_value('plan-a')
-        ax_fields=[accessibility(p,'#adv-'+kind+'-ac') for kind in ('processorMin','processorMax','processorEpp','boostMode','coreParkingMin','pcieLinkState','diskIdle','wakeTimers')]
+        ax_fields=[]
+        for detail, kinds in [('cpu',('processorMin','processorMax','processorEpp','boostMode','coreParkingMin')),
+                              ('devices',('pcieLinkState','diskIdle','wakeTimers'))]:
+            tab = advanced.locator('#vm-detail-tab-advanced-'+detail)
+            if tab.count(): tab.click()  # The archived baseline predates the detail index.
+            ax_fields.extend(accessibility(p,'#adv-'+kind+'-ac') for kind in kinds)
+        cpu = advanced.locator('#vm-detail-tab-advanced-cpu')
+        if cpu.count(): cpu.click()
         check(q,'eight-real-advanced-names',ax_fields,all(x.get('name') and not x['ignored'] for x in ax_fields) and len({x['name'] for x in ax_fields})==8)
         slider.focus();slider.press('ArrowRight');expect(slider).to_have_value('18');selector.select_option('plan-b');expect(slider).to_have_value('31');p.wait_for_timeout(750)
         timed=calls(p,'setPlanParameter');check(q,'no-cross-plan-debounced-write',timed,all(c.get('planGuid')=='plan-a' and c.get('acValue')==18 for c in timed))
@@ -255,6 +267,15 @@ def compare_matrix(new,old):
         diffs={k:[prev['panels'][k]['controls'],v['controls']] for k,v in c['panels'].items() if v['controls']!=prev['panels'][k]['controls']}
         want={'automations/profiles':1,'widgets/widget':1,'settings/general':3}
         if 'monitoring/battery' in c['panels']:want.update({'power-plans/source':1,'power-plans/advanced':1})
+        if prev.get('hadSettingsIndexes'):
+            # A Settings-index baseline (such as 1.0.526) already has every native
+            # control named above. This release adds navigation, not functional controls.
+            want = {}
+            changed = {k:{'before':prev['panels'][k]['reachableControlKeys'],
+                          'after':panel['reachableControlKeys']}
+                       for k,panel in c['panels'].items() if 'reachableControlKeys' in panel and
+                       prev['panels'][k]['reachableControlKeys'] != panel['reachableControlKeys']}
+            check(c['checks'],'exact-reachable-control-identities',changed,not changed)
         check(c['checks'],'exact-reviewed-control-changes',diffs,{k:n-o for k,(o,n) in diffs.items()}==want)
         c['rpcCountChanges']={m:[prev['rpcTotals'].get(m,0),c['rpcTotals'].get(m,0)] for m in set(prev['rpcTotals'])|set(c['rpcTotals']) if prev['rpcTotals'].get(m,0)!=c['rpcTotals'].get(m,0)}
 

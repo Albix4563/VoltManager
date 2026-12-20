@@ -143,7 +143,7 @@ test('navigation waits for a lazy target then scrolls, focuses, and highlights i
   const focusable = {
     disabled: false,
     matches: () => true,
-    focus: () => { focused = true; },
+    focus: () => { focused = true; document.activeElement = focusable; },
   };
   const target = {
     isConnected: true,

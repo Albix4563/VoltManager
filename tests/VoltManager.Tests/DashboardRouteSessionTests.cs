@@ -33,6 +33,34 @@ public sealed class DashboardRouteSessionTests
         Assert.Equal(Shell, new DashboardRouteSession().DocumentUri("1.0.524"));
     }
 
+    [Theory]
+    [InlineData("power-plans/advanced")]
+    [InlineData("power-plans/advanced/devices")]
+    [InlineData("power-plans/advanced/cleanup")]
+    [InlineData("power-plans/source")]
+    [InlineData("power-plans/source/battery")]
+    [InlineData("automations/gaming")]
+    [InlineData("automations/gaming/rules")]
+    [InlineData("automations/gaming/idle")]
+    [InlineData("settings/general")]
+    [InlineData("settings/general/interface")]
+    [InlineData("settings/general/shortcuts")]
+    public void LocalDetailSurvivesDocumentDisposalButNeverOutranksScheduler(string route)
+    {
+        var session = new DashboardRouteSession();
+        object previous = new(), replacement = new();
+        Assert.True(session.Accept(previous, previous, Shell, Shell, Wire("overview", true)));
+        Assert.True(session.Accept(previous, previous, Shell, Shell, Wire(route)));
+        session.ResetDocument();
+        string resume = Shell + "&resume=" + Uri.EscapeDataString(route);
+        Assert.Equal(resume, session.DocumentUri("1.0.524"));
+        session.RequestScheduler();
+        Assert.True(session.Accept(replacement, replacement, resume, resume, Wire(route, true)));
+        Assert.Equal(Schedule, session.DocumentUri("1.0.524"));
+        Assert.True(session.Accept(replacement, replacement, resume, resume, Wire("automations/scheduled")));
+        Assert.False(session.SchedulerPending);
+    }
+
     [Fact]
     public void QueuedMessageFromTrustedPageDoesNotPromoteANavigatedAwayLiveCore()
     {
@@ -49,6 +77,15 @@ public sealed class DashboardRouteSessionTests
     [InlineData("https://app.local/widgets.html", "overview")]
     [InlineData("https://app.local/index.html.more", "overview")]
     [InlineData("https://site.test/index.html", "overview")]
+    [InlineData(Shell, "power-plans/advanced/cpu")]
+    [InlineData(Shell, "power-plans/advanced/battery")]
+    [InlineData(Shell, "power-plans/source/screen")]
+    [InlineData(Shell, "power-plans/source/devices")]
+    [InlineData(Shell, "automations/gaming/detection")]
+    [InlineData(Shell, "automations/gaming/shortcuts")]
+    [InlineData(Shell, "settings/general/window")]
+    [InlineData(Shell, "settings/general/devices")]
+    [InlineData(Shell, "settings/general/interface/extra")]
     [InlineData(Shell, "settings/info")]
     [InlineData(Shell, "settings/updates/diagnostics")]
     [InlineData(Shell, "automations/scheduled/other")]
