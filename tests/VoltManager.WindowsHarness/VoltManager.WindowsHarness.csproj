@@ -6,6 +6,7 @@
     <UseWPF>true</UseWPF>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(VoltManagerValidationHooks)' == 'true' or ('$(VoltManagerValidationHooks)' == '' and '$(_IsPublishing)' != 'true')">$(DefineConstants);VOLTMANAGER_VALIDATION_HOOKS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <!-- The hosted WPF App resolves its existing unqualified icon pack URI against this entry assembly. -->

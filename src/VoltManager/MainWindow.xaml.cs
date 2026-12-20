@@ -288,6 +288,9 @@ public partial class MainWindow : Window
         WebView2 control = WebView ?? CreateDashboardControl(epoch);
         if (!IsCurrentDashboard(control, epoch) || _controllerLifetime is not { } owned) return;
         CancellationToken lifetime = owned.Token;
+#if VOLTMANAGER_VALIDATION_HOOKS
+        var layoutTrial = ValidationLayoutTrial == null ? null : BindLayoutTrial(control, epoch, lifetime);
+#endif
         StartupValidationProbe.Mark("webview_environment_requested");
         // On an ordinary reopen query the provider again: widgets may have replaced a
         // crashed browser while no dashboard existed. Never replace a healthy shared
@@ -299,7 +302,11 @@ public partial class MainWindow : Window
             var environment = await environmentTask.WaitAsync(lifetime);
             if (!IsCurrentDashboard(control, lifetime)) return;
             StartupValidationProbe.Mark("webview_environment_ready");
-            await WebViewDiskCacheMaintenance.InitializeDefaultControllerAsync(control, environment, lifetime);
+            await WebViewDiskCacheMaintenance.InitializeDefaultControllerAsync(control, environment, lifetime
+#if VOLTMANAGER_VALIDATION_HOOKS
+                , layoutTrial
+#endif
+            );
             if (!IsCurrentDashboard(control, lifetime)) return;
             StartupValidationProbe.Mark("webview_core_ready");
             bool ready = await WireWebViewCoreAsync(control, !_hostEventsWired, lifetime);
@@ -680,6 +687,9 @@ public partial class MainWindow : Window
             else open.PauseDeadlines();
         }
         _webViewTray.SetVisible(visible);
+#if VOLTMANAGER_VALIDATION_HOOKS
+        ValidationLayoutSurfaceChanged?.Invoke();
+#endif
     }
 
     private void OnMetricsUpdated(MetricsSnapshot metrics)

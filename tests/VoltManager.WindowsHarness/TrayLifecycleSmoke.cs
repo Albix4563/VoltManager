@@ -56,7 +56,8 @@ internal sealed partial class TrayLifecycleSmoke
 
     internal static int Run(HarnessOptions options, string[] args)
     {
-        var probe = new TrayLifecycleSmoke();
+        var probe = new TrayLifecycleSmoke { _layout = IsLayoutScenario(options.Scenario)
+            ? new(options.Scenario == "diag-layout-gated") : null };
         string? failure = null;
         bool visual = IsVisualScenario(options.Scenario), notVerified = false;
         void RecordFailure(Exception ex)
@@ -112,6 +113,14 @@ internal sealed partial class TrayLifecycleSmoke
             // First, but entirely passive: App's own handler still decides how to handle and shut down.
             observedDispatcher = Dispatcher.CurrentDispatcher;
             observedDispatcher.UnhandledException += ObserveDispatcher;
+            if (probe._layout != null)
+            {
+                string folder = WebViewDiskCacheMaintenance.UserDataFolder;
+                if (!ValidationEnvironmentIsolated() || Directory.Exists(folder))
+                    throw new DesktopNotVerified("Expected a fresh isolated default WebView profile.");
+                probe._layout.RecordFreshFolder(folder);
+                probe.SetLayoutHook(true);
+            }
             var app = new App();
             app.InitializeComponent();
             EventManager.RegisterClassHandler(typeof(WebView2), FrameworkElement.LoadedEvent, new RoutedEventHandler(probe.OnWebViewLoaded), handledEventsToo: true);
@@ -127,15 +136,21 @@ internal sealed partial class TrayLifecycleSmoke
             // The owned profile stays exclusively in RUNNER_TEMP, not in the uploaded diagnostics or user AppData.
         }
         catch (Exception ex) { RecordFailure(ex); }
-        finally { if (observedDispatcher != null) observedDispatcher.UnhandledException -= ObserveDispatcher; }
+        finally
+        {
+            if (probe._layout != null) probe.SetLayoutHook(false);
+            if (observedDispatcher != null) observedDispatcher.UnhandledException -= ObserveDispatcher;
+        }
         bool rendererFallbackRequested = WebViewSoftwareRendererFallback.IsRequested;
         if (visual && rendererFallbackRequested)
             RecordFailure(new DesktopNotVerified("Runtime requested SwiftShader; cannot certify the default-arguments path."));
         // A rethrown fatal fault or a secondary shutdown exception must not leak its full text through 'failure'.
         if (firstDispatcherException != null)
             failure = appExitCode is { } code ? $"Unhandled dispatcher exception (app exit {code})." : "Unhandled dispatcher exception.";
+        if (probe._layout is { Scope: not "eligible" } trial && firstDispatcherException == null)
+            RecordFailure(new DesktopNotVerified(failure == null || failure == trial.Scope ? trial.Scope : trial.Scope + "; " + failure));
         probe._visual?.Finish(notVerified);
-        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario), status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
+        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario) || probe._layout != null, layoutProbe = probe._layout, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
             appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
             coldInterruption = probe._coldInterruption,
             visualEvidence = probe._visual, rendererFallbackRequested, rendererRequested = !visual ? "swiftshader" : rendererFallbackRequested ? "swiftshader-recovery-requested" : "production-default", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,

@@ -11,8 +11,9 @@ No screenshots or pixel buffers are logged, stored or uploaded. Both small recta
 
 ## Diagnostic comparisons (not release gates)
 
-A Dev push whose HEAD subject begins with `[diagnostics-only] ` runs the five unmodified required cases,
-then two independent fresh-process comparisons even if those gates failed. The release job is skipped
+A Dev push whose HEAD subject begins with `[diagnostics-only] ` runs the five unmodified required cases.
+Except for the separately reserved [layout A/B protocol](../../docs/TRAY-LAYOUT-EXPERIMENT.md), it then runs
+two independent fresh-process comparisons even if those gates failed. The release job is skipped
 whether verify is green or red. The comparisons use the same isolated hosted desktop, default renderer,
 passive Overview gate and subsequent live Hardware/Overview round trip; neither is a retry.
 

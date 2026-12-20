@@ -15,7 +15,11 @@ internal sealed class WebViewDiskCacheMaintenance
     private static readonly ConditionalWeakTable<CoreWebView2, object> DefaultControllers = new();
 
     internal static async Task InitializeDefaultControllerAsync(WebView2 view, CoreWebView2Environment environment,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+#if VOLTMANAGER_VALIDATION_HOOKS
+        , Func<Func<Task>, Task>? layoutTrial = null
+#endif
+    )
     {
         // Own only a first initialization. WPF ignores new creation properties once an environment
         // is selected, even while its controller is still pending. Empty properties specify no controller options.
@@ -26,7 +30,12 @@ internal sealed class WebViewDiskCacheMaintenance
             first = new();
             view.CreationProperties = first;
         }
-        await view.EnsureCoreWebView2Async(environment).WaitAsync(cancellationToken);
+#if VOLTMANAGER_VALIDATION_HOOKS
+        if (layoutTrial != null) // Dashboard only, and only in the two explicitly selected harness arms.
+            await RunLayoutTrial(layoutTrial, view, environment).WaitAsync(cancellationToken);
+        else
+#endif
+            await view.EnsureCoreWebView2Async(environment).WaitAsync(cancellationToken);
         // Disposing a dashboard while Chromium is initializing must not leave this
         // continuation touching its WPF properties or registering a stale controller.
         cancellationToken.ThrowIfCancellationRequested();
@@ -34,6 +43,12 @@ internal sealed class WebViewDiskCacheMaintenance
             ReferenceEquals(first, view.CreationProperties) && view.CoreWebView2 is { } core)
             DefaultControllers.GetValue(core, static _ => new object());
     }
+
+#if VOLTMANAGER_VALIDATION_HOOKS
+    // Keep the delegate allocation out of ALL ordinary validation initializations, including widget controllers.
+    private static Task RunLayoutTrial(Func<Func<Task>, Task> trial, WebView2 view, CoreWebView2Environment environment)
+        => trial(() => view.EnsureCoreWebView2Async(environment));
+#endif
 
     public Task BeforeNavigationAsync(WebView2 view)
     {

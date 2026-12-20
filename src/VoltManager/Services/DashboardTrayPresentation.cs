@@ -28,6 +28,9 @@ internal sealed class DashboardTrayPresentation : IDisposable
         _delay = delay ?? Task.Delay;
     }
 
+#if VOLTMANAGER_VALIDATION_HOOKS
+    internal bool IsOrdinaryWarmLayoutTrial { get; set; }
+#endif
     internal string Target { get; private set; }
     internal CancellationToken Epoch { get; }
     private TimeSpan VisibleElapsed => _previouslyVisible + (_paused ? TimeSpan.Zero : _clock.GetElapsedTime(_activeSince));

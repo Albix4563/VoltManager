@@ -117,6 +117,10 @@ internal sealed partial class TrayLifecycleSmoke
             r.GetProperty("titleLeft").GetDouble(), r.GetProperty("titleRight").GetDouble());
     }
 
+    // Keep the SDK getter (and its delegate) entirely outside the five stock test paths.
+    private static bool VerifyLayoutProfile(TrayLayoutTrial trial, bool startup, CoreWebView2 core) =>
+        trial.VerifyRuntimeProfile(startup, () => core.Environment.UserDataFolder);
+
     private async Task ExerciseVisualAsync(App app, MainWindow window, string scenario)
     {
         bool withWidget = scenario == "visual-widget";
@@ -127,6 +131,8 @@ internal sealed partial class TrayLifecycleSmoke
             DashboardRouteSession.IsDashboardDocument(window.WebView?.CoreWebView2?.Source),
             "first launch reached a visible dashboard in a fresh profile");
         var first = window.WebView!.CoreWebView2!;
+        if (_layout is { } trial && !VerifyLayoutProfile(trial, true, first))
+            throw new DesktopNotVerified(trial.Scope);
         WidgetWindow? widget = null;
         if (withWidget)
         {
@@ -171,15 +177,19 @@ internal sealed partial class TrayLifecycleSmoke
                     view, core, stage == "ready" && DashboardRouteSession.IsDashboardDocument(core?.Source));
                 evidence.NativeOpenRequests = order.Requests; evidence.NativeAttachments = order.Attachments; evidence.NativeReadyEvents = order.Readies;
                 if (stage == "requested") evidence.RequestedRoute = route;
+                if (stage == "timeout" && window.HasVisibleResourceSurface) _layout?.SawVisibleTimeout();
                 evidence.LifecycleOrdered = order.Complete;
                 if (stage == "attached")
                 {
+                    if (_layout != null) _layoutEntryChild ??= view;
                     evidence.OwnerVisibleAtAttachment = window.IsVisible && nativeVisible;
                     isolation.AtTrayAttachment = Geometry.Read(window, view);
                 }
                 if (stage == "ready")
                 {
                     evidence.ReadyRoute = route;
+                    if (_layout != null && core is { } replacement && order.Owns(view, replacement))
+                        VerifyLayoutProfile(_layout, false, replacement);
                     isolation.Replacement(core);
                     isolation.AtNativeReady = Geometry.Read(window, view);
                 }
@@ -211,7 +221,9 @@ internal sealed partial class TrayLifecycleSmoke
             ++evidence.TrayEventsSent;
             isolation.Entry();
             window.TrayIcon.RaiseEvent(new RoutedEventArgs(TaskbarIcon.TrayLeftMouseUpEvent));
-            await UntilAsync(() => observerError != null || order.Error != null || order.Complete, "ordered readiness for the single tray entry");
+            await UntilAsync(() => observerError != null || order.Error != null || order.Complete || _layout?.Blocked == true,
+                "ordered readiness for the single tray entry");
+            if (_layout is { Scope: not "eligible" } row) throw new DesktopNotVerified(row.Scope);
             CheckOwner();
             // The first Overview may correctly be identical to its original image. Verify it passively,
             // then challenge that SAME already-visible owner below; never repair or trigger the initial paint.

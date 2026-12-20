@@ -32,6 +32,10 @@ public partial class MainWindow
         void Install(CancellationToken epoch)
         {
             open = new DashboardTrayPresentation(target, epoch);
+#if VOLTMANAGER_VALIDATION_HOOKS
+            if (ValidationLayoutTrial != null)
+                open.IsOrdinaryWarmLayoutTrial = !fromRetry && !_startMinimized && _hostEventsWired && _hardCloseRevision != 0;
+#endif
             _routeBeforeTrayOpen = _dashboardRoute.CommittedRoute;
             _trayOpen = open;
             _trayRetryTarget = null;

@@ -25,6 +25,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="..\VoltManager.WindowsHarness\TrayBrowserTrace.cs" Link="TrayBrowserTrace.cs" />
+    <Compile Include="..\VoltManager.WindowsHarness\TrayLayoutTrial.cs" Link="TrayLayoutTrial.cs" />
   </ItemGroup>
 
   <ItemGroup>

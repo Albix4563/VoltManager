@@ -12,7 +12,7 @@ namespace VoltManager.WindowsHarness;
 internal sealed partial class TrayLifecycleSmoke
 {
     private static bool IsIsolationScenario(string scenario) => scenario is "diag-exit-empty" or "diag-wpf-empty";
-    private static bool IsVisualScenario(string scenario) => scenario is "visual-empty" or "visual-widget" || IsIsolationScenario(scenario);
+    private static bool IsVisualScenario(string scenario) => scenario is "visual-empty" or "visual-widget" || IsIsolationScenario(scenario) || IsLayoutScenario(scenario);
 
     // All coordinates are client-relative. HwndHost.Handle *reads* the already created child; no EnsureHandle,
     // UpdateLayout, browser call, invalidation, focus, cached bitmap or traversal of a foreign HWND tree.
@@ -47,7 +47,7 @@ internal sealed partial class TrayLifecycleSmoke
         private CoreWebView2Environment? _environment;
         private PlainWindow? _plain;
         public string Scope { get; private set; } = IsIsolationScenario(scenario) ? "blocked-before-intervention" : "unmodified-control";
-        public string PreEnsure => "unavailable: no exact passive hook on first launch and reopen";
+        public string PreEnsure => IsLayoutScenario(scenario) ? "see layoutProbe" : "unavailable: no exact passive hook on first launch and reopen";
         public Geometry? Startup { get; set; }
         public Geometry? AtTrayAttachment { get; set; }
         public Geometry? AtNativeReady { get; set; }
