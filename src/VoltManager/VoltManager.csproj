@@ -43,6 +43,7 @@
   <ItemGroup>
     <None Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\voltmanager.ico" />
+    <Resource Include="Assets\voltmanager-opening.ico" />
   </ItemGroup>
 
   <ItemGroup>

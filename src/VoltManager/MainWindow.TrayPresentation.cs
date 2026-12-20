@@ -161,27 +161,13 @@ public partial class MainWindow
             if (opening && TrayIcon.IconSource is { } icon)
             {
                 _normalTrayIcon ??= icon;
-                _openingTrayIcon ??= MakeOpeningTrayIcon(_normalTrayIcon);
+                // H.NotifyIcon reopens the ICO by URI; qualify the assembly even when WPF is hosted.
+                _openingTrayIcon ??= new BitmapImage(new Uri(
+                    "pack://application:,,,/VoltManager;component/Assets/voltmanager-opening.ico", UriKind.Absolute));
                 TrayIcon.IconSource = _openingTrayIcon;
             }
             else if (_normalTrayIcon != null) TrayIcon.IconSource = _normalTrayIcon;
         }
         catch (Exception ex) { Logger.Warn("Tray opening indicator was unavailable: " + ex.Message); }
-    }
-
-    private static BitmapSource MakeOpeningTrayIcon(ImageSource original)
-    {
-        // A single stationary badge on the existing icon, not a notification, timer or animation.
-        var visual = new DrawingVisual();
-        using (var draw = visual.RenderOpen())
-        {
-            draw.DrawImage(original, new Rect(0, 0, 32, 32));
-            draw.DrawEllipse(Brushes.MidnightBlue, null, new Point(25, 25), 7, 7);
-            draw.DrawEllipse(Brushes.White, null, new Point(25, 25), 4, 4);
-        }
-        var bitmap = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        bitmap.Freeze();
-        return bitmap;
     }
 }

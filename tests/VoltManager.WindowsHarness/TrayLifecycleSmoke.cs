@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -6,6 +7,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -22,6 +24,9 @@ internal sealed partial class TrayLifecycleSmoke
     private int _dashboardControls;
     private Action<WebView2>? _nextDashboardControl;
     private readonly List<string> _passed = new();
+    private readonly List<string> _coldInterruption = new(4);
+    private const string PlainIconUri = "pack://application:,,,/Assets/voltmanager.ico";
+    private const string OpeningIconUri = "pack://application:,,,/VoltManager;component/Assets/voltmanager-opening.ico";
     private sealed class ReopenInterval(string route, string signal)
     {
         public string Route { get; } = route;
@@ -35,6 +40,8 @@ internal sealed partial class TrayLifecycleSmoke
         public double? ShowSignalToFirstHitTestMs { get; set; }
         public double? ShowSignalToRouteFrameAndReadonlyRpcMs { get; set; }
         public bool ObservedTrayFeedbackAtDispatch { get; set; }
+        public bool ObservedDistinctOpeningTrayArtwork { get; set; }
+        public bool ObservedPlainTrayIconRestored { get; set; }
         public bool ObservedFallback { get; set; }
     }
     private readonly List<ReopenInterval> _intervals = new();
@@ -50,6 +57,10 @@ internal sealed partial class TrayLifecycleSmoke
     {
         var probe = new TrayLifecycleSmoke();
         string? failure = null;
+        int? appExitCode = null;
+        Dispatcher? observedDispatcher = null;
+        Exception? firstDispatcherException = null;
+        void ObserveDispatcher(object _, DispatcherUnhandledExceptionEventArgs e) => firstDispatcherException ??= e.Exception;
         try
         {
             Require(OperatingSystem.IsWindows() && Environment.UserInteractive &&
@@ -87,6 +98,9 @@ internal sealed partial class TrayLifecycleSmoke
                     !cfg.AutoShutdown.Enabled && !cfg.GlobalHotkeys.Enabled && !cfg.HeavyAppDetection.Enabled && !cfg.IdlePowerGuard.Enabled &&
                     !cfg.PowerSourcePlan.Enabled && !cfg.AppPowerProfiles.Enabled, "Unsafe or unreadable test profile.");
 
+            // First, but entirely passive: App's own handler still decides how to handle and shut down.
+            observedDispatcher = Dispatcher.CurrentDispatcher;
+            observedDispatcher.UnhandledException += ObserveDispatcher;
             var app = new App();
             app.InitializeComponent();
             EventManager.RegisterClassHandler(typeof(WebView2), FrameworkElement.LoadedEvent, new RoutedEventHandler(probe.OnWebViewLoaded), handledEventsToo: true);
@@ -97,12 +111,18 @@ internal sealed partial class TrayLifecycleSmoke
                 catch (Exception ex) { failure = ex.ToString(); }
                 finally { app.ExitApp(); }
             }));
-            int code = app.Run();
-            Require(failure is not null || (finished && code == 0), $"App exited without verified completion (exit {code}).");
+            appExitCode = app.Run();
+            Require(failure is not null || (finished && appExitCode == 0), $"App exited without verified completion (exit {appExitCode}).");
             // The owned profile stays exclusively in RUNNER_TEMP, not in the uploaded diagnostics or user AppData.
         }
         catch (Exception ex) { failure = ex.ToString(); }
+        finally { if (observedDispatcher != null) observedDispatcher.UnhandledException -= ObserveDispatcher; }
+        // A rethrown fatal fault or a secondary shutdown exception must not leak its full text through 'failure'.
+        if (firstDispatcherException != null)
+            failure = appExitCode is { } code ? $"Unhandled dispatcher exception (app exit {code})." : "Unhandled dispatcher exception.";
         var report = new { scenario = options.Scenario, status = failure == null ? "passed" : "failed", failure,
+            appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
+            coldInterruption = probe._coldInterruption,
             rendererRequested = "swiftshader", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
             usabilityEndpoint = "Raw: native dispatch to accepted readiness on the current controller, first observed owned visible HWND, first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
             comparison = "Candidate-only observations with no matched baseline or claimed speedup.",
@@ -149,11 +169,18 @@ internal sealed partial class TrayLifecycleSmoke
 
             // Interrupt an actual controller attachment before its document is ready. Don't wait for ready then hide.
             bool completedBeforeClose = false;
+            bool closingObserved = false;
+            void SawClosing(object? _, System.ComponentModel.CancelEventArgs e)
+            {
+                if (!closingObserved) _coldInterruption.Add("owned-window-closing");
+                closingObserved = true;
+            }
             var interrupted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _nextDashboardControl = view =>
             {
                 try
                 {
+                    _coldInterruption.Add("controller-attached");
                     Require(!window.IsVisible && !IsWindowVisible(new WindowInteropHelper(window).Handle) &&
                         (view.CoreWebView2 is null || string.IsNullOrEmpty(view.CoreWebView2.Source) || view.CoreWebView2.Source == "about:blank"),
                         "Missed the controller creation race; no evidence for interruption during initialization.");
@@ -161,13 +188,20 @@ internal sealed partial class TrayLifecycleSmoke
                     view.NavigationStarting += (_, e) => { if (e.Uri.StartsWith("https://app.local/index.html", StringComparison.Ordinal)) navigation = e.NavigationId; };
                     view.NavigationCompleted += (_, e) => { if (e.NavigationId == navigation && e.IsSuccess) completedBeforeClose = true; };
                     CloseToTray(window);
+                    _coldInterruption.Add("owned-wm-close-posted");
                     interrupted.SetResult();
                 }
                 catch (Exception ex) { interrupted.SetException(ex); }
             };
-            AppBenchmarkRunner.SignalShowWindow();
-            await interrupted.Task.WaitAsync(Timeout);
-            await UntilAsync(() => !window.IsVisible && window.WebView is null, "actual close and detach during hidden controller creation");
+            window.Closing += SawClosing;
+            try
+            {
+                AppBenchmarkRunner.SignalShowWindow();
+                await interrupted.Task.WaitAsync(Timeout);
+                await UntilAsync(() => closingObserved && !window.IsVisible && window.WebView is null, "actual close and detach during hidden controller creation");
+                _coldInterruption.Add("hidden-and-detached");
+            }
+            finally { window.Closing -= SawClosing; }
             await ObserveTrayAsync(app, window, null);
             Require(!completedBeforeClose, "The interrupted dashboard finished navigation; initialization race not verified.");
             _passed.Add("close during attachment: stale work did not recreate a hidden dashboard");
@@ -284,7 +318,10 @@ internal sealed partial class TrayLifecycleSmoke
         nint hwnd = OwnedHandle(window);
         var source = HwndSource.FromHwnd(hwnd)!;
         Require(!window.IsVisible && !IsWindowVisible(hwnd) && window.WebView is null, "Reopen did not start at a hard tray boundary.");
-        var normalIcon = window.TrayIcon.IconSource;
+        nint plainIcon = CurrentTrayHandle(window, PlainIconUri), openingCopy = 0;
+        Require(plainIcon != 0, "The idle tray icon did not have its packaged plain source and a native icon.");
+        byte[] plainPixels = TrayPixels(plainIcon); // Outside every measured interval.
+        string openingTooltip = ((App)Application.Current).Loc.T("Tray_OpeningDashboard");
         long request = 0, dispatch = 0, ready = 0;
         bool firstShowRequested = false, secondaryIntentSent = false;
         string? failure = null;
@@ -299,9 +336,11 @@ internal sealed partial class TrayLifecycleSmoke
                     if (dispatch != 0) { failure ??= "Duplicate open reset the measured request."; break; }
                     dispatch = Stopwatch.GetTimestamp();
                     interval.ShowSignalToNativeDispatchMs = Stopwatch.GetElapsedTime(request, dispatch).TotalMilliseconds;
-                    interval.ObservedTrayFeedbackAtDispatch = normalIcon != null && window.TrayIcon.IconSource != null &&
-                        !ReferenceEquals(normalIcon, window.TrayIcon.IconSource) &&
-                        window.TrayIcon.ToolTipText == ((App)Application.Current).Loc.T("Tray_OpeningDashboard");
+                    nint icon = CurrentTrayHandle(window, OpeningIconUri);
+                    interval.ObservedTrayFeedbackAtDispatch = icon != 0 && window.TrayIcon.ToolTipText == openingTooltip;
+                    // H.NotifyIcon disposes its borrowed HICON on restore. Hold an independent copy;
+                    // no pixel conversion, waiting, file reads or shell inspection on this path.
+                    if (icon != 0) openingCopy = CopyIcon(icon);
                     break;
                 case "attached" when !secondaryIntentSent:
                     secondaryIntentSent = true;
@@ -386,9 +425,8 @@ internal sealed partial class TrayLifecycleSmoke
                     window.WebView?.IsVisible == true && interval.ShowSignalToObservedVisibleHwndMs != null);
             }, "actual owned Win32 reveal");
             Require(failure == null, failure ?? "");
-            Require(OwnedHandle(window) == hwnd && firstShowRequested && secondaryIntentSent && readyCore != null &&
-                interval.ObservedTrayFeedbackAtDispatch && ReferenceEquals(window.TrayIcon.IconSource, normalIcon),
-                "Missing owned HWND, route, restored tray feedback or duplicate intent evidence.");
+            Require(OwnedHandle(window) == hwnd && firstShowRequested && secondaryIntentSent && readyCore != null,
+                "Missing owned HWND, route or duplicate intent evidence.");
 
             var core = readyCore!;
             await InstallProbeAsync(core, "index.html");
@@ -403,15 +441,53 @@ internal sealed partial class TrayLifecycleSmoke
             await PressRouteAsync(core, route);
             Require(failure == null && _dashboardControls == before + 1,
                 failure ?? "The joined opens did not produce exactly one replacement dashboard.");
+            // Separate from the readiness and input endpoints. Compare actual notification artwork,
+            // not handle identity: restoring the same resource normally creates a different HICON.
+            nint restoredIcon = CurrentTrayHandle(window, PlainIconUri);
+            if (openingCopy != 0)
+            {
+                var openingPixels = TrayPixels(openingCopy);
+                interval.ObservedDistinctOpeningTrayArtwork = openingPixels.Length == plainPixels.Length &&
+                    !openingPixels.AsSpan().SequenceEqual(plainPixels);
+            }
+            interval.ObservedPlainTrayIconRestored = restoredIcon != 0 &&
+                !string.IsNullOrEmpty(window.TrayIcon.ToolTipText) && window.TrayIcon.ToolTipText != openingTooltip &&
+                TrayPixels(restoredIcon).AsSpan().SequenceEqual(plainPixels);
+            Require(interval.ObservedTrayFeedbackAtDispatch && interval.ObservedDistinctOpeningTrayArtwork && interval.ObservedPlainTrayIconRestored,
+                "Expected a distinct native opening badge and localized tooltip, followed by the plain native icon and ordinary tooltip.");
             return core;
         }
         finally
         {
+            if (openingCopy != 0) DestroyIcon(openingCopy); // Only our CopyIcon, never a library-owned handle.
             source.RemoveHook(Win32Visibility);
             window.DashboardStatusPanel.IsVisibleChanged -= FallbackVisible;
             window.DashboardTrayWait.IsVisibleChanged -= FallbackVisible;
             window.TrayPresentationProbe -= Probe;
         }
+    }
+
+    private static nint CurrentTrayHandle(MainWindow window, string expectedUri)
+    {
+        string? uri = window.TrayIcon.IconSource switch
+        {
+            BitmapImage image => image.UriSource?.OriginalString,
+            BitmapFrame frame => frame.ToString(CultureInfo.InvariantCulture),
+            _ => null
+        };
+        if (!string.Equals(uri, expectedUri, StringComparison.OrdinalIgnoreCase)) return 0;
+        try { return window.TrayIcon.Icon?.Handle ?? 0; }
+        catch (ObjectDisposedException) { return 0; }
+    }
+
+    private static byte[] TrayPixels(nint icon)
+    {
+        var image = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        var bitmap = new FormatConvertedBitmap(image, PixelFormats.Pbgra32, null, 0);
+        int stride = checked(bitmap.PixelWidth * 4);
+        var pixels = new byte[checked(stride * bitmap.PixelHeight)];
+        bitmap.CopyPixels(pixels, stride, 0);
+        return pixels;
     }
 
     private async Task ObserveTrayAsync(App app, MainWindow window, WidgetSurface? widget)
@@ -577,6 +653,8 @@ internal sealed partial class TrayLifecycleSmoke
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PostMessageW(nint hwnd, uint message, nuint wparam, nint lparam);
     [LibraryImport("user32.dll")] private static partial uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    [LibraryImport("user32.dll")] private static partial nint CopyIcon(nint icon);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool DestroyIcon(nint icon);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsWindowVisible(nint hwnd);
     private static void Require(bool ok, string error) { if (!ok) throw new InvalidDataException(error); }
 }
