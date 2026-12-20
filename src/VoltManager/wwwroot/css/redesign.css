@@ -91,7 +91,10 @@ html[data-perf-tier="balanced"] .vm-scrim{
   width: var(--side-nav-w);
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: thin;
+}
+/* The native thin thumb replaces our shared blue thumb in Chromium. Keep it for system contrast only. */
+@media (forced-colors: active){
+  .side-nav{ scrollbar-width: thin; }
 }
 .app-main{
   margin-left: var(--side-nav-w);

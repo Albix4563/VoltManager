@@ -162,6 +162,7 @@ internal sealed partial class TrayLifecycleSmoke
         var first = await UsableDashboardAsync(window, "overview");
         if (scenario == "warm-empty")
         {
+            await CheckWindowFloorAsync(window); // Restore the original geometry before any tray interval.
             await first.ExecuteScriptAsync("window.__voltTaskbarDocument=true");
             WindowState original = window.WindowState;
             window.WindowState = WindowState.Minimized; // Ordinary taskbar minimize is not a close-to-tray request.
@@ -202,6 +203,43 @@ internal sealed partial class TrayLifecycleSmoke
             if (widget != null) Require(widget.IsSameLiveSurface(app) &&
                 await widget.Core.ExecuteScriptAsync($"window.__voltTrayDocument === '{widget.DocumentToken}'") == "true", "Reopen replaced the widget or its document.");
             _passed.Add($"cycle {i + 1}: retired core closed, new document and native bridge usable, previous route restored");
+        }
+    }
+
+    private async Task CheckWindowFloorAsync(MainWindow window)
+    {
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        Require(hwnd != 0 && GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == Environment.ProcessId &&
+            HwndSource.FromHwnd(hwnd)?.RootVisual == window && window.WindowState == WindowState.Normal && IsWindowVisible(hwnd),
+            "Expected the test's own visible, normal dashboard HWND.");
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        Require(GetMonitorInfoW(MonitorFromWindow(hwnd, 2), ref info) && info.Work.Right > info.Work.Left && info.Work.Bottom > info.Work.Top,
+            "Could not measure the actual dashboard monitor's work area.");
+        var dpi = VisualTreeHelper.GetDpi(window);
+        double workW = (info.Work.Right - info.Work.Left) / dpi.DpiScaleX, workH = (info.Work.Bottom - info.Work.Top) / dpi.DpiScaleY;
+        double w = Math.Min(1200, workW), h = Math.Min(820, workH);
+        string axes = $"width {(workW >= 1200 ? "uncapped" : "capped")}, height {(workH >= 820 ? "uncapped" : "capped")}";
+        Require(Math.Abs(window.MinWidth - w) < 0.01 && Math.Abs(window.MinHeight - h) < 0.01,
+            $"Expected minimum {w:F2}×{h:F2} DIP from the work area ({axes}), got {window.MinWidth:F2}×{window.MinHeight:F2}.");
+        var original = (window.Width, window.Height, window.Left, window.Top);
+        try
+        {
+            // Exercise the real resize path; neither assigning Width/Height nor reading MinWidth/MinHeight proves the result.
+            window.Width = Math.Max(1, w - 80);
+            window.Height = Math.Max(1, h - 80);
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            Require(GetWindowRect(hwnd, out var outer), "Could not read the resized outer HWND.");
+            int pxW = outer.Right - outer.Left, pxH = outer.Bottom - outer.Top;
+            string observed = $"{axes}; work {workW:F2}×{workH:F2} DIP, actual {window.ActualWidth:F2}×{window.ActualHeight:F2} DIP, outer {pxW}×{pxH} px";
+            Require(Math.Abs(pxW - w * dpi.DpiScaleX) <= 1 && Math.Abs(pxH - h * dpi.DpiScaleY) <= 1 &&
+                Math.Abs(window.ActualWidth - w) * dpi.DpiScaleX <= 1 && Math.Abs(window.ActualHeight - h) * dpi.DpiScaleY <= 1,
+                $"Resize below {w:F2}×{h:F2} DIP did not stop at the work-area floor: {observed}");
+            _passed.Add("dashboard floor on this runner monitor: " + observed);
+        }
+        finally
+        {
+            (window.Width, window.Height, window.Left, window.Top) = original;
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
         }
     }
 
@@ -375,6 +413,11 @@ internal sealed partial class TrayLifecycleSmoke
             HwndSource.FromHwnd(hwnd)?.RootVisual == main && PostMessageW(hwnd, 0x0010, 0, 0), "Could not send WM_CLOSE to the test's own dashboard HWND.");
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public NativeRect Monitor, Work; public uint Flags; }
+    [LibraryImport("user32.dll")] private static partial nint MonitorFromWindow(nint hwnd, uint flags);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint hwnd, out NativeRect rect);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PostMessageW(nint hwnd, uint message, nuint wparam, nint lparam);
     [LibraryImport("user32.dll")] private static partial uint GetWindowThreadProcessId(nint hwnd, out uint pid);

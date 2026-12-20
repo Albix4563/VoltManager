@@ -137,10 +137,17 @@ test('widget chrome and the main window enforce readable minimums', () => {
   assert.match(widgetsCss, /html\[data-size=mini\] \.widget-title\s*\{[^}]*font-size:\s*11px/s);
   assert.match(widgetsCss, /html\[data-size=mini\] \.widget-action\s*\{[^}]*width:\s*28px[^}]*height:\s*28px/s);
   assert.match(widgetsCss, /\.widget-stat label\s*\{[^}]*font-size:\s*11px/s);
-  assert.match(mainWindowXaml, /MinHeight="700" MinWidth="1100"/);
-  assert.match(mainWindowCs, /private const double DesiredMinWidth = 1100;/);
-  assert.match(mainWindowCs, /private const double DesiredMinHeight = 700;/);
-  assert.match(mainWindowCs, /UpdateAdaptiveMinimumSize\(\)/);
+  const windowTag = mainWindowXaml.match(/<Window\b[^>]+>/)[0];
+  const dimension = name => Number(windowTag.match(new RegExp(`\\b${name}="([0-9]+)"`))?.[1]);
+  assert.deepEqual(['Width', 'Height', 'MinWidth', 'MinHeight'].map(dimension), [1200, 840, 1200, 820]);
+  for (const axis of ['Width', 'Height']) {
+    const desired = mainWindowCs.match(new RegExp(`const double DesiredMin${axis} = ([0-9]+);`));
+    assert.equal(Number(desired?.[1]), dimension('Min' + axis), `adaptive ${axis} disagrees with XAML`);
+  }
+  assert.match(mainWindowCs, /SourceInitialized\s*\+=[^}]*UpdateAdaptiveMinimumSize\(\)/);
+  assert.match(mainWindowCs, /DpiChanged\s*\+=[^;]*UpdateAdaptiveMinimumSize\(clampBounds: false\)/);
+  assert.match(mainWindowCs, /Math\.Clamp\(Width, MinWidth, workWidth\)/);
+  assert.match(mainWindowCs, /Math\.Clamp\(Height, MinHeight, workHeight\)/);
   assert.match(mainWindowCs, /MonitorFromWindow/);
   assert.match(mainWindowCs, /GetDpiForMonitor/);
   assert.match(mainWindowCs, /msg == WmExitSizeMove/);
