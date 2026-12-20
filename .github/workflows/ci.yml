@@ -103,7 +103,14 @@ jobs:
         if: ${{ !cancelled() && steps.compile.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/Dev' && startsWith(github.event.head_commit.message, '[diagnostics-only] ') && !startsWith(github.event.head_commit.message, '[diagnostics-only] [layout-ab] ') }}
         timeout-minutes: 5
         shell: pwsh
-        run: ./tests/VoltManager.WindowsHarness/Run-TrayIsolation.ps1
+        run: |
+          # Only the literal boundary marker reserves its own isolated diagnostic. Leave near-case normal diagnostics alone.
+          $message = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).head_commit.message
+          if ($message -is [string] -and $message.StartsWith('[diagnostics-only] [preview-boundary] ', [StringComparison]::Ordinal)) {
+            Write-Host 'The standalone preview-boundary observation runs on a separate guest.'
+          } else {
+            ./tests/VoltManager.WindowsHarness/Run-TrayIsolation.ps1
+          }
 
       - name: Run JavaScript regression tests
         shell: pwsh

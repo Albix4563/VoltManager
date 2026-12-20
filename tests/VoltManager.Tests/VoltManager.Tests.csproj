@@ -25,6 +25,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="..\VoltManager.WindowsHarness\TrayBrowserTrace.cs" Link="TrayBrowserTrace.cs" />
+    <Compile Include="..\VoltManager.WindowsHarness\BoundaryRules.cs" Link="BoundaryRules.cs" />
+    <Compile Include="..\VoltManager.WindowsHarness\DashboardPixelPattern.cs" Link="DashboardPixelPattern.cs" />
     <Compile Include="..\VoltManager.WindowsHarness\TrayLayoutTrial.cs" Link="TrayLayoutTrial.cs" />
   </ItemGroup>
 

@@ -90,7 +90,8 @@ internal sealed partial class TrayLifecycleSmoke
         {
             // CopyFromScreen uses a screen-DC BitBlt (not a window DC or WebView bitmap). Only the two
             // interior rectangles enter memory. No cursor capture, cursor movement, files or encoded images.
-            var result = new DashboardClientPattern(ReadPatch(left, X(2) - X(1)), ReadPatch(body), layout);
+            var result = new DashboardClientPattern(ReadPatch(left, X(2) - X(1)), ReadPatch(body), layout)
+                { GdiRegistration = (width, height, dpi.DpiScaleX, dpi.DpiScaleY) };
             var after = new NativePoint();
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || Cloaked(hwnd) != false || !ClientToScreen(hwnd, ref after) ||
                 origin.X != after.X || origin.Y != after.Y || !GetClientRect(hwnd, out var end) ||

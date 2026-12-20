@@ -90,7 +90,7 @@ export function score(pairs) {
   return {verdict,comparable,eligible:sound.length,gatedGreen:green,exposed:exposed.length,orders,readyBlank};
 }
 
-function fingerprint(root) {
+export function fingerprint(root) {
   // Compare deployed code, dependencies, configuration and assets, not PDBs or archive timestamps.
   try {
     const files=[];

@@ -57,7 +57,8 @@ internal sealed partial class TrayLifecycleSmoke
     internal static int Run(HarnessOptions options, string[] args)
     {
         var probe = new TrayLifecycleSmoke { _layout = IsLayoutScenario(options.Scenario)
-            ? new(options.Scenario == "diag-layout-gated") : null };
+            ? new(options.Scenario == "diag-layout-gated") : null,
+            _boundary = IsBoundaryScenario(options.Scenario) ? new(options.Scenario) : null };
         string? failure = null;
         bool visual = IsVisualScenario(options.Scenario), notVerified = false;
         void RecordFailure(Exception ex)
@@ -113,13 +114,17 @@ internal sealed partial class TrayLifecycleSmoke
             // First, but entirely passive: App's own handler still decides how to handle and shut down.
             observedDispatcher = Dispatcher.CurrentDispatcher;
             observedDispatcher.UnhandledException += ObserveDispatcher;
-            if (probe._layout != null)
+            if (probe._layout != null || probe._boundary != null)
             {
                 string folder = WebViewDiskCacheMaintenance.UserDataFolder;
                 if (!ValidationEnvironmentIsolated() || Directory.Exists(folder))
                     throw new DesktopNotVerified("Expected a fresh isolated default WebView profile.");
-                probe._layout.RecordFreshFolder(folder);
-                probe.SetLayoutHook(true);
+                probe._boundary?.Profiles.RecordFreshFolder(folder);
+                if (probe._layout != null)
+                {
+                    probe._layout.RecordFreshFolder(folder);
+                    probe.SetLayoutHook(true);
+                }
             }
             var app = new App();
             app.InitializeComponent();
@@ -142,7 +147,7 @@ internal sealed partial class TrayLifecycleSmoke
             if (observedDispatcher != null) observedDispatcher.UnhandledException -= ObserveDispatcher;
         }
         bool rendererFallbackRequested = WebViewSoftwareRendererFallback.IsRequested;
-        if (visual && rendererFallbackRequested)
+        if (visual && rendererFallbackRequested && probe._boundary?.LatchedMismatch != true)
             RecordFailure(new DesktopNotVerified("Runtime requested SwiftShader; cannot certify the default-arguments path."));
         // A rethrown fatal fault or a secondary shutdown exception must not leak its full text through 'failure'.
         if (firstDispatcherException != null)
@@ -150,11 +155,11 @@ internal sealed partial class TrayLifecycleSmoke
         if (probe._layout is { Scope: not "eligible" } trial && firstDispatcherException == null)
             RecordFailure(new DesktopNotVerified(failure == null || failure == trial.Scope ? trial.Scope : trial.Scope + "; " + failure));
         probe._visual?.Finish(notVerified);
-        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario) || probe._layout != null, layoutProbe = probe._layout, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
+        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario) || probe._layout != null || probe._boundary != null, layoutProbe = probe._layout, boundaryProbe = probe._boundary, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
             appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
             coldInterruption = probe._coldInterruption,
             visualEvidence = probe._visual, rendererFallbackRequested, rendererRequested = !visual ? "swiftshader" : rendererFallbackRequested ? "swiftshader-recovery-requested" : "production-default", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
-            usabilityEndpoint = visual ? "Passive same-Overview pixels after ordered native readiness, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
+            usabilityEndpoint = probe._boundary != null ? "Diagnostic only; no route challenge or release verdict." : visual ? "Passive same-Overview pixels after ordered native readiness, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
                 "Native owner reveal before attachment; route readiness and first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
             comparison = "Candidate-only observations with no matched baseline or claimed speedup.",
             checks = probe._passed, reopenIntervals = probe._intervals };
@@ -194,7 +199,7 @@ internal sealed partial class TrayLifecycleSmoke
         if (IsVisualScenario(scenario))
         {
             try { await ExerciseVisualAsync(app, window, scenario); }
-            catch (Exception ex) when (ex is TimeoutException or InvalidDataException or VisualMismatch)
+            catch (Exception ex) when (_boundary?.LatchedMismatch != true && ex is (TimeoutException or InvalidDataException or VisualMismatch))
             {
                 // Coverage can suppress the app's own route acknowledgement before the pixel wait even starts.
                 // Keep a missing desktop distinct from a genuinely blank, eligible window; both still block release.

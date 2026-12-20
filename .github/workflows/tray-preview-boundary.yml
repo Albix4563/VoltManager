@@ -1,0 +1,68 @@
+name: First-slot WebView preview boundary (diagnostics only)
+
+on:
+  push:
+    branches: [Dev]
+
+permissions:
+  contents: read
+
+jobs:
+  requested:
+    # Actions startsWith is case-insensitive; do not allocate a Windows guest on that hint alone.
+    if: ${{ github.run_attempt == '1' && startsWith(github.event.head_commit.message, '[diagnostics-only] [preview-boundary] ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      exact: ${{ steps.marker.outputs.exact }}
+    steps:
+      - id: marker
+        shell: bash
+        run: |
+          jq -er --arg sha "$GITHUB_SHA" '
+            "exact=" + ((.ref == "refs/heads/Dev" and .after == $sha and .head_commit.id == $sha and
+              (.head_commit.message | if type == "string" then startswith("[diagnostics-only] [preview-boundary] ") else false end)) | tostring)
+          ' "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+
+  first-slot:
+    needs: requested
+    if: ${{ github.run_attempt == '1' && needs.requested.outputs.exact == 'true' }}
+    name: Original no-widget reopen then startup calibration
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build once without opening an app or starting a desktop smoke
+        id: build
+        shell: pwsh
+        run: |
+          & dotnet build tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj -c Release -p:ContinuousIntegrationBuild=true -v:quiet *> $null
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic build unavailable. No app observations.' }
+
+      - name: Run and seal each original process once
+        id: trial
+        timeout-minutes: 6
+        run: node scripts/tray-boundary/run.mjs
+
+      - name: Keep only the allowlisted result for this run
+        if: ${{ success() && steps.trial.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-boundary-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/volt-boundary-${{ github.run_id }}-1/result.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Record a missing original without consuming stale files
+        if: ${{ !cancelled() && (steps.build.outcome != 'success' || steps.trial.outcome != 'success') }}
+        shell: pwsh
+        run: |
+          'First-slot diagnostic unavailable; no result was accepted and no process will be retried.' >> $env:GITHUB_STEP_SUMMARY

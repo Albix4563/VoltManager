@@ -10,6 +10,14 @@ public partial class MainWindow
 
     private bool IsDashboardRouterMounted => _dashboardRoute.Mounted;
 
+#if VOLTMANAGER_VALIDATION_HOOKS
+    // Read existing router/watchdog state; no extra WebView event handlers, script or production code.
+    internal ulong? ValidationOverviewNavigation(CoreWebView2 core) =>
+        !_exiting && _runtimeStopped == 0 && !_dashboardLoadFailed && _controllerLifetime is { IsCancellationRequested: false } &&
+        _webViewLifecycleBinding.IsCurrent(core) && _dashboardMount.CanReceiveCheckpoints && _dashboardRoute.Mounted &&
+        _dashboardRoute.CommittedRoute == "overview" ? _dashboardMount.CurrentNavigation : null;
+#endif
+
     private string GetDashboardDocumentUri() => _dashboardRoute.DocumentUri(AppDocumentVersion, _trayOpen?.Target);
 
     private void AttachDashboardRoute(CoreWebView2 core)

@@ -89,6 +89,8 @@ internal sealed class DashboardPixelPattern
 
 internal sealed record DashboardClientPattern(DashboardPixelPattern Sidebar, DashboardPixelPattern Content, DashboardPixelLayout Layout)
 {
+    // Geometry already used for this GDI sample. A differently registered preview is not comparable.
+    internal (int Width, int Height, double ScaleX, double ScaleY)? GdiRegistration { get; init; }
     private double Top => Layout.Nav.Y + Layout.Nav.Height * Sidebar.RailTop;
     private double Bottom => Layout.Nav.Y + Layout.Nav.Height * Sidebar.RailBottom;
     private double Left => Layout.Title.X + Layout.Title.Width * Content.InkLeft;
