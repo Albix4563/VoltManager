@@ -8,3 +8,29 @@ Each case establishes the fresh Overview as a first-launch reference, posts WM_C
 2. **Live round trip:** after that first verdict, an allowed, hit-tested pointer event selects Monitoring → Hardware on the same core. Screen pixels must separately show the solid selected-row bar moving to the target and a changed page-heading ink pattern at the expected text bounds. Returning to Overview must restore both original landmarks. DOM reads establish expected geometry, never visible paint. Every stage requires at least four matching samples spanning 900 ms. A frozen old Overview, single changed region, flat wait panel or broad checkerboard is not sufficient.
 
 No screenshots or pixel buffers are logged, stored or uploaded. Both small rectangles fit left of the default Usage widget on the reference 1024×720, 100% runner. Actual window z-order, current monitor, active input desktop and client bounds are verified per capture; no occluder is ignored. Missing/covered references are **not verified**; unobstructed mismatches **fail**. Either blocks release. The separate SwiftShader route, duplicate-entry and interruption cases remain required.
+
+## Diagnostic comparisons (not release gates)
+
+A Dev push whose HEAD subject begins with `[diagnostics-only] ` runs the five unmodified required cases,
+then two independent fresh-process comparisons even if those gates failed. The release job is skipped
+whether verify is green or red. The comparisons use the same isolated hosted desktop, default renderer,
+passive Overview gate and subsequent live Hardware/Overview round trip; neither is a retry.
+
+* **diag-exit-empty**: no widget or second WPF window. Subscribe to the initial core's own environment
+  before the close. After the ordinary 350 ms hard boundary, allow up to 10 seconds for a **normal exit
+  of that same browser** before the single tray entry. Missing, foreign, failed or out-of-order events
+  are ineligible, not evidence that the first process stayed alive. Close-to-click and exit-to-click
+  give actual dwell. A pass here also changes dwell; it does not identify a browser bug.
+* **diag-wpf-empty**: no widget, second WebView or exit wait. A plain 18-DIP WPF window on the same
+  dispatcher, unowned and nonactivating, remains mapped through the ordinary close/reopen interval.
+  It is away from both measured rectangles; native hide/activation, lost mapping, coverage or off-screen
+  placement invalidates the comparison. A pass here alone implicates a visible WPF surface, not a
+  specific compositor, GPU or driver defect.
+
+The report records initial/replacement browser identity as a relationship only, exact exit event order
+when subscribed, WPF source and hosted-child geometry, and eligible per-region cell ranges and 0/0 counts.
+Child bounds are relative to the main client and describe the WPF host, not Chromium's internal compositor.
+There is no exact first-launch vs. reopened pre-Ensure probe. An optional read-only document-state observation
+**after a latched eligible mismatch** cannot change that verdict. The process deadline is independent per case.
+The temporary synthetic profiles are outside uploads; no screenshots, screen buffers, identifiers or raw handles
+from these comparisons are persisted as evidence.

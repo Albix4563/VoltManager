@@ -18,6 +18,8 @@ jobs:
       contents: read
 
   release:
+    # A marked Dev diagnostic still runs the entire verify job, but may never publish a tag or assets.
+    if: ${{ success() && !(github.ref == 'refs/heads/Dev' && startsWith(github.event.head_commit.message, '[diagnostics-only] ')) }}
     needs: verify
     runs-on: windows-latest
     permissions:

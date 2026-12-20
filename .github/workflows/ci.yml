@@ -25,6 +25,7 @@ jobs:
         run: dotnet restore VoltManager.sln
 
       - name: Build and type check
+        id: compile
         shell: pwsh
         run: |
           & dotnet build VoltManager.sln -c Release --no-restore -v:minimal 2>&1 |
@@ -97,6 +98,12 @@ jobs:
             }
           }
           if ($failedCases.Count) { throw "Required tray gates failed: $($failedCases -join ', ')" }
+
+      - name: Isolate browser-exit and WPF-window effects (diagnostic Dev commits only)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/Dev' && startsWith(github.event.head_commit.message, '[diagnostics-only] ') }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./tests/VoltManager.WindowsHarness/Run-TrayIsolation.ps1
 
       - name: Run JavaScript regression tests
         shell: pwsh

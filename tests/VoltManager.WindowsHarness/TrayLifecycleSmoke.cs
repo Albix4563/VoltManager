@@ -58,7 +58,7 @@ internal sealed partial class TrayLifecycleSmoke
     {
         var probe = new TrayLifecycleSmoke();
         string? failure = null;
-        bool visual = options.Scenario is "visual-empty" or "visual-widget", notVerified = false;
+        bool visual = IsVisualScenario(options.Scenario), notVerified = false;
         void RecordFailure(Exception ex)
         {
             if (ex is DesktopNotVerified) { notVerified = true; failure = ex.Message; }
@@ -134,7 +134,8 @@ internal sealed partial class TrayLifecycleSmoke
         // A rethrown fatal fault or a secondary shutdown exception must not leak its full text through 'failure'.
         if (firstDispatcherException != null)
             failure = appExitCode is { } code ? $"Unhandled dispatcher exception (app exit {code})." : "Unhandled dispatcher exception.";
-        var report = new { scenario = options.Scenario, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
+        probe._visual?.Finish(notVerified);
+        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario), status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
             appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
             coldInterruption = probe._coldInterruption,
             visualEvidence = probe._visual, rendererFallbackRequested, rendererRequested = !visual ? "swiftshader" : rendererFallbackRequested ? "swiftshader-recovery-requested" : "production-default", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
@@ -175,9 +176,9 @@ internal sealed partial class TrayLifecycleSmoke
 
     private async Task ExerciseWindowAsync(App app, MainWindow window, string scenario)
     {
-        if (scenario is "visual-empty" or "visual-widget")
+        if (IsVisualScenario(scenario))
         {
-            try { await ExerciseVisualAsync(app, window, scenario == "visual-widget"); }
+            try { await ExerciseVisualAsync(app, window, scenario); }
             catch (Exception ex) when (ex is TimeoutException or InvalidDataException or VisualMismatch)
             {
                 // Coverage can suppress the app's own route acknowledgement before the pixel wait even starts.

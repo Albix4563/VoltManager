@@ -31,7 +31,7 @@ internal sealed partial class TrayLifecycleSmoke
         finally { CloseDesktop(desktop); }
     }
 
-    private static string? ReadClientPixels(MainWindow window, out DashboardClientPattern? sample, bool eligibilityOnly = false)
+    private static string? ReadClientPixels(MainWindow window, out DashboardClientPattern? sample, bool eligibilityOnly = false, nint plain = 0)
     {
         sample = null;
         // Never capture a personal/self-hosted desktop or read outside our own isolated WPF dashboard's client.
@@ -59,6 +59,14 @@ internal sealed partial class TrayLifecycleSmoke
         if (!GetMonitorInfoW(MonitorFromWindow(hwnd, 2), ref monitor)) return "monitor unavailable";
         var screen = Rectangle.FromLTRB(monitor.Monitor.Left, monitor.Monitor.Top, monitor.Monitor.Right, monitor.Monitor.Bottom);
         if (!screen.Contains(left) || !screen.Contains(body)) return "client landmarks off screen";
+        if (plain != 0)
+        {
+            // Even a behind/transparent fixture must be entirely on-screen and outside both measured rectangles.
+            if (!GetWindowRect(plain, out var r)) throw new DesktopNotVerified("No independent WPF window bounds.");
+            var area = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            if (area.IsEmpty || !screen.Contains(area) || area.IntersectsWith(left) || area.IntersectsWith(body))
+                throw new DesktopNotVerified("Independent WPF window off-screen or intersecting a dashboard landmark.");
+        }
 
         bool Unobstructed()
         {
