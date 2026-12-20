@@ -348,6 +348,72 @@ public sealed class WebViewTrayCoordinatorTests
         Assert.Equal(2, detaches);
     }
 
+    [Fact]
+    public async Task HiddenExplicitStartupDoesNotSuspendItselfAndJoinsUntilActionable()
+    {
+        var surface = new FakeDashboardSurface();
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(false);
+        Assert.True(coordinator.TryStartHiddenOpen(out var epoch));
+        await surface.EnsureWebViewAsync(epoch); // Real WPF wiring navigates in Ensure.
+        coordinator.SetVisible(false);
+        coordinator.SetVisible(true);
+        await coordinator.ShowFromTrayAsync();
+        Assert.False(coordinator.TryStartHiddenOpen(out _));
+        Assert.False(coordinator.CanPresent(epoch));
+        Assert.Equal(0, surface.ShowCalls);
+        Assert.Equal(0, surface.SuspendCalls);
+        Assert.Equal(1, surface.EnsureCalls);
+
+        surface.Events.Clear();
+        coordinator.CommitHiddenOpen(epoch, showShell: true, surfaceVisible: true);
+        Assert.True(coordinator.CanPresent(epoch));
+        Assert.True(surface.Events.IndexOf("webview:visible") < surface.Events.IndexOf("shell"));
+        Assert.Equal(1, surface.PublishCalls);
+        Assert.Equal(1, surface.ShowCalls);
+        coordinator.CommitHiddenOpen(epoch, showShell: true, surfaceVisible: true);
+        Assert.Equal(1, surface.ShowCalls);
+    }
+
+    [Fact]
+    public void SlowFallbackIsNotDashboardVisibilityAndARealMinimizeIsRespected()
+    {
+        var surface = new FakeDashboardSurface();
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(false);
+        Assert.True(coordinator.TryStartHiddenOpen(out var epoch));
+        coordinator.PresentWaitingShell(epoch);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.False(coordinator.CanPresent(epoch));
+        coordinator.CommitHiddenOpen(epoch, showShell: false, surfaceVisible: false);
+        Assert.Equal(1, surface.SuspendCalls);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(0, surface.PublishCalls);
+        Assert.Equal(0, surface.ReleaseCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TimeoutOrCloseInvalidatesInitAndACanceledGenerationCannotAffectRetry(bool hardClose)
+    {
+        var surface = new FakeDashboardSurface();
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(false);
+        Assert.True(coordinator.TryStartHiddenOpen(out var old));
+        if (hardClose) coordinator.HideToTray(); else coordinator.AbortHiddenOpen(old);
+        Assert.True(old.IsCancellationRequested);
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.True(coordinator.TryStartHiddenOpen(out var retry));
+        coordinator.CommitHiddenOpen(old, showShell: true, surfaceVisible: true);
+        coordinator.PresentWaitingShell(old);
+        coordinator.AbortHiddenOpen(old);
+        Assert.False(retry.IsCancellationRequested);
+        Assert.Equal(0, surface.ShowCalls);
+        coordinator.CommitHiddenOpen(retry, showShell: true, surfaceVisible: true);
+        Assert.Equal(1, surface.ShowCalls);
+    }
+
     private sealed class FakeDashboardSurface : IDashboardSurface
     {
         private readonly TaskCompletionSource<bool> _ensure = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -407,7 +473,7 @@ public sealed class WebViewTrayCoordinatorTests
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
         public Task RecoverBrowserAsync(CancellationToken _) { RecoverCalls++; return _recovery.Task; }
-        public void PublishFreshState() => PublishCalls++;
+        public void PublishFreshState(bool newDocument = false) => PublishCalls++;
         public void FailRecovery() => _recovery.TrySetException(new InvalidOperationException("late failure"));
         public void CompleteSuspend(bool success) => _suspend.TrySetResult(success);
         public void CompleteEnsure() => _ensure.TrySetResult(true);

@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     private Task<CoreWebView2Environment>? _failedDashboardEnvironment;
     private CancellationTokenSource? _controllerLifetime;
     private long _dashboardRevision;
-    private long _explicitOpenRevision;
+    private long _explicitOpenRevision, _hardCloseRevision;
     private bool _initialLaunchAllowed = true;
     private HostBridge? _bridge;
     private bool _exiting;
@@ -107,8 +107,7 @@ public partial class MainWindow : Window
         // these events are raised while services hold their own locks (e.g. the scheduler's
         // _sync around Settings.Update), and a synchronous hop would deadlock against a
         // UI-thread call waiting for the same lock.
-        _app.ActivePlanChanged += p => Dispatcher.BeginInvoke(() =>
-            TrayIcon.ToolTipText = "VoltManager – " + PlanDisplayName(p));
+        _app.ActivePlanChanged += _ => Dispatcher.BeginInvoke(RefreshTrayTooltip);
         _app.Settings.SettingsChanged += s => Dispatcher.BeginInvoke(() =>
         {
             _app.Theme.SetTheme(s.ThemeColor, s.CustomThemeColor);
@@ -278,6 +277,7 @@ public partial class MainWindow : Window
         WebView = control;
         control.CoreWebView2InitializationCompleted += OnThemeBootstrapCoreInitialized;
         RootGrid.Children.Insert(0, control);
+        if (_trayOpen is { } open) TraceTrayPresentation("attached", open.Target);
         return control;
     }
 
@@ -286,7 +286,8 @@ public partial class MainWindow : Window
         epoch.ThrowIfCancellationRequested();
         if (WebView != null && _controllerLifetime == null) ReleaseDashboardControl();
         WebView2 control = WebView ?? CreateDashboardControl(epoch);
-        CancellationToken lifetime = _controllerLifetime!.Token;
+        if (!IsCurrentDashboard(control, epoch) || _controllerLifetime is not { } owned) return;
+        CancellationToken lifetime = owned.Token;
         StartupValidationProbe.Mark("webview_environment_requested");
         // On an ordinary reopen query the provider again: widgets may have replaced a
         // crashed browser while no dashboard existed. Never replace a healthy shared
@@ -305,6 +306,7 @@ public partial class MainWindow : Window
             if (!IsCurrentDashboard(control, lifetime) || !ready) return;
             _webViewReady = true;
             _failedDashboardEnvironment = null;
+            if (_webViewLifecycleBinding.Current is { } core) RequestTrayReveal(core);
         }
         catch (Exception) when (!IsCurrentDashboard(control, lifetime)) { /* retired while awaiting native work */ }
         catch
@@ -430,6 +432,7 @@ public partial class MainWindow : Window
         if (WebViewNavigationPolicy.IsAllowedTopLevelUri(e.Uri))
         {
             if (e.Cancel) return; // A gated theme bootstrap will replay with its own navigation ID.
+            _trayOpen?.ResetDocument();
             _dashboardMount.Reset(e.NavigationId, dashboard: DashboardRouteSession.IsDashboardDocument(e.Uri));
             // Its visibility baseline belongs to this document, not to the later idle replay.
             _adaptiveNavigationStart = (e.NavigationId, _adaptiveSurfaceEpoch);
@@ -470,8 +473,8 @@ public partial class MainWindow : Window
         if (!src.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
         {
             _dashboardNavigationGuard.EndAppNavigation();
-            if (IsDashboardRouterMounted && !_dashboardLoadFailed) HideDashboardStatusState();
-            else if (!_dashboardLoadFailed && DashboardRouteSession.IsDashboardDocument(src) &&
+            if (IsDashboardRouterMounted && !_dashboardLoadFailed && _trayOpen == null) HideDashboardStatusState();
+            else if (_trayOpen == null && !_dashboardLoadFailed && DashboardRouteSession.IsDashboardDocument(src) &&
                 _controllerLifetime is { IsCancellationRequested: false } lifetime)
                 _ = _dashboardMount.OnNavigationSucceededAsync(args.NavigationId, lifetime.Token, OnDashboardMountTimedOut);
             if (_navStopwatch.IsRunning)
@@ -508,9 +511,16 @@ public partial class MainWindow : Window
         if (!_webViewLifecycleBinding.IsCurrent(core) || _dashboardLoadFailed ||
             _controllerLifetime is not { IsCancellationRequested: false }) return;
         _dashboardMount.Mounted(); // A soft-occluded but mounted document is healthy too.
-        if (!_webViewVisible || WebView is not { } control) return;
+        if (_trayOpen != null || !_webViewVisible || WebView is not { } control) return;
         control.Visibility = Visibility.Visible;
         HideDashboardStatusState();
+        PresentDashboardLauncherChangesIfReady();
+    }
+
+    private void PresentDashboardLauncherChangesIfReady()
+    {
+        if (!_dashboardLoadFailed && IsDashboardRouterMounted && _dashboardMount.CanReceiveCheckpoints && HasVisibleResourceSurface)
+            _bridge?.PresentDashboardLauncherChanges();
     }
 
     private void OnDashboardMountTimedOut()
@@ -568,6 +578,7 @@ public partial class MainWindow : Window
 
     private void RetireDashboardCore()
     {
+        _trayOpen?.ResetDocument();
         _dashboardMount.Reset();
         ++_dashboardRevision;
         var lifetime = _controllerLifetime;
@@ -855,6 +866,7 @@ public partial class MainWindow : Window
     {
         if (Interlocked.Exchange(ref _runtimeStopped, 1) != 0) return;
         StopDashboardManualUpdates();
+        EndTrayPresentation();
         _webViewTray.Dispose();
         _webViewLifecycleBinding.Dispose();
         _app.HeavyApps.ActivityChanged -= OnHeavyAppActivityChangedForUpdates;
@@ -959,7 +971,12 @@ public partial class MainWindow : Window
 
     private void HideToTray()
     {
+        ++_explicitOpenRevision;
+        ++_hardCloseRevision;
         _initialLaunchAllowed = false;
+        _dashboardRoute.Park(_routeBeforeTrayOpen);
+        _trayRetryTarget = null;
+        EndTrayPresentation();
         _webViewTray.HideToTray();
         HideDashboardStatusState();
     }
@@ -969,7 +986,34 @@ public partial class MainWindow : Window
 
     private async Task ShowFromTrayWithFeedbackAsync(bool activateWindow = true)
     {
-        if (activateWindow) ++_explicitOpenRevision;
+        if (_exiting || _runtimeStopped != 0) return;
+        if (activateWindow)
+        {
+            ++_explicitOpenRevision;
+            if (_trayOpen is { } open)
+            {
+                // Duplicate tray/shortcut requests join even after Ensure returned at Navigate.
+                if (open.ShellPresented && IsVisible && WindowState == WindowState.Minimized)
+                    _webViewTray.PresentWaitingShell(open.Epoch);
+                return;
+            }
+            if (_trayRetryTarget != null)
+            {
+                if (!IsVisible || WindowState == WindowState.Minimized) ShowWindowShell();
+                else if (!IsActive) Activate();
+                return; // Retry, not repeated opens, authorizes the next controller.
+            }
+            if (!IsVisible && !_webViewTray.TryGetActiveEpoch(out _))
+            {
+                await OpenDashboardFromHardTrayAsync(_dashboardRoute.RequestedRoute);
+                return;
+            }
+            if (IsVisible && WindowState != WindowState.Minimized && _webViewTray.TryGetActiveEpoch(out _))
+            {
+                if (!IsActive) Activate();
+                return;
+            }
+        }
         Task restore = _webViewTray.ShowFromTrayAsync(activateWindow);
         if (!_webViewTray.TryGetActiveEpoch(out var epoch)) return;
         long revision = _dashboardRevision;
@@ -1003,21 +1047,26 @@ public partial class MainWindow : Window
 
     private void ShowWindowShell()
     {
-        if (_exiting) return;
+        if (_exiting || _runtimeStopped != 0) return;
+        long beforeShow = _hardCloseRevision;
+        bool Current() => !_exiting && _runtimeStopped == 0 && beforeShow == _hardCloseRevision;
         WindowState targetState = MainWindowStatePolicy.GetRestoreFromTrayState(
             _hasShownWindow,
-            _app.Settings.Current.StartMaximized,
+            !_hasShownWindow && _app.Settings.Current.StartMaximized,
             _lastVisibleWindowState);
         _hasShownWindow = true;
         _lastVisibleWindowState = targetState;
-        ShowInTaskbar = true;
-        Show();
         WindowState = targetState;
-        Activate();
+        if (!Current()) return;
+        ShowInTaskbar = true;
+        if (!Current()) return;
+        Show();
+        if (Current() && IsVisible && !IsActive) Activate();
     }
 
     private void ShowDashboardLoadingState()
     {
+        if (_trayOpen != null) return; // Recovery joins the bounded hidden open; never resurrect its old card.
         _dashboardLoadFailed = false;
         DashboardStatusMessage.Text = "Caricamento dell'interfaccia…";
         DashboardLoadingIndicator.Visibility = Visibility.Visible;
@@ -1027,10 +1076,20 @@ public partial class MainWindow : Window
 
     private void ShowDashboardErrorState()
     {
+        if (_trayOpen is { } open)
+        {
+            // NavigationCompleted and ProcessFailed are COM callbacks. Reject messages immediately;
+            // abort/dispose the controller on the dispatcher only if this request still owns it.
+            _dashboardMount.Reset();
+            _dashboardLoadFailed = true;
+            Dispatcher.BeginInvoke(() => FailTrayOpen(open));
+            return;
+        }
         _dashboardMount.Reset();
         _dashboardLoadFailed = true;
         if (WebView is { } control) control.Visibility = Visibility.Hidden;
-        DashboardStatusMessage.Text = "Impossibile caricare la dashboard. Premi Riprova per tentare nuovamente.";
+        DashboardStatusMessage.Text = _app.Loc.T("Dashboard_OpenFailed");
+        DashboardRetryButton.Content = _app.Loc.T("Dashboard_Retry");
         DashboardLoadingIndicator.Visibility = Visibility.Collapsed;
         DashboardRetryButton.Visibility = Visibility.Visible;
         DashboardStatusPanel.Visibility = Visibility.Visible;
@@ -1045,6 +1104,11 @@ public partial class MainWindow : Window
 
     private async void DashboardRetry_Click(object sender, RoutedEventArgs e)
     {
+        if (_trayRetryTarget is { } target)
+        {
+            await OpenDashboardFromHardTrayAsync(target, fromRetry: true);
+            return;
+        }
         if (!_webViewTray.TryGetActiveEpoch(out var epoch) || !_webViewTray.CanPresent(epoch)) return;
         ShowDashboardLoadingState();
         try
@@ -1055,7 +1119,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            await ShowFromTrayWithFeedbackAsync();
+            await ShowFromTrayWithFeedbackAsync(activateWindow: false);
         }
         catch (Exception ex)
         {
@@ -1069,7 +1133,7 @@ public partial class MainWindow : Window
     private void LocalizeTrayMenu()
     {
         var loc = _app.Loc;
-        TrayIcon.ToolTipText = "VoltManager – " + PlanDisplayName(_app.ActivePlan);
+        RefreshTrayTooltip();
         TrayOpenItem.Header = loc.T("Tray_Open");
         TrayPowerPlanCategoryItem.Header = loc.T("Tray_PowerPlanCategory");
         TrayGamingPlanItem.Header = loc.T("Tray_GamingPlan");
@@ -1378,7 +1442,7 @@ public partial class MainWindow : Window
 
         public void SetWebViewVisible(bool visible) => Run(() =>
         {
-            // The bridge drops all pushes while hidden. Record a gap once at that
+            // The bridge does not publish to a hidden surface. Record a gap once at that
             // boundary; focus changes and initial navigation do not count as restores.
             if (_owner._webViewVisible && !visible) ++_owner._adaptiveSurfaceEpoch;
             _owner._webViewVisible = visible;
@@ -1426,8 +1490,12 @@ public partial class MainWindow : Window
             {
                 if (_owner._webViewLifecycleBinding.Current is { } core && _owner._navigationReady.CanNavigate(core))
                 {
-                    _owner._dashboardMount.Reset();
-                    core.Reload();
+                    if (_owner._trayOpen != null) _owner.NavigateToAppDocument(core);
+                    else
+                    {
+                        _owner._dashboardMount.Reset();
+                        core.Reload();
+                    }
                 }
             }
             catch (Exception ex) { Logger.Error("WebView reload after crash failed", ex); }
@@ -1442,9 +1510,15 @@ public partial class MainWindow : Window
         public Task RecoverBrowserAsync(CancellationToken cancellationToken)
             => RunAsync(() => _owner.RecoverWebViewBrowserAsync(cancellationToken));
 
-        public void PublishFreshState() => Run(() =>
+        public void PublishFreshState(bool newDocument = false) => Run(() =>
         {
-            _owner.PublishFreshAdaptiveStateAfterResume();
+            _owner.PresentDashboardLauncherChangesIfReady();
+            if (newDocument && _owner._adaptiveNavigationStart is { Id: > 0 } navigation)
+            {
+                _owner._publishedTrayNavigation = (_owner._dashboardRevision, navigation.Id);
+                _owner.PublishFreshAdaptiveState(navigation.Epoch);
+            }
+            else _owner.PublishFreshAdaptiveStateAfterResume();
             _owner._app.RefreshHardwareSamplingDemand(requestFresh: true);
             if (ValidationEnvironment.IsActive && _owner.WebView?.Visibility == Visibility.Visible &&
                 _owner._webViewLifecycleBinding.Current?.Source?.StartsWith(

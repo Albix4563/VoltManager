@@ -9,6 +9,7 @@ internal sealed class DashboardMountWatchdog(Func<TimeSpan, CancellationToken, T
     private bool _expectsDashboard, _mounted;
     internal bool CanReceiveCheckpoints { get; private set; }
 
+    internal ulong? CurrentNavigation => _navigation;
     internal bool IsCurrentNavigation(ulong navigation) => _navigation == navigation;
 
     internal void Reset(ulong? navigation = null, bool dashboard = true)

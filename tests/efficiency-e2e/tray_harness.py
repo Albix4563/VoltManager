@@ -122,6 +122,40 @@ class TrayHarness(unittest.TestCase):
             self.assertFalse(p.evaluate('__voltTrayEvidence.finish()'))
             self.assertTrue(p.locator('#view-overview').is_visible())
 
+    def test_first_visible_hit_is_exact_and_readonly_before_diagnostic_rpc_or_input(self):
+        with self.page(DASHBOARD+'?resume=monitoring/hardware') as (p,_):
+            wait(p,"document.querySelector('#vm-tab-monitoring-hardware')?.getAttribute('aria-selected')==='true'")
+            snapshot = p.evaluate('''() => {
+                const calls = qa.calls.length;
+                return [__voltTrayEvidence.firstHit('monitoring/hardware'),
+                    __voltTrayEvidence.firstHit('overview'), qa.calls.length-calls];
+            }''')
+            self.assertEqual(snapshot,[True,False,0])
+            p.locator('#vm-tab-monitoring-processes').click()
+            self.assertFalse(p.evaluate("__voltTrayEvidence.firstHit('monitoring/hardware')"))
+            self.assertTrue(p.locator('#vm-tab-monitoring-processes').get_attribute('aria-selected')=='true')
+
+    def test_real_enter_works_only_on_the_armed_safe_link(self):
+        with self.page() as (p,client):
+            self.assertEqual(p.evaluate('__voltTrayEvidence.prepare()'),'ready')
+            self.assertFalse(p.evaluate("__voltTrayEvidence.armKeyboard('power-plans')"))
+            self.assertTrue(p.evaluate("__voltTrayEvidence.armKeyboard('monitoring/hardware')"))
+            def enter():
+                for kind in ('rawKeyDown','keyUp'):
+                    client.send('Input.dispatchKeyEvent',dict(type=kind,key='Enter',code='Enter',
+                        windowsVirtualKeyCode=13,nativeVirtualKeyCode=13))
+            enter()
+            self.assertTrue(p.evaluate('__voltTrayEvidence.finish()'))
+            self.assertTrue(p.evaluate("__voltTrayEvidence.routeReady('monitoring/hardware')"))
+            # An unrelated control that takes focus must not receive the key's default click.
+            self.assertTrue(p.evaluate("__voltTrayEvidence.armKeyboard('overview')"))
+            p.evaluate("""() => { const b=document.createElement('button');document.body.append(b);
+                b.onclick=()=>window.unsafeKey=true; b.focus(); }""")
+            enter()
+            self.assertFalse(p.evaluate('__voltTrayEvidence.finish()'))
+            self.assertIsNone(p.evaluate('window.unsafeKey'))
+            self.assertTrue(p.evaluate("__voltTrayEvidence.routeReady('monitoring/hardware')"))
+
     def test_identical_metrics_must_repaint_both_widget_labels_in_the_same_document(self):
         for frozen in (None,'cpu','ram'):
             with self.subTest(frozen=frozen), self.page(WIDGET) as (p,_):

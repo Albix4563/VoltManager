@@ -219,10 +219,10 @@ test('sezione integrata in Strumenti di sistema con tabella semantica e caricame
 
 test('restyling archiviazione integra pulsanti standard, selettore accessibile e gerarchia visiva', () => {
   const layout = read('ui-reorganization.layout.js');
-  assert.match(layout, /<button type="button" class="btn-ghost vm-ui-control" id="storage-refresh"><span class="material-symbols-outlined" aria-hidden="true">refresh<\/span><span data-vm-i18n="storage_refresh"><\/span><\/button>/);
+  assert.match(layout, /<button type="button" class="btn-ghost vm-ui-control" id="storage-refresh" disabled><span class="material-symbols-outlined" aria-hidden="true">refresh<\/span><span data-vm-i18n="storage_refresh"><\/span><\/button>/);
   assert.match(layout, /<div class="vm-storage-drive-picker">/);
   assert.match(layout, /<label for="storage-drive" class="vm-storage-drive-label" data-vm-i18n="storage_drive"><\/label>/);
-  assert.match(layout, /<select id="storage-drive" class="vm-storage-drive-select"><\/select>/);
+  assert.match(layout, /<select id="storage-drive" class="vm-storage-drive-select" disabled><\/select>/);
   assert.match(layout, /<dl id="storage-summary" class="vm-storage-summary"><\/dl>/);
   assert.match(layout, /<div class="vm-divider"><\/div>/);
   assert.match(layout, /<h4 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">folder_open<\/span><span data-vm-i18n="storage_details"><\/span><\/h4>/);

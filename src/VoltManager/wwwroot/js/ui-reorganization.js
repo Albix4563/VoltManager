@@ -76,15 +76,19 @@
         return key && (tab === 'updates' || tab === 'maintenance' || key !== detailRoutes[tab][1]) ? key : null;
     }
 
+    function activeCheckpoint() {
+        const view = state.view, tab = state.subviews[view];
+        return [view, tab, encodedDetail(tab, selectedDetail(view, tab))].filter(Boolean).join('/');
+    }
+
     function queueCheckpoint(force = false) {
         if (force) lastCheckpoint = null;
         if (!shellMounted || checkpointQueued || !window.chrome?.webview?.postMessage) return;
         checkpointQueued = true;
         queueMicrotask(() => {
             checkpointQueued = false;
-            const view = state.view, tab = state.subviews[view];
-            const detail = encodedDetail(tab, selectedDetail(view, tab));
-            const id = [view, tab, detail].filter(Boolean).join('/');
+            const id = activeCheckpoint();
+            checkReveal();
             if (id === lastCheckpoint) return;
             try {
                 window.chrome.webview.postMessage('volt:dashboard-route:' + (didReportMount ? '' : 'mounted:') + id);
@@ -839,7 +843,12 @@
         url.searchParams.delete('resume');
         try { history.replaceState(null, '', url.pathname + url.search + url.hash); } catch (_) {}
         if (url.hash || hints.length !== 1 || hints[0].length > 64) return null;
-        const parts = hints[0].split('/'), [view, tab, detail] = parts;
+        return canonicalParts(hints[0]);
+    }
+
+    function canonicalParts(id) {
+        if (typeof id !== 'string' || id.length > 64) return null;
+        const parts = id.split('/'), [view, tab, detail] = parts;
         if (!Object.prototype.hasOwnProperty.call(routes, view)) return null;
         if (view === 'overview') return parts.length === 1 ? parts : null;
         if (!routes[view].includes(tab)) return null;
@@ -849,6 +858,96 @@
             return parts.length === 3 && keys.includes(detail, 1) && encodedDetail(tab, detail) ? parts : null;
         }
         return parts.length === 2 ? parts : null;
+    }
+
+    // A native reveal challenge is separate from route persistence. There is only
+    // one per current intent; superseded documents never drive a later window.
+    let revealRequest = null, newestToken = '', revealQueued = false, observedPanel = null, panelObserver = null;
+    function observePanel(panel) {
+        if (panel === observedPanel) return;
+        panelObserver?.disconnect();
+        observedPanel = panel;
+        if (!panel) return;
+        panelObserver ??= new MutationObserver(checkReveal);
+        panelObserver.observe(panel, { subtree: true, childList: true, attributes: true,
+            attributeFilter: ['class', 'hidden', 'disabled', 'aria-disabled', 'data-lookup'] });
+    }
+
+    function selectedControlsReady(id) {
+        // Eager controls are wired by the router/settings handlers. Only these
+        // routes have a separate, asynchronous owner of their first interaction.
+        const enabled = key => $(key)?.disabled === false;
+        switch (id) {
+        case 'automations/scheduled':
+            return enabled('btn-schedule-action') || enabled('btn-edit-schedule') || enabled('btn-check-schedule');
+        case 'system-tools/storage': return enabled('storage-refresh');
+        case 'power-plans/source': return $('power-timeout-loading')?.hidden === true;
+        case 'power-plans/advanced': case 'power-plans/advanced/devices':
+            return $('adv-loading')?.hidden === true;
+        case 'power-plans/advanced/cleanup': return enabled('btn-clean-extra-plans');
+        case 'system-tools/memory': return !!window.VoltAdvanced && !!$('ram-stats-grid');
+        case 'power-plans/keep-awake':
+            return ['ready', 'unavailable'].includes($('keep-awake-status')?.dataset.lookup);
+        case 'widgets/widget': case 'widgets/launcher': return window.VoltSettingsCore?.prepareReveal?.(id) === true;
+        default: return true;
+        }
+    }
+
+    function usableSurface(request) {
+        if (!didReportMount) return null;
+        // A genuine setup failure has its own live Retry/Exit and must not wait on
+        // VoltSetup.ready (which only resolves when the required plans exist).
+        const open = id => $(id)?.classList.contains('hidden') === false;
+        if (window.__voltSettings && window.__welcome?.isOpen()) return 'welcome';
+        if (!window.VoltSetup?.checked) return null;
+        if (open('setup-overlay')) return $('setup-overlay').getAttribute('aria-busy') !== 'true' ? 'setup' : null;
+        if (!window.__voltSettings || !window.ExtraPlansCleanup?.checked) return null;
+        if (open('extra-plans-overlay')) return 'extra-plans';
+
+        const current = activeCheckpoint();
+        // Native accepts readiness only after its ordinary, canonical checkpoint.
+        if (waitingForBattery || current !== lastCheckpoint) return null;
+        if (current !== request.route && !(state.hasBattery === false &&
+            ((request.route === 'monitoring/battery' && current === 'monitoring/hardware') ||
+             (request.route === 'power-plans/source/battery' && current === 'power-plans/source')))) {
+            observePanel(null);
+            return null;
+        }
+        if (selectedControlsReady(current)) return current;
+        // No polling, layout measurement or rAF: a hidden WebView may never paint.
+        // Observe only the selected panel, only while its existing controls become operable.
+        observePanel($('vm-panel-' + state.view + '-' + state.subviews[state.view]));
+        return null;
+    }
+
+    function checkReveal() {
+        if (!revealRequest || revealQueued) return;
+        revealQueued = true;
+        queueMicrotask(() => {
+            revealQueued = false;
+            if (!revealRequest) return;
+            const surface = usableSurface(revealRequest);
+            if (!surface) return;
+            const token = revealRequest.token;
+            revealRequest = null;
+            observePanel(null);
+            try { window.chrome.webview.postMessage('volt:dashboard-route:ready:' + token + ':' + surface); }
+            catch (_) { /* Host retired this document. */ }
+        });
+    }
+    api.checkReveal = checkReveal;
+
+    function prepareReveal(event) {
+        const request = event.detail;
+        if (location.origin !== 'https://app.local' || location.pathname !== '/index.html' ||
+            typeof request?.token !== 'string' || !/^[1-9]\d{0,18}$/.test(request.token) ||
+            !canonicalParts(request.route)) return;
+        const { token, route } = request;
+        if (token.length < newestToken.length || (token.length === newestToken.length && token <= newestToken)) return;
+        newestToken = token;
+        revealRequest = { token, route };
+        observePanel(null);
+        checkReveal();
     }
 
     function mountInitialRoute() {
@@ -904,7 +1003,11 @@
         Object.entries(state.subviews).forEach(([group, name]) =>
             applySubviewDom(group, name));
         mountInitialRoute();
+        document.addEventListener('dashboardPrepareReveal', prepareReveal);
+        document.addEventListener('settingsloaded', checkReveal);
+        document.addEventListener('voltbatteryavailabilitychanged', checkReveal);
         document.addEventListener('dashboardOpenScheduler', () => {
+            if (revealRequest?.route !== 'automations/scheduled') { revealRequest = null; observePanel(null); }
             api.activateView('system', true); // bounded native intent; no power action is executed
             queueCheckpoint(true);
         });

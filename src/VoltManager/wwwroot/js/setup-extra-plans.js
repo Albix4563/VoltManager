@@ -269,6 +269,12 @@
         renderReport(currentReport);
     });
 
-    window.ExtraPlansCleanup = { open: openManual };
-    document.addEventListener('settingsloaded', () => { void autoCheck(); }, { once: true });
+    let checked = false;
+    window.ExtraPlansCleanup = { open: openManual, get checked() { return checked; } };
+    document.addEventListener('settingsloaded', () => {
+        autoCheck().then(() => {
+            checked = true;
+            window.VoltUiReorg?.checkReveal?.();
+        });
+    }, { once: true });
 })();

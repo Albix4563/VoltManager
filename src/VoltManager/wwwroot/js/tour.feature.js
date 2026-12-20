@@ -52,6 +52,7 @@
     let placementRaf = 0;
     let active = false;
     let autoStarted = false;
+    let overlayObserver = null;
 
     function t(key) {
         return (window.I18n && I18n.t) ? I18n.t(key) : key;
@@ -294,6 +295,7 @@
     function open() {
         build();
         if (active) return;
+        stopWaitingForAutoStart();
         active = true;
         autoStarted = true;
         curView = null;
@@ -333,28 +335,49 @@
         }
     }
 
-    function blocked() {
+    function blockingOverlay() {
         // Don't auto-launch over the setup / update / welcome overlays.
-        const ids = ['setup-overlay', 'extra-plans-overlay', 'update-modal-overlay', 'welcome-overlay'];
-        return ids.some(id => {
-            const o = document.getElementById(id);
-            return o && !o.classList.contains('hidden');
-        });
+        for (const id of ['setup-overlay', 'extra-plans-overlay', 'update-modal-overlay', 'welcome-overlay']) {
+            const overlay = document.getElementById(id);
+            if (overlay && !overlay.classList.contains('hidden')) return overlay;
+        }
+        return null;
+    }
+
+    function stopWaitingForAutoStart() {
+        document.removeEventListener('visibilitychange', maybeAutoStart);
+        document.removeEventListener('resourceprofilechange', maybeAutoStart);
+        overlayObserver?.disconnect();
+        overlayObserver = null;
     }
 
     function maybeAutoStart() {
-        if (autoStarted) return;
         const s = getSettings();
-        if (!s || s.tourCompleted === true) return;
-        if (blocked()) return;
+        if (autoStarted || !s || s.tourCompleted === true) {
+            stopWaitingForAutoStart();
+            return;
+        }
+        // A hidden dashboard can restore without a paint. Don't install the tour's
+        // input blocker before its first popover can actually be displayed.
+        if (document.hidden || window.VoltResourceProfile?.uiVisible === false) {
+            document.addEventListener('visibilitychange', maybeAutoStart);
+            document.addEventListener('resourceprofilechange', maybeAutoStart);
+            return;
+        }
+        const overlay = blockingOverlay();
+        if (overlay) {
+            // Modal close paths already toggle this class. Watch only the current
+            // blocker, then recheck visibility and any remaining blockers together.
+            overlayObserver ??= new MutationObserver(maybeAutoStart);
+            overlayObserver.disconnect();
+            overlayObserver.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+            return;
+        }
         open();
     }
 
     // First launch: welcome overlay just finished -> chain into the tour.
-    document.addEventListener('welcomecompleted', () => {
-        const s = getSettings();
-        if (s && s.tourCompleted !== true && !blocked()) open();
-    });
+    document.addEventListener('welcomecompleted', maybeAutoStart);
 
     // Upgrade path: existing users who already passed the welcome but never saw
     // the tour. welcome.js only opens its overlay when welcomeCompleted!==true,

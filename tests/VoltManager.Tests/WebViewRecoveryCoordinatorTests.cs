@@ -149,7 +149,7 @@ public sealed class WebViewRecoveryCoordinatorTests
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
-        public void PublishFreshState() { }
+        public void PublishFreshState(bool newDocument = false) { }
         public Task RecoverBrowserAsync(CancellationToken cancellationToken)
         {
             RecoverCalls++;

@@ -22,7 +22,7 @@ window.__voltTrayEvidence ??= (() => {
     }
 
     function nav(route) {
-        if (!prepared || !owned('/index.html') || !['overview','monitoring','automations/scheduled'].includes(route)) return null;
+        if (!owned('/index.html') || !['overview','monitoring','monitoring/hardware','automations/scheduled'].includes(route)) return null;
         const page = route.split('/')[0];
         return document.querySelector(`#nav-list a.nav-item[data-view="${page}"][href="#${page}"]`);
     }
@@ -39,7 +39,8 @@ window.__voltTrayEvidence ??= (() => {
         const x = l+w/2, y = t+h/2;
         return el.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
     }
-    function routeReady(route) {
+    // Independent read at the first visible viewport: do not wait for, fetch, click or repair the route.
+    function firstHit(route) {
         const link = nav(route);
         if (!point(link) || !link.classList.contains('text-secondary-container')) return false;
         const [page,tab] = route.split('/');
@@ -53,22 +54,30 @@ window.__voltTrayEvidence ??= (() => {
         // Observe the idle editor's enabled state (never touch it), not just an empty scheduler panel.
         return tab !== 'scheduled' || panel.querySelector('#schedule-panel #btn-schedule-action')?.disabled === false;
     }
+    const routeReady = route => prepared && firstHit(route);
 
     // If layout changes between hit-test and dispatch, do not let an accidental press activate another control.
-    function arm(route) {
-        if (input) return null;
+    function arm(route,keyboard=false) {
+        if (!prepared || input) return null;
         const link = nav(route), p = point(link);
         if (!p) return null;
+        if (keyboard) {
+            link.focus({preventScroll:true});
+            if (document.activeElement !== link) return null;
+        }
         const gate = input = {abort:new AbortController(), down:false, up:false, click:null, rejected:false};
         function guard(event) {
-            if (gate.rejected || !event.isTrusted || !link.contains(event.target) || !link.contains(document.elementFromPoint(event.clientX,event.clientY))) {
+            const onTarget = keyboard
+                ? (event.type === 'click' || event.key === 'Enter') && document.activeElement === link && !!point(link)
+                : link.contains(document.elementFromPoint(event.clientX,event.clientY));
+            if (gate.rejected || !event.isTrusted || !link.contains(event.target) || !onTarget) {
                 gate.rejected = true;
                 event.preventDefault(); event.stopImmediatePropagation();
-            } else if (event.type === 'mousedown') gate.down = true;
-            else if (event.type === 'mouseup') gate.up = true;
+            } else if (event.type === (keyboard ? 'keydown' : 'mousedown')) gate.down = true;
+            else if (event.type === (keyboard ? 'keyup' : 'mouseup')) gate.up = true;
             else if (event.type === 'click') gate.click = event;
         }
-        for (const type of ['pointerdown','mousedown','pointerup','mouseup','click'])
+        for (const type of keyboard ? ['keydown','keypress','keyup','click'] : ['pointerdown','mousedown','pointerup','mouseup','click'])
             window.addEventListener(type,guard,{capture:true,passive:false,signal:gate.abort.signal});
         return p;
     }
@@ -106,5 +115,5 @@ window.__voltTrayEvidence ??= (() => {
                 !!point(cpu) && !!point(ram) && matches();
         } finally { off?.(); }
     }
-    return {prepare, routeReady, arm, finish, committed, widgetFrame};
+    return {prepare, firstHit, routeReady, arm, armKeyboard:route=>!!arm(route,true), finish, committed, widgetFrame};
 })();

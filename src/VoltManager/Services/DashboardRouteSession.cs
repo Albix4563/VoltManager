@@ -5,20 +5,29 @@ internal sealed class DashboardRouteSession
 {
     internal const string JsonPrefix = "\"volt:dashboard-route:";
     private const string Mount = "mounted:";
-    private const string Scheduler = "automations/scheduled";
+    internal const string Scheduler = "automations/scheduled";
     private string? _lastRoute;
+
+    internal string CommittedRoute => _lastRoute ?? "overview";
+    internal string RequestedRoute => SchedulerPending ? Scheduler : CommittedRoute;
+
+    internal void Park(string? previouslyCommitted)
+    {
+        SchedulerPending = false;
+        if (previouslyCommitted != null) _lastRoute = previouslyCommitted;
+    }
 
     internal bool Mounted { get; private set; }
     internal bool SchedulerPending { get; private set; }
 
-    internal void RequestScheduler() => SchedulerPending = true;
+    internal void RequestScheduler() => SchedulerPending = !Mounted || CommittedRoute != Scheduler;
     internal void ResetDocument() => Mounted = false;
 
-    internal string DocumentUri(string version)
+    internal string DocumentUri(string version, string? pendingTarget = null)
     {
         string uri = "https://app.local/index.html?v=" + Uri.EscapeDataString(version);
-        string? route = SchedulerPending ? Scheduler : _lastRoute;
-        return route is null or "overview" ? uri : uri + "&resume=" + Uri.EscapeDataString(route);
+        string route = pendingTarget ?? RequestedRoute;
+        return route == "overview" ? uri : uri + "&resume=" + Uri.EscapeDataString(route);
     }
 
     internal static bool IsDashboardDocument(string? source) =>

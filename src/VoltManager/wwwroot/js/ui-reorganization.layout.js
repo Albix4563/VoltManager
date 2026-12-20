@@ -166,11 +166,11 @@
         return `<section class="vm-ui-panel vm-section-card vm-storage">
                     <div class="vm-section-title-row">
                         <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">hard_drive</span><span data-vm-i18n="tab_storage"></span></h3>
-                        <button type="button" class="btn-ghost vm-ui-control" id="storage-refresh"><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span data-vm-i18n="storage_refresh"></span></button>
+                        <button type="button" class="btn-ghost vm-ui-control" id="storage-refresh" disabled><span class="material-symbols-outlined" aria-hidden="true">refresh</span><span data-vm-i18n="storage_refresh"></span></button>
                     </div>
                     <div class="vm-storage-drive-picker">
                         <label for="storage-drive" class="vm-storage-drive-label" data-vm-i18n="storage_drive"></label>
-                        <select id="storage-drive" class="vm-storage-drive-select"></select>
+                        <select id="storage-drive" class="vm-storage-drive-select" disabled></select>
                     </div>
                     <dl id="storage-summary" class="vm-storage-summary"></dl>
                     <div class="vm-divider"></div>
@@ -426,7 +426,7 @@
                 <div class="vm-status-item vm-status-item--battery" id="vm-top-battery-chip"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span class="vm-status-item__label" data-vm-i18n="top_battery"></span><strong id="vm-top-battery">--</strong></div>
                 <div class="vm-status-item vm-status-item--automation"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-item__label" data-vm-i18n="top_automation"></span><strong id="vm-top-automation">--</strong></div>
             </div>
-            <button type="button" id="vm-global-search-button" class="vm-search-trigger" aria-label="${api.t('search_button')}" title="${api.t('search_button')} (Ctrl+K)">
+            <button type="button" id="vm-global-search-button" class="vm-search-trigger opacity-50 pointer-events-none" disabled aria-label="${api.t('search_button')}" title="${api.t('search_button')} (Ctrl+K)">
                 <span class="material-symbols-outlined" aria-hidden="true">search</span>
             </button>`;
         if (actions) header.insertBefore(strip, actions);

@@ -50,6 +50,10 @@
                 </StackPanel>
             </Border>
         </Grid>
+        <!-- Only after a genuinely slow explicit open. No card, animation, or surface while parked. -->
+        <TextBlock x:Name="DashboardTrayWait" Visibility="Collapsed"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Foreground="{DynamicResource ThemeMutedTextBrush}" />
         <tb:TaskbarIcon x:Name="TrayIcon"
                         ToolTipText="VoltManager"
                         IconSource="pack://application:,,,/Assets/voltmanager.ico"

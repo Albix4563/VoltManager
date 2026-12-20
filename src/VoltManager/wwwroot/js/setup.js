@@ -244,6 +244,10 @@
         if (currentState && !currentState.allPresent) renderAssociations(currentState);
     });
 
-    window.VoltSetup = { ready: window.VoltSetupReady, recheck: checkDefaults };
-    void checkDefaults({ startup: true });
+    let checked = false;
+    window.VoltSetup = { ready: window.VoltSetupReady, recheck: checkDefaults, get checked() { return checked; } };
+    checkDefaults({ startup: true }).then(() => {
+        checked = true; // Includes an actionable missing-plan or retry screen, unlike ready.
+        window.VoltUiReorg?.checkReveal?.();
+    });
 })();

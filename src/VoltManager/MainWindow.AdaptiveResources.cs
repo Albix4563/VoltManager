@@ -19,6 +19,7 @@ public partial class MainWindow
     private bool _wasAdaptiveVisible;
     private int _adaptiveSurfaceEpoch;
     private (ulong Id, int Epoch) _adaptiveNavigationStart;
+    private (long Revision, ulong Navigation)? _publishedTrayNavigation;
     private IntPtr _adaptiveHwnd;
     private CoreWebView2? _adaptiveNavigationCore;
 
@@ -73,6 +74,7 @@ public partial class MainWindow
             new Action(() =>
             {
                 if (navigation != _adaptiveNavigationStart || revision != _dashboardRevision) return; // A newer document began before idle.
+                if (_publishedTrayNavigation == (revision, navigation.Id)) return; // Hidden boot already published its initial snapshot at reveal.
                 PublishFreshAdaptiveState(navigation.Epoch);
                 if (ValidationEnvironment.IsActive)
                     Logger.Info("Validation marker: fresh adaptive state published after navigation.");
@@ -199,7 +201,9 @@ public partial class MainWindow
     {
         if (!_adaptiveResourcesEnabled) return;
         ResourceProfile profile = _app.ResourcePressure.Current.Profile;
-        bool lowMemory = WebViewResourceController.ShouldUseLowMemoryTarget(profile, HasVisibleResourceSurface);
+        // An explicitly requested controller is booting, not parked. Don't ask Chromium to conserve
+        // aggressively during this bounded interval. Sampling visibility itself is still physical.
+        bool lowMemory = WebViewResourceController.ShouldUseLowMemoryTarget(profile, HasVisibleResourceSurface || _trayOpen != null);
         ApplyWebViewMemoryUsageTarget(lowMemory);
     }
 

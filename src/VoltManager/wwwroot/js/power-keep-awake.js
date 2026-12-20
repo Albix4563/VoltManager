@@ -111,6 +111,7 @@
             if (!editingMinutes) input.value = validMinutes(cfg.maxMinutes) ? String(cfg.maxMinutes) : '';
             input.setAttribute('aria-invalid', String(errors.max === 'keepDurationInvalid'));
             const status = byId('keep-awake-status');
+            status.dataset.lookup = lookup;
             status.dataset.active = String(lookup === 'ready' && state.applied);
             text(byId('keep-awake-badge-label'), statusText());
             for (const part of Object.keys(errors)) {

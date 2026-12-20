@@ -444,6 +444,8 @@
         if (!button || button.dataset.vmSearchWired === 'true') return;
         button.dataset.vmSearchWired = 'true';
         button.addEventListener('click', open);
+        button.disabled = false;
+        button.classList.remove('opacity-50', 'pointer-events-none');
         updateSearchButton();
     }
 

@@ -15,7 +15,7 @@ internal interface IDashboardSurface
     void ShowLoading();
     void ShowLoadError();
     Task RecoverBrowserAsync(CancellationToken cancellationToken);
-    void PublishFreshState();
+    void PublishFreshState(bool newDocument = false);
 }
 
 internal enum WebViewFailureKind
@@ -37,7 +37,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     private WebViewFailureBudget _rendererBudget = new();
     private bool _rendererBudgetExhausted;
     private Task? _recoveryTask, _showTask, _suspendTask;
-    private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
+    private bool _started, _staging, _visible, _showingShell, _activatedForShow, _disposed;
     private long _visibilityRevision;
 
     public WebViewTrayCoordinator(IDashboardSurface surface,
@@ -76,7 +76,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
 
     private void EndDashboardGeneration()
     {
-        _visible = false;
+        _staging = _visible = false;
         ++_visibilityRevision;
         bool hadControllerGeneration = _lifecycle.Stop();
         _recoveryTask = _showTask = _suspendTask = null;
@@ -85,9 +85,54 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         if (hadControllerGeneration) _surface.ReleaseDashboard();
     }
 
+    // A genuine tray open owns a controller generation but is not physically visible.
+    // The WPF surface starts initialization only after it has installed its request/deadlines.
+    internal bool TryStartHiddenOpen(out CancellationToken epoch)
+    {
+        epoch = default;
+        if (!_started || _lifecycle.IsStarted) return false;
+        _rendererBudget = new();
+        _rendererBudgetExhausted = false;
+        _staging = true;
+        epoch = _lifecycle.Start();
+        return true;
+    }
+
+    internal void PresentWaitingShell(CancellationToken epoch)
+    {
+        if (_staging && _lifecycle.IsCurrent(epoch)) PresentShell();
+    }
+
+    internal void AbortHiddenOpen(CancellationToken epoch)
+    {
+        if (_lifecycle.IsCurrent(epoch)) EndDashboardGeneration();
+    }
+
+    internal bool CommitHiddenOpen(CancellationToken epoch, bool showShell, bool surfaceVisible, Func<bool>? stillReady = null)
+    {
+        if (!_staging || !_lifecycle.IsCurrent(epoch) || stillReady?.Invoke() == false) return false;
+        if (surfaceVisible)
+        {
+            // A new hard-open controller was never suspended. Do not call browser Resume or
+            // replay its memory policy. Prepare its child before showing the actual window.
+            _surface.SetWebViewVisible(true);
+            if (!_staging || !_lifecycle.IsCurrent(epoch)) return false;
+            if (stillReady?.Invoke() == false) { _surface.SetWebViewVisible(false); return false; }
+        }
+        _staging = false;
+        _visible = true;
+        if (!surfaceVisible) SetVisible(false); // The user minimized/covered the fallback; don't steal it back.
+        else
+        {
+            if (showShell) PresentShell();
+            if (CanPresent(epoch)) _surface.PublishFreshState(newDocument: true);
+        }
+        return _lifecycle.IsCurrent(epoch);
+    }
+
     public Task ShowFromTrayAsync(bool activateWindow = true)
     {
-        if (!_started) return Task.CompletedTask;
+        if (!_started || _staging) return Task.CompletedTask;
         if (!_lifecycle.IsStarted)
         {
             _rendererBudget = new();
@@ -126,7 +171,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     public void SetVisible(bool visible)
     {
         // A visibility notification has no authority to open a dormant dashboard.
-        if (_showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
+        if (_staging || _showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
         if (visible) { _ = ShowFromTrayAsync(activateWindow: false); return; }
 
         _visible = false;
@@ -229,7 +274,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         {
             if (!_lifecycle.IsCurrent(epoch)) return;
             Logger.Error("WebView re-init after browser exit failed", ex);
-            if (_visible) _surface.ShowLoadError();
+            if (_visible || _staging) _surface.ShowLoadError();
         }
         finally { completion.TrySetResult(); }
     }

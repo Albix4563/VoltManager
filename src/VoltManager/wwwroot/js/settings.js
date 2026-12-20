@@ -1310,10 +1310,12 @@
     const launcherStatus = document.getElementById('launcher-manage-status');
     const launcherAddCategory = document.getElementById('launcher-add-category');
     let launcherEntries = null;
-    let launcherBusy = false;
+    let launcherBusy = false, launcherActive = false, launcherDirty = true, launcherRedetect = false;
+    let launcherRead = null, launcherFailed = false, launcherMessage = ['', false];
 
     function setLauncherStatus(text, isError) {
-        if (!launcherStatus) return;
+        launcherMessage = [text, isError];
+        if (!launcherActive || !launcherStatus) return;
         launcherStatus.textContent = text || '';
         launcherStatus.classList.toggle('hidden', !text);
         launcherStatus.classList.toggle('err', !!text && isError === true);
@@ -1352,11 +1354,12 @@
     }
 
     function renderLauncherManage() {
-        if (!launcherDetectedList || !launcherCustomList) return;
+        if (!launcherActive || !launcherDetectedList || !launcherCustomList) return;
         const refreshBtn = document.getElementById('btn-launcher-refresh');
         if (refreshBtn) refreshBtn.title = tr('launcher_manage_refresh', 'Detect again');
         if (!launcherEntries) {
-            launcherDetectedList.innerHTML = widgetEmptyState('hourglass_empty', 'launcher_manage_loading', 'Searching for launchers...');
+            launcherDetectedList.innerHTML = launcherFailed ? '' :
+                widgetEmptyState('hourglass_empty', 'launcher_manage_loading', 'Searching for launchers...');
             launcherCustomList.innerHTML = '';
             return;
         }
@@ -1370,15 +1373,37 @@
             : widgetEmptyState('add_circle', 'launcher_manage_none_custom', 'No apps added yet. Use Add app to choose an .exe file.');
     }
 
-    async function loadLauncherManage(method) {
-        if (!launcherDetectedList) return;
-        try {
-            const list = await Host.call(method || 'getLaunchers');
-            launcherEntries = Array.isArray(list) ? list : [];
+    function readLauncherIfNeeded() {
+        if (!launcherActive || !launcherDirty || launcherRead) return launcherRead;
+        // A push during a read marks it dirty again. Use the same native path,
+        // once more only when still needed; never project into a hidden panel.
+        launcherRead = (async () => {
+            do {
+                const method = launcherRedetect ? 'refreshLaunchers' : 'getLaunchers';
+                launcherDirty = launcherRedetect = false;
+                try {
+                    const list = await Host.call(method);
+                    launcherEntries = Array.isArray(list) ? list : [];
+                    if (launcherFailed) setLauncherStatus('');
+                    launcherFailed = false;
+                } catch (err) {
+                    launcherFailed = true;
+                    Host.fail(err, msg => setLauncherStatus(tr('launcher_manage_error', 'Could not update the launchers: ') + msg, true));
+                }
+            } while (launcherActive && launcherDirty);
             renderLauncherManage();
-        } catch (err) {
-            Host.fail(err, msg => setLauncherStatus(tr('launcher_manage_error', 'Could not update the launchers: ') + msg, true));
-        }
+        })().finally(() => {
+            launcherRead = null;
+            window.VoltUiReorg?.checkReveal?.();
+            return readLauncherIfNeeded();
+        });
+        return launcherRead;
+    }
+
+    function loadLauncherManage(method) {
+        launcherDirty = true;
+        if (method === 'refreshLaunchers') launcherRedetect = true;
+        return readLauncherIfNeeded();
     }
 
     async function runLauncherAction(action) {
@@ -1390,6 +1415,7 @@
             Host.fail(err, msg => setLauncherStatus(tr('launcher_manage_error', 'Could not update the launchers: ') + msg, true));
         } finally {
             launcherBusy = false;
+            readLauncherIfNeeded(); // A failed/cancelled action may still have received an external change.
         }
     }
 
@@ -1403,7 +1429,7 @@
             launcherEntries = null;
             renderLauncherManage();
             await loadLauncherManage('refreshLaunchers');
-            setLauncherStatus(tr('launcher_manage_refreshed', 'Launcher list updated.'));
+            if (!launcherFailed) setLauncherStatus(tr('launcher_manage_refreshed', 'Launcher list updated.'));
         }));
 
         document.getElementById('btn-launcher-add')?.addEventListener('click', () => runLauncherAction(async () => {
@@ -1437,9 +1463,23 @@
             }
         });
 
-        Host.on('launchersChanged', () => { if (!launcherBusy) loadLauncherManage(); });
-        renderLauncherManage();
-        loadLauncherManage();
+        Host.on('launchersChanged', () => {
+            launcherDirty = true;
+            if (!launcherBusy) readLauncherIfNeeded();
+        });
+        window.VoltViewLifecycle?.register('launcher-management', {
+            matches: route => route.view === 'widgets' &&
+                (route.subviews.widgets === 'launcher' || (!route.subviews.widgets && !window.VoltUiReorg?.ready)),
+            activate() {
+                launcherActive = true;
+                if (launcherFailed) launcherDirty = true;
+                if (launcherDirty) launcherEntries = null;
+                renderLauncherManage();
+                setLauncherStatus(...launcherMessage);
+                readLauncherIfNeeded();
+            },
+            deactivate() { launcherActive = false; },
+        });
     }
 
     function normalizeAutoUpdates(settings) {
@@ -2314,7 +2354,21 @@
     document.addEventListener('systeminfoloaded', refreshAnimationLevelUi);
 
     // The WPF suspension extension and the two native switches project one authoritative state.
-    window.VoltSettingsCore = { lt, tr, setStatus, setToggle, syncAutoUpdateToggles };
+    function prepareReveal(route) {
+        if (route === 'widgets/launcher') return launcherActive && !launcherDirty && !launcherRead &&
+            (launcherEntries !== null || launcherFailed);
+        if (!widgetCatalogActive || !currentWidgetsState || toggleWidgetsMaster?.dataset.wired !== 'true') return false;
+        // The dashboard is still off screen. Prepare this selected catalogue only;
+        // ordinary route transitions and desktop widget windows keep their original lifecycle.
+        if (widgetCatalogDirty) {
+            if (widgetCatalogFrame) cancelAnimationFrame(widgetCatalogFrame);
+            widgetCatalogFrame = 0;
+            widgetCatalogDirty = false;
+            paintWidgetCatalog({ ...currentWidgetsState, appearance: desiredWidgetAppearance });
+        }
+        return true;
+    }
+    window.VoltSettingsCore = { lt, tr, setStatus, setToggle, syncAutoUpdateToggles, prepareReveal };
 
     Host.on('powerSourcePlanChanged', (state) => {
         if (!state || !window.__voltSettings) return;

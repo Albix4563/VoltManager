@@ -29,6 +29,7 @@ public class HostBridge : IDisposable
     private volatile bool _disposed;
     private bool _pushEventFaulted;
     private int _surfaceVisible = 1;
+    private DashboardLauncherNotice? _dashboardLauncherNotice;
 
     public event Action? ExitRequested;
     public event Action? MinimizeToTrayRequested;
@@ -291,7 +292,30 @@ public class HostBridge : IDisposable
     private void OnPlanReasonChanged(ActivePlanReasonState state) => PushEvent(BridgeEventNames.ActivePlanReasonChanged, state);
     private void OnPlanConflict(PowerPlanConflictNotification notice) => PushEvent(BridgeEventNames.PowerPlanConflictDetected, notice);
     private void OnPlanHistoryChanged(long revision) => PushEvent(BridgeEventNames.PlanHistoryChanged, new { revision });
-    private void OnLaunchersChanged() => PushEvent(BridgeEventNames.LaunchersChanged, new { changed = true });
+    private void PushLaunchersChanged() => PushEvent(BridgeEventNames.LaunchersChanged, new { changed = true });
+
+    private void OnLaunchersChanged()
+    {
+        if (IsStopped) return;
+        if (!_subscribeGlobalEvents) { PushLaunchersChanged(); return; } // Desktop widget transport is unchanged.
+        var document = Volatile.Read(ref _dashboardLauncherNotice);
+        if (document == null || document.DeferIfHidden()) return;
+        void Publish()
+        {
+            // A queued service event may outlive its document or meet a newly hidden window.
+            if (!IsStopped && ReferenceEquals(document, _dashboardLauncherNotice) && !document.DeferIfHidden())
+                PushLaunchersChanged();
+        }
+        try { DispatchReply(_webView.Dispatcher.CheckAccess(), Publish, action => _webView.Dispatcher.BeginInvoke(action)); }
+        catch (Exception ex) { _pushEventFaulted = Logger.WarnOnce(_pushEventFaulted, "Launcher notification dispatch failed", ex); }
+    }
+
+    internal void ResetDashboardLauncherDocument() => Volatile.Write(ref _dashboardLauncherNotice, new());
+
+    internal void PresentDashboardLauncherChanges()
+    {
+        if (!IsStopped && IsSurfaceVisible && _dashboardLauncherNotice?.Present() == true) PushLaunchersChanged();
+    }
     private void OnGamingModeStateChanged(object state) => PushEvent(BridgeEventNames.GamingModeChanged, state);
     private void OnScheduledPowerActionChanged(ScheduledPowerActionState state) => PushEvent(BridgeEventNames.ScheduledPowerActionChanged, state);
 
@@ -306,7 +330,10 @@ public class HostBridge : IDisposable
     }
 
     public void SetSurfaceVisible(bool visible)
-        => Volatile.Write(ref _surfaceVisible, visible ? 1 : 0);
+    {
+        Volatile.Write(ref _surfaceVisible, visible ? 1 : 0);
+        if (!visible) _dashboardLauncherNotice?.Hide();
+    }
 
     internal bool IsSurfaceVisible
         => Volatile.Read(ref _surfaceVisible) != 0;

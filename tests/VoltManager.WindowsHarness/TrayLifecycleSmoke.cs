@@ -22,12 +22,20 @@ internal sealed partial class TrayLifecycleSmoke
     private int _dashboardControls;
     private Action<WebView2>? _nextDashboardControl;
     private readonly List<string> _passed = new();
-    private sealed class ReopenInterval(string route)
+    private sealed class ReopenInterval(string route, string signal)
     {
         public string Route { get; } = route;
-        public string Signal => Route == "automations/scheduled" ? "openScheduler" : "show";
+        public string Signal { get; } = signal;
+        public double? ShowSignalToNativeDispatchMs { get; set; }
+        public double? NativeDispatchToReadyHandshakeMs { get; set; }
+        public double? ShowSignalToReadyHandshakeMs { get; set; }
+        public string? ReadyRoute { get; set; }
+        public double? ReadyHandshakeToObservedVisibleHwndMs { get; set; }
         public double? ShowSignalToObservedVisibleHwndMs { get; set; }
+        public double? ShowSignalToFirstHitTestMs { get; set; }
         public double? ShowSignalToRouteFrameAndReadonlyRpcMs { get; set; }
+        public bool ObservedTrayFeedbackAtDispatch { get; set; }
+        public bool ObservedFallback { get; set; }
     }
     private readonly List<ReopenInterval> _intervals = new();
     private static readonly Lazy<string> PageProbe = new(() =>
@@ -96,7 +104,8 @@ internal sealed partial class TrayLifecycleSmoke
         catch (Exception ex) { failure = ex.ToString(); }
         var report = new { scenario = options.Scenario, status = failure == null ? "passed" : "failed", failure,
             rendererRequested = "swiftshader", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
-            usabilityEndpoint = "Restored route hit-tested before input, router-handled CDP click on the safe sidebar link, read-only RPC and two visible frames",
+            usabilityEndpoint = "Raw: native dispatch to accepted readiness on the current controller, first observed owned visible HWND, first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
+            comparison = "Candidate-only observations with no matched baseline or claimed speedup.",
             checks = probe._passed, reopenIntervals = probe._intervals };
         string json = JsonSerializer.Serialize(report, ReportJson);
         File.WriteAllText(Path.Combine(options.OutputDirectory, "tray-lifecycle.json"), json);
@@ -106,7 +115,12 @@ internal sealed partial class TrayLifecycleSmoke
 
     private void OnWebViewLoaded(object sender, RoutedEventArgs args)
     {
-        if (sender is not WebView2 view || Window.GetWindow(view) is not MainWindow || _seen.TryGetValue(view, out _)) return;
+        if (sender is WebView2 view && Window.GetWindow(view) is MainWindow) CountControl(view);
+    }
+
+    private void CountControl(WebView2 view)
+    {
+        if (_seen.TryGetValue(view, out _)) return;
         _seen.Add(view, new object());
         _dashboardControls++;
         var next = _nextDashboardControl;
@@ -117,6 +131,15 @@ internal sealed partial class TrayLifecycleSmoke
     private async Task ExerciseAsync(App app, string scenario)
     {
         var window = app.Windows.OfType<MainWindow>().Single();
+        // A physically hidden WPF owner need not produce a Loaded event. Count that attachment too.
+        void Attached(string phase, string? _) { if (phase == "attached" && window.WebView is { } view) CountControl(view); }
+        window.TrayPresentationProbe += Attached;
+        try { await ExerciseWindowAsync(app, window, scenario); }
+        finally { window.TrayPresentationProbe -= Attached; }
+    }
+
+    private async Task ExerciseWindowAsync(App app, MainWindow window, string scenario)
+    {
         if (scenario == "cold-empty")
         {
             await ObserveTrayAsync(app, window, null);
@@ -131,7 +154,8 @@ internal sealed partial class TrayLifecycleSmoke
             {
                 try
                 {
-                    Require(view.CoreWebView2 is null || string.IsNullOrEmpty(view.CoreWebView2.Source) || view.CoreWebView2.Source == "about:blank",
+                    Require(!window.IsVisible && !IsWindowVisible(new WindowInteropHelper(window).Handle) &&
+                        (view.CoreWebView2 is null || string.IsNullOrEmpty(view.CoreWebView2.Source) || view.CoreWebView2.Source == "about:blank"),
                         "Missed the controller creation race; no evidence for interruption during initialization.");
                     ulong? navigation = null;
                     view.NavigationStarting += (_, e) => { if (e.Uri.StartsWith("https://app.local/index.html", StringComparison.Ordinal)) navigation = e.NavigationId; };
@@ -143,7 +167,7 @@ internal sealed partial class TrayLifecycleSmoke
             };
             AppBenchmarkRunner.SignalShowWindow();
             await interrupted.Task.WaitAsync(Timeout);
-            await UntilAsync(() => !window.IsVisible, "close during controller creation");
+            await UntilAsync(() => !window.IsVisible && window.WebView is null, "actual close and detach during hidden controller creation");
             await ObserveTrayAsync(app, window, null);
             Require(!completedBeforeClose, "The interrupted dashboard finished navigation; initialization race not verified.");
             _passed.Add("close during attachment: stale work did not recreate a hidden dashboard");
@@ -153,7 +177,7 @@ internal sealed partial class TrayLifecycleSmoke
             await UntilAsync(() => !window.IsVisible, "close before scheduler shortcut");
             await ObserveTrayAsync(app, window, null);
             await AssertClosedCoreAsync(dashboard);
-            await ReopenAsync(window, "automations/scheduled");
+            await ReopenAsync(window, "automations/scheduled", signal: "openScheduler");
             Require(!app.Settings.Current.AutoShutdown.Enabled, "Opening the schedule page changed the scheduled action.");
             _passed.Add("private Open Scheduler shortcut took priority over Monitoring without scheduling a power action");
             return;
@@ -163,16 +187,21 @@ internal sealed partial class TrayLifecycleSmoke
         if (scenario == "warm-empty")
         {
             await CheckWindowFloorAsync(window); // Restore the original geometry before any tray interval.
-            await first.ExecuteScriptAsync("window.__voltTaskbarDocument=true");
+            await first.ExecuteScriptAsync("window.__voltTaskbarDocument=true; window.__voltLauncherNotices=0; Host.on('launchersChanged',()=>++window.__voltLauncherNotices)");
             WindowState original = window.WindowState;
             window.WindowState = WindowState.Minimized; // Ordinary taskbar minimize is not a close-to-tray request.
             await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Require(window.IsVisible && ReferenceEquals(View(window)?.CoreWebView2, first), "Taskbar minimize discarded the dashboard.");
+            // The same service signal a widget raises after changing its list; no files, settings or scans.
+            app.Launchers.NotifyChanged();
+            app.Launchers.NotifyChanged();
             window.WindowState = original;
             var restored = await UsableDashboardAsync(window, "overview");
             Require(ReferenceEquals(restored, first) && await restored.ExecuteScriptAsync("window.__voltTaskbarDocument === true") == "true",
                 "Taskbar restore created a different document.");
-            _passed.Add("ordinary taskbar minimize/restore kept the live dashboard document");
+            Require(await restored.ExecuteScriptAsync("window.__voltLauncherNotices") == "1",
+                "A hidden dashboard must receive exactly one launcher invalidation when presented again.");
+            _passed.Add("ordinary taskbar minimize/restore kept the live dashboard document and coalesced launcher changes");
         }
         WidgetSurface? widget = null;
         if (scenario == "warm-widget")
@@ -194,7 +223,10 @@ internal sealed partial class TrayLifecycleSmoke
             await UntilAsync(() => !window.IsVisible, "actual WM_CLOSE sent to main window");
             await ObserveTrayAsync(app, window, widget);
             await AssertClosedCoreAsync(old);
-            var current = await ReopenAsync(window, "monitoring");
+            // Also exercise a later scheduler shortcut superseding an ordinary show already in flight.
+            bool lateScheduler = scenario == "warm-empty" && i == 1;
+            var current = await ReopenAsync(window, lateScheduler ? "automations/scheduled" : "monitoring/hardware",
+                signal: lateScheduler ? "showThenOpenScheduler" : "show");
             Require(!ReferenceEquals(current, old) && await current.ExecuteScriptAsync("typeof window.__voltRetiredDocument === 'undefined'") == "true",
                 "Dashboard retained a previous core or document.");
             // Exercise the new router, not just its hash/selected label, then leave it on the remembered page.
@@ -202,7 +234,8 @@ internal sealed partial class TrayLifecycleSmoke
             await ClickRouteAsync(current, "monitoring");
             if (widget != null) Require(widget.IsSameLiveSurface(app) &&
                 await widget.Core.ExecuteScriptAsync($"window.__voltTrayDocument === '{widget.DocumentToken}'") == "true", "Reopen replaced the widget or its document.");
-            _passed.Add($"cycle {i + 1}: retired core closed, new document and native bridge usable, previous route restored");
+            Require(!app.Settings.Current.AutoShutdown.Enabled, "Opening or testing a page unexpectedly scheduled a power action.");
+            _passed.Add($"cycle {i + 1}: retired core closed, new document usable; {(lateScheduler ? "later scheduler intent won" : "exact previous route restored")}");
         }
     }
 
@@ -243,41 +276,142 @@ internal sealed partial class TrayLifecycleSmoke
         }
     }
 
-    private async Task<CoreWebView2> ReopenAsync(MainWindow window, string route)
+    private async Task<CoreWebView2> ReopenAsync(MainWindow window, string route, string signal = "show")
     {
         int before = _dashboardControls;
-        var interval = new ReopenInterval(route);
-        _intervals.Add(interval); // Preserve partial observations; an unverified endpoint always stays null.
-        bool? shellBeforeCore = null;
-        void VisibleChanged(object _, DependencyPropertyChangedEventArgs e)
+        var interval = new ReopenInterval(route, signal);
+        _intervals.Add(interval); // Partial evidence is retained on failure. Never write 0 for an unseen endpoint.
+        nint hwnd = OwnedHandle(window);
+        var source = HwndSource.FromHwnd(hwnd)!;
+        Require(!window.IsVisible && !IsWindowVisible(hwnd) && window.WebView is null, "Reopen did not start at a hard tray boundary.");
+        var normalIcon = window.TrayIcon.IconSource;
+        long request = 0, dispatch = 0, ready = 0;
+        bool firstShowRequested = false, secondaryIntentSent = false;
+        string? failure = null;
+        CoreWebView2? readyCore = null;
+        double Since(long start) => Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+        void Probe(string stage, string? destination)
         {
-            if (e.NewValue is true) shellBeforeCore ??= View(window)?.CoreWebView2 is null;
+            switch (stage)
+            {
+                case "requested":
+                    if (dispatch != 0) { failure ??= "Duplicate open reset the measured request."; break; }
+                    dispatch = Stopwatch.GetTimestamp();
+                    interval.ShowSignalToNativeDispatchMs = Stopwatch.GetElapsedTime(request, dispatch).TotalMilliseconds;
+                    interval.ObservedTrayFeedbackAtDispatch = normalIcon != null && window.TrayIcon.IconSource != null &&
+                        !ReferenceEquals(normalIcon, window.TrayIcon.IconSource) &&
+                        window.TrayIcon.ToolTipText == ((App)Application.Current).Loc.T("Tray_OpeningDashboard");
+                    break;
+                case "attached" when !secondaryIntentSent:
+                    secondaryIntentSent = true;
+                    // The initial private signal is consumed. Exercise a genuine second entry, while the
+                    // first controller awaits initialization, without racing a second observer thread.
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+                    {
+                        if (signal == "showThenOpenScheduler") window.ShowSchedulerFromTray();
+                        else window.ShowFromTray();
+                    }));
+                    break;
+                case "ready":
+                    if (ready != 0 || dispatch == 0) { failure ??= "Readiness duplicate or missing initial dispatch."; break; }
+                    ready = Stopwatch.GetTimestamp();
+                    interval.ShowSignalToReadyHandshakeMs = Stopwatch.GetElapsedTime(request, ready).TotalMilliseconds;
+                    interval.NativeDispatchToReadyHandshakeMs = Stopwatch.GetElapsedTime(dispatch, ready).TotalMilliseconds;
+                    interval.ReadyRoute = destination;
+                    readyCore = window.WebView?.CoreWebView2;
+                    if (destination != route || readyCore == null || !DashboardRouteSession.IsDashboardDocument(readyCore.Source) ||
+                        firstShowRequested || window.IsVisible || IsWindowVisible(hwnd))
+                        failure ??= $"The live {route} checkpoint did not precede the first owner reveal (received {destination}).";
+                    break;
+                case "slow" or "timeout":
+                    interval.ObservedFallback = true;
+                    failure ??= "An ordinary hosted reopen needed the slow surface or Retry.";
+                    break;
+            }
         }
-        window.IsVisibleChanged += VisibleChanged;
-        long request = Stopwatch.GetTimestamp();
+
+        void ObserveVisible()
+        {
+            if (interval.ShowSignalToObservedVisibleHwndMs is not null || !IsWindowVisible(hwnd)) return;
+            long visible = Stopwatch.GetTimestamp();
+            interval.ShowSignalToObservedVisibleHwndMs = Stopwatch.GetElapsedTime(request, visible).TotalMilliseconds;
+            if (ready == 0) failure ??= "The owned Win32 dashboard was visible before the page readiness handshake.";
+            else interval.ReadyHandshakeToObservedVisibleHwndMs = Stopwatch.GetElapsedTime(ready, visible).TotalMilliseconds;
+        }
+
+        nint Win32Visibility(nint handle, int message, nint wparam, nint lparam, ref bool handled)
+        {
+            if (handle != hwnd || request == 0) return 0;
+            // WPF's IsVisibleChanged alone is not proof of a physical reveal. Observe the actual HWND's
+            // WM_SHOWWINDOW / SetWindowPos show flag before the window proc can paint a placeholder.
+            if (message == 0x0018 && wparam != 0 || message is 0x0046 or 0x0047 && lparam != 0 &&
+                (Marshal.PtrToStructure<NativeWindowPos>(lparam).Flags & 0x0040) != 0)
+            {
+                firstShowRequested = true;
+                if (readyCore == null || !ReferenceEquals(window.WebView?.CoreWebView2, readyCore) ||
+                    window.WebView?.Visibility != Visibility.Visible || window.DashboardStatusPanel.Visibility == Visibility.Visible ||
+                    window.DashboardTrayWait.Visibility == Visibility.Visible)
+                    failure ??= "Win32 began to show the dashboard without the prepared WebView or with a native status surface.";
+            }
+            if (message is 0x0018 or 0x0046 or 0x0047) ObserveVisible();
+            return 0;
+        }
+
+        void FallbackVisible(object _, DependencyPropertyChangedEventArgs e)
+        {
+            if (e.NewValue is true) { interval.ObservedFallback = true; failure ??= "A native status surface appeared during a normal hard reopen."; }
+        }
+        window.TrayPresentationProbe += Probe;
+        window.DashboardTrayWait.IsVisibleChanged += FallbackVisible;
+        window.DashboardStatusPanel.IsVisibleChanged += FallbackVisible;
+        source.AddHook(Win32Visibility);
         try
         {
-            if (route == "automations/scheduled")
+            request = Stopwatch.GetTimestamp();
+            if (signal == "openScheduler")
             {
-                // Only open the scheduler UI, never launch the helper or signal a remote power/schedule action.
+                // UI-only event scoped to the disposable profile; never launch a helper or schedule power.
                 string global = RemoteCommandProtocol.EventName(RemoteCommandProtocol.OpenSchedulerKey);
                 string isolated = ValidationEnvironment.NamedObject(global);
                 Require(isolated != global, "Refusing an unscoped Open Scheduler event.");
                 using var openScheduler = EventWaitHandle.OpenExisting(isolated);
                 Require(openScheduler.Set(), "Private Open Scheduler event was not delivered.");
             }
-            else AppBenchmarkRunner.SignalShowWindow(); // Same ShowFromTray entry as the tray, no second instance.
-            await UntilAsync(() => window.IsVisible && window.WindowState != WindowState.Minimized &&
-                IsWindowVisible(new WindowInteropHelper(window).Handle), "visible native dashboard shell");
+            else AppBenchmarkRunner.SignalShowWindow();
+            await UntilAsync(() =>
+            {
+                ObserveVisible();
+                return failure != null || (window.IsVisible && window.WindowState != WindowState.Minimized &&
+                    window.WebView?.IsVisible == true && interval.ShowSignalToObservedVisibleHwndMs != null);
+            }, "actual owned Win32 reveal");
+            Require(failure == null, failure ?? "");
+            Require(OwnedHandle(window) == hwnd && firstShowRequested && secondaryIntentSent && readyCore != null &&
+                interval.ObservedTrayFeedbackAtDispatch && ReferenceEquals(window.TrayIcon.IconSource, normalIcon),
+                "Missing owned HWND, route, restored tray feedback or duplicate intent evidence.");
+
+            var core = readyCore!;
+            await InstallProbeAsync(core, "index.html");
+            await UntilAsync(async () => await core.ExecuteScriptAsync("!document.hidden && innerWidth > 0 && innerHeight > 0") == "true",
+                "visible replacement document viewport");
+            Require(await core.ExecuteScriptAsync($"__voltTrayEvidence.firstHit({JsonSerializer.Serialize(route)})") == "true",
+                $"The first visible viewport did not hit-test the exact {route} before diagnostics or input.");
+            interval.ShowSignalToFirstHitTestMs = Since(request);
+            var usable = await UsableDashboardAsync(window, route);
+            interval.ShowSignalToRouteFrameAndReadonlyRpcMs = Since(request); // Supplemental diagnostic endpoint, NOT raw open-to-ready.
+            Require(ReferenceEquals(usable, core), "A different controller satisfied the diagnostic endpoint.");
+            await PressRouteAsync(core, route);
+            Require(failure == null && _dashboardControls == before + 1,
+                failure ?? "The joined opens did not produce exactly one replacement dashboard.");
+            return core;
         }
-        finally { window.IsVisibleChanged -= VisibleChanged; }
-        Require(shellBeforeCore == true, "Native shell waited for a live dashboard controller before becoming visible.");
-        interval.ShowSignalToObservedVisibleHwndMs = Stopwatch.GetElapsedTime(request).TotalMilliseconds;
-        AppBenchmarkRunner.SignalShowWindow(); // Duplicate show after the first was consumed must not replace the core or supersede scheduler intent.
-        var core = await UsableDashboardAsync(window, route);
-        interval.ShowSignalToRouteFrameAndReadonlyRpcMs = Stopwatch.GetElapsedTime(request).TotalMilliseconds;
-        Require(_dashboardControls == before + 1, "A duplicate show did not produce exactly one replacement dashboard.");
-        return core;
+        finally
+        {
+            source.RemoveHook(Win32Visibility);
+            window.DashboardStatusPanel.IsVisibleChanged -= FallbackVisible;
+            window.DashboardTrayWait.IsVisibleChanged -= FallbackVisible;
+            window.TrayPresentationProbe -= Probe;
+        }
     }
 
     private async Task ObserveTrayAsync(App app, MainWindow window, WidgetSurface? widget)
@@ -379,6 +513,21 @@ internal sealed partial class TrayLifecycleSmoke
     private static async Task<bool> RouteReadyAsync(CoreWebView2 core, string route) =>
         await core.ExecuteScriptAsync($"__voltTrayEvidence.routeReady({JsonSerializer.Serialize(route)})") == "true";
 
+    private static async Task PressRouteAsync(CoreWebView2 core, string route)
+    {
+        Require(await core.ExecuteScriptAsync($"__voltTrayEvidence.armKeyboard({JsonSerializer.Serialize(route)})").WaitAsync(Timeout) == "true",
+            $"Refusing keyboard input: {route} is not a focused and unobstructed allowed sidebar link.");
+        bool handled;
+        try
+        {
+            foreach (string type in new[] { "rawKeyDown", "keyUp" })
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", JsonSerializer.Serialize(new
+                    { type, key = "Enter", code = "Enter", windowsVirtualKeyCode = 13, nativeVirtualKeyCode = 13 })).WaitAsync(Timeout);
+        }
+        finally { handled = await core.ExecuteScriptAsync("__voltTrayEvidence.finish()").WaitAsync(Timeout) == "true"; }
+        Require(handled && await RouteReadyAsync(core, route), $"No trusted, router-handled Enter on the intended {route} sidebar link.");
+    }
+
     // ExecuteScriptAsync does not await a returned Promise. The native API below awaits this exact document's RPC or frame.
     private static async Task<JsonElement> EvaluateAsync(CoreWebView2 core, string expression)
     {
@@ -406,13 +555,20 @@ internal sealed partial class TrayLifecycleSmoke
         throw new TimeoutException("No evidence for " + condition);
     }
 
-    private static void CloseToTray(MainWindow main)
+    private static nint OwnedHandle(MainWindow main)
     {
         nint hwnd = new WindowInteropHelper(main).Handle; // Only the known WPF main window of this test process; never PID/title discovery.
+        var source = HwndSource.FromHwnd(hwnd);
         Require(hwnd != 0 && GetWindowThreadProcessId(hwnd, out uint pid) != 0 && pid == Environment.ProcessId &&
-            HwndSource.FromHwnd(hwnd)?.RootVisual == main && PostMessageW(hwnd, 0x0010, 0, 0), "Could not send WM_CLOSE to the test's own dashboard HWND.");
+            source != null && source.Dispatcher == main.Dispatcher && (source.RootVisual == main || source.RootVisual is null && !main.IsVisible),
+            "Expected the test's own WPF dashboard HWND.");
+        return hwnd;
     }
 
+    private static void CloseToTray(MainWindow main) =>
+        Require(PostMessageW(OwnedHandle(main), 0x0010, 0, 0), "Could not send WM_CLOSE to the test's own dashboard HWND.");
+
+    [StructLayout(LayoutKind.Sequential)] private struct NativeWindowPos { public nint Hwnd, After; public int X, Y, Cx, Cy; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public NativeRect Monitor, Work; public uint Flags; }
     [LibraryImport("user32.dll")] private static partial nint MonitorFromWindow(nint hwnd, uint flags);

@@ -150,5 +150,6 @@
     document.addEventListener('voltuiviewchanged', activate);
     document.addEventListener('voltuisubviewchanged', activate);
     document.addEventListener('langchanged', () => { updateFormats(); summary(); renderEntries(); message(statusKey, statusParams); });
+    controls(); // The shell exports disabled controls until this module owns their handlers.
     activate();
 })();

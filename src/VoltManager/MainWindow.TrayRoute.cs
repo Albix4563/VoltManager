@@ -10,7 +10,7 @@ public partial class MainWindow
 
     private bool IsDashboardRouterMounted => _dashboardRoute.Mounted;
 
-    private string GetDashboardDocumentUri() => _dashboardRoute.DocumentUri(AppDocumentVersion);
+    private string GetDashboardDocumentUri() => _dashboardRoute.DocumentUri(AppDocumentVersion, _trayOpen?.Target);
 
     private void AttachDashboardRoute(CoreWebView2 core)
     {
@@ -31,6 +31,7 @@ public partial class MainWindow
         // Not fired for fragment or same-document history changes.
         if (!_webViewLifecycleBinding.IsCurrent(sender) || !_dashboardMount.IsCurrentNavigation(args.NavigationId)) return;
         _dashboardRoute.ResetDocument();
+        _bridge?.ResetDashboardLauncherDocument();
         if (!args.IsErrorPage) _dashboardMount.ContentLoading(args.NavigationId);
     }
 
@@ -42,11 +43,17 @@ public partial class MainWindow
         string? liveSource;
         try { liveSource = core.Source; }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { return; }
+        if (json.StartsWith(DashboardRouteSession.JsonPrefix + "ready:", StringComparison.Ordinal))
+        {
+            OnTrayReady(core, source, liveSource, json);
+            return;
+        }
         bool wasMounted = _dashboardRoute.Mounted;
         if (!_dashboardRoute.Accept(core, _webViewLifecycleBinding.Current, source, liveSource, json)) return;
 
         if (!wasMounted) OnDashboardRouterMounted(core);
         if (_dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
+        RequestTrayReveal(core);
     }
 
     partial void OnDashboardRouterMounted(CoreWebView2 core);
@@ -55,9 +62,14 @@ public partial class MainWindow
     {
         // Record before showing: the new WebView may not exist yet, or may already be navigating.
         _dashboardRoute.RequestScheduler();
+        _trayOpen?.RequestScheduler();
+        if (_trayRetryTarget != null) _trayRetryTarget = DashboardRouteSession.Scheduler;
         ShowFromTray();
-        if (_dashboardRoute.Mounted && _webViewLifecycleBinding.Current is { } core)
-            SendSchedulerIntent(core);
+        if (_dashboardRoute.Mounted && _dashboardMount.CanReceiveCheckpoints && _webViewLifecycleBinding.Current is { } core)
+        {
+            if (_dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
+            RequestTrayReveal(core);
+        }
     }
 
     private void SendSchedulerIntent(CoreWebView2 core)
