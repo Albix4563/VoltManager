@@ -49,7 +49,8 @@ public static class LayoutPairProcess
     public static Observation Run(string exe,string scenario,string output,string cwd,uint deadlineMs)
     {
         if ((scenario!="diag-layout-control" && scenario!="diag-layout-gated" &&
-             scenario!="diag-boundary-reopen" && scenario!="diag-boundary-calibration") || exe.Contains("\"") || output.Contains("\""))
+             scenario!="diag-boundary-reopen" && scenario!="diag-boundary-calibration" &&
+             scenario!="diag-restore-modern" && scenario!="diag-restore-legacy") || exe.Contains("\"") || output.Contains("\""))
             throw new ArgumentException("Unexpected case or path.");
         var result=new Observation();
         IntPtr job=CreateJobObjectW(IntPtr.Zero,null);

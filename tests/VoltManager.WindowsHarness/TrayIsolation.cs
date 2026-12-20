@@ -12,7 +12,7 @@ namespace VoltManager.WindowsHarness;
 internal sealed partial class TrayLifecycleSmoke
 {
     private static bool IsIsolationScenario(string scenario) => scenario is "diag-exit-empty" or "diag-wpf-empty";
-    private static bool IsVisualScenario(string scenario) => scenario is "visual-empty" or "visual-widget" || IsIsolationScenario(scenario) || IsLayoutScenario(scenario) || IsBoundaryScenario(scenario);
+    private static bool IsVisualScenario(string scenario) => scenario is "visual-empty" or "visual-widget" || IsIsolationScenario(scenario) || IsLayoutScenario(scenario) || IsBoundaryScenario(scenario) || IsRestoreScenario(scenario);
 
     // All coordinates are client-relative. HwndHost.Handle *reads* the already created child; no EnsureHandle,
     // UpdateLayout, browser call, invalidation, focus, cached bitmap or traversal of a foreign HWND tree.

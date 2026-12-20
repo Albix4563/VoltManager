@@ -60,6 +60,10 @@ public partial class MainWindow
         bool wasMounted = _dashboardRoute.Mounted;
         if (!_dashboardRoute.Accept(core, _webViewLifecycleBinding.Current, source, liveSource, json)) return;
 
+#if VOLTMANAGER_VALIDATION_HOOKS
+        if (_restoreTrial != null && _dashboardRoute.CommittedRoute != "overview")
+            _restoreTrial("other-route", null, core);
+#endif
         if (!wasMounted) OnDashboardRouterMounted(core);
         if (_trayOpen == null && _dashboardRoute.SchedulerPending) SendSchedulerIntent(core);
         RequestTrayReveal(core);

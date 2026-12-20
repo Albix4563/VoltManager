@@ -1,0 +1,99 @@
+name: First-slot tray restore A/B (diagnostics only)
+
+on:
+  push:
+    branches: [Dev]
+
+permissions:
+  contents: read
+
+jobs:
+  requested:
+    # The expression is just a cheap hint; Actions startsWith is case-insensitive.
+    if: ${{ github.run_attempt == '1' && startsWith(github.event.head_commit.message, '[diagnostics-only] [restore-ab] ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      exact: ${{ steps.marker.outputs.exact }}
+    steps:
+      - id: marker
+        shell: bash
+        run: |
+          jq -er --arg sha "$GITHUB_SHA" '
+            "exact=" + ((.ref == "refs/heads/Dev" and .after == $sha and .head_commit.id == $sha and
+              (.head_commit.message | if type == "string" then startswith("[diagnostics-only] [restore-ab] ") else false end)) | tostring)
+          ' "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
+
+  first-slot:
+    needs: requested
+    if: ${{ github.run_attempt == '1' && needs.requested.outputs.exact == 'true' }}
+    name: Restore first slot ${{ matrix.slot }} (${{ matrix.arm }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {slot: 1, arm: modern}
+          - {slot: 2, arm: legacy}
+          - {slot: 3, arm: modern}
+          - {slot: 4, arm: legacy}
+          - {slot: 5, arm: modern}
+          - {slot: 6, arm: legacy}
+    env:
+      RESTORE_SLOT: ${{ matrix.slot }}
+      RESTORE_ARM: ${{ matrix.arm }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build without launching any app or smoke test
+        shell: pwsh
+        run: |
+          & dotnet build tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj -c Release -p:ContinuousIntegrationBuild=true -v:quiet *> $null
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic build unavailable. No original launch.' }
+      - name: Run exactly one fresh bounded original on this guest
+        id: trial
+        timeout-minutes: 4
+        run: node scripts/tray-restore/workflow.mjs launch
+      - name: Normalize only the original cleanly terminated process
+        id: normalize
+        if: ${{ success() && steps.trial.outcome == 'success' }}
+        run: node scripts/tray-restore/workflow.mjs normalize
+      - name: Keep only the allowlisted first-slot observation
+        if: ${{ success() && steps.normalize.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: restore-slot-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.slot }}
+          path: ${{ runner.temp }}/volt-restore-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.slot }}/observation.json
+          if-no-files-found: error
+          retention-days: 7
+
+  report:
+    needs: [requested, first-slot]
+    if: ${{ !cancelled() && github.run_attempt == '1' && needs.requested.outputs.exact == 'true' }}
+    name: Six original observations (not a release gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: checkout
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Retrieve separate normalized observations from this attempt only
+        id: download
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: restore-slot-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/volt-restore-report-${{ github.run_id }}-${{ github.run_attempt }}
+          merge-multiple: false
+      - name: Apply the registered decision once; missing never passes
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+        run: node scripts/tray-restore/workflow.mjs summary

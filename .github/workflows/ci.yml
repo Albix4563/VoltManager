@@ -108,6 +108,8 @@ jobs:
           $message = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).head_commit.message
           if ($message -is [string] -and $message.StartsWith('[diagnostics-only] [preview-boundary] ', [StringComparison]::Ordinal)) {
             Write-Host 'The standalone preview-boundary observation runs on a separate guest.'
+          } elseif ($message -is [string] -and $message.StartsWith('[diagnostics-only] [restore-ab] ', [StringComparison]::Ordinal)) {
+            Write-Host 'The standalone restore A/B runs its six first slots on separate guests.'
           } else {
             ./tests/VoltManager.WindowsHarness/Run-TrayIsolation.ps1
           }

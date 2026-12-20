@@ -277,6 +277,9 @@ public partial class MainWindow : Window
         WebView = control;
         control.CoreWebView2InitializationCompleted += OnThemeBootstrapCoreInitialized;
         RootGrid.Children.Insert(0, control);
+#if VOLTMANAGER_VALIDATION_HOOKS
+        _restoreTrial?.Invoke("created", control, null);
+#endif
         if (_trayOpen is { } open) TraceTrayPresentation("attached", open.Target);
         return control;
     }
@@ -378,6 +381,9 @@ public partial class MainWindow : Window
         if (firstBoot) WireAppDashboardEventsOnce();
 
         _webViewLifecycleBinding.Attach(core);
+#if VOLTMANAGER_VALIDATION_HOOKS
+        _restoreTrial?.Invoke("wired", control, core);
+#endif
         AttachStartupProbe(core);
 
         if (!_webViewLifecycleBinding.IsCurrent(core) ||
@@ -537,6 +543,9 @@ public partial class MainWindow : Window
     {
         if (_exiting || _runtimeStopped != 0 || _dashboardLoadFailed || IsDashboardRouterMounted ||
             !_webViewTray.TryGetActiveEpoch(out _) || _controllerLifetime is not { IsCancellationRequested: false }) return;
+#if VOLTMANAGER_VALIDATION_HOOKS
+        _restoreTrial?.Invoke("timeout", null, null);
+#endif
         Logger.Warn("Dashboard HTML loaded but its router did not mount; waiting for manual retry.");
         ShowDashboardErrorState();
         // The failed document may still post a late mount. Drop it rather than reuse it for Retry.
@@ -554,6 +563,9 @@ public partial class MainWindow : Window
     private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         if (_runtimeStopped != 0 || !_webViewLifecycleBinding.IsCurrent(sender)) return;
+#if VOLTMANAGER_VALIDATION_HOOKS
+        _restoreTrial?.Invoke("app-error", null, null);
+#endif
         Logger.Warn($"WebView2 process failed: {e.ProcessFailedKind} (reason: {e.Reason})");
         WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
         switch (action)
@@ -631,7 +643,13 @@ public partial class MainWindow : Window
                 }
                 finally
                 {
-                    try { retired.Dispose(); }
+                    try
+                    {
+                        retired.Dispose();
+#if VOLTMANAGER_VALIDATION_HOOKS
+                        _restoreTrial?.Invoke("disposed", retired, null);
+#endif
+                    }
                     catch (Exception ex) { Logger.Warn("Dashboard controller disposal failed: " + ex.Message); }
                 }
             }
@@ -1005,6 +1023,10 @@ public partial class MainWindow : Window
 
     private async Task ShowFromTrayWithFeedbackAsync(bool activateWindow = true)
     {
+#if VOLTMANAGER_VALIDATION_HOOKS
+        bool mapped = _restoreMapped;
+        _restoreMapped = false; // Consume provenance before Show() or any synchronous reentry.
+#endif
         if (_exiting || _runtimeStopped != 0) return;
         if (activateWindow)
         {
@@ -1025,6 +1047,13 @@ public partial class MainWindow : Window
             }
             if (!IsVisible && !_webViewTray.TryGetActiveEpoch(out _))
             {
+#if VOLTMANAGER_VALIDATION_HOOKS
+                if (ValidationSelectLegacyRestore(mapped))
+                {
+                    await _webViewTray.ShowFromTrayAsync(); // Existing coordinator with no hard request. No fallback or second show.
+                    return;
+                }
+#endif
                 await OpenDashboardFromHardTrayAsync(_dashboardRoute.RequestedRoute);
                 return;
             }
@@ -1098,6 +1127,9 @@ public partial class MainWindow : Window
 
     private void ShowDashboardErrorState()
     {
+#if VOLTMANAGER_VALIDATION_HOOKS
+        _restoreTrial?.Invoke("app-error", null, null);
+#endif
         if (_trayOpen is { } open)
         {
             // NavigationCompleted and ProcessFailed are COM callbacks. Reject messages immediately;
@@ -1200,7 +1232,17 @@ public partial class MainWindow : Window
         RefreshScheduledPowerTrayState(_app.ScheduledPowerActions.GetState());
     }
 
-    private void TrayIcon_LeftClick(object sender, RoutedEventArgs e) => ShowFromTray();
+    private void TrayIcon_LeftClick(object sender, RoutedEventArgs e)
+    {
+#if VOLTMANAGER_VALIDATION_HOOKS
+        if (_restoreTrial is { } trace && ReferenceEquals(sender, TrayIcon) && e.RoutedEvent == H.NotifyIcon.TaskbarIcon.TrayLeftMouseUpEvent)
+        {
+            trace("mapped", null, null);
+            _restoreMapped = true;
+        }
+#endif
+        ShowFromTray();
+    }
     private void TrayOpen_Click(object sender, RoutedEventArgs e) => ShowFromTray();
 
     private string PlanDisplayName(Models.PowerPlan? plan) => plan?.PlanId switch

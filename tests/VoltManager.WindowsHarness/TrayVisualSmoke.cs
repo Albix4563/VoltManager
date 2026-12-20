@@ -58,7 +58,8 @@ internal sealed partial class TrayLifecycleSmoke
     private VisualEvidence? _visual;
 
     private static async Task<DashboardClientPattern> StablePixelsAsync(MainWindow window, ScreenEvidence evidence,
-        Func<DashboardClientPattern, bool> expected, string stage, Action? checkOwner = null, bool firstLaunch = false, nint plain = 0)
+        Func<DashboardClientPattern, bool> expected, string stage, Action? checkOwner = null, bool firstLaunch = false, nint plain = 0,
+        Action<DashboardClientPattern?>? observeSample = null)
     {
         evidence.Verdict = "sampling";
         var clock = Stopwatch.StartNew();
@@ -70,6 +71,7 @@ internal sealed partial class TrayLifecycleSmoke
         {
             checkOwner?.Invoke();
             unavailable = ReadClientPixels(window, out var current, plain: plain);
+            observeSample?.Invoke(current);
             if (current != null)
             {
                 evidence.EligibleSamples++;
@@ -310,35 +312,42 @@ internal sealed partial class TrayLifecycleSmoke
                 return;
             }
 
-            evidence.Stage = "post-passive live Overview reference";
-            EligibleOwner();
-            var replaced = window.WebView!.CoreWebView2!;
-            await AssertClosedCoreAsync(first);
-            await InstallProbeAsync(replaced, "index.html");
-            Require(await replaced.ExecuteScriptAsync("__voltTrayEvidence.firstHit('overview')").WaitAsync(Timeout) == "true",
-                "The passively observed Overview was not live and accessible.");
-            Require((await EvaluateAsync(replaced, "__voltTrayEvidence.prepare()")).GetString() == "ready", "Scoped navigation probe not eligible.");
-            var overview = await RouteLandmarksAsync(replaced, "overview");
-            Require(startup.At(overview) && reopened.At(overview), "Overview screen did not contain the registered row and title text.");
-
-            evidence.Stage = "live Hardware screen challenge";
-            EligibleOwner();
-            await ClickRouteAsync(replaced, "monitoring/hardware"); // Existing target-only trusted input; no OS cursor or second Show.
-            var target = await RouteLandmarksAsync(replaced, "monitoring/hardware");
-            var hardware = await StablePixelsAsync(window, evidence.Hardware,
-                p => p.HardwareChangeFrom(reopened, target), evidence.Stage, CheckOwner, plain: isolation.PlainHandle);
-
-            evidence.Stage = "return to original Overview";
-            EligibleOwner();
-            await ClickRouteAsync(replaced, "overview");
-            var back = await RouteLandmarksAsync(replaced, "overview");
-            await StablePixelsAsync(window, evidence.Returned,
-                p => p.At(back) && p.Matches(startup) && p.Matches(reopened) && hardware.HardwareChangeFrom(p, target), evidence.Stage, CheckOwner, plain: isolation.PlainHandle);
-            EligibleOwner();
+            await ExerciseLiveLandmarksAsync(window, evidence, first, startup, reopened, EligibleOwner, CheckOwner, isolation.PlainHandle);
             evidence.LifecycleOrdered = order.Complete;
         }
         finally { window.TrayPresentationProbe -= Observe; }
         evidence.Stage = "completed";
         _passed.Add("single tray entry: passive composed Overview; same live host changed its selected row and title to Hardware/Monitoring and back");
+    }
+
+    private static async Task ExerciseLiveLandmarksAsync(MainWindow window, VisualEvidence evidence, CoreWebView2 first,
+        DashboardClientPattern startup, DashboardClientPattern reopened, Action eligibleOwner, Action checkOwner, nint plain,
+        Action<DashboardClientPattern?>? observeSample = null)
+    {
+        evidence.Stage = "post-passive live Overview reference";
+        eligibleOwner();
+        var replaced = window.WebView!.CoreWebView2!;
+        await AssertClosedCoreAsync(first);
+        await InstallProbeAsync(replaced, "index.html");
+        Require(await replaced.ExecuteScriptAsync("__voltTrayEvidence.firstHit('overview')").WaitAsync(Timeout) == "true",
+            "The passively observed Overview was not live and accessible.");
+        Require((await EvaluateAsync(replaced, "__voltTrayEvidence.prepare()")).GetString() == "ready", "Scoped navigation probe not eligible.");
+        var overview = await RouteLandmarksAsync(replaced, "overview");
+        Require(startup.At(overview) && reopened.At(overview), "Overview screen did not contain the registered row and title text.");
+
+        evidence.Stage = "live Hardware screen challenge";
+        eligibleOwner();
+        await ClickRouteAsync(replaced, "monitoring/hardware"); // Existing target-only trusted input; no OS cursor or second Show.
+        var target = await RouteLandmarksAsync(replaced, "monitoring/hardware");
+        var hardware = await StablePixelsAsync(window, evidence.Hardware,
+            p => p.HardwareChangeFrom(reopened, target), evidence.Stage, checkOwner, plain: plain, observeSample: observeSample);
+
+        evidence.Stage = "return to original Overview";
+        eligibleOwner();
+        await ClickRouteAsync(replaced, "overview");
+        var back = await RouteLandmarksAsync(replaced, "overview");
+        await StablePixelsAsync(window, evidence.Returned,
+            p => p.At(back) && p.Matches(startup) && p.Matches(reopened) && hardware.HardwareChangeFrom(p, target), evidence.Stage, checkOwner, plain: plain, observeSample: observeSample);
+        eligibleOwner();
     }
 }

@@ -58,7 +58,8 @@ internal sealed partial class TrayLifecycleSmoke
     {
         var probe = new TrayLifecycleSmoke { _layout = IsLayoutScenario(options.Scenario)
             ? new(options.Scenario == "diag-layout-gated") : null,
-            _boundary = IsBoundaryScenario(options.Scenario) ? new(options.Scenario) : null };
+            _boundary = IsBoundaryScenario(options.Scenario) ? new(options.Scenario) : null,
+            _restore = IsRestoreScenario(options.Scenario) ? new(options.Scenario) : null };
         string? failure = null;
         bool visual = IsVisualScenario(options.Scenario), notVerified = false;
         void RecordFailure(Exception ex)
@@ -114,12 +115,13 @@ internal sealed partial class TrayLifecycleSmoke
             // First, but entirely passive: App's own handler still decides how to handle and shut down.
             observedDispatcher = Dispatcher.CurrentDispatcher;
             observedDispatcher.UnhandledException += ObserveDispatcher;
-            if (probe._layout != null || probe._boundary != null)
+            if (probe._layout != null || probe._boundary != null || probe._restore != null)
             {
                 string folder = WebViewDiskCacheMaintenance.UserDataFolder;
                 if (!ValidationEnvironmentIsolated() || Directory.Exists(folder))
                     throw new DesktopNotVerified("Expected a fresh isolated default WebView profile.");
                 probe._boundary?.Profiles.RecordFreshFolder(folder);
+                probe._restore?.Profiles.RecordFreshFolder(folder);
                 if (probe._layout != null)
                 {
                     probe._layout.RecordFreshFolder(folder);
@@ -154,16 +156,23 @@ internal sealed partial class TrayLifecycleSmoke
             failure = appExitCode is { } code ? $"Unhandled dispatcher exception (app exit {code})." : "Unhandled dispatcher exception.";
         if (probe._layout is { Scope: not "eligible" } trial && firstDispatcherException == null)
             RecordFailure(new DesktopNotVerified(failure == null || failure == trial.Scope ? trial.Scope : trial.Scope + "; " + failure));
+        probe._restore?.Finish(appExitCode, firstDispatcherException, rendererFallbackRequested);
         probe._visual?.Finish(notVerified);
-        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario) || probe._layout != null || probe._boundary != null, layoutProbe = probe._layout, boundaryProbe = probe._boundary, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
+        var report = new { scenario = options.Scenario, diagnosticOnly = IsIsolationScenario(options.Scenario) || probe._layout != null || probe._boundary != null || probe._restore != null, layoutProbe = probe._layout, boundaryProbe = probe._boundary, status = failure == null ? "passed" : notVerified && firstDispatcherException == null ? "not_verified" : "failed", failure,
             appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
             coldInterruption = probe._coldInterruption,
             visualEvidence = probe._visual, rendererFallbackRequested, rendererRequested = !visual ? "swiftshader" : rendererFallbackRequested ? "swiftshader-recovery-requested" : "production-default", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
-            usabilityEndpoint = probe._boundary != null ? "Diagnostic only; no route challenge or release verdict." : visual ? "Passive same-Overview pixels after ordered native readiness, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
+            usabilityEndpoint = probe._restore != null ? "Diagnostic only: first eligible mounted replacement Overview pixels, then same-document live round trip only on a stable match." : probe._boundary != null ? "Diagnostic only; no route challenge or release verdict." : visual ? "Passive same-Overview pixels after ordered native readiness, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
                 "Native owner reveal before attachment; route readiness and first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
-            comparison = "Candidate-only observations with no matched baseline or claimed speedup.",
+            comparison = probe._restore != null ? "Same-source ordinary versus requestless coordinator; not a historical build." : "Candidate-only observations with no matched baseline or claimed speedup.",
             checks = probe._passed, reopenIntervals = probe._intervals };
         string json = JsonSerializer.Serialize(report, ReportJson);
+        if (probe._restore != null)
+        {
+            var diagnostic = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+            diagnostic["restoreProbe"] = JsonSerializer.SerializeToNode(probe._restore, ReportJson);
+            json = diagnostic.ToJsonString(ReportJson);
+        }
         File.WriteAllText(Path.Combine(options.OutputDirectory, "tray-lifecycle.json"), json);
         Console.WriteLine(json);
         return failure == null ? 0 : 1;
@@ -196,6 +205,11 @@ internal sealed partial class TrayLifecycleSmoke
 
     private async Task ExerciseWindowAsync(App app, MainWindow window, string scenario)
     {
+        if (_restore != null)
+        {
+            await ExerciseRestoreAsync(app, window, _restore);
+            return;
+        }
         if (IsVisualScenario(scenario))
         {
             try { await ExerciseVisualAsync(app, window, scenario); }

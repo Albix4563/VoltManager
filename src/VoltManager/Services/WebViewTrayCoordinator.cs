@@ -41,6 +41,9 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     private Func<bool>? _hardOpen; // Request-local health, independent of owner visibility.
     private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
     private long _visibilityRevision;
+#if VOLTMANAGER_VALIDATION_HOOKS
+    internal Action<bool>? ValidationRestoreRequest { get; set; }
+#endif
 
     public WebViewTrayCoordinator(IDashboardSurface surface,
         Func<TimeSpan, CancellationToken, Task>? recoveryDelay = null)
@@ -137,6 +140,9 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         _activatedForShow = false;
         long revision = _visibilityRevision;
         var request = _hardOpen;
+#if VOLTMANAGER_VALIDATION_HOOKS
+        ValidationRestoreRequest?.Invoke(request != null);
+#endif
         try
         {
             installRequest?.Invoke(epoch); // Both deadlines, route and request identity precede even a reentrant Show().
