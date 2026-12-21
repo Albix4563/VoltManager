@@ -3,6 +3,7 @@ namespace VoltManager.Services;
 internal interface IDashboardSurface
 {
     bool DashboardReady { get; }
+    object? MountedDashboard { get; }
     bool OwnerVisible { get; }
     void HideWindow();
     void ReleaseDashboard();
@@ -12,6 +13,7 @@ internal interface IDashboardSurface
     Task<bool> SuspendAsync(CancellationToken cancellationToken);
     void Resume();
     void NavigateApp();
+    void ReplayPendingScheduler();
     void Reload();
     void ShowLoading();
     void ShowLoadError();
@@ -26,8 +28,8 @@ internal enum WebViewFailureKind
     BrowserProcessExited,
 }
 
-/// <summary>Owned by the WPF dispatcher. A hard tray boundary ends the entire controller
-/// generation; ordinary window occlusion only suspends the current document.</summary>
+/// <summary>Owned by the WPF dispatcher. Park a usable document in place; only retire an
+/// interrupted, failed or explicitly stopped controller generation.</summary>
 internal sealed class WebViewTrayCoordinator : IDisposable
 {
     private static readonly TimeSpan[] BrowserRecoveryDelays =
@@ -40,7 +42,10 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     private Task? _recoveryTask, _showTask, _suspendTask;
     private Func<bool>? _hardOpen; // Request-local health, independent of owner visibility.
     private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
-    private long _visibilityRevision;
+    private long _visibilityRevision, _warmForegroundRevision = -1;
+    private object? _parkedCore;
+    internal bool IsParked => _parkedCore != null;
+    internal bool PresentingResident { get; private set; }
 #if VOLTMANAGER_VALIDATION_HOOKS
     internal Action<bool>? ValidationRestoreRequest { get; set; }
 #endif
@@ -68,20 +73,91 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         return false;
     }
 
-    internal long VisibilityRevision => _visibilityRevision;
+    internal long VisibilityRevision => Interlocked.Read(ref _visibilityRevision);
 
     internal bool CanPresent(CancellationToken epoch) => _visible && _lifecycle.IsCurrent(epoch);
 
-    public void HideToTray()
+    public void HideToTray(Action? beforeHardHide = null)
     {
-        if (!_started) return;
-        EndDashboardGeneration(); // Hide() can synchronously re-enter through WPF visibility events.
+        if (!_started || IsParked) return;
+        if (_hardOpen == null && _recoveryTask is not { IsCompleted: false } &&
+            TryGetActiveEpoch(out var epoch) && _surface.MountedDashboard is { } core)
+        {
+            _parkedCore = core; // Set intent BEFORE any synchronous WPF visibility callbacks.
+            _visible = false;
+            long revision = ++_visibilityRevision;
+            _showTask = null;
+            bool Current() => revision == _visibilityRevision && ReferenceEquals(core, _parkedCore);
+            _surface.SetWebViewVisible(false);
+            if (Current()) _surface.HideWindow();
+            if (Current()) RequestSuspend(epoch);
+            return;
+        }
+
+        beforeHardHide?.Invoke();
+        EndDashboardGeneration();
         _surface.HideWindow();
+    }
+
+    // An exited renderer/browser can invalidate the binding immediately in its native event.
+    // The WPF caller disposes outside that callback, but only if this exact park still owns it.
+    internal void DiscardParkedDashboard(object deadCore)
+    {
+        if (ReferenceEquals(_parkedCore, deadCore)) EndDashboardGeneration();
+    }
+
+    internal bool TryShowParkedDashboard()
+    {
+        if (_parkedCore is not { } core || !TryGetActiveEpoch(out var epoch)) return false;
+        if (!ReferenceEquals(core, _surface.MountedDashboard))
+        {
+            EndDashboardGeneration();
+            return false; // The current deliberate click can take the cold path.
+        }
+        _parkedCore = null;
+        _visible = true;
+        long revision = ++_visibilityRevision;
+        bool Current() => CanPresent(epoch) && revision == _visibilityRevision;
+        PresentingResident = true;
+        try
+        {
+            // Hide/show events during Resume still describe the intentionally hidden owner.
+            // Recheck the real owner immediately after showing; don't wait for an old sleep.
+            _showingShell = true;
+            try
+            {
+                try { _surface.Resume(); }
+                catch (Exception ex) { Logger.Warn("WebView resume deferred to visibility: " + ex.Message); }
+                if (Current()) PresentShell(); // Making the controller visible also resumes it.
+            }
+            finally { _showingShell = false; }
+            if (!Current()) return true;
+            if (!ReferenceEquals(core, _surface.MountedDashboard)) { EndDashboardGeneration(); return false; }
+            if (!_surface.OwnerVisible) { SetVisible(false); return true; }
+            _surface.SetWebViewVisible(true);
+            if (Current() && _surface.OwnerVisible && ReferenceEquals(core, _surface.MountedDashboard))
+            {
+                _warmForegroundRevision = revision;
+                _surface.PublishFreshState();
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (!Current()) return true;
+            Logger.Warn("Resident dashboard restore interrupted: " + ex.Message);
+            if (!ReferenceEquals(core, _surface.MountedDashboard)) { EndDashboardGeneration(); return false; }
+            // A non-fatal host/publication error isn't evidence that the controller died.
+            if (!_surface.OwnerVisible) HideToTray();
+            return true;
+        }
+        finally { PresentingResident = false; }
     }
 
     private void EndDashboardGeneration()
     {
         _hardOpen = null;
+        _parkedCore = null;
         _visible = false;
         ++_visibilityRevision;
         bool hadControllerGeneration = _lifecycle.Stop();
@@ -116,7 +192,15 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         return true;
     }
 
-    public Task ShowFromTrayAsync(bool activateWindow = true) => StartShowAsync(activateWindow);
+    public Task ShowFromTrayAsync(bool activateWindow = true)
+    {
+        if (IsParked)
+        {
+            if (!activateWindow || TryShowParkedDashboard()) return Task.CompletedTask;
+        }
+        else if (PresentingResident) return Task.CompletedTask;
+        return StartShowAsync(activateWindow);
+    }
 
     private Task StartShowAsync(bool activateWindow, Action<CancellationToken>? installRequest = null)
     {
@@ -128,9 +212,15 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         }
         CancellationToken epoch = _lifecycle.Start();
         _visible = true;
+        long revision = _visibilityRevision;
+        var request = _hardOpen;
         if (_showTask is { IsCompleted: false } existing)
         {
-            if (activateWindow && !_activatedForShow) PresentShell();
+            if (activateWindow && !_activatedForShow)
+            {
+                PresentShell();
+                ReconcileRestoreVisibility(epoch, revision, request);
+            }
             return existing;
         }
 
@@ -138,8 +228,6 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _showTask = completion.Task;
         _activatedForShow = false;
-        long revision = _visibilityRevision;
-        var request = _hardOpen;
 #if VOLTMANAGER_VALIDATION_HOOKS
         ValidationRestoreRequest?.Invoke(request != null);
 #endif
@@ -147,8 +235,6 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         {
             installRequest?.Invoke(epoch); // Both deadlines, route and request identity precede even a reentrant Show().
             if (CanRestore(epoch, revision, request) && activateWindow && !_activatedForShow) PresentShell();
-            if (CanRestore(epoch, revision, request) && request != null && !_surface.OwnerVisible)
-                SetVisible(false); // A synchronous minimize/cover during Show must win.
             _ = RestoreVisibleAsync(completion, epoch, revision, request);
         }
         catch (Exception ex) { completion.TrySetException(ex); }
@@ -158,6 +244,16 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     private bool CanRestore(CancellationToken epoch, long revision, Func<bool>? request)
         => CanPresent(epoch) && revision == _visibilityRevision &&
            (request == null || ReferenceEquals(request, _hardOpen) && request());
+
+    private bool ReconcileRestoreVisibility(CancellationToken epoch, long revision, Func<bool>? request)
+    {
+        if (!CanRestore(epoch, revision, request)) return false;
+        if (_surface.OwnerVisible) return true;
+        // Show can suppress a synchronous cover notification; a cover can also outlast a pending suspend.
+        // Record the real hidden state so the next passive uncover actually starts a fresh restore.
+        SetVisible(false);
+        return false;
+    }
 
     private void PresentShell()
     {
@@ -170,61 +266,80 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     public void SetVisible(bool visible)
     {
         // A visibility notification has no authority to open a dormant dashboard.
-        if (_showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
+        if (IsParked || _showingShell || !TryGetActiveEpoch(out var epoch) || _visible == visible) return;
         if (visible) { _ = ShowFromTrayAsync(activateWindow: false); return; }
 
         _visible = false;
         ++_visibilityRevision;
         _showTask = null;
         _surface.SetWebViewVisible(false);
+        RequestSuspend(epoch);
+    }
+
+    private void RequestSuspend(CancellationToken epoch)
+    {
         if (_suspendTask is { IsCompleted: false }) return;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _suspendTask = completion.Task;
-        _ = SuspendHiddenAsync(completion, epoch);
+        _ = SuspendHiddenAsync(completion, epoch, _visibilityRevision, _surface.MountedDashboard);
     }
 
-    private async Task SuspendHiddenAsync(TaskCompletionSource completion, CancellationToken epoch)
+    private async Task SuspendHiddenAsync(TaskCompletionSource completion, CancellationToken epoch, long revision, object? core)
     {
-        try
-        {
-            await _surface.SuspendAsync(epoch).WaitAsync(epoch);
-        }
+        bool suspended = false;
+        try { suspended = await _surface.SuspendAsync(epoch).WaitAsync(epoch); }
         catch (Exception) when (epoch.IsCancellationRequested) { }
         catch (Exception ex) { Logger.Warn("WebView TrySuspend failed: " + ex.Message); }
-        finally { completion.TrySetResult(); }
+
+        if (ReferenceEquals(completion.Task, _suspendTask)) _suspendTask = null;
+        completion.TrySetResult();
+        if (revision == _visibilityRevision || !_lifecycle.IsCurrent(epoch) || core == null ||
+            !ReferenceEquals(core, _surface.MountedDashboard)) return;
+        if (suspended && _visible && _warmForegroundRevision == _visibilityRevision && _surface.OwnerVisible)
+        {
+            // Late success after a warm show: correct only this core, without showing/activating again.
+            try { _surface.Resume(); }
+            catch (Exception ex) { Logger.Warn("WebView late resume failed: " + ex.Message); }
+        }
+        else if (!suspended && ReferenceEquals(core, _parkedCore))
+            RequestSuspend(epoch); // A newer X lost its turn to the old in-flight attempt. Try it once.
     }
 
     private async Task RestoreVisibleAsync(TaskCompletionSource completion, CancellationToken epoch, long revision, Func<bool>? request)
     {
-        bool Current() => CanRestore(epoch, revision, request);
+        bool MayPresent() => ReconcileRestoreVisibility(epoch, revision, request);
         try
         {
-            if (!Current()) return; // A close/failure/minimize during Show already revoked this flight.
+            if (!MayPresent()) return; // A close/failure/minimize during Show already revoked this flight.
             await (_suspendTask ?? Task.CompletedTask).WaitAsync(epoch);
-            if (!Current()) return;
+            if (!MayPresent()) return;
             Task? recoveryAtStart = _recoveryTask;
             if (recoveryAtStart is { IsCompleted: false })
                 await recoveryAtStart.WaitAsync(epoch);
             else
             {
                 await _surface.EnsureWebViewAsync(epoch).WaitAsync(epoch);
-                if (!Current()) return;
+                if (!MayPresent()) return;
                 // The controller can exit while its Ensure/cache barrier is pending.
                 // Do not resume a half-wired replacement or let the old open publish.
                 if (_recoveryTask is { } replacement && !ReferenceEquals(replacement, recoveryAtStart))
                     await replacement.WaitAsync(epoch);
             }
-            if (!Current() || !_surface.DashboardReady) return;
+            if (!MayPresent() || !_surface.DashboardReady) return;
             _surface.Resume();
-            if (!Current()) return;
+            if (!MayPresent()) return;
             _surface.SetWebViewVisible(true);
             // WireWebViewCore already navigated the fresh controller. Only the matching
             // route acknowledgement publishes this open's initial snapshot.
-            if (!Current() || request != null) return;
+            if (!MayPresent() || request != null) return;
             _surface.NavigateApp();
-            if (Current()) _surface.PublishFreshState();
+            if (MayPresent()) _surface.PublishFreshState();
+            // A minimized or covered document may have rejected the shortcut before this restore.
+            // An already mounted router will not emit another checkpoint merely because it became visible.
+            if (MayPresent() && _surface.MountedDashboard != null)
+                _surface.ReplayPendingScheduler();
         }
-        catch (Exception) when (!Current()) { }
+        catch (Exception) when (!CanRestore(epoch, revision, request)) { }
         catch (Exception ex)
         {
             Logger.Error("WebView restore failed", ex);

@@ -73,23 +73,36 @@ jobs:
               # Even an unexpectedly clean process exit is not a pass without this case's evidence.
               $r = Get-Content -Raw -ErrorAction Stop $report | ConvertFrom-Json
               if ($r.status -ne 'passed' -or $r.scenario -ne $case) { throw "Incomplete $case verification" }
+              $resident = @($r.residentIntervals)
+              $warm = $case.StartsWith('warm-')
+              $cold = $case -eq 'cold-empty'
+              if ($resident.Count -ne (1 + [int]$warm) -or $r.dashboardControlsLoaded -ne (1 + [int]$cold)) { throw "Missing resident identity evidence: $case" }
+              foreach ($m in $resident) {
+                if ($m.Verified -ne $true -or $m.Navigations -ne 0 -or $m.HardOpenSignals -ne 0 -or $m.QuietDashboardRpcs -ne 0 -or
+                    $m.MappedClicks -ne [int](-not $cold)) { throw "Unverified resident cycle: $case" }
+              }
               if ($case.StartsWith('visual-')) {
                 $v = $r.visualEvidence
                 if ($r.rendererRequested -ne 'production-default' -or $r.rendererFallbackRequested -ne $false -or $v.SyntheticControlsPassed -ne $true -or
-                    $v.TrayEventsSent -ne 1 -or $v.NativeOpenRequests -ne 1 -or $v.NativeAttachments -ne 1 -or $v.NativeReadyEvents -ne 1 -or
-                    $v.LifecycleOrdered -ne $true -or $v.OwnerVisibleAtAttachment -ne $true -or
-                    $v.RequestedRoute -ne 'overview' -or $v.ReadyRoute -ne 'overview' -or $v.Startup.Stable -ne $true -or $v.Reopened.Stable -ne $true -or
-                    $v.Hardware.Stable -ne $true -or $v.Returned.Stable -ne $true -or
+                    $v.TrayEventsSent -ne 1 -or $v.NativeOpenRequests -ne 0 -or $v.NativeAttachments -ne 0 -or $v.NativeReadyEvents -ne 0 -or
+                    $v.LifecycleOrdered -ne $true -or $resident[0].Route -ne 'overview' -or
+                    $v.Startup.Stable -ne $true -or $v.Reopened.Stable -ne $true -or $v.Hardware.Stable -ne $true -or $v.Returned.Stable -ne $true -or
                     $v.Startup.ConsecutiveMatches -lt 4 -or $v.Reopened.ConsecutiveMatches -lt 4 -or
                     $v.Hardware.ConsecutiveMatches -lt 4 -or $v.Returned.ConsecutiveMatches -lt 4) { throw "Missing composed client evidence: $case" }
-                continue
-              }
-              if ($r.reopenIntervals.Count -ne 2) { throw "Missing route/duplicate intent intervals: $case" }
-              foreach ($m in $r.reopenIntervals) {
+              } elseif ($cold) {
+                if ($r.coldInterruption -notcontains 'hidden-and-detached' -or $r.reopenIntervals.Count -ne 1 -or $resident[0].Entry -ne 'openScheduler' -or
+                    $resident[0].SchedulerAcknowledged -ne $true) { throw 'Cold startup, interrupted mount or private Scheduler shortcut not verified' }
+                $m = $r.reopenIntervals[0]
                 if ($m.OwnerVisibleAtAttachment -ne $true -or $null -eq $m.VisibleHwndToReadyHandshakeMs -or
                     $m.VisibleHwndToReadyHandshakeMs -lt 0 -or $null -eq $m.ShowSignalToObservedVisibleHwndMs -or
                     $null -eq $m.ShowSignalToRouteFrameAndReadonlyRpcMs -or
-                    $m.ShowSignalToRouteFrameAndReadonlyRpcMs -lt $m.ShowSignalToObservedVisibleHwndMs) { throw "Unverified endpoints: $case" }
+                    $m.ShowSignalToRouteFrameAndReadonlyRpcMs -lt $m.ShowSignalToObservedVisibleHwndMs) { throw 'Unverified cold attachment/duplicate intent' }
+              } else {
+                $long = $resident[1]
+                if ($resident[0].Entry -ne 'mapped' -or $resident[0].Route -ne 'monitoring/hardware' -or $long.HiddenMs -lt 30000 -or
+                    $long.QuietMonitorTicks -le 0 -or $r.parkedExitReleased -ne $true -or
+                    ($case -eq 'warm-empty' -and ($long.Entry -ne 'mappedThenScheduler' -or $long.SchedulerAcknowledged -ne $true -or $long.QuietUiMetricPublications -ne 0)) -or
+                    ($case -eq 'warm-widget' -and ($long.Entry -ne 'mapped' -or $long.QuietUiMetricPublications -le 0))) { throw "Missing sustained tray/explicit quit evidence: $case" }
               }
             } catch {
               # Try the other independent fresh processes once; never retry a red case or release on partial evidence.

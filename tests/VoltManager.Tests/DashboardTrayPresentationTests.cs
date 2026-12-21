@@ -91,6 +91,7 @@ public sealed class DashboardTrayPresentationTests
         Assert.False(open.Accept(core, 3, route.CommittedRoute, Wire(old, "setup"), out _));
         route.RequestScheduler();
         Assert.False(open.TrySelect(core, 3, route, Selection(current))); // Not delivered to its router yet.
+        route.MarkSchedulerPosted(); // The targeted reveal carries the Scheduler redirect.
         route.Accept(core, core, page, page, DashboardRouteSession.JsonPrefix + "automations/scheduled\"");
         route.Accept(core, core, page, page, DashboardRouteSession.JsonPrefix + "settings/general\"");
         Assert.True(open.TrySelect(core, 3, route, Selection(current))); // A subsequent real choice wins.

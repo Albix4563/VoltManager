@@ -86,9 +86,15 @@ test('tray lifecycle does not trim the host or WebView working sets', () => {
   assert.doesNotMatch(mainWindowHost, /ScheduleWorkingSetTrim|TrimParkedWorkingSets/);
 });
 
-test('actual tray unloads the dashboard, not its shared environment or the widget manager', () => {
+test('mounted tray hide parks the dashboard; cold retirement disposes only its owned control', () => {
   const xaml = readFileSync(new URL('../src/VoltManager/MainWindow.xaml', import.meta.url), 'utf8');
   assert.doesNotMatch(xaml, /<[^>]*WebView2\b/);
+  const hide = webViewTrayCoordinator.match(/public void HideToTray\([^)]*\)[\s\S]*?\n    }/)[0];
+  const retire = hide.indexOf('EndDashboardGeneration();');
+  assert.ok(retire > 0, 'unmounted, failed or interrupted controllers must still retire');
+  const warm = hide.slice(0, retire);
+  assert.match(warm, /_surface\.MountedDashboard[\s\S]*?_surface\.SetWebViewVisible\(false\)[\s\S]*?_surface\.HideWindow\(\)[\s\S]*?return;/);
+  assert.doesNotMatch(warm, /ReleaseDashboard|\.Dispose\(\)/);
   const release = mainWindowHost.match(/private void ReleaseDashboardControl\(\)[\s\S]*?\n    }/)[0];
   assert.match(release, /WebView = null/);
   assert.match(release, /RetireDashboardCore\(\);/);

@@ -87,11 +87,15 @@ public partial class MainWindow
 
     private void SendSchedulerIntent(CoreWebView2 core)
     {
-        if (_exiting || _runtimeStopped != 0 || !_webViewLifecycleBinding.IsCurrent(core)) return;
+        if (!_dashboardRoute.SchedulerPending || _dashboardRoute.SchedulerPosted || _trayOpen != null ||
+            _exiting || _runtimeStopped != 0 || _dashboardLoadFailed || _webViewTray.PresentingResident ||
+            !_webViewVisible || !HasVisibleResourceSurface || WebView?.IsVisible != true ||
+            !_dashboardRoute.Mounted || !_dashboardMount.CanReceiveCheckpoints || !_webViewLifecycleBinding.IsCurrent(core)) return;
         try
         {
-            if (DashboardRouteSession.IsDashboardDocument(core.Source))
-                core.PostWebMessageAsJson("""{"event":"dashboardOpenScheduler","data":{}}""");
+            if (!DashboardRouteSession.IsDashboardDocument(core.Source)) return;
+            core.PostWebMessageAsJson("""{"event":"dashboardOpenScheduler","data":{}}""");
+            _dashboardRoute.MarkSchedulerPosted();
         }
         catch (Exception ex)
         {

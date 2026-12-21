@@ -132,9 +132,11 @@ public partial class MainWindow
         ResumeDeferredUpdateWorkAfterProtectedSession(state);
     }
 
-    private void PushAdaptiveResourceProfile(ResourcePressureState state)
+    private void PushAdaptiveResourceProfile(ResourcePressureState state, bool? visibleOverride = null)
     {
-        var plan = WebViewResourceController.Resolve(state.Profile, state.UiVisible, _adaptiveWindowActive);
+        bool visible = visibleOverride ?? state.UiVisible;
+        bool active = visible && _adaptiveWindowActive;
+        var plan = WebViewResourceController.Resolve(state.Profile, visible, active);
         _bridge?.PushEvent(BridgeEventNames.ResourceProfileChanged, new
         {
             profile = state.Profile.ToString().ToLowerInvariant(),
@@ -142,9 +144,9 @@ public partial class MainWindow
             gameActive = state.GameActive,
             workloadActive = state.WorkloadActive,
             protectedWorkloadActive = state.ProtectedWorkloadActive,
-            uiVisible = state.UiVisible,
+            uiVisible = visible,
             surfaceEpoch = _adaptiveSurfaceEpoch,
-            uiActive = _adaptiveWindowActive,
+            uiActive = active,
             vramPercent = state.VramPercent,
             reducedEffects = plan.ReducedEffects,
             metricsIntervalMs = plan.PublishMetrics ? (int)plan.MetricsInterval.TotalMilliseconds : 0,
@@ -165,7 +167,7 @@ public partial class MainWindow
         => SyncAdaptiveVisibility();
 
     internal bool HasVisibleResourceSurface
-        => IsVisible && WindowState != WindowState.Minimized && !_adaptiveFullscreenCovered;
+        => !_webViewTray.IsParked && IsVisible && WindowState != WindowState.Minimized && !_adaptiveFullscreenCovered;
 
     private void OnAdaptiveCoverageChanged(IntPtr hwnd, bool covered)
     {
@@ -181,8 +183,7 @@ public partial class MainWindow
     private void SyncAdaptiveVisibility()
     {
         if (!_adaptiveResourcesEnabled) return;
-        bool windowVisible = IsVisible && WindowState != WindowState.Minimized;
-        bool visible = windowVisible && !_adaptiveFullscreenCovered;
+        bool visible = HasVisibleResourceSurface;
         bool active = visible && IsActive;
         bool hidFromVisible = _wasAdaptiveVisible && !visible;
         _wasAdaptiveVisible = visible;
@@ -193,8 +194,15 @@ public partial class MainWindow
         SyncAdaptiveMemoryUsageTarget();
         PushAdaptiveResourceProfile(_app.ResourcePressure.Current);
         _app.RefreshHardwareSamplingDemand();
-        if (hidFromVisible && _webViewTray.TryGetActiveEpoch(out _))
-            _ = Task.Run(() => _app.MemoryTrimmer.TryTrim(compactGc: true));
+        if (hidFromVisible && !_webViewTray.IsParked && _webViewTray.TryGetActiveEpoch(out var epoch))
+        {
+            long revision = _webViewTray.VisibilityRevision;
+            _ = Task.Run(() =>
+            {
+                if (!epoch.IsCancellationRequested && !_webViewVisible && _webViewTray.VisibilityRevision == revision)
+                    _app.MemoryTrimmer.TryTrim(compactGc: true);
+            });
+        }
     }
 
     internal void SyncAdaptiveMemoryUsageTarget()

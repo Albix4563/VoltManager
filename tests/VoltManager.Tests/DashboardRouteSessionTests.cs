@@ -57,7 +57,24 @@ public sealed class DashboardRouteSessionTests
         session.RequestScheduler();
         Assert.True(session.Accept(replacement, replacement, resume, resume, Wire(route, true)));
         Assert.Equal(Schedule, session.DocumentUri("1.0.524"));
+        session.MarkSchedulerPosted();
         Assert.True(session.Accept(replacement, replacement, resume, resume, Wire("automations/scheduled")));
+        Assert.False(session.SchedulerPending);
+    }
+
+    [Fact]
+    public void An_unsolicited_scheduler_checkpoint_cannot_consume_a_new_warm_request()
+    {
+        var session = new DashboardRouteSession();
+        object core = new();
+        Assert.True(session.Accept(core, core, Shell, Shell, Wire("overview", true)));
+        session.RequestScheduler();
+        Assert.True(session.Accept(core, core, Shell, Shell, Wire("automations/scheduled")));
+        Assert.True(session.SchedulerPending); // The new explicit request has not been posted.
+        session.MarkSchedulerPosted();
+        Assert.True(session.Accept(core, core, Shell, Shell, Wire("settings/appearance")));
+        Assert.True(session.SchedulerPending);
+        Assert.True(session.Accept(core, core, Shell, Shell, Wire("automations/scheduled")));
         Assert.False(session.SchedulerPending);
     }
 
@@ -115,6 +132,7 @@ public sealed class DashboardRouteSessionTests
         Assert.True(session.Accept(replacement, replacement, Shell, Shell, Wire("settings/updates/history", true)));
         Assert.True(session.SchedulerPending);
         Assert.Equal(Schedule, session.DocumentUri("1.0.524"));
+        session.MarkSchedulerPosted();
         Assert.True(session.Accept(replacement, replacement, Shell, Shell, Wire("automations/scheduled")));
         Assert.False(session.SchedulerPending);
         Assert.True(session.Accept(replacement, replacement, Shell, Shell, Wire("settings/appearance")));

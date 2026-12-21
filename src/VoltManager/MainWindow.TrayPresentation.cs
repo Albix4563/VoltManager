@@ -85,6 +85,7 @@ public partial class MainWindow
         {
             bool openScheduler = open.TakeSchedulerRedirect() || _dashboardRoute.SchedulerPending;
             core.PostWebMessageAsJson(Bridge.BridgeRpc.FormatEvent("dashboardPrepareReveal", new { token, route = open.Target, openScheduler }));
+            if (openScheduler) _dashboardRoute.MarkSchedulerPosted();
         }
         catch (Exception ex) { Logger.Warn("Dashboard reveal request not delivered: " + ex.Message); }
     }

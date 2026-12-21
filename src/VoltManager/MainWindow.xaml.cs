@@ -446,7 +446,9 @@ public partial class MainWindow : Window
         {
             if (e.Cancel) return; // A gated theme bootstrap will replay with its own navigation ID.
             _trayOpen?.ResetDocument();
-            _dashboardMount.Reset(e.NavigationId, dashboard: DashboardRouteSession.IsDashboardDocument(e.Uri));
+            bool dashboard = DashboardRouteSession.IsDashboardDocument(e.Uri);
+            _dashboardMount.Reset(e.NavigationId, dashboard);
+            if (dashboard) _dashboardNavigationGuard.BeginAppNavigation();
             // Its visibility baseline belongs to this document, not to the later idle replay.
             _adaptiveNavigationStart = (e.NavigationId, _adaptiveSurfaceEpoch);
             return;
@@ -568,6 +570,15 @@ public partial class MainWindow : Window
 #endif
         Logger.Warn($"WebView2 process failed: {e.ProcessFailedKind} (reason: {e.Reason})");
         WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
+        if (_webViewTray.IsParked && action != WebViewProcessFailureAction.LogOnly)
+        {
+            // An unresponsive notification during best-effort sleep is not proof of death.
+            if (action == WebViewProcessFailureAction.ReloadRendererOnce) return;
+            if (action == WebViewProcessFailureAction.RecoverBrowser) _failedDashboardEnvironment = _webViewEnvironment;
+            RetireDashboardCore(); // Invalidate immediately; don't dispose inside the native callback.
+            Dispatcher.BeginInvoke(() => _webViewTray.DiscardParkedDashboard(sender!));
+            return; // A deliberate open, not a hidden process event, may build a replacement.
+        }
         switch (action)
         {
             case WebViewProcessFailureAction.RecoverBrowser:
@@ -1010,12 +1021,15 @@ public partial class MainWindow : Window
         ++_explicitOpenRevision;
         ++_hardCloseRevision;
         _initialLaunchAllowed = false;
-        _dashboardRoute.Park(_routeBeforeTrayOpen);
-        _trayRetryTarget = null;
-        EndTrayPresentation();
-        _webViewTray.HideToTray();
-        _dashboardLoadFailed = false;
-        HideDashboardStatusState();
+        _webViewTray.HideToTray(beforeHardHide: () =>
+        {
+            // Only interrupted/failed opens release the document and roll back their route.
+            _dashboardRoute.Park(_routeBeforeTrayOpen);
+            _trayRetryTarget = null;
+            EndTrayPresentation();
+            _dashboardLoadFailed = false;
+            HideDashboardStatusState();
+        });
     }
 
     public void ShowFromTray()
@@ -1031,6 +1045,17 @@ public partial class MainWindow : Window
         if (activateWindow)
         {
             ++_explicitOpenRevision;
+            if (_webViewTray.IsParked)
+            {
+                if (_webViewTray.TryShowParkedDashboard())
+                {
+                    if (_webViewLifecycleBinding.Current is { } core) SendSchedulerIntent(core);
+                    return; // No cold request, route change or loading panel for a resident document.
+                }
+                await OpenDashboardFromHardTrayAsync(_dashboardRoute.RequestedRoute);
+                return;
+            }
+            if (_webViewTray.PresentingResident) return; // A reentrant click joins the in-progress show.
             if (_trayOpen != null)
             {
                 // Duplicate tray/shortcut requests join the same request; a deliberate click
@@ -1488,6 +1513,11 @@ public partial class MainWindow : Window
 
         public bool OwnerVisible => _owner.HasVisibleResourceSurface;
         public bool DashboardReady => _owner._webViewReady && _owner._webViewLifecycleBinding.Current != null;
+        public object? MountedDashboard => DashboardReady && !_owner._exiting && _owner._runtimeStopped == 0 &&
+            _owner._controllerLifetime is { IsCancellationRequested: false } && !_owner._dashboardLoadFailed &&
+            _owner._trayOpen == null && _owner._trayRetryTarget == null && _owner.IsDashboardRouterMounted &&
+            _owner._dashboardMount.CanReceiveCheckpoints && !_owner._dashboardNavigationGuard.IsAppNavigationPending
+                ? _owner._webViewLifecycleBinding.Current : null;
         public void ReleaseDashboard() => Run(_owner.ReleaseDashboardControl);
 
         public void HideWindow() => Run(() =>
@@ -1495,8 +1525,9 @@ public partial class MainWindow : Window
             _owner._lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(
                 _owner.WindowState,
                 _owner._lastVisibleWindowState);
+            long closeIntent = _owner._explicitOpenRevision;
             _owner.Hide();
-            _owner.ShowInTaskbar = false;
+            if (closeIntent == _owner._explicitOpenRevision && !_owner.IsVisible) _owner.ShowInTaskbar = false;
         });
 
         public void ShowAndActivateWindow() => Run(_owner.ShowWindowShell);
@@ -1508,8 +1539,16 @@ public partial class MainWindow : Window
         {
             // The bridge does not publish to a hidden surface. Record a gap once at that
             // boundary; focus changes and initial navigation do not count as restores.
-            if (_owner._webViewVisible && !visible) ++_owner._adaptiveSurfaceEpoch;
+            if (_owner._webViewVisible && !visible)
+            {
+                ++_owner._adaptiveSurfaceEpoch;
+                // Deliver the existing no-polling/no-metrics budget before closing the bridge.
+                // This stops elective dashboard work even if Chromium declines suspension.
+                if (_owner._webViewTray.IsParked)
+                    _owner.PushAdaptiveResourceProfile(_owner._app.ResourcePressure.Current, visibleOverride: false);
+            }
             _owner._webViewVisible = visible;
+            if (!visible) _owner._dashboardRoute.ResetSchedulerDelivery();
             _owner._bridge?.SetSurfaceVisible(visible);
             if (_owner.WebView is { } control)
                 control.Visibility = visible && _owner.IsDashboardRouterMounted && !_owner._dashboardLoadFailed
@@ -1532,11 +1571,7 @@ public partial class MainWindow : Window
                 CoreWebView2? core = _owner._webViewLifecycleBinding.Current;
                 if (core == null || _owner._webViewVisible) return false;
                 _owner.ApplyWebViewMemoryUsageTarget(lowMemory: true);
-                bool suspended = await core.TrySuspendAsync().WaitAsync(cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (_owner._webViewLifecycleBinding.IsCurrent(core) && !_owner._webViewVisible)
-                    _ = Task.Run(() => _owner._app.MemoryTrimmer.TryTrim(compactGc: true));
-                return suspended;
+                return await core.TrySuspendAsync().WaitAsync(cancellationToken);
             });
 
         public void Resume() => Run(() =>
@@ -1553,6 +1588,11 @@ public partial class MainWindow : Window
             if (core != null && _owner._navigationReady.CanNavigate(core) &&
                 _owner._dashboardNavigationGuard.CanStartAppNavigation(_owner._webViewReady, core.Source))
                 _owner.NavigateToAppDocument(core);
+        });
+
+        public void ReplayPendingScheduler() => Run(() =>
+        {
+            if (_owner._webViewLifecycleBinding.Current is { } core) _owner.SendSchedulerIntent(core);
         });
 
         public void Reload() => Run(() =>

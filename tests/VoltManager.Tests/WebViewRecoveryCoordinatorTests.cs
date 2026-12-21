@@ -133,6 +133,7 @@ public sealed class WebViewRecoveryCoordinatorTests
         }
 
         public bool DashboardReady => true;
+        public object? MountedDashboard => null;
         public bool OwnerVisible => true;
         public int ReloadCalls { get; private set; }
         public int LoadingCalls { get; private set; }
@@ -146,6 +147,7 @@ public sealed class WebViewRecoveryCoordinatorTests
         public Task<bool> SuspendAsync(CancellationToken cancellationToken) => Task.FromResult(true);
         public void Resume() { }
         public void NavigateApp() { }
+        public void ReplayPendingScheduler() { }
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;

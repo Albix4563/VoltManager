@@ -142,6 +142,94 @@ public sealed class WebViewTrayCoordinatorTests
         Assert.Equal(resumesBeforeHide + 1, surface.ResumeCalls);
     }
 
+    [Theory]
+    [InlineData(false)] // Open Scheduler while an ordinary taskbar minimize is still suspending.
+    [InlineData(true)]  // Open the parked resident under a cover, then passively uncover it.
+    public async Task Deferred_restore_replays_pending_scheduler_once_on_the_visible_mounted_surface(bool coveredResident)
+    {
+        var core = new object();
+        var surface = new FakeDashboardSurface { OwnerVisible = true, MountedDashboard = core };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        var opportunities = new List<(bool owner, bool child, bool presenting, object? mounted)>();
+        surface.OnReplayPendingScheduler = () =>
+            opportunities.Add((surface.OwnerVisible, surface.Visible, c.PresentingResident, surface.MountedDashboard));
+
+        if (coveredResident)
+        {
+            c.HideToTray();
+            surface.OnShow = () => surface.OwnerVisible = false;
+            Assert.True(c.TryShowParkedDashboard());
+            Assert.False(surface.OwnerVisible);
+            surface.OwnerVisible = true; // Real cover has lifted; no second explicit click.
+        }
+        else
+        {
+            surface.OwnerVisible = false;
+            c.SetVisible(false);
+        }
+
+        Task restore = c.ShowFromTrayAsync(activateWindow: !coveredResident);
+        Assert.False(restore.IsCompleted);
+        Assert.False(surface.Visible);
+        Assert.Empty(opportunities);
+        surface.CompleteSuspend(success: true);
+        await restore;
+
+        Assert.Equal((true, true, false, (object?)core), Assert.Single(opportunities));
+        Assert.Equal(1, surface.ShowCalls);
+    }
+
+    [Theory]
+    [InlineData("show")]
+    [InlineData("joined-show")]
+    [InlineData("suspending")]
+    public async Task Covered_ordinary_scheduler_restore_publishes_and_replays_only_on_passive_uncover(string cover)
+    {
+        var core = new object();
+        var surface = new FakeDashboardSurface { OwnerVisible = true, MountedDashboard = core };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        Assert.True(c.TryGetActiveEpoch(out var epoch));
+        var publishes = new List<(bool owner, bool child)>();
+        surface.OnPublish = () => publishes.Add((surface.OwnerVisible, surface.Visible));
+        int replays = 0;
+        var replay = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        surface.OnReplayPendingScheduler = () =>
+        {
+            replays++;
+            replay.TrySetResult(surface.OwnerVisible && surface.Visible && ReferenceEquals(core, surface.MountedDashboard));
+        };
+
+        surface.OwnerVisible = false;
+        c.SetVisible(false);
+        if (cover == "joined-show")
+        {
+            surface.OwnerVisible = true;
+            c.SetVisible(true); // A passive flight already waits for the old suspend when the shortcut joins.
+        }
+        if (cover != "suspending")
+            surface.OnShow = () => { surface.OwnerVisible = false; c.SetVisible(false); };
+        Task show = c.ShowFromTrayAsync();
+        if (cover != "suspending")
+            Assert.False(c.CanPresent(epoch), "A synchronous cover must win over the explicit show.");
+        else
+            surface.OwnerVisible = false; // No notification has reached the coordinator yet.
+        surface.CompleteSuspend(true);
+        await show;
+        Assert.False(surface.Visible, "The suspended child must not become visible behind a covered owner.");
+        Assert.Empty(publishes);
+        Assert.Equal(0, replays);
+
+        surface.OwnerVisible = true;
+        c.SetVisible(true); // The only uncover; no second click or route checkpoint.
+        Assert.True(await replay.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+        c.SetVisible(true);
+        Assert.Equal([(true, true)], publishes);
+        Assert.Equal(1, replays);
+        Assert.Equal(1, surface.ShowCalls);
+    }
+
     [Fact]
     public async Task Reopen_during_suspend_entry_still_waits_for_suspend_completion()
     {
@@ -472,13 +560,186 @@ public sealed class WebViewTrayCoordinatorTests
         Assert.Equal(0, surface.ErrorCalls);
     }
 
+    [Theory]
+    [InlineData("false")]
+    [InlineData("fault")]
+    [InlineData("late-success")]
+    public async Task Resident_open_is_immediate_without_navigation_and_late_sleep_cannot_hide_it(string outcome)
+    {
+        var pending = new TaskCompletionSource<bool>();
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Suspend = () => pending.Task };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        Assert.True(c.TryGetActiveEpoch(out var original));
+        int initialPublish = surface.PublishCalls;
+        surface.OnHide = () => { c.SetVisible(false); c.SetVisible(true); };
+        c.HideToTray();
+        c.HideToTray();
+        Assert.False(original.IsCancellationRequested);
+        Assert.False(surface.Visible);
+        Assert.Equal(0, surface.ReleaseCalls);
+        Assert.Equal(1, surface.SuspendCalls);
+        Assert.Equal(initialPublish, surface.PublishCalls);
+        surface.Events.Clear();
+        Task open = c.ShowFromTrayAsync();
+        Assert.True(open.IsCompletedSuccessfully); // Sleep intentionally has NOT completed.
+        Assert.Equal(["resume", "shell", "webview:visible", "publish"], surface.Events);
+        Assert.Equal(1, surface.EnsureCalls);
+        Assert.Equal(1, surface.NavigateAppCalls); // Only initial launch, never warm restore.
+        var lateResume = new TaskCompletionSource();
+        surface.OnResume = () => lateResume.TrySetResult();
+        if (outcome == "fault") pending.SetException(new InvalidOperationException("suspend refused"));
+        else pending.SetResult(outcome == "late-success");
+        if (outcome == "late-success") await lateResume.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(surface.Visible);
+        Assert.Equal(outcome == "late-success" ? 3 : 2, surface.ResumeCalls);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(initialPublish + 1, surface.PublishCalls);
+        Assert.Equal(0, surface.ErrorCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task New_close_wins_over_the_previous_sleep_and_false_is_not_polled(bool firstSucceeded)
+    {
+        var first = new TaskCompletionSource<bool>();
+        var second = new TaskCompletionSource<bool>();
+        var nextRequested = new TaskCompletionSource();
+        var sleeps = new Queue<Task<bool>>([first.Task, second.Task]);
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Suspend = () => {
+            if (sleeps.Count == 1) nextRequested.TrySetResult();
+            return sleeps.Dequeue();
+        }};
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        Assert.True(c.ShowFromTrayAsync().IsCompletedSuccessfully);
+        c.HideToTray();
+        Assert.False(surface.Visible);
+        Assert.Equal(1, surface.SuspendCalls);
+        first.SetResult(firstSucceeded);
+        if (!firstSucceeded) await nextRequested.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        second.SetResult(false);
+        Assert.Equal(firstSucceeded ? 1 : 2, surface.SuspendCalls);
+        Assert.Equal(2, surface.ResumeCalls);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(2, surface.PublishCalls);
+        Assert.False(surface.Visible);
+    }
+
+    [Fact]
+    public async Task A_new_X_during_the_warm_owner_show_cannot_publish_or_expose_the_child()
+    {
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Suspend = () => Task.FromResult(true) };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        surface.OnShow = () => c.HideToTray();
+        await c.ShowFromTrayAsync();
+        Assert.False(surface.Visible);
+        Assert.False(surface.OwnerVisible);
+        Assert.Equal(1, surface.PublishCalls);
+        Assert.Equal(0, surface.ReleaseCalls);
+    }
+
+    [Fact]
+    public async Task Resident_duplicate_from_Resume_and_passive_restore_after_X_never_enter_cold_boot()
+    {
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Suspend = () => Task.FromResult(true) };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        await c.ShowFromTrayAsync(activateWindow: false); // A queued passive restore is not a user click.
+        Assert.False(surface.Visible);
+        surface.OnResume = () =>
+        {
+            surface.OnResume = null;
+            _ = c.ShowFromTrayAsync(); // A second genuine click may arrive while the owner is still hidden.
+        };
+        await c.ShowFromTrayAsync();
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(1, surface.EnsureCalls);
+        Assert.Equal(2, surface.ResumeCalls);
+        Assert.Equal(2, surface.PublishCalls);
+    }
+
+    [Fact]
+    public void Passive_visibility_during_hidden_Resume_cannot_cancel_the_deliberate_warm_show()
+    {
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Suspend = () => Task.FromResult(true) };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        surface.OnResume = () => c.SetVisible(false); // The HWND isn't visible yet by design.
+        Assert.True(c.TryShowParkedDashboard());
+        Assert.True(surface.Visible);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(2, surface.PublishCalls);
+    }
+
+    [Fact]
+    public void A_confirmed_dead_core_during_the_warm_show_allows_cold_recovery_on_that_click()
+    {
+        var core = new object();
+        var surface = new FakeDashboardSurface { MountedDashboard = core, Suspend = () => Task.FromResult(true) };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        surface.OnShow = () => surface.MountedDashboard = null;
+        Assert.False(c.TryShowParkedDashboard());
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.Equal(1, surface.PublishCalls);
+        Assert.False(c.TryGetActiveEpoch(out _));
+    }
+
+    [Fact]
+    public void Dead_parked_dashboard_is_retired_without_recovery_until_next_explicit_open()
+    {
+        var core = new object();
+        var surface = new FakeDashboardSurface { MountedDashboard = core, Suspend = () => Task.FromResult(true) };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        surface.MountedDashboard = null; // Real ProcessFailed invalidates native bindings first.
+        c.DiscardParkedDashboard(new object());
+        Assert.Equal(0, surface.ReleaseCalls);
+        c.DiscardParkedDashboard(core);
+        c.SetVisible(true);
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.Equal(1, surface.EnsureCalls);
+        Assert.Equal(0, surface.RecoverCalls);
+        Assert.Equal(0, surface.ReloadCalls);
+        Assert.False(surface.Visible);
+    }
+
+    [Fact]
+    public async Task Exit_releases_the_parked_core_without_reviving_a_late_suspend()
+    {
+        var pending = new TaskCompletionSource<bool>();
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Suspend = () => pending.Task };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        Assert.Equal(0, surface.ReleaseCalls);
+        c.Stop();
+        pending.SetResult(true);
+        await c.ShowFromTrayAsync();
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.Equal(1, surface.ResumeCalls);
+        Assert.False(surface.Visible);
+    }
+
     private sealed class FakeDashboardSurface : IDashboardSurface
     {
         private readonly TaskCompletionSource<bool> _ensure = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<bool> _suspend = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<bool> _recovery = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool DashboardReady => true;
-        public bool OwnerVisible { get; set; }
+        public object? MountedDashboard { get; set; }
+        public Func<Task<bool>>? Suspend { get; init; }
+        public Action? OnResume { get; set; }
+        public bool OwnerVisible { get; set; } = true; // Normal startup has an already visible owner.
         public bool Visible { get; private set; } = true;
         public bool Resumed { get; private set; }
         public int ResumeCalls { get; private set; }
@@ -498,6 +759,8 @@ public sealed class WebViewTrayCoordinatorTests
         public Action? OnHide { get; set; }
         public Action? OnShow { get; set; }
         public Action? OnPublish { get; set; }
+        public Action? OnReplayPendingScheduler { get; set; }
+        public void ReplayPendingScheduler() => OnReplayPendingScheduler?.Invoke();
         public Func<Task>? NextEnsure { get; set; }
         public int ReleaseCalls { get; private set; }
         public int PublishCalls { get; private set; }
@@ -520,20 +783,21 @@ public sealed class WebViewTrayCoordinatorTests
         {
             SuspendCalls++;
             OnSuspendStarted?.Invoke();
-            return _suspend.Task;
+            return Suspend?.Invoke() ?? _suspend.Task;
         }
         public void Resume()
         {
             Events.Add("resume");
             Resumed = true;
             ResumeCalls++;
+            OnResume?.Invoke();
         }
         public void NavigateApp() => NavigateAppCalls++;
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
         public Task RecoverBrowserAsync(CancellationToken _) { RecoverCalls++; return _recovery.Task; }
-        public void PublishFreshState(bool newDocument = false) { PublishCalls++; OnPublish?.Invoke(); }
+        public void PublishFreshState(bool newDocument = false) { Events.Add("publish"); PublishCalls++; OnPublish?.Invoke(); }
         public void FailRecovery() => _recovery.TrySetException(new InvalidOperationException("late failure"));
         public void CompleteSuspend(bool success) => _suspend.TrySetResult(success);
         public void CompleteEnsure() => _ensure.TrySetResult(true);

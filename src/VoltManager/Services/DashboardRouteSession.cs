@@ -13,15 +13,24 @@ internal sealed class DashboardRouteSession
 
     internal void Park(string? previouslyCommitted)
     {
-        SchedulerPending = false;
+        SchedulerPending = SchedulerPosted = false;
         if (previouslyCommitted != null) _lastRoute = previouslyCommitted;
     }
 
     internal bool Mounted { get; private set; }
     internal bool SchedulerPending { get; private set; }
 
-    internal void RequestScheduler() => SchedulerPending = !Mounted || CommittedRoute != Scheduler;
-    internal void ResetDocument() => Mounted = false;
+    internal bool SchedulerPosted { get; private set; }
+
+    internal void RequestScheduler()
+    {
+        SchedulerPending = !Mounted || CommittedRoute != Scheduler;
+        ResetSchedulerDelivery();
+    }
+
+    internal void ResetSchedulerDelivery() => SchedulerPosted = false;
+    internal void MarkSchedulerPosted() => SchedulerPosted = SchedulerPending;
+    internal void ResetDocument() { Mounted = false; ResetSchedulerDelivery(); }
 
     internal string DocumentUri(string version, string? pendingTarget = null)
     {
@@ -56,7 +65,9 @@ internal sealed class DashboardRouteSession
 
         Mounted = true;
         _lastRoute = route;
-        if (route == Scheduler) SchedulerPending = false;
+        // Booting at Scheduler or the live router's acknowledgement of an actual post completes
+        // this request. A checkpoint queued before a warm click is not that acknowledgement.
+        if (route == Scheduler && (mounting || SchedulerPosted)) SchedulerPending = SchedulerPosted = false;
         return true;
     }
 

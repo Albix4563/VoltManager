@@ -134,7 +134,13 @@ internal sealed partial class TrayLifecycleSmoke
             bool finished = false;
             app.Startup += (_, _) => app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
             {
-                try { await probe.ExerciseAsync(app, options.Scenario); finished = true; }
+                try
+                {
+                    await probe.ExerciseAsync(app, options.Scenario);
+                    if (options.Scenario is "warm-empty" or "warm-widget")
+                        (probe._quitAndCheckParked ?? throw new InvalidDataException("Parked quit not armed."))();
+                    finished = true;
+                }
                 catch (Exception ex) { RecordFailure(ex); }
                 finally { app.ExitApp(); }
             }));
@@ -162,10 +168,10 @@ internal sealed partial class TrayLifecycleSmoke
             appExitCode, firstDispatcherException = firstDispatcherException == null ? null : TrayFaultEvidence.From(firstDispatcherException),
             coldInterruption = probe._coldInterruption,
             visualEvidence = probe._visual, rendererFallbackRequested, rendererRequested = !visual ? "swiftshader" : rendererFallbackRequested ? "swiftshader-recovery-requested" : "production-default", hardwareAB = "not_measured", dashboardControlsLoaded = probe._dashboardControls,
-            usabilityEndpoint = probe._restore != null ? "Diagnostic only: first eligible mounted replacement Overview pixels, then same-document live round trip only on a stable match." : probe._boundary != null ? "Diagnostic only; no route challenge or release verdict." : visual ? "Passive same-Overview pixels after ordered native readiness, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
-                "Native owner reveal before attachment; route readiness and first hit-test. Diagnostic: duplicate setup reads, router-handled pointer, read-only RPC and two visible frames. Keyboard tested separately.",
+            usabilityEndpoint = probe._restore != null ? "Diagnostic only: first eligible mounted replacement Overview pixels, then same-document live round trip only on a stable match." : probe._boundary != null ? "Diagnostic only; no route challenge or release verdict." : visual ? "Passive same-Overview pixels, then same-owner Hardware/Overview screen round trip. Each screen endpoint requires at least four matching samples spanning 900ms." :
+                "Cold attachment only when necessary. Resident route, trusted pointer and keyboard, state and fresh metrics on the original document.",
             comparison = probe._restore != null ? "Same-source ordinary versus requestless coordinator; not a historical build." : "Candidate-only observations with no matched baseline or claimed speedup.",
-            checks = probe._passed, reopenIntervals = probe._intervals };
+            checks = probe._passed, reopenIntervals = probe._intervals, residentIntervals = probe._residentIntervals, parkedExitReleased = probe._parkedExitReleased };
         string json = JsonSerializer.Serialize(report, ReportJson);
         if (probe._restore != null)
         {
@@ -227,7 +233,7 @@ internal sealed partial class TrayLifecycleSmoke
         }
         if (scenario == "cold-empty")
         {
-            await ObserveTrayAsync(app, window, null);
+            await ObserveColdTrayAsync(app, window);
             Require(_dashboardControls == 0 && !Directory.Exists(WebViewDiskCacheMaintenance.UserDataFolder),
                 "Cold minimized startup constructed a dashboard or WebView profile before a deliberate open.");
             _passed.Add("cold / no widget: no controller, profile or visible window");
@@ -267,17 +273,13 @@ internal sealed partial class TrayLifecycleSmoke
                 _coldInterruption.Add("hidden-and-detached");
             }
             finally { window.Closing -= SawClosing; }
-            await ObserveTrayAsync(app, window, null);
+            await ObserveColdTrayAsync(app, window);
             Require(!completedBeforeClose, "The interrupted dashboard finished navigation; initialization race not verified.");
             _passed.Add("close during attachment: stale work did not recreate a hidden dashboard");
-            var dashboard = await ReopenAsync(window, "overview");
+            var dashboard = await OpenColdDashboardAsync(window);
             await ClickRouteAsync(dashboard, "monitoring");
-            CloseToTray(window);
-            await UntilAsync(() => !window.IsVisible, "close before scheduler shortcut");
-            await ObserveTrayAsync(app, window, null);
-            await AssertClosedCoreAsync(dashboard);
-            await ReopenAsync(window, "automations/scheduled", signal: "openScheduler");
-            Require(!app.Settings.Current.AutoShutdown.Enabled, "Opening the schedule page changed the scheduled action.");
+            await ResidentCycleAsync(app, window, DashboardRouteSession.Scheduler, "openScheduler",
+                () => !app.Windows.OfType<WidgetWindow>().Any());
             _passed.Add("private Open Scheduler shortcut took priority over Monitoring without scheduling a power action");
             return;
         }
@@ -316,26 +318,15 @@ internal sealed partial class TrayLifecycleSmoke
         await ClickRouteAsync(first, "monitoring");
         for (int i = 0; i < 2; i++)
         {
-            var old = await UsableDashboardAsync(window, "monitoring");
-            await old.ExecuteScriptAsync("window.__voltRetiredDocument=true");
-            CloseToTray(window);
-            await UntilAsync(() => !window.IsVisible, "actual WM_CLOSE sent to main window");
-            await ObserveTrayAsync(app, window, widget);
-            await AssertClosedCoreAsync(old);
-            // Also exercise a later scheduler shortcut superseding an ordinary show already in flight.
             bool lateScheduler = scenario == "warm-empty" && i == 1;
-            var current = await ReopenAsync(window, lateScheduler ? "automations/scheduled" : "monitoring/hardware",
-                signal: lateScheduler ? "showThenOpenScheduler" : "show");
-            Require(!ReferenceEquals(current, old) && await current.ExecuteScriptAsync("typeof window.__voltRetiredDocument === 'undefined'") == "true",
-                "Dashboard retained a previous core or document.");
-            // Exercise the new router, not just its hash/selected label, then leave it on the remembered page.
-            await ClickRouteAsync(current, "overview");
-            await ClickRouteAsync(current, "monitoring");
-            if (widget != null) Require(widget.IsSameLiveSurface(app) &&
-                await widget.Core.ExecuteScriptAsync($"window.__voltTrayDocument === '{widget.DocumentToken}'") == "true", "Reopen replaced the widget or its document.");
-            Require(!app.Settings.Current.AutoShutdown.Enabled, "Opening or testing a page unexpectedly scheduled a power action.");
-            _passed.Add($"cycle {i + 1}: retired core closed, new document usable; {(lateScheduler ? "later scheduler intent won" : "exact previous route restored")}");
+            await ResidentCycleAsync(app, window, lateScheduler ? DashboardRouteSession.Scheduler : "monitoring/hardware",
+                lateScheduler ? "mappedThenScheduler" : "mapped", () => widget?.IsSameLiveSurface(app) ?? !app.Windows.OfType<WidgetWindow>().Any(),
+                longDwell: i == 1, widget: widget);
+            await ClickRouteAsync(first, "overview");
+            await ClickRouteAsync(first, "monitoring/hardware");
+            _passed.Add($"cycle {i + 1}: same control, core, document and fresh data; {(lateScheduler ? "later Scheduler intent acknowledged" : "previous Hardware route restored")}");
         }
+        await PrepareParkedExitAsync(app, window, widget);
     }
 
     private async Task CheckWindowFloorAsync(MainWindow window)
@@ -375,10 +366,11 @@ internal sealed partial class TrayLifecycleSmoke
         }
     }
 
-    private async Task<CoreWebView2> ReopenAsync(MainWindow window, string route, string signal = "show")
+    private async Task<CoreWebView2> OpenColdDashboardAsync(MainWindow window)
     {
+        const string route = "overview";
         int before = _dashboardControls;
-        var interval = new ReopenInterval(route, signal);
+        var interval = new ReopenInterval(route, "show");
         _intervals.Add(interval); // Partial evidence is retained on failure. Never write 0 for an unseen endpoint.
         nint hwnd = OwnedHandle(window);
         var source = HwndSource.FromHwnd(hwnd)!;
@@ -414,11 +406,7 @@ internal sealed partial class TrayLifecycleSmoke
                     secondaryIntentSent = true;
                     // The initial private signal is consumed. Exercise a genuine second entry, while the
                     // first controller awaits initialization, without racing a second observer thread.
-                    window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
-                    {
-                        if (signal == "showThenOpenScheduler") window.ShowSchedulerFromTray();
-                        else window.ShowFromTray();
-                    }));
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(window.ShowFromTray));
                     break;
                 case "ready":
                     if (ready != 0 || dispatch == 0) { failure ??= "Readiness duplicate or missing initial dispatch."; break; }
@@ -473,16 +461,7 @@ internal sealed partial class TrayLifecycleSmoke
         try
         {
             request = Stopwatch.GetTimestamp();
-            if (signal == "openScheduler")
-            {
-                // UI-only event scoped to the disposable profile; never launch a helper or schedule power.
-                string global = RemoteCommandProtocol.EventName(RemoteCommandProtocol.OpenSchedulerKey);
-                string isolated = ValidationEnvironment.NamedObject(global);
-                Require(isolated != global, "Refusing an unscoped Open Scheduler event.");
-                using var openScheduler = EventWaitHandle.OpenExisting(isolated);
-                Require(openScheduler.Set(), "Private Open Scheduler event was not delivered.");
-            }
-            else AppBenchmarkRunner.SignalShowWindow();
+            AppBenchmarkRunner.SignalShowWindow();
             await UntilAsync(() =>
             {
                 ObserveVisible();
@@ -555,24 +534,16 @@ internal sealed partial class TrayLifecycleSmoke
         return pixels;
     }
 
-    private async Task ObserveTrayAsync(App app, MainWindow window, WidgetSurface? widget)
+    private async Task ObserveColdTrayAsync(App app, MainWindow window)
     {
         int before = _dashboardControls;
         void Check()
         {
             Require(!window.IsVisible && View(window) == null && _dashboardControls == before, "Dashboard WebView attached or appeared while trayed.");
-            Require(widget == null ? !app.Windows.Cast<Window>().Any(w => w.IsVisible) && !app.Windows.OfType<WidgetWindow>().Any()
-                : widget.IsSameLiveSurface(app), "Incorrect widget or visible window while trayed.");
+            Require(!app.Windows.Cast<Window>().Any(w => w.IsVisible) && !app.Windows.OfType<WidgetWindow>().Any(),
+                "Unexpected widget or visible window at cold startup.");
         }
         Check();
-        if (widget != null)
-        {
-            // The owned readouts must change from sentinels to a real post-hide sample, even for identical percentages.
-            bool rendered = await EvaluateBoolAsync(widget.Core,
-                $"__voltTrayEvidence.widgetFrame({JsonSerializer.Serialize(widget.DocumentToken)})");
-            Require(rendered, "Same widget document failed to present its new native metrics while the dashboard was absent.");
-            _passed.Add("same widget window/control/core/document rendered a post-hide metrics sample");
-        }
         // Observe through the queued native recovery/retry window. Count every newly loaded dashboard, even between samples.
         var dwell = Stopwatch.StartNew();
         do { await Task.Delay(50); Check(); } while (dwell.Elapsed < TimeSpan.FromSeconds(2));

@@ -109,6 +109,39 @@ window.__voltTrayEvidence ??= (() => {
         return typeof state?.enabled === 'boolean' && typeof state.applied === 'boolean' && routeReady(route);
     }
 
+    // Installed before WM_CLOSE, observed only after the passive screen verdict. These listeners
+    // have no timers and send no messages. An in-flight metric sampled before hiding is not a leak.
+    let resident = null;
+    function armResident(token) {
+        if (!owned('/index.html') || !window.Host || !token) return false;
+        if (!resident) {
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) resident.hiddenSince = Date.now();
+            });
+            Host.on('metrics', m => {
+                if (!Number.isFinite(m?.cpu) || !Number.isFinite(m?.ramPct)) return;
+                const sampled = Date.parse(m.timestampUtc);
+                if (Number.isFinite(sampled) && resident.samples.at(-1) !== sampled) {
+                    if (resident.samples.length < 128) resident.samples.push(sampled);
+                    else resident.overflow = true;
+                }
+                if (document.hidden) {
+                    if (resident.hiddenSince && sampled > resident.hiddenSince + 750) resident.hiddenWork = true;
+                } else if (Number.isFinite(sampled)) resident.sampled = sampled;
+            });
+            Host.on('automationStateChanged', data => {
+                if (typeof data?.masterEnabled === 'boolean') resident.stateAt = Date.now();
+            });
+        }
+        resident = {token, sampled: 0, stateAt: 0, hiddenSince: 0, hiddenWork: false, samples: [], overflow: false};
+        return true;
+    }
+    function residentReady(token, openedAt, quietFrom = 0, latestBeforeOpen = 0) {
+        return owned('/index.html') && resident?.token === token && resident.hiddenWork === false &&
+            resident.sampled >= openedAt && resident.stateAt >= openedAt && !resident.overflow &&
+            !resident.samples.some(t => t > quietFrom && t < latestBeforeOpen);
+    }
+
     async function widgetFrame(token) {
         if (!owned('/widgets.html') || window.__voltTrayDocument !== token) return false;
         const cpu = document.querySelector('[data-widget-type=usage] #usage-cpu');
@@ -130,5 +163,5 @@ window.__voltTrayEvidence ??= (() => {
                 !!point(cpu) && !!point(ram) && matches();
         } finally { off?.(); }
     }
-    return {prepare, firstHit, routeReady, landmarks, arm, armKeyboard:route=>!!arm(route,true), finish, committed, widgetFrame};
+    return {prepare, firstHit, routeReady, landmarks, arm, armKeyboard:route=>!!arm(route,true), finish, committed, widgetFrame, armResident, residentReady};
 })();
