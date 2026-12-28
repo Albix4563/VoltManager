@@ -81,8 +81,8 @@ public partial class MainWindow
 
     private void TrayMenu_Opened(object sender, RoutedEventArgs e)
     {
-        TrayActivePlanItem.Header = _app.Loc.T("Tray_ActivePlan", PlanDisplayName(_app.ActivePlan));
-        TrayGamingPlanItem.IsChecked = IsGamingModeActive();
+        TrayActivePlanItem.Header = _app.Loc.T("Tray_ActivePlan", PlanDisplayName(_app.PowerRequests.ActivePlan));
+        TrayGamingPlanItem.IsChecked = _gamingMode.IsActive;
         TrayKeepAwakeItem.IsChecked = _app.Awake.GetState().Enabled;
         TrayAutomationItem.IsChecked = _app.Settings.ReadSnapshot.MasterAutomationEnabled;
         TrayClearOverrideItem.Visibility = _app.Settings.ReadSnapshot.Override != null
@@ -98,7 +98,7 @@ public partial class MainWindow
             ? await _gamingMode.SetEnabledAsync(true)
             : await _gamingMode.SetEnabledAsync(false);
 
-        TrayGamingPlanItem.IsChecked = IsGamingModeActive();
+        TrayGamingPlanItem.IsChecked = _gamingMode.IsActive;
         if (applied || !enable) return;
 
         MessageBox.Show(
@@ -125,7 +125,7 @@ public partial class MainWindow
         // SetManualOverride shells out to powercfg; keep it off the UI thread.
         _ = RunTrayActionAsync(
             "set manual power-plan override",
-            () => Task.Run(() => _app.SetManualOverride(plan, duration)),
+            () => Task.Run(() => _app.PowerRequests.SetManualOverride(plan, duration)),
             item,
             item.IsChecked);
     }
@@ -135,7 +135,7 @@ public partial class MainWindow
         bool enable = TrayKeepAwakeItem.IsChecked;
         _ = RunTrayActionAsync(
             "set keep-awake state",
-            () => Task.Run(() => _app.SetKeepAwake(enable)),
+            () => Task.Run(() => _app.Awake.SetEnabled(enable)),
             TrayKeepAwakeItem,
             !enable);
     }
@@ -143,7 +143,7 @@ public partial class MainWindow
     private void TrayClearOverride_Click(object sender, RoutedEventArgs e)
     {
         _gamingMode.StopReminder();
-        _ = RunTrayActionAsync("clear manual power-plan override", () => Task.Run(_app.ClearManualOverride));
+        _ = RunTrayActionAsync("clear manual power-plan override", () => Task.Run(_app.PowerRequests.ClearManualOverride));
     }
 
     private async Task RunTrayActionAsync(

@@ -10,14 +10,14 @@ internal static class RemoteCommandDispatcher
         {
             switch (key)
             {
-                case RemoteCommandProtocol.PowerSaverKey: app.SetManualOverride(PlanId.PowerSaver, null); break;
-                case RemoteCommandProtocol.BalancedKey: app.SetManualOverride(PlanId.Balanced, null); break;
-                case RemoteCommandProtocol.PerformanceKey: app.SetManualOverride(PlanId.Performance, null); break;
-                case RemoteCommandProtocol.AutoKey: app.SetAutomaticMode(); break;
-                case RemoteCommandProtocol.KeepAwakeOnKey: app.SetKeepAwake(true); break;
-                case RemoteCommandProtocol.KeepAwakeOffKey: app.SetKeepAwake(false); break;
+                case RemoteCommandProtocol.PowerSaverKey: app.PowerRequests.SetManualOverride(PlanId.PowerSaver, null); break;
+                case RemoteCommandProtocol.BalancedKey: app.PowerRequests.SetManualOverride(PlanId.Balanced, null); break;
+                case RemoteCommandProtocol.PerformanceKey: app.PowerRequests.SetManualOverride(PlanId.Performance, null); break;
+                case RemoteCommandProtocol.AutoKey: app.PowerRequests.SetAutomaticMode(); break;
+                case RemoteCommandProtocol.KeepAwakeOnKey: app.Awake.SetEnabled(true); break;
+                case RemoteCommandProtocol.KeepAwakeOffKey: app.Awake.SetEnabled(false); break;
                 case RemoteCommandProtocol.KeepAwakeToggleKey:
-                    app.SetKeepAwake(!(app.Settings.ReadSnapshot.KeepAwake?.Enabled == true));
+                    app.Awake.SetEnabled(!(app.Settings.ReadSnapshot.KeepAwake?.Enabled == true));
                     break;
                 case RemoteCommandProtocol.Shutdown30Key:
                     app.ScheduledPowerActions.ScheduleAfter(TimeSpan.FromMinutes(30), ScheduledPowerActionType.Shutdown);

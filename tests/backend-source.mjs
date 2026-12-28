@@ -10,7 +10,7 @@ function readParts(directories, include) {
 }
 
 export function readMainWindow() {
-  return readParts(['Shell/', 'WebView/', 'Features/Gaming/', 'Features/Updates/'],
+  return readParts(['Shell/', 'WebView/'],
     file => file.startsWith('MainWindow.') && file.endsWith('.cs'));
 }
 

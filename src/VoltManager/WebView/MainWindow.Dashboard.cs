@@ -123,7 +123,7 @@ public partial class MainWindow
 
         _bridge?.Dispose();
         _bridge = new HostBridge(control, _app.Hardware, _app.Power, _app.Settings, _app.Updates,
-            _app.AutoStart, _app.Monitor, _app, dashboardUpdates: DashboardManualUpdates);
+            _app.AutoStart, _app.Monitor, _app, dashboardUpdates: _manualUpdates.Handler);
         _bridge.Attach();
         _bridge.SetSurfaceVisible(_webViewVisible);
         // Queued, not inline: the requesting RPC must finish and reply before
@@ -141,8 +141,8 @@ public partial class MainWindow
                     HideToTray();
             });
         };
-        _bridge.GamingModeRequested += SetGamingModeFromBridgeAsync;
-        _bridge.GamingModeStateRequested += GetGamingModeState;
+        _bridge.GamingModeRequested += _gamingMode.SetFromBridgeAsync;
+        _bridge.GamingModeStateRequested += _gamingMode.GetState;
         _bridge.FreshStateRequested += PublishFreshAdaptiveStateAfterResume;
 
         if (firstBoot) WireAppDashboardEventsOnce();
@@ -162,15 +162,15 @@ public partial class MainWindow
     private void WireAppDashboardEventsOnce()
     {
         _app.Monitor.MetricsUpdated += OnMetricsUpdated;
-        _app.ActivePlanChanged += p => _bridge?.PushEvent(BridgeEventNames.ActivePlanChanged, new { plan = p?.PlanId, guid = p?.Guid, name = p?.Name });
+        _app.PowerRequests.ActivePlanChanged += p => _bridge?.PushEvent(BridgeEventNames.ActivePlanChanged, new { plan = p?.PlanId, guid = p?.Guid, name = p?.Name });
         _app.Settings.SnapshotChanged += s => _bridge?.PushEvent(BridgeEventNames.AutomationStateChanged, new { masterEnabled = s.MasterAutomationEnabled, @override = s.Override });
-        _app.CpuAutomationStateChanged += s => { if (_webViewVisible) _bridge?.PushEvent(BridgeEventNames.CpuAutomationStateChanged, s); };
-        _app.ManualOverrideChanged += o =>
+        _app.PowerRequests.CpuAutomationStateChanged += s => { if (_webViewVisible) _bridge?.PushEvent(BridgeEventNames.CpuAutomationStateChanged, s); };
+        _app.PowerRequests.ManualOverrideChanged += o =>
         {
             _bridge?.PushEvent(BridgeEventNames.ManualOverrideChanged, new { @override = o });
             if (!GamingModeController.IsPerformanceOverride(o, DateTime.UtcNow))
                 _gamingMode.StopReminder();
-            PushGamingModeState();
+            _gamingMode.PushState();
         };
         _app.Awake.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.KeepAwakeChanged, s);
         _app.PowerSourcePlans.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.PowerSourcePlanChanged, s);
@@ -246,7 +246,13 @@ public partial class MainWindow
         }
 
         _webViewTray.NotifyNavigationSucceeded();
-        _ = NotifyUpdateNavigationCompleted(core, args);
+        _ = _updateReady.NotifyNavigationCompletedAsync(
+            core,
+            args.NavigationId,
+            args.IsSuccess,
+            () => core.Source,
+            (script, epoch) => core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                System.Text.Json.JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true })).WaitAsync(epoch));
         string src = core.Source ?? "";
         if (!src.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
         {
@@ -265,10 +271,11 @@ public partial class MainWindow
             _initialDashboardNavigation.TrySetResult();
         }
 
-        if (_startupToastDone) return;
-        _startupToastDone = true;
         if (_justUpdated)
-            _ = PushUpdatedToastAsync(core);
+            _ = _autoUpdates.PushUpdatedToastAsync(
+                () => _webViewTray.TryGetActiveEpoch(out var epoch) ? epoch : null,
+                () => _webViewLifecycleBinding.IsCurrent(core),
+                payload => _bridge?.PushEvent(BridgeEventNames.AppUpdated, payload));
     }
 
     private void NavigateToAppDocument(CoreWebView2 core)
@@ -365,7 +372,7 @@ public partial class MainWindow
         DetachAdaptiveNavigationCore();
         DetachThemeBootstrapCore();
         DetachStartupProbe();
-        _updateReadyCheckCore = null;
+        _updateReady.ClearActiveCore();
         _lastMemoryUsageTargetLevel = null;
         var retiredBridge = _bridge;
         _bridge = null;

@@ -54,11 +54,11 @@ internal sealed class DashboardStatePublisher
         _app.AppProfiles.ActivityChanged += OnAppProfilesChanged;
         _lifetime.RegisterDetach(() => _app.AppProfiles.ActivityChanged -= OnAppProfilesChanged);
 
-        _app.ActivePlanReasonChanged += OnPlanReasonChanged;
-        _lifetime.RegisterDetach(() => _app.ActivePlanReasonChanged -= OnPlanReasonChanged);
+        _app.PowerRequests.ActivePlanReasonChanged += OnPlanReasonChanged;
+        _lifetime.RegisterDetach(() => _app.PowerRequests.ActivePlanReasonChanged -= OnPlanReasonChanged);
 
-        _app.PowerPlanConflictDetected += OnPlanConflict;
-        _lifetime.RegisterDetach(() => _app.PowerPlanConflictDetected -= OnPlanConflict);
+        _app.PowerRequests.PowerPlanConflictDetected += OnPlanConflict;
+        _lifetime.RegisterDetach(() => _app.PowerRequests.PowerPlanConflictDetected -= OnPlanConflict);
 
         _power.History.Changed += OnPlanHistoryChanged;
         _lifetime.RegisterDetach(() => _power.History.Changed -= OnPlanHistoryChanged);

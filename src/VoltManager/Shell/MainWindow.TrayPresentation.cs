@@ -147,7 +147,7 @@ public partial class MainWindow
     }
 
     private void RefreshTrayTooltip() => TrayIcon.ToolTipText = _trayOpen != null
-        ? _app.Loc.T("Tray_OpeningDashboard") : "VoltManager – " + PlanDisplayName(_app.ActivePlan);
+        ? _app.Loc.T("Tray_OpeningDashboard") : "VoltManager – " + PlanDisplayName(_app.PowerRequests.ActivePlan);
 
     private void SetOpeningTrayFeedback(bool opening)
     {

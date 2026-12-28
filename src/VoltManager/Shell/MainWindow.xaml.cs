@@ -19,6 +19,12 @@ namespace VoltManager;
 public partial class MainWindow : Window
 {
     private readonly App _app;
+    private readonly GamingModeController _gamingMode;
+    private readonly ManualUpdatesHost _manualUpdates;
+    private readonly AutoUpdateHost _autoUpdates;
+    private readonly UpdateLifecycleCoordinator _updateLifecycle;
+    private readonly UpdateReadyNotifier _updateReady;
+    private int _gamingReminderPromptRunning;
     private bool _initialLaunchAllowed = true;
     private bool _exiting;
     private readonly bool _justUpdated;
@@ -27,13 +33,43 @@ public partial class MainWindow : Window
     private WindowState _lastVisibleWindowState = WindowState.Normal;
     private int _runtimeStopped;
 
+    internal GamingModeController GamingMode => _gamingMode;
+
     public MainWindow(App app, bool startMinimized, bool justUpdated = false,
         Task<CoreWebView2Environment>? webViewEnvironment = null)
     {
         _app = app;
-        _gamingMode = new GamingModeController(app, PublishGamingModeState);
-        _updateLifecycle = new UpdateLifecycleCoordinator(app, OnCoordinatorUpdateAvailable,
-            OnCoordinatorInstallRequested, OnHeavyAppActivityChangedForUpdates);
+        _gamingMode = new GamingModeController(
+            app.Settings,
+            () => app.PowerRequests.SetManualOverride(PlanId.Performance, null, "gamingManual", "gaming_manual"),
+            app.PowerRequests.SetAutomaticMode,
+            PublishGamingModeState,
+            ConfirmGamingReminder);
+        _manualUpdates = new ManualUpdatesHost(token =>
+            BridgeHandlerFactory.CreateUpdateHandler(app, app.Updates, app.Loc, RequestExitFromBridge, token));
+        _autoUpdates = new AutoUpdateHost(
+            app.Settings,
+            app.Loc,
+            app.Updates,
+            app.UpdateCoordinator,
+            app.UpdateInstallerLauncher,
+            new AutoUpdateWindowOps
+            {
+                IsInForeground = () => IsVisible && WindowState != WindowState.Minimized && IsActive,
+                TryPushUpdateAvailable = TryPushUpdateAvailable,
+                ShowPrompt = ShowUpdatePrompt,
+                ShowError = ShowUpdateError,
+                ExitForUpdate = ExitForUpdate,
+                Dispatch = action => _ = Dispatcher.InvokeAsync(action),
+                GetPalette = () => BridgeHandlerFactory.GetUpdatePalette(app),
+            });
+        _updateLifecycle = new UpdateLifecycleCoordinator(
+            app.Settings,
+            app.HeavyApps,
+            app.UpdateCoordinator,
+            _autoUpdates.OnCoordinatorUpdateAvailable,
+            _autoUpdates.OnCoordinatorInstallRequested,
+            _autoUpdates.OnHeavyAppActivityChanged);
         // May stay null until EnsureWebViewAsync — tray-only sessions skip Chromium.
         _webViewEnvironment = webViewEnvironment;
         _justUpdated = justUpdated;
@@ -42,6 +78,16 @@ public partial class MainWindow : Window
         _webViewLifecycleBinding = new WebViewLifecycleBinding<CoreWebView2>(
             AttachWebViewLifecycle,
             DetachWebViewLifecycle);
+        _updateReady = new UpdateReadyNotifier(
+            justUpdated,
+            startMinimized,
+            () => _dashboardLoadFailed,
+            () => IsVisible,
+            core => _webViewLifecycleBinding.IsCurrent(core),
+            navigationId => _dashboardMount.IsCurrentNavigation(navigationId),
+            () => _controllerLifetime?.Token,
+            Environment.GetCommandLineArgs,
+            UpdateSessionProtocol.TrySignalReady);
         _webViewTray = new WebViewTrayCoordinator(new DashboardSurface(this));
         _webViewTray.Start(initiallyVisible: false);
         SourceInitialized += (_, _) =>
@@ -68,7 +114,7 @@ public partial class MainWindow : Window
         // these events are raised while services hold their own locks (e.g. the scheduler's
         // _sync around Settings.Update), and a synchronous hop would deadlock against a
         // UI-thread call waiting for the same lock.
-        _app.ActivePlanChanged += _ => Dispatcher.BeginInvoke(RefreshTrayTooltip);
+        _app.PowerRequests.ActivePlanChanged += _ => Dispatcher.BeginInvoke(RefreshTrayTooltip);
         _app.Settings.SnapshotChanged += s => Dispatcher.BeginInvoke(() =>
         {
             _app.Theme.SetTheme(s.ThemeColor, s.CustomThemeColor);
@@ -88,7 +134,7 @@ public partial class MainWindow : Window
             _bridge?.PushEvent(BridgeEventNames.LanguageChanged, new { language = code, locale = culture.Name });
         });
         LocalizeTrayMenu();
-        InitializeAutoUpdateLifecycle();
+        _updateLifecycle.Start();
 
         WindowState initialState = MainWindowStatePolicy.GetInitialState(
             startMinimized,
@@ -126,10 +172,55 @@ public partial class MainWindow : Window
             control.DefaultBackgroundColor = Drawing.Color.FromArgb(color.R, color.G, color.B);
     }
 
+    private bool ConfirmGamingReminder(double currentCpu)
+        => MessageBox.Show(
+            _app.Loc.T("Dialog_GamingReminder", currentCpu),
+            _app.Loc.T("Dialog_GamingTitle"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question) == MessageBoxResult.Yes;
+
+    private bool TryPushUpdateAvailable(UpdateInfo info)
+    {
+        if (_bridge == null) return false;
+        _bridge.PushEvent(BridgeEventNames.UpdateAvailable, info);
+        return true;
+    }
+
+    private (UpdatePromptAction Action, int SnoozeMinutes) ShowUpdatePrompt(UpdateInfo info)
+    {
+        var prompt = new UpdatePromptWindow(info, _app.Loc);
+        if (IsVisible) prompt.Owner = this;
+        prompt.Icon = Icon;
+        prompt.ShowDialog();
+        return (prompt.Action, prompt.SnoozeMinutes);
+    }
+
+    private void ShowUpdateError(Exception ex)
+        => MessageBox.Show(
+            _app.Loc.T("Dialog_UpdateDownloadFailed", ex.Message),
+            _app.Loc.T("Dialog_VoltManagerTitle"),
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
+
+    private void ExitForUpdate()
+    {
+        _exiting = true;
+        _app.ExitApp();
+    }
+
+    private void PublishGamingModeState(object state)
+    {
+        _bridge?.PushEvent(BridgeEventNames.GamingModeChanged, state);
+        _app.NotifyGamingModeStateChanged(state);
+    }
+
+    private void RequestExitFromBridge()
+        => Dispatcher.BeginInvoke(() => { _exiting = true; _app.ExitApp(); });
+
     internal void StopRuntime()
     {
         if (Interlocked.Exchange(ref _runtimeStopped, 1) != 0) return;
-        StopDashboardManualUpdates();
+        _manualUpdates.Dispose();
         EndTrayPresentation();
         _webViewTray.Dispose();
         _webViewLifecycleBinding.Dispose();

@@ -72,7 +72,7 @@ public partial class MainWindow
         {
             try
             {
-                ShowGamingModeReminder(metrics.Cpu);
+                _gamingMode.ShowReminder(metrics.Cpu);
             }
             finally
             {

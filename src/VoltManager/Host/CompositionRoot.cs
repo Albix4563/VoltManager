@@ -38,6 +38,25 @@ public partial class App
     public WidgetManager Widgets { get; private set; } = null!;
     public ScheduledPowerActionService ScheduledPowerActions { get; private set; } = null!;
 
+    public event Action<object>? GamingModeStateChanged;
+
+    // Gaming mode lives in MainWindow; widgets reach it through these so they work
+    // even though their bridges are not wired to the main window.
+    internal object GetGamingModeState()
+        => Dispatcher.Invoke(() => _mainWindow?.GamingMode.GetState() ?? new { active = false });
+
+    internal Task<object?> SetGamingModeAsync(bool enabled)
+        => Dispatcher.InvokeAsync(() => _mainWindow != null
+                ? _mainWindow.GamingMode.SetFromBridgeAsync(enabled)
+                : throw new InvalidOperationException(Loc.T("Error_GamingControlUnavailable")))
+            .Task.Unwrap();
+
+    internal void NotifyGamingModeStateChanged(object state)
+    {
+        try { GamingModeStateChanged?.Invoke(state); }
+        catch (Exception ex) { Logger.Error("Gaming mode state broadcast failed", ex); }
+    }
+
     internal PowerFlowService PowerFlow { get; } = new();
     internal BatteryPowerSmoother BatteryPowerSmoother { get; } = new();
     internal BatteryHealthService BatteryHealth { get; } = new();
@@ -113,20 +132,7 @@ public partial class App
             HeavyApps,
             PowerSourcePlans,
             () => _adaptiveResourcesInitialized ? ResourcePressure.Current : null);
-        PowerRequests.ActivePlanChanged += plan =>
-        {
-            ActivePlan = plan;
-            ActivePlanChanged?.Invoke(plan);
-        };
-        PowerRequests.ManualOverrideChanged += state => ManualOverrideChanged?.Invoke(state);
-        PowerRequests.CpuAutomationStateChanged += state =>
-        {
-            CpuAutomationState = state;
-            CpuAutomationStateChanged?.Invoke(state);
-        };
-        PowerRequests.ActivePlanReasonChanged += state => ActivePlanReasonChanged?.Invoke(state);
-        PowerRequests.PowerPlanConflictDetected += notification => PowerPlanConflictDetected?.Invoke(notification);
-        UpdateCoordinator = new UpdateCoordinator(Updates, Settings, IsHeavyAppSessionActive);
+        UpdateCoordinator = new UpdateCoordinator(Updates, Settings, PowerRequests.IsProtectedWorkloadActive);
         BatteryHistory = new BatteryHistoryService();
         var widgetRuntime = new WidgetRuntimeContext(
             Hardware,

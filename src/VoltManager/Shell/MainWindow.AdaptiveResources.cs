@@ -117,7 +117,7 @@ public partial class MainWindow
 
         _ = Dispatcher.InvokeAsync(() =>
         {
-            try { ShowGamingModeReminder(metrics.Cpu); }
+            try { _gamingMode.ShowReminder(metrics.Cpu); }
             finally { Interlocked.Exchange(ref _gamingReminderPromptRunning, 0); }
         });
     }
@@ -129,7 +129,7 @@ public partial class MainWindow
         _adaptiveUiMetricsPublisher.ResetCadence();
         PushAdaptiveResourceProfile(state);
         SyncAdaptiveMemoryUsageTarget();
-        ResumeDeferredUpdateWorkAfterProtectedSession(state);
+        _autoUpdates.ResumeDeferredUpdateWorkAfterProtectedSession(state);
     }
 
     private void PushAdaptiveResourceProfile(ResourcePressureState state, bool? visibleOverride = null)
@@ -226,7 +226,7 @@ public partial class MainWindow
         _adaptiveUiMetricsPublisher.ResetCadence();
         OnAdaptiveMetricsUpdated(_app.Monitor.Latest);
         PushAdaptiveResourceProfile(_app.ResourcePressure.Current);
-        var plan = _app.ActivePlan;
+        var plan = _app.PowerRequests.ActivePlan;
         var settings = _app.Settings.ReadSnapshot;
         bridge.PushEvent(BridgeEventNames.ActivePlanChanged, new
         {
@@ -234,15 +234,15 @@ public partial class MainWindow
             guid = plan?.Guid,
             name = plan?.Name
         });
-        bridge.PushEvent(BridgeEventNames.ActivePlanReasonChanged, _app.GetActivePlanReason());
+        bridge.PushEvent(BridgeEventNames.ActivePlanReasonChanged, _app.PowerRequests.GetActivePlanReason());
         bridge.PushEvent(BridgeEventNames.AutomationStateChanged, new
         {
             masterEnabled = settings.MasterAutomationEnabled,
             @override = settings.Override
         });
         bridge.PushEvent(BridgeEventNames.ManualOverrideChanged, new { @override = settings.Override });
-        bridge.PushEvent(BridgeEventNames.CpuAutomationStateChanged, _app.CpuAutomationState);
-        bridge.PushEvent(BridgeEventNames.GamingModeChanged, GetGamingModeState());
+        bridge.PushEvent(BridgeEventNames.CpuAutomationStateChanged, _app.PowerRequests.CpuAutomationState);
+        bridge.PushEvent(BridgeEventNames.GamingModeChanged, _gamingMode.GetState());
         bridge.PushEvent(BridgeEventNames.KeepAwakeChanged, _app.Awake.GetState());
         bridge.PushEvent(BridgeEventNames.PowerSourcePlanChanged, _app.PowerSourcePlans.Current);
         bridge.PushEvent(BridgeEventNames.ScheduledPowerActionChanged, _app.ScheduledPowerActions.GetState());

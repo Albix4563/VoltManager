@@ -36,8 +36,8 @@ internal static partial class BridgeHandlerFactory
             new SettingsRpcActions(
                 () => app.Theme.GetWebTheme(),
                 () => ThemeService.GetWebThemeCatalog(),
-                () => { app.RefreshAppPowerProfiles(); },
-                () => { app.RefreshHeavyAppDetection(); },
+                () => { app.PowerRequests.RefreshAppPowerProfiles(); },
+                () => { app.PowerRequests.RefreshHeavyAppDetection(); },
                 () => app.Dispatcher.Invoke(app.SetupJumpListPublic),
                 startup.IsEnabled,
                 startup.SetStartWithWindows,

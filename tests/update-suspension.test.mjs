@@ -25,13 +25,12 @@ test('settings copy reports the fifteen-minute automatic cadence', () => {
 });
 
 test('automatic update lifecycle starts before the minimized-tray branch', () => {
-    const lifecycleIndex = mainWindowSource.indexOf('InitializeAutoUpdateLifecycle();');
+    const lifecycleIndex = mainWindowSource.indexOf('_updateLifecycle.Start();');
     const minimizedIndex = mainWindowSource.indexOf('if (startMinimized)');
     assert.ok(lifecycleIndex >= 0, 'startup update lifecycle must be initialized');
     assert.ok(minimizedIndex >= 0, 'minimized startup branch must exist');
     assert.ok(lifecycleIndex < minimizedIndex, 'update lifecycle must not wait for WebView/tray restore');
-    assert.match(mainWindowSource, /InitializeAutoUpdateLifecycle\(\)\s*=>\s*_updateLifecycle\.Start\(\)/);
-    assert.match(fs.readFileSync(updateLifecyclePath, 'utf8'), /app\.UpdateCoordinator\.Start\(\);/);
+    assert.match(fs.readFileSync(updateLifecyclePath, 'utf8'), /updateCoordinator\.Start\(\);/);
     assert.doesNotMatch(mainWindowSource, /CheckNowAsync\(automatic: true\)/);
     assert.match(updateCoordinatorSource, /FirstCheckDelay\s*=\s*TimeSpan\.FromSeconds\(25\)/);
     assert.match(updateCoordinatorSource, /_createTimer\(FirstCheckDelay,\s*UpdateSchedulePolicy\.AutomaticCheckInterval,/);
