@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { capturedGesture, normalizeGlobalHotkeys, mountGlobalHotkeysUi } from '../src/VoltManager/wwwroot/js/sections/settings/hotkeys.js';
+
 function source(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 }
@@ -47,11 +53,49 @@ test('app profiles can request Keep Awake without adding another subsystem', () 
   assert.match(appProfiles, /keepAwake: false/);
 });
 
-test('global shortcut UI captures and persists native hotkey gestures', () => {
-  assert.match(settings, /globalHotkeys/);
-  assert.match(settings, /data-hotkey-field/);
-  assert.match(settings, /Ctrl\+Alt\+1/);
-  assert.match(settings, /window\.__voltSettings\.(?:save\?\.\(\)|save\(\))/);
+test('global shortcut UI captures and persists native hotkey gestures', async (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { window, document, localStorage, CustomEvent } = env;
+  installBridge();
+  const i18n = createI18n({
+    surface: 'dashboard',
+    load: loadSurfaceCatalogs,
+    view: window,
+    doc: document,
+    storage: localStorage,
+    Event: CustomEvent,
+  });
+  await i18n.ready;
+
+  const settings = {};
+  const defaults = normalizeGlobalHotkeys(settings);
+  assert.equal(defaults.powerSaver, 'Ctrl+Alt+1');
+  assert.equal(capturedGesture({ key: 'k', ctrlKey: true, altKey: true }), 'Ctrl+Alt+K');
+  assert.equal(capturedGesture({ key: 'Control', ctrlKey: true }), null);
+  assert.equal(capturedGesture({ key: 'a' }), '');
+
+  let saves = 0;
+  window.__voltSettings = { get: () => settings, save: () => { saves++; } };
+  const target = new FakeNode({ id: 'vm-settings-shortcuts' });
+  let injected = '';
+  target.insertAdjacentHTML = (_pos, html) => { injected += html; };
+  document.registerId(target);
+  const input = new FakeNode({ dataset: { hotkeyField: 'powerSaver' } });
+  document.registerSelector('[data-hotkey-field]', [input]);
+
+  mountGlobalHotkeysUi(settings);
+  assert.match(injected, /data-hotkey-field="powerSaver"/);
+  input.dispatchEvent({
+    type: 'keydown',
+    key: '9',
+    ctrlKey: true,
+    shiftKey: true,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(settings.globalHotkeys.powerSaver, 'Ctrl+Shift+9');
+  assert.equal(saves, 1);
 });
 
 test('power action presets select a delay without scheduling immediately', () => {

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import * as fx from '../src/VoltManager/wwwroot/js/core/effects.js';
 import { initPerfGuard, effective } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { openThemeChooser, closeThemeChooser } from '../src/VoltManager/wwwroot/js/sections/settings/theme-chooser.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -125,28 +127,46 @@ test('responsive sidebar retains both accessible glyphs and the collapsed label 
   assert.match(polish, /scrollbar-gutter:\s*stable\s+both-edges/);
 });
 
-test('opening then cancelling the theme chooser in one task cannot refocus or reopen it on a later frame', () => {
-  const settings = read('../src/VoltManager/wwwroot/js/sections/settings/theme-chooser.js');
-  const handlers = settings.slice(settings.indexOf('    function closeThemeChooser('), settings.indexOf('    function applyThemeChooser('));
-  const frameQueue = [];
-  const classes = new Set();
+test('opening then cancelling the theme chooser in one task cannot refocus or reopen it on a later frame', async (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { window, document, localStorage, CustomEvent } = env;
+  installBridge();
+  const i18n = createI18n({
+    surface: 'dashboard',
+    load: loadSurfaceCatalogs,
+    view: window,
+    doc: document,
+    storage: localStorage,
+    Event: CustomEvent,
+  });
+  await i18n.ready;
+
   const opener = { focus() { document.activeElement = opener; } };
   const swatch = { focus() { document.activeElement = swatch; } };
-  const overlay = { hidden: true, querySelector: () => swatch,
-    classList: { add: c => classes.add(c), remove: c => classes.delete(c) } };
-  const document = { activeElement: opener, getElementById: id => id === 'theme-chooser-overlay' ? overlay : null };
-  const context = vm.createContext({
-    document, themeChooserState: { open: false, saving: false, previewSequence: 0 },
-    currentThemeState: () => ({ themeColor: 'blue', palette: {} }), cloneThemeState: s => ({...s}),
-    setThemeChooserValidation() {}, syncThemeChooserSelection() {}, setThemeUi() {},
-    requestAnimationFrame: fn => frameQueue.push(fn),
-  });
-  vm.runInContext(handlers, context);
-  context.openThemeChooser({});
+  const classes = new Set();
+  const overlay = {
+    hidden: true,
+    querySelector: () => swatch,
+    classList: { add: c => classes.add(c), remove: c => classes.delete(c) },
+  };
+  document.activeElement = opener;
+  document.registerId(Object.assign(overlay, { id: 'theme-chooser-overlay' }));
+  window.__voltThemeState = { themeColor: 'blue', customColor: null, palette: { primary: '#3b82f6' } };
+  window.__voltThemeCatalog = { blue: { primary: '#3b82f6' } };
+  window.VoltTheme = {
+    normalize: v => v || 'blue',
+    normalizeCustomColor: () => null,
+    apply: () => 'blue',
+  };
+  const frameQueue = [];
+  window.requestAnimationFrame = fn => frameQueue.push(fn);
+
+  openThemeChooser({ themeColor: 'blue', customThemeColor: null });
   assert.equal(overlay.hidden, false);
   assert.ok(classes.has('is-open'));
   assert.equal(document.activeElement, swatch);
-  context.closeThemeChooser(true);
+  closeThemeChooser(true);
   frameQueue.forEach(fn => fn());
   assert.equal(overlay.hidden, true);
   assert.ok(!classes.has('is-open'));

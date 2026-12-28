@@ -66,7 +66,7 @@ internal sealed partial class WebViewSurface
             await Until("window.Host?.available && window.VoltUiReorg?.ready && !window.__voltSettings", "real application boot before settings");
             // Same checked-in asset and post-navigation insertion as MainWindow.LoadUpdateSuspensionUi.
             await ExecuteAsync("""
-                (()=>{const s=document.createElement('script'); s.dataset.updateSuspension='true';
+                (()=>{const s=document.createElement('script'); s.type='module'; s.dataset.updateSuspension='true';
                   s.onload=()=>s.dataset.smokeLoaded='true';
                   s.src='js/update-suspension.js';
                   document.head.appendChild(s);})()

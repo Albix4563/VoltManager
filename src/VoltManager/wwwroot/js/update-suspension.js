@@ -5,229 +5,227 @@
  * "snooze" action in the update prompt. Both use the host-owned
  * snoozedUntilUtc deadline, while manual checks remain available.
  */
-(function () {
-    if (!window.Host || !Host.available) return;
+import { Host } from './core/bridge.js';
+import { I18n } from './i18n/index.js';
+import { currentSettings, getSettingsStore } from './core/state.js';
+import { syncAutoUpdateToggles } from './sections/settings/updates-section.js';
 
-    const DAY_MINUTES = 24 * 60;
-    const SUPPORTED_DAYS = [1, 5, 7, 12];
-    let expiryTimer = null;
+const DAY_MINUTES = 24 * 60;
+const SUPPORTED_DAYS = [1, 5, 7, 12];
+let expiryTimer = null;
 
+function lang() {
+    const value = I18n?.getLang ? I18n.getLang() : 'it';
+    return I18n?.isSupported?.(value) ? value : 'en';
+}
 
-    function lang() {
-        const value = window.I18n && I18n.getLang ? I18n.getLang() : 'it';
-        return window.I18n && I18n.isSupported && I18n.isSupported(value) ? value : 'en';
-    }
+function t(key) {
+    return I18n?.feature ? I18n.feature('updateSuspension', key, lang()) : key;
+}
 
-    function t(key) {
-        return window.I18n && I18n.feature ? I18n.feature('updateSuspension', key, lang()) : key;
-    }
+function getAutoUpdates() {
+    const settings = currentSettings();
+    if (!settings) return null;
+    settings.autoUpdates = settings.autoUpdates || {
+        enabled: true,
+        silentInstallEnabled: true,
+        updateChannel: 'stable',
+        intervalMinutes: 15,
+        snoozedUntilUtc: null,
+        skippedVersion: null,
+    };
+    return settings.autoUpdates;
+}
 
-    function getSettings() {
-        const source = window.__voltSettings;
-        if (!source) return null;
-        return source.get ? source.get() : source;
-    }
+function parseDeadline(value) {
+    if (!value) return 0;
+    const milliseconds = Date.parse(value);
+    return Number.isFinite(milliseconds) ? milliseconds : 0;
+}
 
-    function getAutoUpdates() {
-        const settings = getSettings();
-        if (!settings) return null;
-        settings.autoUpdates = settings.autoUpdates || {
-            enabled: true,
-            silentInstallEnabled: true,
-            updateChannel: 'stable',
-            intervalMinutes: 15,
-            snoozedUntilUtc: null,
-            skippedVersion: null
+function formatDeadline(milliseconds) {
+    try {
+        const options = {
+            dateStyle: 'medium',
+            timeStyle: 'short',
         };
-        return settings.autoUpdates;
+        if (I18n?.date) return I18n.date(new Date(milliseconds), lang(), options);
+        return new Intl.DateTimeFormat('en-US', options).format(new Date(milliseconds));
+    } catch {
+        return new Date(milliseconds).toLocaleString();
+    }
+}
+
+function setDisabledState(disabled) {
+    const select = document.getElementById('update-suspend-days');
+    const suspend = document.getElementById('btn-suspend-updates');
+    if (select) select.disabled = disabled;
+    if (suspend) suspend.disabled = disabled;
+
+    const controls = document.getElementById('update-suspension-controls');
+    if (controls) controls.classList.toggle('opacity-50', disabled);
+}
+
+function scheduleExpiryRefresh(deadlineMs) {
+    if (expiryTimer) clearTimeout(expiryTimer);
+    expiryTimer = null;
+    const remaining = deadlineMs - Date.now();
+    if (remaining <= 0) return;
+    expiryTimer = setTimeout(sync, Math.min(remaining + 250, 0x7fffffff));
+}
+
+function syncAutomaticCheckCopy() {
+    const sub = document.getElementById('pref-auto-updates-sub');
+    if (sub) sub.textContent = t('automaticSub');
+}
+
+function sync() {
+    syncAutomaticCheckCopy();
+    const autoUpdates = getAutoUpdates();
+    if (!autoUpdates) return;
+
+    const enabled = autoUpdates.enabled !== false;
+    const deadlineMs = parseDeadline(autoUpdates.snoozedUntilUtc);
+    const suspended = enabled && deadlineMs > Date.now();
+    const status = document.getElementById('update-suspension-status');
+    const resume = document.getElementById('btn-resume-updates');
+
+    setDisabledState(!enabled);
+    if (resume) resume.classList.toggle('hidden', !suspended);
+
+    if (status) {
+        if (!enabled) status.textContent = t('disabled');
+        else if (suspended) status.textContent = t('until').replace('{date}', formatDeadline(deadlineMs));
+        else status.textContent = t('active');
     }
 
-    function parseDeadline(value) {
-        if (!value) return 0;
-        const milliseconds = Date.parse(value);
-        return Number.isFinite(milliseconds) ? milliseconds : 0;
-    }
+    scheduleExpiryRefresh(suspended ? deadlineMs : 0);
+}
 
-    function formatDeadline(milliseconds) {
-        try {
-            const options = {
-                dateStyle: 'medium',
-                timeStyle: 'short'
-            };
-            if (window.I18n && I18n.date) return I18n.date(new Date(milliseconds), lang(), options);
-            return new Intl.DateTimeFormat('en-US', options).format(new Date(milliseconds));
-        } catch {
-            return new Date(milliseconds).toLocaleString();
-        }
-    }
+function refreshLabels() {
+    const labels = {
+        'update-suspension-title': t('title'),
+        'update-suspension-sub': t('sub'),
+        'update-suspend-label': t('forLabel'),
+        'update-suspend-day-1': t('day1'),
+        'update-suspend-day-5': t('days5'),
+        'update-suspend-day-7': t('days7'),
+        'update-suspend-day-12': t('days12'),
+        'btn-suspend-updates': t('suspend'),
+        'btn-resume-updates': t('resume'),
+    };
+    Object.entries(labels).forEach(([id, value]) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = value;
+    });
+    sync();
+}
 
-    function setDisabledState(disabled) {
-        const select = document.getElementById('update-suspend-days');
-        const suspend = document.getElementById('btn-suspend-updates');
-        if (select) select.disabled = disabled;
-        if (suspend) suspend.disabled = disabled;
-
-        const controls = document.getElementById('update-suspension-controls');
-        if (controls) controls.classList.toggle('opacity-50', disabled);
-    }
-
-    function scheduleExpiryRefresh(deadlineMs) {
-        if (expiryTimer) clearTimeout(expiryTimer);
-        expiryTimer = null;
-        const remaining = deadlineMs - Date.now();
-        if (remaining <= 0) return;
-        expiryTimer = setTimeout(sync, Math.min(remaining + 250, 0x7fffffff));
-    }
-
-    function syncAutomaticCheckCopy() {
-        const sub = document.getElementById('pref-auto-updates-sub');
-        if (sub) sub.textContent = t('automaticSub');
-    }
-
-    function sync() {
-        syncAutomaticCheckCopy();
-        const autoUpdates = getAutoUpdates();
-        if (!autoUpdates) return;
-
-        const enabled = autoUpdates.enabled !== false;
-        const deadlineMs = parseDeadline(autoUpdates.snoozedUntilUtc);
-        const suspended = enabled && deadlineMs > Date.now();
-        const status = document.getElementById('update-suspension-status');
-        const resume = document.getElementById('btn-resume-updates');
-
-        setDisabledState(!enabled);
-        if (resume) resume.classList.toggle('hidden', !suspended);
-
-        if (status) {
-            if (!enabled) status.textContent = t('disabled');
-            else if (suspended) status.textContent = t('until').replace('{date}', formatDeadline(deadlineMs));
-            else status.textContent = t('active');
-        }
-
-        scheduleExpiryRefresh(suspended ? deadlineMs : 0);
-    }
-
-    function refreshLabels() {
-        const labels = {
-            'update-suspension-title': t('title'),
-            'update-suspension-sub': t('sub'),
-            'update-suspend-label': t('forLabel'),
-            'update-suspend-day-1': t('day1'),
-            'update-suspend-day-5': t('days5'),
-            'update-suspend-day-7': t('days7'),
-            'update-suspend-day-12': t('days12'),
-            'btn-suspend-updates': t('suspend'),
-            'btn-resume-updates': t('resume')
-        };
-        Object.entries(labels).forEach(([id, value]) => {
-            const element = document.getElementById(id);
-            if (element) element.textContent = value;
-        });
-        sync();
-    }
-
-    function mount() {
-        if (document.getElementById('pref-update-suspension')) {
-            refreshLabels();
-            return;
-        }
-
-        const silentPreference = document.getElementById('pref-silent-auto-updates');
-        if (!silentPreference) return;
-
-        silentPreference.insertAdjacentHTML('afterend',
-            '<div class="mt-md pt-md border-t border-white/10" id="pref-update-suspension">' +
-            '  <div class="flex items-start justify-between gap-md flex-wrap">' +
-            '    <div class="min-w-0 flex-1">' +
-            '      <p class="text-body-md text-on-surface" id="update-suspension-title"></p>' +
-            '      <p class="text-label-sm text-on-surface-variant mt-1" id="update-suspension-sub"></p>' +
-            '      <p class="text-label-sm text-on-surface-variant mt-2" id="update-suspension-status" role="status" aria-live="polite"></p>' +
-            '    </div>' +
-            '    <div class="flex items-end gap-sm flex-wrap" id="update-suspension-controls">' +
-            '      <label class="flex flex-col gap-1" for="update-suspend-days">' +
-            '        <span class="text-label-sm text-on-surface-variant" id="update-suspend-label"></span>' +
-            '        <select id="update-suspend-days" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer">' +
-            '          <option value="1" id="update-suspend-day-1"></option>' +
-            '          <option value="5" id="update-suspend-day-5"></option>' +
-            '          <option value="7" id="update-suspend-day-7"></option>' +
-            '          <option value="12" id="update-suspend-day-12"></option>' +
-            '        </select>' +
-            '      </label>' +
-            '      <button type="button" id="btn-suspend-updates" class="btn-ghost rounded-lg py-2.5 px-4 text-label-md"></button>' +
-            '      <button type="button" id="btn-resume-updates" class="btn-ghost rounded-lg py-2.5 px-4 text-label-md hidden"></button>' +
-            '    </div>' +
-            '  </div>' +
-            '</div>');
-
-        document.getElementById('btn-suspend-updates')?.addEventListener('click', suspendUpdates);
-        document.getElementById('btn-resume-updates')?.addEventListener('click', resumeUpdates);
-
-        const autoToggle = document.getElementById('toggle-auto-updates');
-        if (autoToggle && window.MutationObserver) {
-            new MutationObserver(sync).observe(autoToggle, {
-                attributes: true,
-                attributeFilter: ['data-on']
-            });
-        }
-
+function mount() {
+    if (document.getElementById('pref-update-suspension')) {
         refreshLabels();
+        return;
     }
 
-    async function suspendUpdates() {
-        const autoUpdates = getAutoUpdates();
-        if (!autoUpdates || autoUpdates.enabled === false) return;
+    const silentPreference = document.getElementById('pref-silent-auto-updates');
+    if (!silentPreference) return;
 
-        const select = document.getElementById('update-suspend-days');
-        const days = Number.parseInt(select?.value || '1', 10);
-        if (!SUPPORTED_DAYS.includes(days)) return;
+    silentPreference.insertAdjacentHTML('afterend',
+        '<div class="mt-md pt-md border-t border-white/10" id="pref-update-suspension">' +
+        '  <div class="flex items-start justify-between gap-md flex-wrap">' +
+        '    <div class="min-w-0 flex-1">' +
+        '      <p class="text-body-md text-on-surface" id="update-suspension-title"></p>' +
+        '      <p class="text-label-sm text-on-surface-variant mt-1" id="update-suspension-sub"></p>' +
+        '      <p class="text-label-sm text-on-surface-variant mt-2" id="update-suspension-status" role="status" aria-live="polite"></p>' +
+        '    </div>' +
+        '    <div class="flex items-end gap-sm flex-wrap" id="update-suspension-controls">' +
+        '      <label class="flex flex-col gap-1" for="update-suspend-days">' +
+        '        <span class="text-label-sm text-on-surface-variant" id="update-suspend-label"></span>' +
+        '        <select id="update-suspend-days" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer">' +
+        '          <option value="1" id="update-suspend-day-1"></option>' +
+        '          <option value="5" id="update-suspend-day-5"></option>' +
+        '          <option value="7" id="update-suspend-day-7"></option>' +
+        '          <option value="12" id="update-suspend-day-12"></option>' +
+        '        </select>' +
+        '      </label>' +
+        '      <button type="button" id="btn-suspend-updates" class="btn-ghost rounded-lg py-2.5 px-4 text-label-md"></button>' +
+        '      <button type="button" id="btn-resume-updates" class="btn-ghost rounded-lg py-2.5 px-4 text-label-md hidden"></button>' +
+        '    </div>' +
+        '  </div>' +
+        '</div>');
 
-        const suspend = document.getElementById('btn-suspend-updates');
-        const resume = document.getElementById('btn-resume-updates');
-        if (suspend) suspend.disabled = true;
-        if (resume) resume.disabled = true;
+    document.getElementById('btn-suspend-updates')?.addEventListener('click', suspendUpdates);
+    document.getElementById('btn-resume-updates')?.addEventListener('click', resumeUpdates);
 
-        try {
-            const result = await Host.call('snoozeUpdate', { minutes: days * DAY_MINUTES });
-            autoUpdates.snoozedUntilUtc = result?.snoozedUntilUtc || new Date(Date.now() + days * 86400000).toISOString();
-            sync();
-        } catch (error) {
-            const status = document.getElementById('update-suspension-status');
-            if (status) status.textContent = t('failed');
-            if (window.console) console.error('snoozeUpdate failed', error);
-        } finally {
-            if (suspend) suspend.disabled = autoUpdates.enabled === false;
-            if (resume) resume.disabled = false;
-        }
+    const autoToggle = document.getElementById('toggle-auto-updates');
+    if (autoToggle && window.MutationObserver) {
+        new MutationObserver(sync).observe(autoToggle, {
+            attributes: true,
+            attributeFilter: ['data-on'],
+        });
     }
 
-    async function resumeUpdates() {
-        const autoUpdates = getAutoUpdates();
-        if (!autoUpdates) return;
+    refreshLabels();
+}
 
-        const resume = document.getElementById('btn-resume-updates');
-        if (resume) resume.disabled = true;
-        try {
-            const result = await Host.call('setAutoUpdateChecks', { enabled: true });
-            autoUpdates.enabled = true;
-            autoUpdates.snoozedUntilUtc = result?.autoUpdates?.snoozedUntilUtc || null;
+async function suspendUpdates() {
+    const autoUpdates = getAutoUpdates();
+    if (!autoUpdates || autoUpdates.enabled === false) return;
 
-            if (typeof result?.autoUpdates?.silentInstallEnabled === 'boolean')
-                autoUpdates.silentInstallEnabled = result.autoUpdates.silentInstallEnabled;
-            window.VoltSettingsCore?.syncAutoUpdateToggles(autoUpdates);
-            sync();
-        } catch (error) {
-            const status = document.getElementById('update-suspension-status');
-            if (status) status.textContent = t('failed');
-            if (window.console) console.error('setAutoUpdateChecks failed', error);
-        } finally {
-            if (resume) resume.disabled = false;
-        }
+    const select = document.getElementById('update-suspend-days');
+    const days = Number.parseInt(select?.value || '1', 10);
+    if (!SUPPORTED_DAYS.includes(days)) return;
+
+    const suspend = document.getElementById('btn-suspend-updates');
+    const resume = document.getElementById('btn-resume-updates');
+    if (suspend) suspend.disabled = true;
+    if (resume) resume.disabled = true;
+
+    try {
+        const result = await Host.call('snoozeUpdate', { minutes: days * DAY_MINUTES });
+        autoUpdates.snoozedUntilUtc = result?.snoozedUntilUtc || new Date(Date.now() + days * 86400000).toISOString();
+        sync();
+    } catch (error) {
+        const status = document.getElementById('update-suspension-status');
+        if (status) status.textContent = t('failed');
+        if (window.console) console.error('snoozeUpdate failed', error);
+    } finally {
+        if (suspend) suspend.disabled = autoUpdates.enabled === false;
+        if (resume) resume.disabled = false;
     }
+}
 
-    function initializeWhenReady() {
-        syncAutomaticCheckCopy();
-        if (window.__voltSettings) mount();
+async function resumeUpdates() {
+    const autoUpdates = getAutoUpdates();
+    if (!autoUpdates) return;
+
+    const resume = document.getElementById('btn-resume-updates');
+    if (resume) resume.disabled = true;
+    try {
+        const result = await Host.call('setAutoUpdateChecks', { enabled: true });
+        autoUpdates.enabled = true;
+        autoUpdates.snoozedUntilUtc = result?.autoUpdates?.snoozedUntilUtc || null;
+
+        if (typeof result?.autoUpdates?.silentInstallEnabled === 'boolean')
+            autoUpdates.silentInstallEnabled = result.autoUpdates.silentInstallEnabled;
+        syncAutoUpdateToggles(autoUpdates);
+        sync();
+    } catch (error) {
+        const status = document.getElementById('update-suspension-status');
+        if (status) status.textContent = t('failed');
+        if (window.console) console.error('setAutoUpdateChecks failed', error);
+    } finally {
+        if (resume) resume.disabled = false;
     }
+}
+
+function initializeWhenReady() {
+    syncAutomaticCheckCopy();
+    if (getSettingsStore()) mount();
+}
+
+export function initUpdateSuspension() {
+    if (!Host?.available) return;
 
     document.addEventListener('settingsloaded', mount);
     document.addEventListener('langchanged', refreshLabels);
@@ -235,4 +233,8 @@
         document.addEventListener('DOMContentLoaded', initializeWhenReady, { once: true });
     else
         initializeWhenReady();
-})();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.querySelector('script[data-update-suspension]')) {
+    initUpdateSuspension();
+}

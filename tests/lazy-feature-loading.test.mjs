@@ -12,9 +12,11 @@ test('shared settings bootstrap loads at startup before its consumers, while adv
   const htmlScripts = [...html.matchAll(/<script\b[^>]*\bsrc="js\/([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>/g)].map(match => match[1]);
   const mainJs = text('src/VoltManager/wwwroot/js/main.js');
   const bootModules = [...mainJs.matchAll(/'js\/([^']+\.js)'/g)].map(match => match[1]);
+  const startupBlock = mainJs.slice(mainJs.indexOf('const startup = ['));
   assert.equal(htmlScripts.includes('sections/power-plans/advanced-params.js'), false);
   assert.equal(bootModules.filter(name => name === 'sections/automations/rules.js').length, 1);
-  for (const consumer of ['sections/settings/core.js', 'sections/monitoring/metrics.js', 'core/overlays/welcome.js']) {
+  assert.ok(startupBlock.indexOf('initSettingsCore') >= 0 && startupBlock.indexOf('initSettingsCore') < startupBlock.indexOf("'js/sections/automations/rules.js'"));
+  for (const consumer of ['sections/monitoring/metrics.js', 'core/overlays/welcome.js']) {
     assert.ok(bootModules.indexOf(consumer) >= 0 && bootModules.indexOf(consumer) < bootModules.indexOf('sections/automations/rules.js'));
   }
   assert.equal(bootModules.includes('sections/power-plans/advanced-params.js'), false);

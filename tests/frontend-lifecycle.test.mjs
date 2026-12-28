@@ -131,8 +131,8 @@ test('settings preferences and maintenance tools have one lifecycle owner with c
     new URL('../src/VoltManager/wwwroot/js/main.js', import.meta.url),
     'utf8'
   );
-  assert.ok(mainJs.indexOf('js/sections/settings/core.js') >= 0);
-  assert.ok(mainJs.indexOf('js/sections/settings/core.js') < mainJs.indexOf('js/sections/settings/preferences-tools.js'));
+  assert.ok(mainJs.indexOf('initSettingsCore') >= 0);
+  assert.ok(mainJs.indexOf('initSettingsCore') < mainJs.indexOf('initPreferencesTools'));
 });
 
 test('power feature styles are owned by one stylesheet instead of runtime injection', () => {

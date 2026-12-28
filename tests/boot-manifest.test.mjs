@@ -52,7 +52,10 @@ test('every local script and stylesheet reference resolves to a shipped asset', 
     assert.deepEqual(missing, [], `${page}: missing local assets`);
   }
   const mainEntry = read('src/VoltManager/wwwroot/js/main.js');
-  const bootModules = [...mainEntry.matchAll(/'(js\/[^']+\.js)'/g)].map(match => match[1]);
+  const bootModules = [
+    ...[...mainEntry.matchAll(/['"]\.\/([^'"]+\.js)['"]/g)].map(match => `js/${match[1]}`),
+    ...[...mainEntry.matchAll(/'(js\/[^']+\.js)'/g)].map(match => match[1]),
+  ];
   assert.ok(bootModules.length > 20, 'main.js must declare the dashboard bootstrap modules');
   assert.deepEqual(bootModules.filter(reference => !existsSync(path.join(wwwroot, reference))), []);
   total += bootModules.length;

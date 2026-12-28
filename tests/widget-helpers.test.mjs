@@ -1,18 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import * as appearanceHelpers from '../src/VoltManager/wwwroot/js/sections/widgets/appearance-helpers.js';
 import * as planOverride from '../src/VoltManager/wwwroot/js/widgets-runtime/plan-override.js';
 
-const read = relative => readFileSync(new URL(relative, import.meta.url), 'utf8');
-
-// Helper results are created inside the vm realm, so compare plain data.
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function loadAppearanceHelpers() {
-  const window = {};
-  vm.runInNewContext(read('../src/VoltManager/wwwroot/js/sections/widgets/appearance-helpers.js'), { window });
-  return window.VoltWidgetAppearanceHelpers;
+  return appearanceHelpers;
 }
 
 function loadPlanOverride() {

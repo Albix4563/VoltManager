@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readMainWindow } from './backend-source.mjs';
 import { namespaces } from './i18n-catalogs.mjs';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 
 const uiPath = new URL('../src/VoltManager/wwwroot/js/update-suspension.js', import.meta.url);
 const updateCoordinatorPath = new URL('../src/VoltManager/Features/Updates/UpdateCoordinator.cs', import.meta.url);
@@ -48,13 +52,81 @@ test('automatic update lifecycle starts before the minimized-tray branch', () =>
 
 test('the Windows smoke injects the same suspension module as the main WebView', () => {
     assert.match(mainWindowSource, /LoadUpdateSuspensionUi\(core\)/);
+    assert.match(mainWindowSource, /s\.type='module'/);
     const asset = /s\.src='(js\/update-suspension\.js)'/;
     const mainAsset = mainWindowSource.match(asset)?.[1];
     assert.equal(mainAsset, 'js/update-suspension.js', 'main WebView must inject plain js/update-suspension.js');
     assert.doesNotMatch(mainWindowSource, /update-suspension\.js\?v=/, 'main WebView must not hardcode update-suspension.js version');
     const smoke = fs.readFileSync(new URL('./VoltManager.WindowsHarness/SettingsIndexSmoke.cs', import.meta.url), 'utf8');
+    assert.match(smoke, /s\.type='module'/);
     assert.equal(smoke.match(asset)?.[1], mainAsset);
     assert.doesNotMatch(smoke, /update-suspension\.js\?v=/, 'Windows smoke must not hardcode update-suspension.js version');
+});
+
+test('update suspension mounts both before and after settingsloaded and calls snooze/resume RPCs', async (t) => {
+    for (const beforeSettings of [true, false]) {
+        const env = installBrowser({ timers: false });
+        t.after(env.restore);
+        const { window, document, localStorage, CustomEvent } = env;
+        installBridge();
+        const i18n = createI18n({
+            surface: 'dashboard',
+            load: loadSurfaceCatalogs,
+            view: window,
+            doc: document,
+            storage: localStorage,
+            Event: CustomEvent,
+        });
+        await i18n.ready;
+
+        const mountedNodes = new Map();
+        const silentPref = new FakeNode({ id: 'pref-silent-auto-updates' });
+        silentPref.insertAdjacentHTML = (_pos, html) => {
+            assert.match(html, /id="pref-update-suspension"/);
+            for (const days of [1, 5, 7, 12]) {
+                assert.match(html, new RegExp(`option value="${days}"`));
+            }
+            for (const id of ['pref-update-suspension', 'update-suspension-status', 'update-suspend-days', 'btn-suspend-updates', 'btn-resume-updates']) {
+                const node = new FakeNode({ id });
+                if (id === 'update-suspend-days') node.value = '5';
+                document.registerId(node);
+                mountedNodes.set(id, node);
+            }
+        };
+        document.registerId(silentPref);
+        document.registerId(new FakeNode({ id: 'pref-auto-updates-sub' }));
+        document.registerId(new FakeNode({ id: 'toggle-auto-updates', dataset: { on: 'true' } }));
+        document.registerId(new FakeNode({ id: 'toggle-silent-auto-updates', dataset: { on: 'true' } }));
+
+        const calls = [];
+        window.Host.call = async (method, payload) => {
+            calls.push({ method, payload });
+            if (method === 'snoozeUpdate') return { snoozedUntilUtc: new Date(Date.now() + 5 * 86400000).toISOString() };
+            if (method === 'setAutoUpdateChecks') return { autoUpdates: { enabled: true, silentInstallEnabled: true, snoozedUntilUtc: null } };
+            return {};
+        };
+
+        const settings = { autoUpdates: { enabled: true, silentInstallEnabled: true, updateChannel: 'stable', intervalMinutes: 15, snoozedUntilUtc: null } };
+        if (!beforeSettings) window.__voltSettings = { get: () => settings };
+
+        const { initUpdateSuspension } = await import(`./../src/VoltManager/wwwroot/js/update-suspension.js?order=${beforeSettings ? 'before' : 'after'}`);
+        initUpdateSuspension();
+
+        if (beforeSettings) {
+            assert.equal(mountedNodes.has('pref-update-suspension'), false, 'must wait for settingsloaded when injected before settings');
+            window.__voltSettings = { get: () => settings };
+            document.dispatchEvent({ type: 'settingsloaded' });
+        }
+
+        assert.equal(mountedNodes.has('pref-update-suspension'), true, 'must mount suspension UI');
+        mountedNodes.get('btn-suspend-updates').dispatchEvent({ type: 'click', target: mountedNodes.get('btn-suspend-updates') });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(calls[0], { method: 'snoozeUpdate', payload: { minutes: 5 * 24 * 60 } });
+
+        mountedNodes.get('btn-resume-updates').dispatchEvent({ type: 'click', target: mountedNodes.get('btn-resume-updates') });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(calls[1], { method: 'setAutoUpdateChecks', payload: { enabled: true } });
+    }
 });
 
 test('manual update check remains wired to the normal checkForUpdates RPC', () => {

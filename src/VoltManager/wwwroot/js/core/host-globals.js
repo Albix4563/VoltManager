@@ -12,8 +12,9 @@ const PERMANENT = new Set([
     'I18n',
     // tests/VoltManager.WindowsHarness/SettingsIndexSmoke.cs (window.VoltUiReorg?.ready)
     'VoltUiReorg',
-    // src/VoltManager/wwwroot/js/theme.js (fallback palette lookup)
+    // src/VoltManager/wwwroot/js/theme.js (fallback palette lookup and live state)
     '__voltThemeCatalog',
+    '__voltThemeState',
 ]);
 
 const TRANSITIONAL = new Set([
@@ -29,6 +30,8 @@ const TRANSITIONAL = new Set([
     'VoltViewLifecycle',
     // core/router-feedback.js, sections/automations/scheduled.js, monitoring/*, overview/status.js, widgets/catalog.js
     'VoltResourceProfile',
+    // core/reveal.js (reads prepareReveal)
+    'VoltSettingsCore',
 ]);
 
 export function publish(name, value) {

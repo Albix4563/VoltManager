@@ -311,7 +311,7 @@ public partial class MainWindow
     {
         _ = core.ExecuteScriptAsync(
             "(()=>{if(document.querySelector('script[data-update-suspension]'))return;" +
-            "const s=document.createElement('script');s.dataset.updateSuspension='true';" +
+            "const s=document.createElement('script');s.type='module';s.dataset.updateSuspension='true';" +
             "s.src='js/update-suspension.js';" +
             "document.head.appendChild(s);})();");
     }

@@ -94,15 +94,6 @@ test('only host-globals.js, theme.js and unconverted files assign globals', () =
     'sections/power-plans/history.js',
     'sections/power-plans/keep-awake.js',
     'sections/power-plans/plan-catalog.js',
-    'sections/settings/appearance-settings.js',
-    'sections/settings/core.js',
-    'sections/settings/hotkeys.js',
-    'sections/settings/theme-chooser.js',
-    'sections/settings/updates-modal.js',
-    'sections/settings/updates-section.js',
-    'sections/widgets/appearance-helpers.js',
-    'sections/widgets/appearance.js',
-    'sections/widgets/catalog.js',
   ]);
 
   const pattern = /\bwindow\.[A-Za-z0-9_$]+\s*=(?!=)|\b(?:globalThis|win)\.(?:Volt[A-Za-z0-9_$]*|__volt[A-Za-z0-9_$]*|Host|I18n)\s*=(?!=)|\bObject\.assign\(\s*(?:window|globalThis|win)\b/;

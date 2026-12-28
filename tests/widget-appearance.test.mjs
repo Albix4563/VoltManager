@@ -4,6 +4,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readWidgetWindow } from './backend-source.mjs';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
@@ -43,20 +47,83 @@ test('widget appearance preview mirrors theme tint and acrylic opacity', () => {
   assert.match(js, /--vm-widget-acrylic-alpha',\s*String\(0\.06 \+ level \* 0\.40\)/);
 });
 
-test('widget appearance persistence ignores stale responses and sends latest local state', () => {
-  const js = read('src/VoltManager/wwwroot/js/sections/widgets/appearance.js') + '\n' +
-    read('src/VoltManager/wwwroot/js/sections/widgets/catalog.js');
+test('widget appearance persistence ignores stale responses and sends latest local state', async (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { window, document, localStorage, CustomEvent } = env;
+  installBridge();
+  const i18n = createI18n({
+    surface: 'dashboard',
+    load: loadSurfaceCatalogs,
+    view: window,
+    doc: document,
+    storage: localStorage,
+    Event: CustomEvent,
+  });
+  await i18n.ready;
 
-  assert.match(js, /desiredWidgetAppearance\s*=\s*currentWidgetAppearance/);
-  assert.match(js, /widgetAppearanceRequestSequence\s*=\s*0/);
-  assert.match(js, /widgetAppearanceRequestsPending\s*=\s*0/);
-  assert.match(js, /requestSequence\s*=\s*\+\+widgetAppearanceRequestSequence/);
-  assert.match(js, /payload\s*=\s*normalizeWidgetAppearance\(next\)/);
-  assert.match(js, /widgetAppearanceSliderTimer\s*=\s*0;\s*\n\s*widgetAppearanceRequestsPending\+\+/);
-  assert.match(js, /requestSequence\s*===\s*widgetAppearanceRequestSequence/);
-  assert.match(js, /acceptWidgetsState\(state,\s*requestSequence,\s*order,\s*reconcile\)/);
-  assert.match(js, /!sequencedAppearance\s*&&\s*!appearanceRequestPending/);
-  assert.match(js, /state\.appearance\s*=\s*normalizeWidgetAppearance\((?:desiredWidgetAppearance|shared\.getDesiredAppearance\(\))\)/);
+  const card = new FakeNode({ id: 'widget-appearance-card' });
+  const solidBtn = new FakeNode({ dataset: { widgetMaterial: 'solid' } });
+  const acrylicBtn = new FakeNode({ dataset: { widgetMaterial: 'acrylic' } });
+  const transparentBtn = new FakeNode({ dataset: { widgetMaterial: 'transparent' } });
+  const preview = new FakeNode({ id: 'widget-appearance-preview' });
+  preview.style.setProperty = (k, v) => { preview.style[k] = v; };
+  const slider = new FakeNode({ id: 'widget-appearance-intensity' });
+  const readout = new FakeNode({ id: 'widget-appearance-intensity-value' });
+  const hint = new FakeNode({ id: 'widget-material-hint' });
+  const status = new FakeNode({ id: 'widget-appearance-global-status' });
+  card.querySelectorAll = (sel) => sel === '[data-widget-material]' ? [solidBtn, acrylicBtn, transparentBtn] : [];
+  card.querySelector = () => null;
+  document.registerId(card);
+  document.registerId(preview);
+  document.registerId(slider);
+  document.registerId(readout);
+  document.registerId(hint);
+  document.registerId(status);
+  document.registerSelector('[data-widget-material]', [solidBtn, acrylicBtn, transparentBtn]);
+  document.registerSelector('[data-widget-tint]', []);
+  document.registerSelector('[data-widget-gradient]', []);
+
+  const deferred = [];
+  const sentPayloads = [];
+  window.Host.call = (method, payload) => {
+    if (method === 'setWidgetAppearance') {
+      sentPayloads.push(payload);
+      return new Promise((resolve) => deferred.push(resolve));
+    }
+    return Promise.resolve({ enabled: true, appearance: { material: 'solid', tint: 'theme', gradient: 'vertical', intensity: 60 }, items: [], monitors: [] });
+  };
+  window.__voltSettings = { get: () => ({ widgets: { enabled: true, items: [] } }) };
+
+  const { initWidgetsCatalog } = await import('../src/VoltManager/wwwroot/js/sections/widgets/catalog.js');
+  const { mountWidgetAppearanceUi, getDesiredAppearance } = await import('../src/VoltManager/wwwroot/js/sections/widgets/appearance.js');
+  initWidgetsCatalog();
+  mountWidgetAppearanceUi();
+
+  acrylicBtn.dispatchEvent({ type: 'click', target: acrylicBtn });
+  transparentBtn.dispatchEvent({ type: 'click', target: transparentBtn });
+
+  assert.deepEqual(sentPayloads.map(p => p.material), ['acrylic', 'transparent']);
+  assert.equal(getDesiredAppearance().material, 'transparent');
+
+  // Resolve the newer transparent response first, then the stale acrylic response.
+  deferred[1]({
+    enabled: true,
+    appearance: { material: 'transparent', tint: 'theme', gradient: 'vertical', intensity: 60 },
+    items: [],
+    monitors: [],
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preview.dataset.material, 'transparent');
+
+  deferred[0]({
+    enabled: true,
+    appearance: { material: 'acrylic', tint: 'theme', gradient: 'vertical', intensity: 60 },
+    items: [],
+    monitors: [],
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preview.dataset.material, 'transparent', 'stale response must not overwrite latest local material');
 });
 
 test('widget native fallback remembers the requested appearance per hwnd', () => {

@@ -8,6 +8,14 @@ import { initFont } from './core/font.js';
 import { initEffects } from './core/effects.js';
 import { initAnimationLevel } from './core/animation-level.js';
 import { initPerfGuard } from './core/perf-guard.js';
+import { initSettingsCore } from './sections/settings/core.js';
+import { initWidgetsCatalog } from './sections/widgets/catalog.js';
+import { initUpdatesModal } from './sections/settings/updates-modal.js';
+import { initUpdatesSection } from './sections/settings/updates-section.js';
+import { initThemeChooser } from './sections/settings/theme-chooser.js';
+import { initHotkeys } from './sections/settings/hotkeys.js';
+import { initAppearanceSettings } from './sections/settings/appearance-settings.js';
+import { initPreferencesTools } from './sections/settings/preferences-tools.js';
 
 installBridge();
 const i18n = createI18n({ surface: 'dashboard' });
@@ -33,16 +41,16 @@ const startup = [
     'js/sections/power-plans/keep-awake.js',
     'js/sections/power-plans/history.js',
     'js/sections/automations/scheduled.js',
-    'js/sections/settings/core.js',
-    'js/sections/widgets/appearance-helpers.js',
-    'js/sections/widgets/appearance.js',
-    'js/sections/widgets/catalog.js',
-    'js/sections/settings/updates-modal.js',
-    'js/sections/settings/updates-section.js',
-    'js/sections/settings/theme-chooser.js',
-    'js/sections/settings/hotkeys.js',
-    'js/sections/settings/appearance-settings.js',
-    'js/sections/settings/preferences-tools.js',
+    initSettingsCore,
+    () => {}, // sections/widgets/appearance-helpers.js (pure module)
+    () => {}, // sections/widgets/appearance.js (pure module)
+    initWidgetsCatalog,
+    initUpdatesModal,
+    initUpdatesSection,
+    initThemeChooser,
+    initHotkeys,
+    initAppearanceSettings,
+    initPreferencesTools,
     'js/core/overlays/welcome.js',
     'js/core/overlays/changelog.js',
     'js/core/overlays/setup.js',
