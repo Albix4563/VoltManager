@@ -37,6 +37,81 @@ public sealed class BatteryHistorySamplingTests
         Assert.Equal(2, capacityReads);
     }
 
+    [Fact]
+    public void Power_flow_retries_transient_null_capacity_before_60s_without_losing_permanent_null_backoff()
+    {
+        long nowSeconds = 0;
+        int capacityReads = 0;
+        int?[] results = [null, 50_000];
+        var service = new PowerFlowService(
+            () => new BatteryPowerSnapshot { RemainingCapacityMwh = 25_000 },
+            () => true,
+            () =>
+            {
+                int idx = capacityReads++;
+                return idx < results.Length ? results[idx] : null;
+            },
+            new FakeClock(() => nowSeconds));
+
+        Assert.Null(service.GetState().BatteryPercent);
+        Assert.Equal(1, capacityReads);
+
+        // Next 5s dashboard poll should recover from a single transient null.
+        nowSeconds = 5;
+        Assert.Equal(50, service.GetState().BatteryPercent);
+        Assert.Equal(2, capacityReads);
+
+        // Valid values stay cached across polls.
+        nowSeconds = 300;
+        Assert.Equal(50, service.GetState().BatteryPercent);
+        Assert.Equal(2, capacityReads);
+    }
+
+    [Fact]
+    public void Power_flow_backs_off_repeated_null_capacity_reads_to_60s()
+    {
+        long nowSeconds = 0;
+        int capacityReads = 0;
+        var service = new PowerFlowService(
+            () => new BatteryPowerSnapshot { RemainingCapacityMwh = 25_000 },
+            () => true,
+            () => { capacityReads++; return null; },
+            new FakeClock(() => nowSeconds));
+
+        service.GetState();
+        Assert.Equal(1, capacityReads);
+
+        nowSeconds = 4;
+        service.GetState();
+        Assert.Equal(1, capacityReads);
+
+        nowSeconds = 5;
+        service.GetState();
+        Assert.Equal(2, capacityReads);
+
+        nowSeconds = 19;
+        service.GetState();
+        Assert.Equal(2, capacityReads);
+
+        nowSeconds = 20;
+        service.GetState();
+        Assert.Equal(3, capacityReads);
+
+        nowSeconds = 79;
+        service.GetState();
+        Assert.Equal(3, capacityReads);
+
+        nowSeconds = 80;
+        service.GetState();
+        Assert.Equal(4, capacityReads);
+    }
+
+    private sealed class FakeClock(Func<long> seconds) : TimeProvider
+    {
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => seconds() * TimeSpan.TicksPerSecond;
+    }
+
     [Theory]
     [InlineData(true, 128, 255, false)]
     [InlineData(false, 128, 255, null)]

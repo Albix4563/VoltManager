@@ -17,7 +17,8 @@ public static class Logger
 
     private static readonly object Lock = new();
     private static readonly object FileLock = new();
-    private static readonly Queue<string> Pending = new();
+    private static readonly List<(string Line, bool IsError)> Pending = new();
+    private static long _droppedLines;
     private static readonly Timer FlushTimer = new(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     private static string? _path;
     private static volatile bool _initialized;
@@ -92,8 +93,9 @@ public static class Logger
             }
             sb.AppendLine();
 
-            Enqueue(sb.ToString());
-            if (level == "ERROR") Flush();
+            bool isError = level == "ERROR";
+            Enqueue(sb.ToString(), isError);
+            if (isError) Flush();
         }
         catch
         {
@@ -101,16 +103,37 @@ public static class Logger
         }
     }
 
-    private static void Enqueue(string line)
+    private static void Enqueue(string line, bool isError)
     {
         lock (Lock)
         {
             if (Pending.Count == 0)
                 FlushTimer.Change(FlushDelay, Timeout.InfiniteTimeSpan);
-            if (Pending.Count == MaxPendingLines)
-                Pending.Dequeue();
-            Pending.Enqueue(line);
+            if (Pending.Count >= MaxPendingLines && !EvictOldestDroppableLocked(isError))
+            {
+                _droppedLines++;
+                return;
+            }
+            Pending.Add((line, isError));
         }
+    }
+
+    // Caller holds Lock. Never evicts an ERROR line to make room for a non-ERROR line.
+    private static bool EvictOldestDroppableLocked(bool incomingIsError)
+    {
+        for (int i = 0; i < Pending.Count; i++)
+        {
+            if (!Pending[i].IsError)
+            {
+                Pending.RemoveAt(i);
+                _droppedLines++;
+                return true;
+            }
+        }
+        if (!incomingIsError || Pending.Count == 0) return false;
+        Pending.RemoveAt(0);
+        _droppedLines++;
+        return true;
     }
 
     internal static void Flush()
@@ -119,21 +142,63 @@ public static class Logger
         {
             lock (FileLock)
             {
-                string[] lines;
+                List<(string Line, bool IsError)> batch;
+                long dropped;
                 lock (Lock)
                 {
-                    if (Pending.Count == 0 || _path == null) return;
-                    lines = Pending.ToArray();
+                    if ((Pending.Count == 0 && _droppedLines == 0) || _path == null) return;
+                    batch = new List<(string Line, bool IsError)>(Pending);
                     Pending.Clear();
+                    dropped = _droppedLines;
+                    _droppedLines = 0;
                 }
 
-                Rotate();
-                File.AppendAllText(_path, string.Concat(lines), Encoding.UTF8);
+                try
+                {
+                    Rotate();
+                    var sb = new StringBuilder();
+                    if (dropped > 0)
+                    {
+                        sb.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"))
+                          .Append(" [WARN] Dropped ")
+                          .Append(dropped)
+                          .Append(" log line(s) (buffer limit or write failure).")
+                          .AppendLine();
+                    }
+                    foreach (var entry in batch)
+                        sb.Append(entry.Line);
+                    File.AppendAllText(_path, sb.ToString(), Encoding.UTF8);
+                }
+                catch
+                {
+                    RestoreFailedBatch(batch, dropped);
+                }
             }
         }
         catch
         {
             // Logging is best-effort, including during shutdown.
+        }
+    }
+
+    private static void RestoreFailedBatch(List<(string Line, bool IsError)> batch, long dropped)
+    {
+        lock (Lock)
+        {
+            _droppedLines += dropped;
+            if (batch.Count > 0)
+            {
+                var combined = new List<(string Line, bool IsError)>(batch.Count + Pending.Count);
+                combined.AddRange(batch);
+                combined.AddRange(Pending);
+                Pending.Clear();
+                Pending.AddRange(combined);
+
+                while (Pending.Count > MaxPendingLines)
+                    EvictOldestDroppableLocked(incomingIsError: true);
+            }
+            if (Pending.Count > 0 || _droppedLines > 0)
+                FlushTimer.Change(FlushDelay, Timeout.InfiniteTimeSpan);
         }
     }
 

@@ -101,7 +101,9 @@ public class StartupService
         return queryExit > 0;
     }
 
-    public bool IsEnabled()
+    public bool IsEnabled() => TryIsEnabled() == true;
+
+    private bool? TryIsEnabled()
     {
         lock (_taskLock)
         {
@@ -109,8 +111,15 @@ public class StartupService
                 return cached.Enabled;
 
             int exitCode = _runSchtasks($"/query /tn \"{TaskName}\"");
-            _cachedEnabled = exitCode >= 0 ? (exitCode == 0, _clock.GetTimestamp()) : null;
-            return exitCode == 0;
+            if (exitCode < 0)
+            {
+                _cachedEnabled = null;
+                return null;
+            }
+
+            bool enabled = exitCode == 0;
+            _cachedEnabled = (enabled, _clock.GetTimestamp());
+            return enabled;
         }
     }
 
@@ -149,7 +158,12 @@ public class StartupService
         if (!NeedsMigration(registeredSchemaVersion))
             return true;
 
-        return !IsEnabled() || SetStartWithWindows(true);
+        return TryIsEnabled() switch
+        {
+            false => true,
+            true => SetStartWithWindows(true),
+            null => false,
+        };
     }
 
     /// <summary>Task Scheduler XML for autostart (public for self-check / diagnostics).</summary>

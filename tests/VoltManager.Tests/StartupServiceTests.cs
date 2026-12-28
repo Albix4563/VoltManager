@@ -234,4 +234,77 @@ public sealed class StartupServiceTests
             () => @"C:\Program Files\VoltManager\VoltManager.exe");
         Assert.False(failing.MigrateTaskIfNeeded(1));
     }
+
+    [Fact]
+    public void Failed_write_invalidates_cached_enabled_state()
+    {
+        bool taskExists = true;
+        bool failDelete = true;
+        int queries = 0;
+        var service = new StartupService(args =>
+        {
+            if (args.StartsWith("/delete", StringComparison.Ordinal))
+                return failDelete ? -1 : 0;
+            queries++;
+            return taskExists ? 0 : 1;
+        });
+
+        Assert.True(service.IsEnabled());
+        Assert.Equal(1, queries);
+
+        Assert.False(service.SetStartWithWindows(false));
+        taskExists = false;
+        Assert.False(service.IsEnabled());
+        Assert.Equal(2, queries);
+    }
+
+    [Fact]
+    public async Task Concurrent_query_and_write_do_not_leave_stale_cache()
+    {
+        bool taskExists = true;
+        using var queryEntered = new ManualResetEventSlim();
+        using var releaseQuery = new ManualResetEventSlim();
+        int queries = 0;
+        var service = new StartupService(args =>
+        {
+            if (args.StartsWith("/delete", StringComparison.Ordinal))
+            {
+                taskExists = false;
+                return 0;
+            }
+            int q = Interlocked.Increment(ref queries);
+            if (q == 1)
+            {
+                queryEntered.Set();
+                releaseQuery.Wait(TimeSpan.FromSeconds(5));
+            }
+            return taskExists ? 0 : 1;
+        });
+
+        var queryTask = Task.Run(() => service.IsEnabled());
+        Assert.True(queryEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        var writeTask = Task.Run(() => service.SetStartWithWindows(false));
+        Assert.False(writeTask.IsCompleted);
+
+        releaseQuery.Set();
+        Assert.True(await queryTask);
+        Assert.True(await writeTask);
+        Assert.False(service.IsEnabled());
+        Assert.Equal(2, queries);
+    }
+
+    [Fact]
+    public void MigrateTaskIfNeeded_returns_false_when_query_fails_instead_of_claiming_success()
+    {
+        var calls = new List<string>();
+        var service = new StartupService(args =>
+        {
+            calls.Add(args);
+            return -1;
+        }, () => @"C:\Program Files\VoltManager\VoltManager.exe");
+
+        Assert.False(service.MigrateTaskIfNeeded(1));
+        Assert.Equal(["/query /tn \"VoltManagerAutostart\""], calls);
+    }
 }

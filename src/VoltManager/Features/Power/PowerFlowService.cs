@@ -12,18 +12,26 @@ namespace VoltManager.Features.Power;
 /// </summary>
 public sealed class PowerFlowService
 {
+    private static readonly TimeSpan FirstNullRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan SecondNullRetryDelay = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan MaxNullRetryDelay = TimeSpan.FromSeconds(60);
+
     private readonly Func<BatteryPowerSnapshot?> _reader;
     private readonly Func<bool?>? _readBatteryPresence;
     private readonly Func<int?>? _readFullCapacity;
+    private readonly TimeProvider _clock;
     private readonly object _capacityLock = new();
     private int _capacityGeneration;
     private int _cachedGeneration = -1;
     private int? _cachedFullCapacity;
-    private long _capacityRetryAt;
+    private long _capacityAttemptedAt;
+    private TimeSpan _capacityRetryDelay;
+    private int _capacityNullStreak;
 
     public PowerFlowService(Func<BatteryPowerSnapshot?>? reader = null)
     {
         _reader = reader ?? ReadFromWmi;
+        _clock = TimeProvider.System;
         if (reader == null)
         {
             _readBatteryPresence = HardwareInfoService.ReadBatteryPresenceForHistory;
@@ -31,11 +39,12 @@ public sealed class PowerFlowService
         }
     }
 
-    internal PowerFlowService(Func<BatteryPowerSnapshot?> reader, Func<bool?> readBatteryPresence, Func<int?> readFullCapacity)
+    internal PowerFlowService(Func<BatteryPowerSnapshot?> reader, Func<bool?> readBatteryPresence, Func<int?> readFullCapacity, TimeProvider? clock = null)
     {
         _reader = reader;
         _readBatteryPresence = readBatteryPresence;
         _readFullCapacity = readFullCapacity;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public BatteryPowerState GetState()
@@ -54,12 +63,30 @@ public sealed class PowerFlowService
         lock (_capacityLock)
         {
             int generation = Volatile.Read(ref _capacityGeneration);
-            if (_cachedGeneration != generation ||
-                (_cachedFullCapacity == null && Environment.TickCount64 >= _capacityRetryAt))
+            long now = _clock.GetTimestamp();
+            bool invalidated = _cachedGeneration != generation;
+            if (invalidated ||
+                (_cachedFullCapacity == null && _clock.GetElapsedTime(_capacityAttemptedAt, now) >= _capacityRetryDelay))
             {
+                if (invalidated) _capacityNullStreak = 0;
                 _cachedFullCapacity = read();
                 _cachedGeneration = generation;
-                _capacityRetryAt = Environment.TickCount64 + 60_000;
+                _capacityAttemptedAt = now;
+                if (_cachedFullCapacity != null)
+                {
+                    _capacityNullStreak = 0;
+                    _capacityRetryDelay = TimeSpan.Zero;
+                }
+                else
+                {
+                    _capacityNullStreak = Math.Min(_capacityNullStreak + 1, 3);
+                    _capacityRetryDelay = _capacityNullStreak switch
+                    {
+                        1 => FirstNullRetryDelay,
+                        2 => SecondNullRetryDelay,
+                        _ => MaxNullRetryDelay,
+                    };
+                }
             }
             return _cachedFullCapacity;
         }
