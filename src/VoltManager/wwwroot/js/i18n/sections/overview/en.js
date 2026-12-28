@@ -256,7 +256,6 @@ export default {
     "card_subtitle": "Advice based on the current state of your PC.",
     "priority_now": "Do this now",
     "priority_recommended": "Recommended",
-    "priority_general": "Tip",
     "lowBattery_title": "Battery almost empty",
     "lowBattery_body": "You are at {percent}% on battery. The Power Efficiency plan gives you more runtime.",
     "lowBattery_cta": "Switch to Saver",
@@ -280,8 +279,6 @@ export default {
     "autoBoost_cta": "Enable auto boost",
     "automation_title": "Automation is off",
     "automation_body": "Without automation VoltManager cannot adapt the plan to load and power source.",
-    "automation_cta": "Open automations",
-    "general_title": "One tip at a time",
-    "general_body": "Learn how to use less power and last longer with VoltManager tips."
+    "automation_cta": "Open automations"
   }
 };

@@ -256,7 +256,6 @@ export default {
     "card_subtitle": "Consigli calcolati dallo stato attuale del PC.",
     "priority_now": "Da fare ora",
     "priority_recommended": "Consigliato",
-    "priority_general": "Consiglio",
     "lowBattery_title": "Batteria quasi scarica",
     "lowBattery_body": "Sei al {percent}% e non sei collegato. Il piano Risparmio Energetico ti fa guadagnare autonomia.",
     "lowBattery_cta": "Passa a Risparmio",
@@ -280,8 +279,6 @@ export default {
     "autoBoost_cta": "Attiva auto boost",
     "automation_title": "Automazione disattivata",
     "automation_body": "Senza automazione VoltManager non adatta il piano al carico e all’alimentazione.",
-    "automation_cta": "Apri automazioni",
-    "general_title": "Un consiglio alla volta",
-    "general_body": "Scopri come consumare meno e allungare l’autonomia con i consigli di VoltManager."
+    "automation_cta": "Apri automazioni"
   }
 };

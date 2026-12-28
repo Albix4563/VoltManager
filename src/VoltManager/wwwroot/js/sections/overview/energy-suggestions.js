@@ -145,18 +145,15 @@
         glyph.setAttribute('aria-hidden', 'true');
         icon.appendChild(glyph);
         const copy = createEl('div', 'vm-suggestion__copy');
-        copy.appendChild(createEl('span', 'vm-suggestion__meta', t(item.tone === 'critical' ? 'priority_now'
-            : item.context ? 'priority_recommended' : 'priority_general')));
+        copy.appendChild(createEl('span', 'vm-suggestion__meta', t(item.tone === 'critical' ? 'priority_now' : 'priority_recommended')));
         copy.appendChild(createEl('h4', 'vm-suggestion__title', item.title));
         copy.appendChild(createEl('p', 'vm-suggestion__body', item.body));
         article.appendChild(icon);
         article.appendChild(copy);
-        if (item.action && item.cta) {
-            const action = createEl('button', 'vm-suggestion__action', item.cta);
-            action.type = 'button';
-            action.setAttribute('data-suggestion-action', item.id);
-            article.appendChild(action);
-        }
+        const action = createEl('button', 'vm-suggestion__action', item.cta);
+        action.type = 'button';
+        action.setAttribute('data-suggestion-action', item.id);
+        article.appendChild(action);
         return article;
     }
 
@@ -196,6 +193,9 @@
         if (typeof listEl.replaceChildren === 'function') listEl.replaceChildren(...nodes);
         else { listEl.textContent = ''; nodes.forEach(n => listEl.appendChild(n)); }
         card.setAttribute('data-count', String(rendered.length));
+        card.hidden = rendered.length === 0;
+        if (card.hidden) card.setAttribute('hidden', '');
+        else card.removeAttribute('hidden');
         domSignature = renderedSignature;
         domDirty = false;
     }

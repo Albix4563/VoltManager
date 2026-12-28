@@ -256,7 +256,6 @@ export default {
     "card_subtitle": "根据当前电脑状态生成的建议。",
     "priority_now": "现在处理",
     "priority_recommended": "推荐",
-    "priority_general": "提示",
     "lowBattery_title": "电池电量过低",
     "lowBattery_body": "当前电量 {percent}%，且未接通电源。切换到节能计划可延长续航。",
     "lowBattery_cta": "切换到节能",
@@ -280,8 +279,6 @@ export default {
     "autoBoost_cta": "启用自动增强",
     "automation_title": "自动化已关闭",
     "automation_body": "关闭自动化后，VoltManager 无法根据负载和供电状态调整计划。",
-    "automation_cta": "打开自动化",
-    "general_title": "每天一条建议",
-    "general_body": "了解如何减少耗电并延长续航。"
+    "automation_cta": "打开自动化"
   }
 };

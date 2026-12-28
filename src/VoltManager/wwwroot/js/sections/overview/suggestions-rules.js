@@ -141,21 +141,6 @@
         };
     }
 
-    function generalSuggestion(tFn) {
-        return {
-            id: 'general-tip',
-            priority: 10,
-            tone: 'general',
-            icon: 'tips_and_updates',
-            context: false,
-            tipId: null,
-            title: tFn('general_title'),
-            body: tFn('general_body'),
-            cta: null,
-            action: null,
-        };
-    }
-
     function evaluate(state, tFn) {
         const t = typeof tFn === 'function' ? tFn : translate;
         const current = state || {};
@@ -168,7 +153,7 @@
             }
         });
         matched.sort((a, b) => b.priority - a.priority);
-        return matched.length ? matched : [generalSuggestion(t)];
+        return matched;
     }
 
     const root = typeof window !== 'undefined' ? window : globalThis;
@@ -179,6 +164,5 @@
         translate,
         percentValue,
         evaluate,
-        generalSuggestion,
     };
 })();

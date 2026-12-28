@@ -11,7 +11,7 @@ const source =
 
 const CATALOG_KEYS = [
   'card_title', 'card_subtitle',
-  'priority_now', 'priority_recommended', 'priority_general',
+  'priority_now', 'priority_recommended',
   'lowBattery_title', 'lowBattery_body', 'lowBattery_cta',
   'performance_title', 'performance_body', 'performance_cta',
   'keepAwake_title', 'keepAwake_body', 'keepAwake_cta',
@@ -20,7 +20,6 @@ const CATALOG_KEYS = [
   'brightness_title', 'brightness_body', 'brightness_cta',
   'autoBoost_title', 'autoBoost_body', 'autoBoost_cta',
   'automation_title', 'automation_body', 'automation_cta',
-  'general_title', 'general_body',
 ];
 
 function flush() {
@@ -151,13 +150,13 @@ test('low battery proposes the saver plan and the saver tip', () => {
   assert.equal(suggestions[0].tipId, 'tip1');
 });
 
-test('desktop systems only receive the general advice', () => {
+test('desktop systems receive no suggestion when automation is enabled', () => {
   const { api } = bootModule({ hasBattery: 'false' });
   const ids = api.evaluate({
     ...baseState, hasBattery: false, onAc: null, batteryPercent: null,
     brightness: 90, keepAwake: true, gaming: true,
   }).map(item => item.id);
-  assert.deepEqual([...ids], ['general-tip']);
+  assert.deepEqual([...ids], []);
 });
 
 test('battery-specific rules stay active and ordered by urgency', () => {
@@ -201,7 +200,7 @@ test('Home projects the live suggestion and mounts once', async () => {
   assert.ok(h.calls.includes('getPowerSourcePlanState'));
 });
 
-test('a healthy state keeps the general tip card', async () => {
+test('a healthy state hides the suggestions card until a rule matches', async () => {
   const h = bootModule({
     powerState: {
       enabled: true, powerSourceKnown: true, pluggedIn: true, batteryPercent: 100,
@@ -210,19 +209,33 @@ test('a healthy state keeps the general tip card', async () => {
   });
   await flush();
 
-  assert.equal(h.api.getRenderedSuggestions()[0].id, 'general-tip');
+  const card = h.grid.children.find(node => node.id === 'vm-energy-suggestions');
+  assert.ok(card);
+  assert.deepEqual([...h.api.getRenderedSuggestions()], []);
+  assert.equal(card.hidden, true);
+  assert.equal(card.getAttribute('hidden'), '');
+
+  h.handlers.get('powerSourcePlanChanged')({
+    enabled: true, powerSourceKnown: true, pluggedIn: false, batteryPercent: 12,
+  });
+  assert.equal(h.api.getRenderedSuggestions()[0].id, 'low-battery');
+  assert.equal(card.hidden, false);
+  assert.equal(card.getAttribute('hidden'), null);
 });
 
 test('host power events refresh the projection without remounting', async () => {
   const h = bootModule();
   await flush();
+  const card = h.grid.children.find(node => node.id === 'vm-energy-suggestions');
   h.handlers.get('powerSourcePlanChanged')({
     enabled: true, powerSourceKnown: true, pluggedIn: false, batteryPercent: 80,
   });
-  assert.equal(h.api.getRenderedSuggestions()[0].id, 'general-tip');
+  assert.deepEqual([...h.api.getRenderedSuggestions()], []);
+  assert.equal(card.hidden, true);
   h.handlers.get('powerSourcePlanChanged')({
     enabled: true, powerSourceKnown: true, pluggedIn: false, batteryPercent: 12,
   });
   assert.equal(h.api.getRenderedSuggestions()[0].id, 'low-battery');
+  assert.equal(card.hidden, false);
   assert.equal(h.grid.children.filter(node => node.id === 'vm-energy-suggestions').length, 1);
 });
