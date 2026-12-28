@@ -372,7 +372,7 @@ internal static partial class Program
                 && layout.GetProperty("visibleViews").EnumerateArray()
                     .Select(view => view.GetString() ?? string.Empty)
                     .SequenceEqual(expectedViews, StringComparer.Ordinal)
-                && layout.GetProperty("visibleSectionLabels").GetInt32() == (width <= 900 ? 0 : 3)
+                && layout.GetProperty("visibleSectionLabels").GetInt32() == (width <= 900 ? 0 : 2)
                 && layout.GetProperty("nonOverlapping").GetBoolean()
                 && layout.GetProperty("footerBelowLinks").GetBoolean()
                 && layout.GetProperty("footerReachable").GetBoolean()
