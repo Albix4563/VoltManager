@@ -10,15 +10,12 @@ function source(path) {
 }
 
 const html = source('src/VoltManager/wwwroot/index.html');
-const history = source('src/VoltManager/wwwroot/js/sections/power-plans/history.js');
-const dashboard = source('src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js');
-const bridge = source('src/VoltManager/wwwroot/js/core/bridge.js');
 
 test('plan history is reachable from the plan reason and both power navigation shells', () => {
   assert.match(html, /id="open-plan-history"/);
   assert.match(html, /id="vm-panel-power-plans-active"[\s\S]*?id="vm-power-history-disclosure"[\s\S]*?id="vm-power-history"/);
-  assert.match(dashboard, /activateSubview\('power-plans', 'active'\)/);
-  assert.match(dashboard, /vm-power-history-disclosure/);
+  // Active-plan click wiring to activateSubview('power-plans', 'active') and vm-power-history-disclosure
+  // is covered by 'clicking plan history opens the disclosure and active power plans' below.
 });
 
 test('clicking plan history opens the disclosure and active power plans', async (t) => {
@@ -54,36 +51,74 @@ test('clicking plan history opens the disclosure and active power plans', async 
   assert.equal(disclosure.scrolled, 'start');
 });
 
-test('history filters, 50-row paging and problem semantics are explicit', () => {
-  assert.match(history, /visibleCount: 50/);
-  assert.match(history, /\['all', 'automatic', 'manual', 'external', 'problems'\]/);
-  assert.match(history, /entry\.outcome === 'failed' \|\| entry\.outcome === 'unverifiable'/);
-  assert.match(history, /filtered\.slice\(0, planHistoryState\.visibleCount\)/);
-  assert.match(history, /planHistoryState\.visibleCount \+= 50/);
+test('history filters, 50-row paging and problem semantics are explicit', async (t) => {
+  const h = await historyHarness(t);
+  const filters = h.nodes.get('plan-history-shell').children[0].children[0].children.map(c => c.dataset?.filter);
+  assert.deepEqual(filters, ['all', 'automatic', 'manual', 'external', 'problems']);
+  h.state.entries = [
+    { id: 1, category: 'automatic', source: 'rule', reasonCode: 'r', outcome: 'applied', lastTimestampUtc: '2026-09-06T08:00:00Z' },
+    { id: 2, category: 'manual', source: 'manual', reasonCode: 'r', outcome: 'failed', lastTimestampUtc: '2026-09-06T08:00:01Z' },
+    { id: 3, category: 'external', source: 'external', reasonCode: 'r', outcome: 'unverifiable', lastTimestampUtc: '2026-09-06T08:00:02Z' },
+  ];
+  h.state.filter = 'problems';
+  h.renderPlanHistory();
+  assert.equal(h.nodes.get('plan-history-list').children.length, 2, 'problems filter includes failed and unverifiable');
+  // 50-row paging is covered by 'actual history renderer pages, filters, and keeps app names literal'.
 });
 
-test('history revision handling rejects stale notifications and stale snapshots', () => {
-  assert.match(history, /revision >= Math\.max\(planHistoryState\.revision, planHistoryState\.notifiedRevision\)/);
-  assert.match(history, /revision <= planHistoryState\.revision\) return/);
-  assert.match(history, /planHistoryState\.dirty = true/);
-  assert.match(history, /if \(planHistoryVisible\(\)\) loadPlanHistory\(\)/);
+test('history revision handling rejects stale notifications and stale snapshots', async (t) => {
+  const h = await historyHarness(t);
+  h.requests[0].resolve({ revision: 5, entries: [] });
+  await flush();
+  assert.equal(h.state.revision, 5);
+  h.events.get('planHistoryChanged')({ revision: 4 });
+  assert.equal(h.requests.length, 1, 'stale notification must not trigger a reload');
+  h.events.get('planHistoryChanged')({ revision: 6 });
+  assert.equal(h.requests.length, 2, 'newer visible notification triggers a reload');
+  // In-flight revision races and hidden dirty queueing are covered by the harness tests below.
 });
 
-test('history renders names as text and formats localized dates down to seconds', () => {
-  const historyUi = history;
-  assert.match(historyUi, /second: '2-digit'/);
-  assert.match(historyUi, /I18n\.date/);
-  assert.match(historyUi, /I18n\.number/);
-  assert.match(historyUi, /node\.textContent = String\(textValue\)/);
-  assert.doesNotMatch(historyUi, /innerHTML/);
+test('history renders names as text and formats localized dates down to seconds', async (t) => {
+  const h = await historyHarness(t, 'en');
+  h.state.entries = [{
+    id: 1, category: 'automatic', source: 'appProfile', reasonCode: 'profile_applied',
+    outcome: 'applied', details: { appName: 'App' }, lastTimestampUtc: '2026-09-06T08:04:09Z',
+  }];
+  h.renderPlanHistory();
+  const timeText = h.nodes.get('plan-history-list').children[0].children[0].children[0].textContent;
+  assert.match(timeText, /:\d{2}:\d{2}/, 'formatted timestamp must include seconds');
+  // Text-only rendering (innerHTML throws) is covered by 'actual history renderer pages, filters, and keeps app names literal'.
 });
 
-test('history exposes empty, filtered-empty, load-error retry and clear states', () => {
-  assert.match(history, /state\.textContent = ht\('empty'\)/);
-  assert.match(history, /state\.textContent = ht\('noResults'\)/);
-  assert.match(history, /state\.textContent = ht\('loadError'\)/);
-  assert.match(history, /Host\.call\('clearPlanHistory'\)/);
-  assert.match(history, /id = 'plan-history-retry'/);
+test('history exposes empty, filtered-empty, load-error retry and clear states', async (t) => {
+  const h = await historyHarness(t, 'en');
+  const stateEl = h.nodes.get('plan-history-state');
+  const catalog = namespaces.planHistory.en;
+
+  h.requests[0].resolve({ revision: 1, entries: [] });
+  await flush();
+  assert.equal(stateEl.hidden, false);
+  const emptyText = stateEl.textContent;
+  assert.equal(emptyText, catalog.empty);
+
+  h.state.entries = [{
+    id: 1, category: 'automatic', source: 'rule', reasonCode: 'r',
+    outcome: 'applied', lastTimestampUtc: '2026-09-06T08:00:00Z',
+  }];
+  h.state.filter = 'problems';
+  h.renderPlanHistory();
+  assert.equal(stateEl.hidden, false);
+  assert.equal(stateEl.textContent, catalog.noResults);
+  assert.notEqual(stateEl.textContent, emptyText, 'empty and filtered-empty must show distinct messages');
+
+  const failing = h.loadPlanHistory();
+  h.requests[1].reject(new Error('boom'));
+  await failing;
+  assert.equal(stateEl.hidden, false);
+  assert.equal(stateEl.textContent, catalog.loadError);
+  // Retry button visibility/recovery and clearPlanHistory are covered by
+  // 'history retries failed reads without starting a request loop' and
+  // 'clearing history cannot lose a newer event while an older snapshot is in flight'.
 });
 
 test('history translations cover Italian, English, Spanish and Chinese', () => {
@@ -97,12 +132,15 @@ test('history translations cover Italian, English, Spanish and Chinese', () => {
   assert.match(namespaces.planHistory.zh.note, /^本次会话最近 500 个事件/);
 });
 
-test('bridge event subscription supports lifecycle cleanup', () => {
-  assert.match(bridge, /return \(\) => \{/);
-  assert.match(bridge, /current\.splice\(index, 1\)/);
-  assert.match(history, /planHistoryUnsubscribe = Host\.on\('planHistoryChanged'/);
-  assert.match(history, /dispose\(\)/);
-  assert.match(history, /planHistoryUnsubscribe\(\)/);
+test('bridge event subscription supports lifecycle cleanup', async (t) => {
+  const h = await historyHarness(t);
+  h.requests[0].resolve({ revision: 1, entries: [] });
+  await flush();
+  h.descriptor.dispose();
+  h.state.dirty = false;
+  h.events.get('planHistoryChanged')({ revision: 9 });
+  assert.equal(h.state.dirty, false, 'a disposed subscription must not mark the history as stale');
+  assert.equal(h.requests.length, 1, 'disposed history must unsubscribe from planHistoryChanged');
 });
 
 // Execute the real history module with a small DOM and deferred bridge replies.

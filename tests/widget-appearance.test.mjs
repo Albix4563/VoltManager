@@ -12,14 +12,23 @@ import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
-test('widget frontend supports solid, acrylic and transparent appearances', () => {
-  const chromeJs = read('src/VoltManager/wwwroot/js/widgets-runtime/chrome.js');
-  const mainJs = read('src/VoltManager/wwwroot/js/widgets-runtime/main.js');
+test('widget frontend supports solid, acrylic and transparent appearances', async (t) => {
   const css = read('src/VoltManager/wwwroot/css/widgets-runtime.css');
+  const { APPEARANCE_MATERIALS, applyWidgetAppearance } = await import('../src/VoltManager/wwwroot/js/widgets-runtime/chrome.js');
+  const { startWidgetRuntime } = await import('../src/VoltManager/wwwroot/js/widgets-runtime/main.js');
 
-  assert.match(chromeJs, /APPEARANCE_MATERIALS\s*=\s*\['solid',\s*'acrylic',\s*'transparent'\]/);
-  assert.match(chromeJs, /dataset\.material\s*=\s*normalized\.material/);
-  assert.match(chromeJs, /--vm-widget-intensity/);
+  assert.deepEqual(APPEARANCE_MATERIALS, ['solid', 'acrylic', 'transparent']);
+  const env = installBrowser({ url: 'https://app.local/widgets.html?w=actions&s=medium', timers: false });
+  t.after(env.restore);
+  const root = new FakeNode({ id: 'widget-root' });
+  const props = {};
+  root.style.setProperty = (k, v) => { props[k] = v; };
+  env.document.registerId(root);
+  applyWidgetAppearance(env.document, root, { material: 'acrylic', tint: 'theme', gradient: 'vertical', intensity: 50 });
+  assert.equal(root.dataset.material, 'acrylic');
+  assert.equal(props['--vm-widget-intensity'], '0.5');
+  assert.equal(props['--vm-widget-acrylic-alpha'], String(0.06 + 0.5 * 0.40));
+
   for (const material of ['solid', 'acrylic', 'transparent']) {
     assert.match(css, new RegExp(`data-material=["']${material}["']`));
   }
@@ -32,19 +41,41 @@ test('widget frontend supports solid, acrylic and transparent appearances', () =
   assert.match(css, /rgb\(from var\(--widget-tint\) r g b \/ var\(--vm-widget-solid-alpha\)\)/);
   assert.doesNotMatch(css, /--widget-tint(?:-2)?-rgb/);
   assert.doesNotMatch(css, /rgba\(34\s*,\s*50\s*,\s*86/);
-  assert.match(chromeJs, /--vm-widget-acrylic-alpha',\s*String\(0\.06 \+ level \* 0\.40\)/);
-  assert.match(mainJs, /Host\.on\('themeChanged',[\s\S]*?VoltTheme\.apply\(data\.themeColor, data\.palette\)/);
+
+  const appliedThemes = [];
+  env.window.VoltTheme = { apply: (color, palette) => appliedThemes.push({ color, palette }) };
+  const handlers = new Map();
+  const runtime = await startWidgetRuntime({
+    win: env.window,
+    doc: env.document,
+    Host: {
+      available: true,
+      on(name, fn) { (handlers.get(name) || handlers.set(name, []).get(name)).push(fn); },
+      call: () => Promise.resolve({}),
+    },
+    i18n: { getLocale: () => 'en-GB', t: k => k, apply() {}, initFromSettings: async () => {} },
+    loadRenderer: async () => () => ({ start() {}, dispose() {} }),
+  });
+  t.after(() => runtime.dispose());
+  const palette = { accent: '#123456' };
+  for (const fn of handlers.get('themeChanged') || []) fn({ themeColor: 'ocean', palette });
+  assert.deepEqual(appliedThemes, [{ color: 'ocean', palette }]);
 });
 
-test('widget appearance preview mirrors theme tint and acrylic opacity', () => {
+test('widget appearance preview mirrors theme tint and acrylic opacity', async () => {
   const css = read('src/VoltManager/wwwroot/css/sections/widgets-catalog.css');
-  const js = read('src/VoltManager/wwwroot/js/sections/widgets/appearance.js');
+  const { applyWidgetAppearancePreview } = await import('../src/VoltManager/wwwroot/js/sections/widgets/appearance.js');
 
   assert.match(css, /--preview-tint:\s*color-mix\(in srgb,\s*var\(--vm-accent\) 26%,\s*var\(--vm-surface-high\)\)/);
   assert.match(css, /--preview-tint-2:\s*var\(--vm-bg\)/);
   assert.match(css, /--vm-widget-acrylic-alpha:\s*\.30/);
   assert.match(css, /rgb\(from var\(--preview-tint\) r g b\s*\/\s*var\(--vm-widget-acrylic-alpha\)\)/);
-  assert.match(js, /--vm-widget-acrylic-alpha',\s*String\(0\.06 \+ level \* 0\.40\)/);
+
+  const el = new FakeNode({ id: 'widget-appearance-preview' });
+  const props = {};
+  el.style.setProperty = (k, v) => { props[k] = v; };
+  applyWidgetAppearancePreview(el, { material: 'acrylic', tint: 'theme', gradient: 'vertical', intensity: 50 });
+  assert.equal(props['--vm-widget-acrylic-alpha'], String(0.06 + 0.5 * 0.40));
 });
 
 test('widget appearance persistence ignores stale responses and sends latest local state', async (t) => {

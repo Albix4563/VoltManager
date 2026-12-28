@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
 
-const dashboard = readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js', import.meta.url), 'utf8');
 const flushPromises = () => new Promise(resolve => setImmediate(resolve));
 
 async function createHarness(t, {
@@ -114,7 +112,6 @@ async function createHarness(t, {
 }
 
 test('dashboard uses shared settings and gaming mode state without duplicated bootstrap RPCs', async (t) => {
-    assert.doesNotMatch(dashboard, /Host\.call\(['"](?:getSettings|getGamingMode)['"]\)/);
     const h = await createHarness(t, { caseId: 'shared', loaded: true, gamingActive: true });
 
     assert.deepEqual(h.calls, ['getPowerSourcePlanState']);

@@ -8,54 +8,156 @@ import { FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { capturedGesture, normalizeGlobalHotkeys, mountGlobalHotkeysUi } from '../src/VoltManager/wwwroot/js/sections/settings/hotkeys.js';
+import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
+import { createAppProfiles } from '../src/VoltManager/wwwroot/js/sections/automations/app-profiles.js';
 
 function source(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 }
 
+const flush = () => new Promise(resolve => setImmediate(resolve));
 const html = source('src/VoltManager/wwwroot/index.html');
-const dashboard = source('src/VoltManager/wwwroot/js/sections/monitoring/battery.js') + '\n' +
-  source('src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js');
-const power = source('src/VoltManager/wwwroot/js/sections/automations/rules.js');
-const appProfiles = source('src/VoltManager/wwwroot/js/sections/automations/app-profiles.js');
-const settings = [
-  source('src/VoltManager/wwwroot/js/sections/settings/appearance-settings.js'),
-  source('src/VoltManager/wwwroot/js/sections/settings/hotkeys.js'),
-  source('src/VoltManager/wwwroot/js/sections/settings/updates-section.js'),
-].join('\n');
-const app = source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
 const hostBridge = source('src/VoltManager/WebView/HostBridge.cs');
 const energyRpcHandler = source('src/VoltManager/Features/Power/ScheduledPowerRpcHandler.cs');
 const bridgeHandlerFactory = source('src/VoltManager/WebView/BridgeHandlerFactory.Services.cs');
 
-test('advanced battery history exposes range, metrics and CSV export', () => {
+test('advanced battery history exposes range, metrics and CSV export', async (t) => {
   assert.match(html, /data-hours="6"/);
   assert.match(html, /data-hours="24"/);
   assert.match(html, /data-hours="48"/);
   assert.match(html, /battery-history-watt-line/);
   assert.doesNotMatch(html, /battery-history-temp-line/);
   assert.match(html, /battery-history-source-strip/);
-  assert.match(dashboard, /Host\.call\('getBatteryHistory', \{ hours \}\)/);
-  assert.match(dashboard, /Host\.call\('exportBatteryHistory'\)/);
+
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installLifecycle().reset();
+  const { document } = env;
+  const exportBtn = document.registerId(new FakeNode({ id: 'battery-history-export', tagName: 'BUTTON' }));
+  exportBtn.disabled = false;
+  const btn6 = new FakeNode({ dataset: { hours: '6' } });
+  const btn48 = new FakeNode({ dataset: { hours: '48' } });
+  document.registerSelector('.battery-history-range-btn', [btn6, btn48]);
+  installBridge();
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
+  await i18n.ready;
+  const { initBattery } = await import('../src/VoltManager/wwwroot/js/sections/monitoring/battery.js?case=history-export');
+  initBattery();
+
+  btn6.dispatchEvent({ type: 'click', target: btn6 });
+  const histReq = env.sent.find(m => m.method === 'getBatteryHistory');
+  assert.deepEqual(histReq?.payload, { hours: 6 });
+  env.respond({ id: histReq.id, ok: true, result: { samples: [] } });
+  await flush();
+
+  exportBtn.dispatchEvent({ type: 'click', target: exportBtn });
+  const exportReq = env.sent.find(m => m.method === 'exportBatteryHistory');
+  assert.ok(exportReq, 'clicking export must call exportBatteryHistory');
+  env.respond({ id: exportReq.id, ok: true, result: {} });
+  await flush();
 });
 
-test('power-plan reason and low-battery threshold are wired end to end in the UI', () => {
+test('power-plan reason and low-battery threshold are wired end to end in the UI', async (t) => {
   assert.match(html, /id="active-plan-reason-text"/);
   assert.match(html, /id="low-battery-threshold-input"[^>]*min="5"[^>]*max="50"/);
-  assert.match(dashboard, /Host\.call\('getActivePlanReason'\)/);
-  assert.match(dashboard, /Host\.on\('activePlanReasonChanged'/);
-  assert.match(dashboard, /lowBatteryThresholdPercent = value/);
+
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installLifecycle().reset();
+  const reasonText = env.document.registerId(new FakeNode({ id: 'active-plan-reason-text' }));
+  installBridge();
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
+  await i18n.ready;
+  const { initActivePlan } = await import('../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js?case=reason');
+  initActivePlan();
+
+  const req = env.sent.find(m => m.method === 'getActivePlanReason');
+  assert.ok(req, 'initActivePlan must request getActivePlanReason');
+  env.respond({ id: req.id, ok: true, result: { source: 'manual', reasonCode: 'override' } });
+  await flush();
+  const initialReason = reasonText.textContent;
+  assert.ok(initialReason.length > 0, 'reason text must be populated from initial RPC');
+
+  env.respond({ event: 'activePlanReasonChanged', data: { source: 'powerSource', reasonCode: 'ac' } });
+  assert.notEqual(reasonText.textContent, initialReason, 'activePlanReasonChanged event must update reason text');
+  // lowBatteryThresholdPercent persistence is covered by tests/dashboard-shared-state.test.mjs.
 });
 
-test('app profiles can request Keep Awake without adding another subsystem', () => {
-  assert.match(appProfiles, /rule\.keepAwake = rule\.keepAwake === true/);
-  assert.match(appProfiles, /app-profile-keep-awake/);
-  assert.match(appProfiles, /keepAwake: false/);
+test('app profiles can request Keep Awake without adding another subsystem', async (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installLifecycle().reset();
+  const { document } = env;
+  installBridge();
+  const mount = document.registerId(new FakeNode({ id: 'app-power-profile-mount' }));
+  let htmlOut = '';
+  Object.defineProperty(mount, 'innerHTML', {
+    get: () => htmlOut,
+    set: (v) => { htmlOut = String(v); },
+  });
+  const list = document.registerId(new FakeNode({ id: 'app-profile-list' }));
+  const rowHtml = [];
+  const origCreate = document.createElement.bind(document);
+  const makeStub = tag => {
+    const el = origCreate(tag);
+    el.options = [];
+    el.firstElementChild = origCreate('span');
+    el.querySelector = () => makeStub('span');
+    el.querySelectorAll = () => [];
+    el.remove = () => {};
+    Object.defineProperty(el, 'innerHTML', {
+      get: () => el._html || '',
+      set: v => { el._html = String(v); rowHtml.push(el._html); },
+    });
+    return el;
+  };
+  document.createElement = makeStub;
+  list.insertBefore = (row) => { list.children.push(row); };
+
+  const settings = {
+    appPowerProfiles: {
+      enabled: true,
+      rules: [
+        { path: 'C:\\Apps\\a.exe', targetPlan: 'performance', keepAwake: 'yes' },
+        { path: 'C:\\Apps\\b.exe', targetPlan: 'balanced', keepAwake: true },
+      ],
+    },
+  };
+  const profiles = createAppProfiles({
+    lifecycle: { register() {} },
+    planIds: ['powerSaver', 'balanced', 'performance'],
+    tt: k => k,
+    setToggle() {},
+    optionHtml: () => '',
+    refreshPowerLabels() {},
+    scheduleSave() {},
+    appNameFromPath: p => p.split('\\').pop(),
+  });
+  profiles.load(settings);
+  profiles.descriptor.init();
+  assert.equal(settings.appPowerProfiles.rules[0].keepAwake, false, 'non-boolean keepAwake must normalize to false');
+  assert.equal(settings.appPowerProfiles.rules[1].keepAwake, true);
+  assert.ok(rowHtml.some(h => h.includes('app-profile-keep-awake')), 'rendered rule must include app-profile-keep-awake control');
+
+  const addBtn = new FakeNode({ id: 'btn-app-profile-add', tagName: 'BUTTON' });
+  addBtn.closest = sel => sel === '#btn-app-profile-add' ? addBtn : null;
+  document.dispatchEvent({ type: 'click', target: addBtn });
+  const pickReq = env.sent.find(m => m.method === 'pickAppPowerProfileExecutable');
+  assert.ok(pickReq, 'clicking add must invoke pickAppPowerProfileExecutable');
+  env.respond({ id: pickReq.id, ok: true, result: { path: 'C:\\Apps\\c.exe' } });
+  await flush();
+  const added = settings.appPowerProfiles.rules.find(r => r.path === 'C:\\Apps\\c.exe');
+  assert.equal(added?.keepAwake, false, 'newly added rule must default keepAwake to false');
+
+  const statusReq = env.sent.find(m => m.method === 'getAppPowerProfileStatus');
+  if (statusReq) env.respond({ id: statusReq.id, ok: true, result: { active: false, detectedCount: 0 } });
+  await flush();
 });
 
 test('global shortcut UI captures and persists native hotkey gestures', async (t) => {
   const env = installBrowser({ timers: false });
   t.after(env.restore);
+  installLifecycle().reset();
   const { window, document, localStorage, CustomEvent } = env;
   installBridge();
   const i18n = createI18n({
@@ -105,6 +207,7 @@ test('power action presets select a delay without scheduling immediately', async
   const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
   const env = installBrowser();
   t.after(env.restore);
+  installLifecycle().reset();
 
   const ids = [
     'schedule-panel', 'schedule-editor', 'schedule-active', 'schedule-active-label',
@@ -150,14 +253,38 @@ test('power action presets select a delay without scheduling immediately', async
   await new Promise(resolve => setImmediate(resolve));
 });
 
-test('immediate shutdown and restart are confirmed and delegated to the host', () => {
+test('immediate shutdown and restart are confirmed and delegated to the host', async (t) => {
   assert.match(html, /data-power-action="shutdown"/);
   assert.match(html, /data-power-action="restart"/);
-  assert.match(app, /window\.confirm\(t\(/);
-  assert.match(app, /Host\.call\('executePowerAction', \{ action: btn\.dataset\.powerAction \}\)/);
   assert.doesNotMatch(hostBridge, /case "executePowerAction":/);
   assert.match(energyRpcHandler, /case "executePowerAction":/);
   assert.match(energyRpcHandler, /action is not \(ScheduledPowerActionType\.Shutdown or ScheduledPowerActionType\.Restart\)/);
   assert.match(energyRpcHandler, /_actions\.ExecutePowerAction\(action\)/);
   assert.match(bridgeHandlerFactory, /app\.ScheduledPowerActions\.ExecuteNow/);
+
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installLifecycle().reset();
+  const confirms = [];
+  let allowConfirm = false;
+  env.window.confirm = msg => { confirms.push(msg); return allowConfirm; };
+  installBridge();
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {}, system: {} }) });
+  await i18n.ready;
+  const { initScheduled } = await import('../src/VoltManager/wwwroot/js/sections/automations/scheduled.js?case=immediate');
+  initScheduled();
+
+  const btn = new FakeNode({ dataset: { powerAction: 'restart' } });
+  btn.disabled = false;
+  btn.closest = sel => sel === '[data-power-action]' ? btn : null;
+  env.document.dispatchEvent({ type: 'click', target: btn });
+  assert.equal(confirms.length, 1);
+  assert.equal(env.sent.filter(m => m.method === 'executePowerAction').length, 0, 'declining confirm must not invoke host');
+
+  allowConfirm = true;
+  env.document.dispatchEvent({ type: 'click', target: btn });
+  const req = env.sent.find(m => m.method === 'executePowerAction');
+  assert.deepEqual(req?.payload, { action: 'restart' });
+  env.respond({ id: req.id, ok: true, result: {} });
+  await flush();
 });

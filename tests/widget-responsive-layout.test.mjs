@@ -1,16 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readMainWindow, readWidgetWindow } from './backend-source.mjs';
+import { readMainWindow } from './backend-source.mjs';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
+import { mountShell } from '../src/VoltManager/wwwroot/js/widgets-runtime/chrome.js';
 
-const chromeJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/widgets-runtime/chrome.js', import.meta.url),
-  'utf8'
-);
-const widgetMainJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/widgets-runtime/main.js', import.meta.url),
-  'utf8'
-);
 const widgetsCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/widgets-runtime.css', import.meta.url),
   'utf8'
@@ -19,23 +14,26 @@ const appCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/sections/widgets-catalog.css', import.meta.url),
   'utf8'
 );
-
-const settingsJs =
-  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/widgets/appearance.js', import.meta.url), 'utf8') + '\n' +
-  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/widgets/catalog.js', import.meta.url), 'utf8');
 const mainWindowXaml = readFileSync(
   new URL('../src/VoltManager/Shell/MainWindow.xaml', import.meta.url),
   'utf8'
 );
 const mainWindowCs = readMainWindow();
-const widgetWindowCs = readWidgetWindow();
 
 const widgetTypes = ['usage', 'power', 'plans', 'actions', 'brightness'];
 
-test('desktop widgets expose their type and keep fixed chrome shrink-safe', () => {
+test('desktop widgets expose their type and keep fixed chrome shrink-safe', (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const root = new FakeNode({ id: 'widget-root' });
+  mountShell({
+    doc: env.document, win: env.window,
+    Host: { available: false, call: () => Promise.resolve({}) },
+    root, type: 'power', size: 'medium', bodyHtml: '', state: {},
+  });
   assert.match(
-    chromeJs,
-    /data-size="' \+ size \+ '" data-widget-type="' \+ type \+ '"/,
+    root.innerHTML,
+    /data-size="medium" data-widget-type="power"/,
     'desktop widget markup must expose data-widget-type without changing its RPC contract'
   );
 

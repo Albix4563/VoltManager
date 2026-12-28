@@ -5,8 +5,8 @@ import { installBrowser } from './helpers/browser-env.mjs';
 import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { initSetup, getSetupReady } from '../src/VoltManager/wwwroot/js/core/overlays/setup.js';
+import { initSetupExtraPlans } from '../src/VoltManager/wwwroot/js/core/overlays/setup-extra-plans.js';
 
-const cleanupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/core/overlays/setup-extra-plans.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
 const css = [
   readFileSync(new URL('../src/VoltManager/wwwroot/css/components.css', import.meta.url), 'utf8'),
@@ -40,6 +40,7 @@ class FakeElement {
     this.checked = false;
     this.value = '';
     this.textContent = '';
+    this.style = {};
     this.offsetParent = {};
   }
   appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
@@ -265,10 +266,71 @@ test('restore success is followed by an authoritative default-plan recheck', asy
   ]);
 });
 
-test('extra-plan startup consumes the single setup readiness promise instead of running a second default check', () => {
-  assert.match(cleanupSource, /await getSetupReady\(\)/);
-  assert.doesNotMatch(cleanupSource, /Host\.call\('checkDefaultPlans'/);
-  assert.doesNotMatch(cleanupSource, /waitForSetupToFinish|setupOverlay/);
+function createExtraPlansHarness(t, { holdCheck = false } = {}) {
+  let releaseCheck;
+  const checkResponses = holdCheck
+    ? [new Promise(resolve => { releaseCheck = () => resolve({ allPresent: true, missing: [], installed: [] }); })]
+    : [{ allPresent: true, missing: [], installed: [] }];
+  const harness = createSetupHarness(t, checkResponses);
+  if (holdCheck) {
+    const origCheck = Host.call;
+    Host.call = async (method, payload) => {
+      if (method === 'checkDefaultPlans') {
+        harness.calls.push({ method, payload });
+        return checkResponses[0];
+      }
+      return origCheck(method, payload);
+    };
+  }
+  const { document, elements, calls } = harness;
+  const add = (id, tag = 'div', hidden = false) => {
+    const node = new FakeElement(document, tag, id);
+    if (hidden) node.classList.add('hidden');
+    elements.set(id, node);
+    return node;
+  };
+  const overlay = add('extra-plans-overlay', 'div', true);
+  const modal = add('extra-plans-modal', 'div');
+  const list = add('extra-plans-list', 'div');
+  add('extra-plans-description', 'p');
+  add('extra-plans-count', 'span');
+  add('extra-plans-retained', 'p');
+  add('extra-plans-selected-count', 'span');
+  add('extra-plans-status', 'p', true);
+  const btnDelete = add('btn-extra-plans-delete', 'button');
+  const btnLater = add('btn-extra-plans-later', 'button');
+  const btnDismiss = add('btn-extra-plans-dismiss', 'button');
+  const welcomeOverlay = add('welcome-overlay', 'div', true);
+  modal.append(list, btnDelete, btnLater, btnDismiss);
+  overlay.appendChild(modal);
+  document.activeElement = new FakeElement(document, 'button', 'trigger');
+
+  const origCall = Host.call;
+  const report = {
+    shouldPrompt: true,
+    keep: [{ planId: 'Balanced', name: 'Balanced' }],
+    extras: [{ guid: '22222222-2222-4222-8222-222222222222', name: 'Extra 1', isDuplicate: true, duplicateOf: 'Balanced' }],
+  };
+  Host.call = async (method, payload) => {
+    if (method === 'findExtraPlans') { calls.push({ method, payload }); return report; }
+    return origCall(method, payload);
+  };
+  initSetupExtraPlans();
+  return { ...harness, overlay, list, btnDelete, btnLater, btnDismiss, welcomeOverlay, releaseCheck };
+}
+
+test('extra-plan startup consumes the single setup readiness promise instead of running a second default check', async (t) => {
+  const h = createExtraPlansHarness(t, { holdCheck: true });
+  for (const fn of h.document.listeners.get('settingsloaded') || []) fn({});
+  await settle();
+  assert.equal(h.calls.filter(c => c.method === 'findExtraPlans').length, 0,
+    'findExtraPlans must wait for setup readiness before running');
+  h.releaseCheck();
+  await getSetupReady();
+  await settle();
+  assert.equal(h.calls.filter(c => c.method === 'checkDefaultPlans').length, 1);
+  assert.equal(h.calls.filter(c => c.method === 'findExtraPlans').length, 1);
+  assert.equal(h.overlay.classList.contains('hidden'), false);
 });
 
 test('cleanup action lives directly inside the Advanced cleanup panel as one node', () => {
@@ -276,14 +338,37 @@ test('cleanup action lives directly inside the Advanced cleanup panel as one nod
   assert.match(html, /id="vm-power-advanced-actions"[^>]*>[\s\S]*?id="btn-clean-extra-plans"/);
 });
 
-test('duplicate reminder owns selection state, focus restoration, focus trap and a scrollable dialog body', () => {
+test('duplicate reminder owns selection state, focus restoration, focus trap and a scrollable dialog body', async (t) => {
   assert.match(html, /id="btn-extra-plans-delete"[^>]*disabled/);
   assert.match(html, /id="extra-plans-selected-count"/);
-  assert.match(cleanupSource, /querySelectorAll\('input\[type="checkbox"\]:checked'\)\.length/);
-  assert.match(cleanupSource, /btnDelete\.disabled = busy \|\| closing \|\| selected === 0/);
-  assert.match(cleanupSource, /previousFocus.*focus/);
-  assert.match(cleanupSource, /event\.key !== 'Tab'/);
   assert.match(css, /\.vm-dialog-shell\s*\{[\s\S]*max-height:\s*calc\(100dvh - 32px\)/);
   assert.match(css, /\.vm-dialog-body\s*\{[\s\S]*overflow-y:\s*auto/);
   assert.match(css, /\.vm-setup-association\.hidden[\s\S]*display:\s*none/);
+
+  const h = createExtraPlansHarness(t);
+  const trigger = h.document.activeElement;
+  await getSetupReady();
+  for (const fn of h.document.listeners.get('settingsloaded') || []) fn({});
+  await settle();
+
+  const checkbox = h.list.children[0].children[0];
+  assert.equal(h.btnDelete.disabled, false);
+  checkbox.checked = false;
+  checkbox.dispatch('change');
+  assert.equal(h.btnDelete.disabled, true);
+  checkbox.checked = true;
+  checkbox.dispatch('change');
+  assert.equal(h.btnDelete.disabled, false);
+
+  h.btnDismiss.focus();
+  let prevented = false;
+  for (const fn of h.document.listeners.get('keydown') || []) {
+    fn({ key: 'Tab', shiftKey: false, preventDefault() { prevented = true; } });
+  }
+  assert.equal(prevented, true);
+  assert.equal(h.document.activeElement, checkbox, 'Tab on last control wraps to first');
+
+  h.btnLater.click();
+  assert.equal(h.overlay.classList.contains('hidden'), true);
+  assert.equal(h.document.activeElement, trigger, 'closing restores previous focus');
 });
