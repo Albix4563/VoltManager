@@ -1,16 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import vm from 'node:vm';
-
-const script = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/widget-plan-override.js', import.meta.url),
-    'utf8');
+import * as planOverride from '../src/VoltManager/wwwroot/js/widgets-runtime/plan-override.js';
 
 function loadApi() {
-    const context = { window: {} };
-    vm.runInNewContext(script, context);
-    return context.window.VoltWidgetPlanOverride;
+    return planOverride;
 }
 
 test('timed widget plan override asks for a duration and forwards hours', async () => {

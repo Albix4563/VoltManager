@@ -38,7 +38,7 @@ internal static class Program
         if (!File.Exists(exe)) return 1;
         try
         {
-            Process.Start(new ProcessStartInfo
+            using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
                 Arguments = RemoteCommandProtocol.CommandArgName + " " + key,

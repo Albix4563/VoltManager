@@ -4,6 +4,8 @@ namespace VoltManager.Models;
 
 public class AutoUpdateSettings
 {
+    internal AutoUpdateSettings DeepClone() => (AutoUpdateSettings)MemberwiseClone();
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
     [JsonPropertyName("silentInstallEnabled")] public bool SilentInstallEnabled { get; set; } = true;
     [JsonPropertyName("updateChannel")] public string UpdateChannel { get; set; } = "stable";

@@ -6,6 +6,35 @@ namespace VoltManager.Tests;
 
 public sealed class BatteryHistorySamplingTests
 {
+    [Fact]
+    public void Power_flow_skips_Wmi_on_desktop_and_refreshes_capacity_after_invalidation()
+    {
+        bool batteryPresent = false;
+        int statusReads = 0;
+        int capacityReads = 0;
+        var service = new PowerFlowService(
+            () =>
+            {
+                statusReads++;
+                return new BatteryPowerSnapshot { RemainingCapacityMwh = 10_000 };
+            },
+            () => batteryPresent,
+            () => ++capacityReads * 20_000);
+
+        Assert.False(service.GetState().Available);
+        Assert.Equal(0, statusReads);
+        Assert.Equal(0, capacityReads);
+        batteryPresent = true;
+        Assert.Equal(50, service.GetState().BatteryPercent);
+        Assert.Equal(50, service.GetState().BatteryPercent);
+        Assert.Equal(1, capacityReads);
+
+        service.InvalidateFullCapacity();
+        Assert.Equal(25, service.GetState().BatteryPercent);
+        Assert.Equal(3, statusReads);
+        Assert.Equal(2, capacityReads);
+    }
+
     [Theory]
     [InlineData(true, 128, 255, false)]
     [InlineData(false, 128, 255, null)]

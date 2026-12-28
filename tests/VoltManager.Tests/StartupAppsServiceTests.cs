@@ -241,7 +241,7 @@ public sealed class StartupAppsServiceTests
 
         try
         {
-            const string name = "Miliano's App - item";
+            const string name = "VoltManager - item";
             string command = "\"" + path + "\"";
             var registry = new FakeStartupRegistry();
             if (previouslyDisabled)
@@ -283,7 +283,7 @@ public sealed class StartupAppsServiceTests
     public void Approval_failure_does_not_delete_a_concurrently_replaced_Run_value()
     {
         var registry = new FakeStartupRegistry { DenyWrite = true };
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string otherCommand = "\"C:\\External\\other.exe\"";
         registry.OnApprovalFailure = () =>
             registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, name, otherCommand);
@@ -300,14 +300,14 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Existing_Run_name_with_unreadable_value_is_not_claimed_as_managed_app()
     {
-        const string occupiedName = "Miliano's App - item";
+        const string occupiedName = "VoltManager - item";
         var registry = new FakeStartupRegistry();
         registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, occupiedName, null);
         var service = new StartupAppsService(registry, _ => "", _ => true);
 
         StartupAppEntry added = service.AddManagedStartupApp(@"C:\Apps\item.cmd");
 
-        Assert.Equal("Miliano's App - item (2)", added.Id);
+        Assert.Equal("VoltManager - item (2)", added.Id);
         Assert.Null(registry.ReadValue(RegistryHive.CurrentUser, RegistryView.Default, Run, occupiedName));
         Assert.Null(registry.ReadValue(RegistryHive.CurrentUser, RegistryView.Default, ApprovedRun, occupiedName));
         Assert.Equal("\"C:\\Apps\\item.cmd\"",
@@ -328,7 +328,7 @@ public sealed class StartupAppsServiceTests
         Assert.Contains(error.InnerExceptions, ex => ex is UnauthorizedAccessException && ex.Message.Contains("approval"));
         Assert.Contains(error.InnerExceptions, ex => ex is UnauthorizedAccessException && ex.Message.Contains("rollback"));
         Assert.Equal("\"C:\\Apps\\item.cmd\"",
-            registry.ReadValue(RegistryHive.CurrentUser, RegistryView.Default, Run, "Miliano's App - item"));
+            registry.ReadValue(RegistryHive.CurrentUser, RegistryView.Default, Run, "VoltManager - item"));
     }
 
     [Fact]
@@ -341,7 +341,7 @@ public sealed class StartupAppsServiceTests
 
         try
         {
-            const string name = "Miliano's App - item";
+            const string name = "VoltManager - item";
             var registry = new FakeStartupRegistry { DenyRunWrite = true };
             registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, name, "\"C:\\Other\\item.cmd\"");
             registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, ApprovedRun, name, new byte[] { 0x03 });
@@ -377,7 +377,7 @@ public sealed class StartupAppsServiceTests
 
             Assert.True(added.Enabled);
             Assert.True(added.IsManaged);
-            Assert.Equal("Miliano's App - item", added.Id);
+            Assert.Equal("VoltManager - item", added.Id);
             Assert.Equal(path, added.Path);
             Assert.Single(registry.RunWrites);
             Assert.Single(registry.Writes);
@@ -395,7 +395,7 @@ public sealed class StartupAppsServiceTests
     public void Repeat_add_of_already_enabled_managed_app_preserves_approval_metadata()
     {
         const string path = @"C:\Apps\item.cmd";
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         var approval = new byte[] { 0x06, 0xFF, 0xA3, 0x47, 0x27, 0x00, 0x10, 0xFF, 0xC1, 0x02, 0x7F, 0x80 };
         var registry = new FakeStartupRegistry();
         registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, name, "\"" + path + "\"");
@@ -417,7 +417,7 @@ public sealed class StartupAppsServiceTests
     public void Failed_Run_write_after_commit_reports_failure_without_unsafe_compensation()
     {
         const string path = @"C:\Apps\item.cmd";
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         var registry = new FakeStartupRegistry { ThrowAfterRunWrite = true };
         var service = new StartupAppsService(registry, _ => "", _ => true);
 
@@ -435,7 +435,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Successful_approval_must_not_report_success_if_Run_was_concurrently_replaced()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string foreignCommand = "\"C:\\Other\\unrelated.exe\"";
         var registry = new FakeStartupRegistry();
         registry.OnApprovalWriteSuccess = () => registry.Seed(
@@ -453,7 +453,7 @@ public sealed class StartupAppsServiceTests
     public void Approval_failure_after_mutation_restores_prior_metadata_for_existing_Run()
     {
         const string path = @"C:\Apps\item.cmd";
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         byte[] original = { 0x03, 0x01, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB };
         var registry = new FakeStartupRegistry { ThrowAfterApprovalWrite = true };
         registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, name, "\"" + path + "\"");
@@ -475,7 +475,7 @@ public sealed class StartupAppsServiceTests
     {
         var registry = new FakeStartupRegistry { ThrowAfterApprovalWrite = true };
         var service = new StartupAppsService(registry, _ => "", _ => true);
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
 
         Assert.Throws<UnauthorizedAccessException>(() => service.AddManagedStartupApp(@"C:\Apps\item.cmd"));
 
@@ -486,7 +486,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Concurrent_Run_creation_before_conditional_write_does_not_get_overwritten()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string foreignCommand = "\"C:\\Other\\private.exe\"";
         var registry = new FakeStartupRegistry();
         registry.OnRunWriteBeforeCommit = () => registry.Seed(
@@ -503,7 +503,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Failed_Run_write_before_commit_must_not_delete_concurrent_equal_value()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string path = @"C:\Apps\item.cmd";
         const string foreignCommand = "\"" + path + "\"";
         var registry = new FakeStartupRegistry();
@@ -528,7 +528,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Equal_value_concurrent_Run_replacement_reports_approval_failure_without_claiming_ownership()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string command = "\"C:\\Apps\\item.cmd\"";
         var registry = new FakeStartupRegistry { DenyWrite = true };
         registry.OnApprovalFailure = () => registry.Seed(
@@ -546,7 +546,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Preexisting_Run_with_nonstring_kind_is_not_claimed_or_modified()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string command = "\"C:\\Apps\\item.cmd\"";
         var approval = new byte[] { 0x03, 0x88, 0x32, 0x00, 0x11, 0xFF };
         var registry = new FakeStartupRegistry { DenyApprovalRestore = true };
@@ -569,7 +569,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Denied_approval_compensation_reports_partial_state_without_false_success()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         var registry = new FakeStartupRegistry
         {
             ThrowAfterApprovalWrite = true,
@@ -588,7 +588,7 @@ public sealed class StartupAppsServiceTests
     [Fact]
     public void Partial_approval_failure_restores_prior_nonbinary_registry_kind()
     {
-        const string name = "Miliano's App - item";
+        const string name = "VoltManager - item";
         const string originalState = "User-owned approval metadata";
         var registry = new FakeStartupRegistry { ThrowAfterApprovalWrite = true };
         registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, name, "\"C:\\Apps\\item.cmd\"");
@@ -601,6 +601,64 @@ public sealed class StartupAppsServiceTests
             RegistryHive.CurrentUser, RegistryView.Default, ApprovedRun, name));
         Assert.Equal(RegistryValueKind.String, registry.ReadKind(
             RegistryHive.CurrentUser, RegistryView.Default, ApprovedRun, name));
+    }
+
+    [Fact]
+    public void Legacy_Miliano_prefix_is_recognized_as_managed_and_can_be_toggled()
+    {
+        const string legacyName = "Miliano's App - legacy";
+        var registry = new FakeStartupRegistry();
+        registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, legacyName, "\"C:\\Apps\\legacy.exe\"");
+        registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, ApprovedRun, legacyName, new byte[] { 0x02 });
+        var service = CreateService(registry);
+
+        var entry = Assert.Single(service.GetStartupApps().Enabled);
+        Assert.Equal(legacyName, entry.Id);
+        Assert.True(entry.IsManaged);
+        Assert.True(StartupAppsService.IsManagedValueName(legacyName));
+
+        Assert.True(service.SetStartupAppEnabled(legacyName, enabled: false));
+        var write = Assert.Single(registry.Writes);
+        Assert.Equal(legacyName, write.ValueName);
+        Assert.Equal((byte)0x03, write.State[0]);
+        Assert.Equal(legacyName, Assert.Single(service.GetStartupApps().Disabled).Id);
+    }
+
+    [Fact]
+    public void IsManagedValueName_accepts_current_and_legacy_prefixes_only()
+    {
+        Assert.True(StartupAppsService.IsManagedValueName("VoltManager - tool"));
+        Assert.True(StartupAppsService.IsManagedValueName("Miliano's App - tool"));
+        Assert.False(StartupAppsService.IsManagedValueName("Other App - tool"));
+        Assert.False(StartupAppsService.IsManagedValueName(""));
+        Assert.False(StartupAppsService.IsManagedValueName(null));
+    }
+
+    [Fact]
+    public void RemoveManagedStartupApp_rejects_unmanaged_entries_with_VoltManager_message()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new StartupAppsService().RemoveManagedStartupApp("HKCU Run:OtherApp"));
+        Assert.Contains("VoltManager", error.Message);
+        Assert.DoesNotContain("Miliano", error.Message);
+    }
+
+    [Fact]
+    public void New_managed_app_uses_VoltManager_prefix_even_when_legacy_entry_exists()
+    {
+        const string path = @"C:\Apps\item.cmd";
+        const string legacyName = "Miliano's App - item";
+        var registry = new FakeStartupRegistry();
+        registry.Seed(RegistryHive.CurrentUser, RegistryView.Default, Run, legacyName, "\"" + path + "\"");
+        var service = new StartupAppsService(registry, _ => "", _ => true);
+
+        StartupAppEntry added = service.AddManagedStartupApp(path);
+
+        Assert.Equal("VoltManager - item", added.Id);
+        Assert.True(added.IsManaged);
+        var enabled = service.GetStartupApps().Enabled;
+        Assert.Contains(enabled, entry => entry.Id == legacyName && entry.IsManaged);
+        Assert.Contains(enabled, entry => entry.Id == "VoltManager - item" && entry.IsManaged);
     }
 
     private static StartupAppsService CreateService(IStartupRegistryAccessor registry)

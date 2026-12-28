@@ -8,7 +8,7 @@ const root = new URL('../src/VoltManager/wwwroot/', import.meta.url);
 const read = file => readFileSync(new URL(file, root), 'utf8');
 const html = read('index.html');
 const markup = html.slice(html.indexOf('id="welcome-overlay"'), html.indexOf('<!-- ============ SETUP MODAL'));
-const source = read('js/welcome.js');
+const source = read('js/core/overlays/welcome.js');
 
 function openWelcome(welcomeCompleted = false) {
   const document = createDocumentHarness();

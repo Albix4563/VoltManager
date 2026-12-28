@@ -1,10 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const { compileFunction } = require('node:vm');
 
+const historyModule = { exports: {} };
+const historyScript = path.resolve(__dirname, '../../src/VoltManager/wwwroot/js/sections/monitoring/battery-history-request.js');
+compileFunction(readFileSync(historyScript, 'utf8'), ['module'])(historyModule);
 const {
     createBatteryHistoryRequestCoordinator,
     formatSelectedWindow,
-} = require('../../src/VoltManager/wwwroot/js/battery-history-request.js');
+} = historyModule.exports;
 
 function deferred() {
     let resolve;

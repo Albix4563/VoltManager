@@ -21,6 +21,18 @@ public sealed class SettingsServiceBackupTests
     }
 
     [Fact]
+    public void Valid_main_load_preserves_existing_valid_backup()
+    {
+        using var temp = new TempSettings();
+        var settings = new SettingsService(temp.Path);
+        settings.Update(state => state.Language = "en");
+        settings.Update(state => state.Language = "it");
+
+        Assert.Equal("it", new SettingsService(temp.Path).Current.Language);
+        Assert.Equal("en", ReadLanguage(temp.Path + ".bak"));
+    }
+
+    [Fact]
     public void Corrupt_main_with_valid_backup_uses_backup_restores_main_and_keeps_corrupt_copy()
     {
         using var temp = new TempSettings();

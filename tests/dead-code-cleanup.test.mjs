@@ -1,37 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { namespaces } from './i18n-catalogs.mjs';
 
 function source(path) {
     return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 }
 
-const settings = source('src/VoltManager/wwwroot/js/settings.js');
-const app = source('src/VoltManager/wwwroot/js/app.js');
-const i18nCatalogs = source('src/VoltManager/wwwroot/js/i18n.catalogs.js');
-const i18n = source('src/VoltManager/wwwroot/js/i18n.js');
-const bridge = source('src/VoltManager/Bridge/HostBridge.cs');
-const reorganization = source('src/VoltManager/wwwroot/js/ui-reorganization.js');
-const reorganizationLayout = source('src/VoltManager/wwwroot/js/ui-reorganization.layout.js');
+const settings = [
+    source('src/VoltManager/wwwroot/js/sections/settings/core.js'),
+    source('src/VoltManager/wwwroot/js/sections/settings/updates-modal.js'),
+    source('src/VoltManager/wwwroot/js/sections/settings/updates-section.js'),
+    source('src/VoltManager/wwwroot/js/sections/settings/theme-chooser.js'),
+    source('src/VoltManager/wwwroot/js/sections/settings/hotkeys.js'),
+    source('src/VoltManager/wwwroot/js/sections/settings/appearance-settings.js'),
+].join('\n');
+const app = source('src/VoltManager/wwwroot/js/sections/overview/shell.js') + '\n' +
+  source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
+const i18nIndex = source('src/VoltManager/wwwroot/js/i18n/index.js');
+const i18nSerialized = JSON.stringify(namespaces);
+const bridge = source('src/VoltManager/WebView/HostBridge.cs');
+const router = source('src/VoltManager/wwwroot/js/core/router.js');
+const indexHtml = source('src/VoltManager/wwwroot/index.html');
 
-test('dynamically generated widget size keys remain translated in every language', () => {
+test('dynamically generated widget size keys remain translated in every language', async () => {
     const expected = { en: ['Mini', 'Medium', 'Large'], it: ['Mini', 'Medio', 'Grande'],
         es: ['Mini', 'Mediano', 'Grande'], zh: ['迷你', '中等', '大型'] };
     for (const [lang, labels] of Object.entries(expected)) {
-        const context = { window: { addEventListener() {} }, document: { addEventListener() {} },
-            localStorage: { getItem: () => lang } };
-        vm.runInNewContext(i18nCatalogs, context);
-        vm.runInNewContext(i18n, context);
+        const doc = { documentElement: { lang: '' }, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {} };
+        const view = { addEventListener() {} };
+        const api = createI18n({
+            surface: 'widget',
+            load: loadSurfaceCatalogs,
+            view,
+            doc,
+            storage: { getItem: () => lang, setItem() {} },
+            Event: class {},
+        });
+        await api.ready;
         ['mini', 'medium', 'large'].forEach((size, index) =>
-            assert.equal(context.window.I18n.t('widget_size_' + size), labels[index]));
+            assert.equal(api.t('widget_size_' + size), labels[index]));
     }
 });
 
 test('legacy Settings auto-shutdown UI stays removed while current scheduling remains wired', () => {
     assert.doesNotMatch(settings, /auto-shutdown-panel|normalizeAutoShutdownSettings|mountAutoShutdownUi|wireAutoShutdownUi/);
     assert.doesNotMatch(app, /removeLegacyAutoShutdownPanel/);
-    assert.doesNotMatch(i18nCatalogs, /set_pref_autoshutdown/);
+    assert.doesNotMatch(i18nSerialized, /set_pref_autoshutdown/);
     assert.match(app, /Host\.call\('schedulePowerAction'/);
     assert.match(app, /Host\.call\('getScheduledPowerAction'/);
 });
@@ -43,8 +59,8 @@ test('frontend-orphaned bridge RPC cases stay removed', () => {
 });
 
 test('reorganized sidebar uses its hidden legacy route sentinel without a redundant mutation observer', () => {
-    assert.match(reorganizationLayout, /<li class="hidden" aria-hidden="true"><a data-view="system"/);
-    assert.doesNotMatch(reorganization, /suppressLegacySystemItem/);
+    assert.match(indexHtml, /<li class="hidden" aria-hidden="true"><a data-view="system"/);
+    assert.doesNotMatch(router, /suppressLegacySystemItem/);
 });
 
 test('orphaned i18n keys stay removed from every language block', () => {
@@ -78,12 +94,14 @@ test('orphaned i18n keys stay removed from every language block', () => {
         'widget_usage_sub',
     ];
     for (const key of orphanedKeys) {
-        assert.equal(i18n.includes(`"${key}":`), false, `"${key}" must not be defined in i18n.js`);
+        for (const catalog of Object.values(namespaces.core)) {
+            assert.equal(Object.hasOwn(catalog, key), false, `"${key}" must not be defined in core i18n`);
+        }
     }
 });
 
-test('unused Tailwind utility rules stay removed from compiled app.css', () => {
-    const appCss = source('src/VoltManager/wwwroot/css/app.css');
+test('unused Tailwind utility rules stay removed from compiled base.css', () => {
+    const appCss = source('src/VoltManager/wwwroot/css/base.css');
     const deadRules = [
         '.bg-gradient-to-r{background-image:linear-gradient(to right,var(--tw-gradient-stops))}',
         '.bg-primary-fixed-dim\\/5{background-color:rgba(191,197,228,.05)}',
@@ -122,23 +140,25 @@ test('unused Tailwind utility rules stay removed from compiled app.css', () => {
 
 test('removed frontend helpers, globals and aliases stay removed', () => {
     assert.equal(existsSync(new URL('../src/VoltManager/wwwroot/js/ui-reorganization.i18n.js', import.meta.url)), false);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/changelog.js'), /ui-reorganization\.i18n\.js/);
-    assert.doesNotMatch(i18n, /function\s+(getLanguages|getSupportedCodes|tf)\s*\(|const\s+translations\b|data-i18n-(title|placeholder|value)/);
-    assert.doesNotMatch(i18n, /^\s+(metadata|getSupportedCodes|normalizeLang|getLanguages|tf):/m);
-    assert.doesNotMatch(i18nCatalogs, /\bempty_hardware:/);
-    for (const file of ['power-app-profiles.js', 'power-detection.js']) {
+    assert.equal(existsSync(new URL('../src/VoltManager/wwwroot/js/i18n.catalogs.js', import.meta.url)), false);
+    assert.equal(existsSync(new URL('../src/VoltManager/wwwroot/js/i18n.js', import.meta.url)), false);
+    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/changelog.js'), /ui-reorganization\.i18n\.js/);
+    assert.doesNotMatch(i18nIndex, /function\s+(getLanguages|getSupportedCodes|tf)\s*\(|const\s+translations\b|data-i18n-(title|placeholder|value)/);
+    assert.doesNotMatch(i18nIndex, /^\s+(metadata|getSupportedCodes|normalizeLang|getLanguages|tf):/m);
+    assert.doesNotMatch(i18nSerialized, /"empty_hardware"/);
+    for (const file of ['sections/automations/app-profiles.js', 'sections/automations/detection.js']) {
         assert.doesNotMatch(source('src/VoltManager/wwwroot/js/' + file), /function\s+saveSettingsNow\b/);
     }
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/tips.js'), /__loadEnergyTipsFeature/);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/tour.js'), /__loadTourFeature/);
+    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/tips.js'), /__loadEnergyTipsFeature/);
+    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/tour.js'), /__loadTourFeature/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/theme.js'), /\bcolors:/);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/font.js'), /\b(fonts|keys):/);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/welcome.js'), /welcomeopened/);
+    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/font.js'), /\b(fonts|keys):/);
+    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/welcome.js'), /welcomeopened/);
     assert.doesNotMatch(settings, /upd_modal_snooze|upd_modal_skip|msg_update_snoozed|msg_update_skipped/);
 });
 
 test('unused power panel selectors stay removed from stylesheets', () => {
-    for (const file of ['polish.css', 'power-features.css', 'theme-colors.css']) {
+    for (const file of ['components.css', 'sections/automations.css', 'sections/power-plans.css', 'theme.css']) {
         const css = source('src/VoltManager/wwwroot/css/' + file);
         assert.doesNotMatch(css, /\.heavy-app-panel(?!-inner)/, file);
         assert.doesNotMatch(css, /\.keep-awake-panel(?!-inner)/, file);
@@ -146,14 +166,14 @@ test('unused power panel selectors stay removed from stylesheets', () => {
 });
 
 test('removed host members stay removed', () => {
-    assert.doesNotMatch(source('src/VoltManager/Services/MemoryStatusService.cs'), /TrimParkedWorkingSets|EmptyWorkingSet/);
-    assert.doesNotMatch(source('src/VoltManager/Services/UpdateCoordinator.cs'), /PromptRequested|TakeDeferredInstall|HasDeferredInstall/);
+    assert.doesNotMatch(source('src/VoltManager/Features/Monitoring/MemoryStatusService.cs'), /TrimParkedWorkingSets|EmptyWorkingSet/);
+    assert.doesNotMatch(source('src/VoltManager/Features/Updates/UpdateCoordinator.cs'), /PromptRequested|TakeDeferredInstall|HasDeferredInstall/);
     assert.doesNotMatch(source('src/VoltManager/App.xaml.cs'), /TakeDeferredUpdateUrl|HasDeferredUpdate/);
     for (const file of ['IdlePowerGuardService.cs', 'PowerSourcePlanService.cs']) {
-        assert.doesNotMatch(source('src/VoltManager/Services/' + file), /\bClearSession\s*\(/, file);
+        assert.doesNotMatch(source('src/VoltManager/Features/Power/' + file), /\bClearSession\s*\(/, file);
     }
-    assert.doesNotMatch(source('src/VoltManager/Services/StartupAppsService.cs'), /PickExecutablePath/);
-    assert.doesNotMatch(source('src/VoltManager/Services/WidgetManager.cs'), /HasOpenWindows/);
+    assert.doesNotMatch(source('src/VoltManager/Features/SystemTools/StartupAppsService.cs'), /PickExecutablePath/);
+    assert.doesNotMatch(source('src/VoltManager/Features/Widgets/WidgetManager.cs'), /HasOpenWindows/);
     assert.doesNotMatch(bridge, /_attachedCore/);
     assert.doesNotMatch(source('src/VoltManager.Supervisor/SupervisorContracts.cs'), /class\s+ProcessChild\b/);
     assert.doesNotMatch(source('src/VoltManager.Setup/Engine/I18n.cs'), /uninst_progress/);

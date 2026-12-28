@@ -8,17 +8,16 @@ public class PowerPlanParameterServiceTests
     public void GetPlanTimeouts_reads_display_brightness_percentages()
     {
         const string guid = PowerPlanService.BalancedGuid;
+        var commands = new List<string>();
         string RunPowercfg(string args)
         {
-            if (args == "/list")
-                return $"Power Scheme GUID: {guid}  (Balanced) *";
-            if (args.Contains("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e", StringComparison.Ordinal))
-                return Indexes(300, 120);
-            if (args.Contains("aded5e82-b909-4619-9949-f5d71dac0bcb", StringComparison.Ordinal))
-                return Indexes(80, 35);
-            if (args.Contains("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", StringComparison.Ordinal))
-                return Indexes(600, 300);
-            return "";
+            commands.Add(args);
+            return args switch
+            {
+                "/list" => $"Power Scheme GUID: {guid}  (Balanced) *",
+                $"/qh {guid}" => TimeoutOutput(includeBrightness: true),
+                _ => throw new InvalidOperationException(args),
+            };
         }
 
         var power = new PowerPlanService(TestSettings.Create(), () => Guid.Parse(guid), RunPowercfg);
@@ -28,6 +27,10 @@ public class PowerPlanParameterServiceTests
 
         Assert.Equal(80, result.DisplayBrightnessAc);
         Assert.Equal(35, result.DisplayBrightnessDc);
+        Assert.Equal(300, result.DisplayTimeoutAc);
+        Assert.Equal(300, result.SleepTimeoutDc);
+        Assert.Equal("Balanced", result.PlanName);
+        Assert.Equal(new[] { "/list", $"/qh {guid}" }, commands);
         Assert.Null(result.Error);
     }
 
@@ -39,10 +42,8 @@ public class PowerPlanParameterServiceTests
         {
             if (args == "/list")
                 return $"Power Scheme GUID: {guid}  (Balanced) *";
-            if (args.Contains("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e", StringComparison.Ordinal))
-                return Indexes(300, 120);
-            if (args.Contains("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", StringComparison.Ordinal))
-                return Indexes(600, 300);
+            if (args == $"/qh {guid}")
+                return TimeoutOutput(includeBrightness: false);
             return "";
         }
 
@@ -54,6 +55,36 @@ public class PowerPlanParameterServiceTests
         Assert.Null(result.DisplayBrightnessAc);
         Assert.Null(result.DisplayBrightnessDc);
         Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public void GetPlanParameters_reads_hidden_values_and_ignores_incomplete_settings()
+    {
+        const string guid = PowerPlanService.BalancedGuid;
+        string RunPowercfg(string args) => args switch
+        {
+            "/list" => $"Power Scheme GUID: {guid}  (Balanced) *",
+            $"/qh {guid}" =>
+                $"Power Scheme GUID: {guid}  (Balanced)\n"
+                + "  Subgroup GUID: 54533251-82be-4824-96c1-47b60b740d00\n"
+                + Setting("36687f9e-e3a5-4dbf-b1dc-15eb381c6863", 60, 80)
+                + "    Power Setting GUID: 0cc5b647-c1df-4637-891a-dec35c318583\n"
+                + "      Maximum Possible Setting: 0x00000064\n"
+                + "    Current AC Power Setting Index: 0x00000031\n"
+                + Setting("bc5038f7-23e0-4960-96da-33abaf5935ec", 95, 85),
+            _ => throw new InvalidOperationException(args),
+        };
+        var service = new PowerPlanParameterService(
+            new PowerPlanService(TestSettings.Create(), () => Guid.Parse(guid), RunPowercfg));
+
+        var result = service.GetPlanParameters();
+
+        Assert.Null(result.Error);
+        Assert.True(result.ProcessorEppSupported);
+        Assert.Equal(60, result.ProcessorEppAc);
+        Assert.Equal(80, result.ProcessorEppDc);
+        Assert.False(result.CoreParkingSupported);
+        Assert.Equal(85, result.ProcessorMaxDc);
     }
 
     [Fact]
@@ -138,6 +169,18 @@ Power Scheme GUID: 00000000-0000-0000-0000-000000000000
         Assert.False(PowerPlanParameterService.TryParseCurrentIndexes(output, out _, out _));
     }
 
-    private static string Indexes(int ac, int dc)
-        => $"Current AC Power Setting Index: 0x{ac:x8}\nCurrent DC Power Setting Index: 0x{dc:x8}";
+    private static string TimeoutOutput(bool includeBrightness)
+        => $"GUID combinazione risparmio energia: {PowerPlanService.BalancedGuid} (Bilanciato)\n"
+            + "  GUID sottogruppo: 7516b95f-f776-4464-8c53-06167f40cc99 (Schermo)\n"
+            + Setting("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e", 300, 120)
+            + (includeBrightness ? Setting("aded5e82-b909-4619-9949-f5d71dac0bcb", 80, 35) : "")
+            + "  GUID sottogruppo: 238c9fa8-0aad-41ed-83f4-97be242c8f20 (Sospensione)\n"
+            + Setting("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", 600, 300);
+
+    private static string Setting(string guid, int ac, int dc)
+        => $"    GUID impostazioni risparmio energia: {guid}\n"
+            + "      Minima impostazione possibile: 0x00000000\n"
+            + "      Massima impostazione possibile: 0xffffffff\n"
+            + $"    Indice impostazione alimentazione CA corrente: 0x{ac:x8}\n"
+            + $"    Indice impostazione alimentazione CC corrente: 0x{dc:x8}\n";
 }

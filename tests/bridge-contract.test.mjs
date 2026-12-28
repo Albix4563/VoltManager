@@ -9,18 +9,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => readFileSync(path.join(root, relative), 'utf8');
 
 const jsDirectory = path.join(root, 'src/VoltManager/wwwroot/js');
-const jsSources = readdirSync(jsDirectory)
-  .filter(file => file.endsWith('.js'))
+const jsSources = readdirSync(jsDirectory, { recursive: true })
+  .filter(file => file.endsWith('.js') && !file.startsWith('i18n' + path.sep + 'core') && !file.startsWith('i18n' + path.sep + 'sections'))
   .map(file => readFileSync(path.join(jsDirectory, file), 'utf8'));
 const frontend = jsSources.join('\n');
 
-const handlersDirectory = path.join(root, 'src/VoltManager/Bridge/Handlers');
-const handlerSources = readdirSync(handlersDirectory)
-  .filter(file => file.endsWith('.cs'))
-  .map(file => readFileSync(path.join(handlersDirectory, file), 'utf8'))
+const handlersDirectories = ['Features', 'WebView/Rpc'].map(directory =>
+  path.join(root, 'src/VoltManager', directory));
+const handlerSources = handlersDirectories
+  .flatMap(directory => readdirSync(directory, { recursive: true })
+    .filter(file => file.endsWith('RpcHandler.cs'))
+    .map(file => readFileSync(path.join(directory, file), 'utf8')))
   .join('\n');
 
-const eventSource = read('src/VoltManager/Bridge/BridgeEventNames.cs');
+const eventSource = read('src/VoltManager/WebView/BridgeEventNames.cs');
 
 function registeredMethods() {
   return [...handlerSources.matchAll(
@@ -109,7 +111,7 @@ function createBridge({ profile, now = 1000 } = {}) {
     },
     clearTimeout(id) { timers.delete(id); },
   });
-  vm.runInContext(read('src/VoltManager/wwwroot/js/bridge.js'), context);
+  vm.runInContext(read('src/VoltManager/wwwroot/js/core/bridge.js'), context);
 
   return {
     window,

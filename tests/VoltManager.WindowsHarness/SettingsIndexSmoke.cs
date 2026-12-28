@@ -67,7 +67,9 @@ internal sealed partial class WebViewSurface
             // Same checked-in asset and post-navigation insertion as MainWindow.LoadUpdateSuspensionUi.
             await ExecuteAsync("""
                 (()=>{const s=document.createElement('script'); s.dataset.updateSuspension='true';
-                  s.onload=()=>s.dataset.smokeLoaded='true'; s.src='js/update-suspension.js?v=suspend2'; document.head.appendChild(s);})()
+                  s.onload=()=>s.dataset.smokeLoaded='true';
+                  s.src=window.VM_ASSET_URL?window.VM_ASSET_URL('js/update-suspension.js'):'js/update-suspension.js';
+                  document.head.appendChild(s);})()
                 """);
             await Until("document.querySelector('script[data-update-suspension][data-smoke-loaded]') != null && !window.__voltSettings", "suspension script loaded before settings reply");
             holdSettings = false;

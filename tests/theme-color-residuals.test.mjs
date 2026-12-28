@@ -4,16 +4,23 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const themeCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/theme-colors.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/theme.css', import.meta.url),
   'utf8'
 );
 const polishCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/polish.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/components.css', import.meta.url),
   'utf8'
 );
-const widgetOverrideCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/widget-plan-override.css', import.meta.url),
+const baseCss = readFileSync(
+  new URL('../src/VoltManager/wwwroot/css/base.css', import.meta.url),
   'utf8'
+);
+const widgetsRuntimeCss = readFileSync(
+  new URL('../src/VoltManager/wwwroot/css/widgets-runtime.css', import.meta.url),
+  'utf8'
+);
+const widgetOverrideCss = widgetsRuntimeCss.slice(
+  widgetsRuntimeCss.indexOf('.widget-override-overlay')
 );
 const themeScript = readFileSync(
   new URL('../src/VoltManager/wwwroot/js/theme.js', import.meta.url),
@@ -48,7 +55,7 @@ test('successful update state uses the selected accent instead of prototype cyan
 
 test('shared modal glow and changelog scrollbar follow the selected accent', () => {
   assert.match(polishCss, /\.glass-modal\s*\{[^}]*--vm-accent-rgb/s);
-  assert.match(polishCss, /\.changelog-scroll::\-webkit-scrollbar-thumb\s*\{[^}]*--vm-border/s);
+  assert.match(baseCss, /\.changelog-scroll::\-webkit-scrollbar-thumb\s*\{[^}]*--vm-border/s);
 });
 
 test('widget power-plan override uses the live palette instead of the prototype navy shell', () => {

@@ -94,7 +94,7 @@ public class ThemeContrastTests
     [Fact]
     public void Web_theme_bridges_legacy_material_tokens_to_the_active_palette()
     {
-        string css = LocateWebAsset("css", "theme-colors.css");
+        string css = LocateWebAsset("css", "tokens.css");
 
         string[] expectedMappings =
         {
@@ -137,7 +137,7 @@ public class ThemeContrastTests
     [Fact]
     public void Theme_css_owns_every_known_legacy_blue_surface()
     {
-        string css = LocateWebAsset("css", "theme-colors.css");
+        string css = LocateWebAsset("css", "theme.css");
 
         // These selectors cover the reorganized navigation shown in the reported
         // regression plus legacy/dynamic surfaces that previously kept navy/cyan
@@ -170,9 +170,9 @@ public class ThemeContrastTests
     [Fact]
     public void Sub_navigation_surfaces_resolve_through_theme_owned_variables()
     {
-        string theme = LocateWebAsset("css", "theme-colors.css");
-        string redesign = LocateWebAsset("css", "redesign.css");
-        string reorganization = LocateWebAsset("css", "ui-reorganization.css");
+        string theme = LocateWebAsset("css", "tokens.css");
+        string powerPlans = LocateWebAsset("css", "sections", "power-plans.css");
+        string reorganization = LocateWebAsset("css", "layout.css");
 
         // The sub-navigations read palette-derived variables defined by the theme
         // instead of being re-coloured by !important overrides.
@@ -184,15 +184,15 @@ public class ThemeContrastTests
                  })
             Assert.Contains(variable, theme);
 
-        Assert.Matches(@"\.vm-subnav \{[^}]*background: var\(--vm-control-shell-bg\)", reorganization);
-        Assert.Matches(@"\.pm-subnav\{[^}]*background: var\(--vm-pm-subnav-bg\)", redesign);
-        Assert.Matches(@"\.pm-seg\.active\{[^}]*background: var\(--vm-control-active-bg\)", redesign);
+        Assert.Matches(@"\.vm-subnav\s*\{[^}]*background:\s*var\(--vm-control-shell-bg\)", reorganization);
+        Assert.Matches(@"\.pm-subnav\s*\{[^}]*background:\s*var\(--vm-pm-subnav-bg\)", powerPlans);
+        Assert.Matches(@"\.pm-seg\.active\s*\{[^}]*background:\s*var\(--vm-control-active-bg\)", powerPlans);
     }
 
     [Fact]
     public void Widget_power_plan_override_does_not_use_prototype_navy_surfaces()
     {
-        string css = LocateWebAsset("css", "widget-plan-override.css");
+        string css = LocateWebAsset("css", "widgets-runtime.css");
 
         Assert.Contains("var(--vm-bg)", css);
         Assert.Contains("var(--vm-surface-high)", css);

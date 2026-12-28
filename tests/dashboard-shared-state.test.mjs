@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const dashboard = readFileSync(new URL('../src/VoltManager/wwwroot/js/dashboard.js', import.meta.url), 'utf8');
+const dashboard = readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js', import.meta.url), 'utf8');
 const settingsHelpers = dashboard.slice(
     dashboard.indexOf('    function setMiniToggle('),
     dashboard.indexOf('    async function setGamingModeFromHome('),
@@ -13,9 +13,12 @@ const powerSourceControls = dashboard.slice(
     dashboard.indexOf("    gamingModeHome?.addEventListener('click'"),
 );
 const stateBootstrap = dashboard.slice(
-    dashboard.indexOf('    let powerSourcePlanRevision = 0;'),
-    dashboard.indexOf("    document.addEventListener('langchanged', () => {", dashboard.indexOf('    let powerSourcePlanRevision = 0;')),
-);
+    dashboard.indexOf('    let powerSourcePlanRevision = 0'),
+    dashboard.indexOf('    function formatRemaining('),
+) + '\n' + dashboard.slice(
+    dashboard.indexOf('    function applyDashboardSettings()'),
+    dashboard.indexOf("    document.addEventListener('langchanged'"),
+) + "\n    if (window.__voltGamingMode?.isActive) renderGamingModeState({ active: window.__voltGamingMode.isActive() });\n    applyDashboardSettings();\n";
 
 function createToggle() {
     return { dataset: {}, setAttribute(name, value) { this[name] = value; } };

@@ -50,6 +50,11 @@ test('every local script and stylesheet reference resolves to a shipped asset', 
     const missing = local.filter(reference => !existsSync(path.join(wwwroot, reference)));
     assert.deepEqual(missing, [], `${page}: missing local assets`);
   }
+  const mainEntry = read('src/VoltManager/wwwroot/js/main.js');
+  const bootModules = [...mainEntry.matchAll(/'(js\/[^']+\.js)'/g)].map(match => match[1]);
+  assert.ok(bootModules.length > 20, 'main.js must declare the dashboard bootstrap modules');
+  assert.deepEqual(bootModules.filter(reference => !existsSync(path.join(wwwroot, reference))), []);
+  total += bootModules.length;
   assert.ok(total > 40, `expected the pages to load a broad asset manifest, got ${total}`);
 });
 
@@ -71,12 +76,15 @@ test('bootstrap dependencies load before their consumers', () => {
   };
 
   assert.equal(scripts[0], 'js/asset-version.js', 'VM_ASSET_URL must exist before any module loads');
-  assert.ok(position('js/theme.js') < position('js/bridge.js'));
-  assert.ok(position('js/i18n.catalogs.js') < position('js/i18n.js'));
-  assert.ok(position('js/i18n.js') < position('js/app.js'));
-  assert.ok(position('js/view-lifecycle.js') < position('js/app.js'));
-  assert.ok(position('js/animation-level.js') < position('js/perf-guard.js'));
-  assert.ok(position('js/bridge.js') < position('js/bootstrap-loader.js'));
+  assert.ok(position('js/theme.js') < position('js/main.js'));
+  const entry = readFileSync(path.join(wwwroot, 'js', 'main.js'), 'utf8');
+  assert.match(entry, /import '\.\/core\/bridge\.js'/);
+  assert.match(entry, /await window\.I18n\.ready/);
+  assert.ok(entry.indexOf('I18n.ready') < entry.indexOf('js/sections/overview/shell.js'));
+  assert.ok(entry.indexOf('./core/lifecycle.js') >= 0);
+  assert.ok(entry.indexOf('./core/router.js') >= 0);
+  assert.ok(entry.indexOf('./sections/overview/status.js') >= 0);
+  assert.ok(entry.indexOf('js/core/animation-level.js') < entry.indexOf('js/core/perf-guard.js'));
 });
 
 test('pages remain free of inline scripts and inline event handlers', () => {
@@ -91,7 +99,7 @@ test('every JavaScript module is reachable from a page or a native/dynamic loade
   const modules = readdirSync(jsDirectory).filter(file => file.endsWith('.js'));
   const reachable = [
     ...Object.values(pageSources),
-    ...modules.map(file => readFileSync(path.join(jsDirectory, file), 'utf8')),
+    ...readSourceTree(jsDirectory, '.js'),
     ...readSourceTree(path.join(root, 'src/VoltManager'), '.cs'),
   ].join('\n');
 
@@ -112,18 +120,26 @@ test('every dynamic js/... reference points to a shipped module', () => {
   assert.deepEqual(missing, [], 'dynamic asset references must resolve');
 });
 
-test('the reorganization bootstrap only references shipped lazy modules', () => {
-  const source = read('src/VoltManager/wwwroot/js/bootstrap-loader.js');
-  const block = source.match(/REORGANIZATION_SCRIPTS\s*=\s*\[([\s\S]*?)\];/)?.[1];
-  assert.ok(block, 'REORGANIZATION_SCRIPTS inventory must exist');
-  const modules = [...block.matchAll(/'((?:js|css)\/[^']+)'/g)].map(match => match[1]);
-  assert.ok(modules.length >= 4);
-  const missing = modules.filter(module => !existsSync(path.join(wwwroot, module)));
+test('the core shell bootstrap references only shipped native modules', () => {
+  const mainEntry = read('src/VoltManager/wwwroot/js/main.js');
+  const modules = [
+    ...mainEntry.matchAll(/['"]\.\/([^'"]+\.js)['"]/g),
+  ].map(match => `js/${match[1]}`);
+  const dynamicModules = [
+    ...mainEntry.matchAll(/'(js\/[^']+\.js)'/g),
+  ].map(match => match[1]);
+  const all = [...modules, ...dynamicModules];
+  assert.ok(all.includes('js/core/lifecycle.js'));
+  assert.ok(all.includes('js/core/router.js'));
+  assert.ok(all.includes('js/sections/overview/status.js'));
+  assert.ok(all.includes('js/sections/system-tools/storage.js'));
+  assert.ok(all.includes('js/core/global-search.js'));
+  const missing = all.filter(module => !existsSync(path.join(wwwroot, module)));
   assert.deepEqual(missing, []);
 });
 
 test('deferred power modules referenced by the shell exist on disk', () => {
-  const source = read('src/VoltManager/wwwroot/js/app.js');
+  const source = read('src/VoltManager/wwwroot/js/sections/overview/shell.js');
   const block = source.match(/deferredPowerScripts\s*=\s*\[([\s\S]*?)\];/)?.[1];
   assert.ok(block, 'deferredPowerScripts inventory must exist');
   const modules = [...block.matchAll(/'([^']+\.js)'/g)].map(match => match[1]);
@@ -140,19 +156,18 @@ test('the widget page loads only widget-safe modules', () => {
   assert.deepEqual(modules, [
     'js/asset-version.js',
     'js/theme.js',
-    'js/bridge.js',
-    'js/font.js',
-    'js/i18n.catalogs.js',
-    'js/i18n.js',
-    'js/animation-level.js',
-    'js/widget-plan-override.js',
-    'js/widgets.js',
+    'js/widgets-runtime/main.js',
   ]);
+  assert.match(pageSources['widgets.html'], /<script type="module" src="js\/widgets-runtime\/main\.js\?/);
+  const entry = read('src/VoltManager/wwwroot/js/widgets-runtime/main.js');
+  assert.match(entry, /createI18n\(\{ surface: 'widget' \}\)/);
+  assert.match(entry, /await window\.I18n\.ready;[\s\S]*?await startWidgetRuntime\(\)/);
   for (const desktopOnly of [
-    'js/app.js', 'js/dashboard.js', 'js/settings.js', 'js/power.js',
-    'js/ui-reorganization.js',
+    'js/sections/overview/shell.js', 'js/sections/monitoring/metrics.js', 'js/sections/settings/core.js', 'js/sections/automations/rules.js',
+    'js/core/router.js',
   ]) {
-    assert.equal(modules.includes(desktopOnly), false, `widget page must not load ${desktopOnly}`);
+    assert.equal(modules.includes(desktopOnly) || entry.includes(desktopOnly.replace('js/', '../')), false,
+      `widget page must not load ${desktopOnly}`);
   }
 });
 

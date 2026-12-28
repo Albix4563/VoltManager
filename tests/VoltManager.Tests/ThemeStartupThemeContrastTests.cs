@@ -7,7 +7,7 @@ public class ThemeStartupThemeContrastTests
     [Fact]
     public void Main_webview_registers_saved_theme_before_first_app_navigation()
     {
-        string source = LocateRepoFile("src", "VoltManager", "MainWindow.ThemeBootstrap.cs");
+        string source = LocateRepoFile("src", "VoltManager", "Shell", "MainWindow.ThemeBootstrap.cs");
 
         Assert.Contains("CoreWebView2InitializationCompleted", source);
         Assert.Contains("JsonSerializer.Serialize(_app.Theme.GetWebTheme())", source);
@@ -30,7 +30,7 @@ public class ThemeStartupThemeContrastTests
     [Fact]
     public void Theme_bootstrap_refreshes_when_native_theme_changes_for_future_reloads()
     {
-        string source = LocateRepoFile("src", "VoltManager", "MainWindow.ThemeBootstrap.cs");
+        string source = LocateRepoFile("src", "VoltManager", "Shell", "MainWindow.ThemeBootstrap.cs");
 
         Assert.Contains("_app.Theme.ThemeChanged += OnThemeBootstrapThemeChanged", source);
         Assert.Contains("RegisterCurrentThemeBootstrapAsync(core)", source);

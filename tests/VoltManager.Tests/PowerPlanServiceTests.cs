@@ -8,6 +8,29 @@ namespace VoltManager.Tests;
 
 public sealed class PowerPlanServiceTests
 {
+    [Fact]
+    public void ListPlans_reuses_inventory_and_refreshes_after_an_external_active_plan_change()
+    {
+        int listReads = 0;
+        string active = PowerPlanService.BalancedGuid;
+        var service = new PowerPlanService(TestSettings.Create(), () => Guid.Parse(active), args =>
+        {
+            Assert.Equal("/list", args);
+            listReads++;
+            return string.Join('\n',
+                PlanLine(PowerPlanService.BalancedGuid, "Balanced", active == PowerPlanService.BalancedGuid),
+                PlanLine(PowerPlanService.PerformanceGuid, "Performance", active == PowerPlanService.PerformanceGuid));
+        });
+
+        service.ListPlans().Clear();
+        Assert.Equal(PowerPlanService.BalancedGuid, Assert.Single(service.ListPlans(), plan => plan.IsActive).Guid);
+        Assert.Equal(1, listReads);
+
+        active = PowerPlanService.PerformanceGuid;
+        Assert.Equal(active, Assert.Single(service.ListPlans(), plan => plan.IsActive).Guid);
+        Assert.Equal(2, listReads);
+    }
+
     private const string ExtraBalanced1 = "11111111-1111-4111-8111-111111111111";
     private const string ExtraBalanced2 = "22222222-2222-4222-8222-222222222222";
     private const string ExtraBalanced3 = "33333333-3333-4333-8333-333333333333";

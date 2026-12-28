@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { namespaces } from './i18n-catalogs.mjs';
 
 const read = file => readFileSync(new URL(`../src/VoltManager/wwwroot/${file}`, import.meta.url), 'utf8');
 
 test('le impostazioni CPU, animazioni e lingua hanno etichette localizzate', () => {
     const html = read('index.html');
-    const context = { window: {} };
-    runInNewContext(read('js/i18n.catalogs.js'), context);
-    const catalogs = Object.values(context.window.VoltI18nCatalogs.namespaces.core);
+    const catalogs = Object.values(namespaces.core);
     const localized = key => {
         assert.ok(key);
         assert.ok(catalogs.length > 0 && catalogs.every(catalog => catalog[key]?.trim()), key);

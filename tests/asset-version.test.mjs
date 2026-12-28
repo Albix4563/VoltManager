@@ -26,7 +26,7 @@ test('all local script and stylesheet references use the centralized asset versi
     assert.equal(params.get('v'), version, `${ref}: asset version mismatch or missing`);
   }
 
-  const loaderFiles = ['bootstrap-loader.js', 'app.js', 'tips.js', 'tour.js'];
+  const loaderFiles = ['core/router-lazy.js', 'core/overlays/tips.js', 'core/overlays/tour.js'];
   for (const file of loaderFiles) {
     const source = fs.readFileSync(path.join(wwwroot, 'js', file), 'utf8');
     assert.match(source, /VM_ASSET_URL\(/, `${file}: dynamic assets must use VM_ASSET_URL`);

@@ -16,7 +16,7 @@ public sealed class ApplicationOrchestrationContractTests
     [Fact]
     public void MainWindow_no_longer_declares_update_or_tray_timer_fields()
     {
-        string source = LocateSource("MainWindow.xaml.cs");
+        string source = LocateSource("Shell/MainWindow.xaml.cs");
 
         Assert.DoesNotContain("_autoUpdateTimer", source);
         Assert.DoesNotContain("_trayTeardownTimer", source);
@@ -55,8 +55,8 @@ public sealed class ApplicationOrchestrationContractTests
     [Fact]
     public void MainWindow_runtime_is_stopped_before_application_services_are_disposed()
     {
-        string appSource = LocateSource("App.xaml.cs");
-        string windowSource = LocateSource("MainWindow.xaml.cs");
+        string appSource = LocateSource("Host/AppLifecycleHost.cs");
+        string windowSource = LocateSource("Shell/MainWindow.xaml.cs");
 
         Assert.Contains("internal void StopRuntime()", windowSource);
         int stopWindow = appSource.IndexOf("_mainWindow?.StopRuntime()", StringComparison.Ordinal);

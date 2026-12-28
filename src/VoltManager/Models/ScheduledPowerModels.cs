@@ -20,6 +20,8 @@ public enum ScheduledPowerMode
 
 public class AutoShutdownSettings
 {
+    internal AutoShutdownSettings DeepClone() => (AutoShutdownSettings)MemberwiseClone();
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
 
     [JsonPropertyName("mode")]

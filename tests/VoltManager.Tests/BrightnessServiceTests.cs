@@ -10,7 +10,7 @@ public sealed class BrightnessServiceTests
     {
         var service = new BrightnessService(
             reader: () => throw new InvalidOperationException("WMI unavailable"),
-            writer: _ => { });
+            writer: _ => true);
 
         DisplayBrightnessState state = service.GetBrightness();
 
@@ -19,18 +19,22 @@ public sealed class BrightnessServiceTests
     }
 
     [Fact]
-    public void SetBrightness_does_not_write_when_display_is_unsupported()
+    public void SetBrightness_does_not_query_brightness_when_no_display_accepts_the_write()
     {
-        int writes = 0;
+        int reads = 0;
         var service = new BrightnessService(
-            reader: () => new DisplayBrightnessState { Supported = false, Percent = null },
-            writer: _ => writes++);
+            reader: () =>
+            {
+                reads++;
+                return new DisplayBrightnessState { Supported = false, Percent = null };
+            },
+            writer: _ => false);
 
         DisplayBrightnessState state = service.SetBrightness(55);
 
         Assert.False(state.Supported);
         Assert.Null(state.Percent);
-        Assert.Equal(0, writes);
+        Assert.Equal(0, reads);
     }
 
     [Fact]
@@ -42,14 +46,18 @@ public sealed class BrightnessServiceTests
             reader: () =>
             {
                 reads++;
-                return new DisplayBrightnessState { Supported = true, Percent = reads == 1 ? 40 : 73 };
+                return new DisplayBrightnessState { Supported = true, Percent = written };
             },
-            writer: value => written = value);
+            writer: value =>
+            {
+                written = value;
+                return true;
+            });
 
         DisplayBrightnessState state = service.SetBrightness(73);
 
         Assert.Equal((byte)73, written);
-        Assert.Equal(2, reads);
+        Assert.Equal(1, reads);
         Assert.True(state.Supported);
         Assert.Equal(73, state.Percent);
     }

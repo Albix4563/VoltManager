@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = name => readFileSync(new URL('../src/VoltManager/wwwroot/' + name, import.meta.url), 'utf8');
-const power = source('js/power.js');
+const power = source('js/sections/automations/rules.js');
 
 test('settings bootstrap loads and wires the shipped rule inputs before notifying preferences', async () => {
     // Derive controls from the actual markup: fabricated IDs would hide a cleanup regression.
@@ -45,7 +45,7 @@ test('settings bootstrap loads and wires the shipped rule inputs before notifyin
         power.slice(power.indexOf('    function ruleById'), power.indexOf('    function setToggle')) +
         power.slice(power.indexOf('    function loadIntoUi'), power.indexOf('    function saveSettingsNow')) +
         power.slice(power.indexOf('    function clamp'), power.indexOf('    const powerFeatureCore')) +
-        power.slice(power.indexOf("    Host.call('getSettings')"), power.indexOf("    document.addEventListener('langchanged'")),
+        power.slice(power.indexOf('    let rulesWired = false;'), power.indexOf("    document.addEventListener('langchanged'")),
         context,
     );
     await new Promise(resolve => setImmediate(resolve));

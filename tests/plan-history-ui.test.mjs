@@ -2,25 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { namespaces } from './i18n-catalogs.mjs';
 
 function source(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 }
 
 const html = source('src/VoltManager/wwwroot/index.html');
-const history = source('src/VoltManager/wwwroot/js/power-history.js');
-const dashboard = source('src/VoltManager/wwwroot/js/dashboard.js');
-const bridge = source('src/VoltManager/wwwroot/js/bridge.js');
-const i18n = source('src/VoltManager/wwwroot/js/i18n.js');
-const catalogsSource = source('src/VoltManager/wwwroot/js/i18n.catalogs.js');
-const reorgLayout = source('src/VoltManager/wwwroot/js/ui-reorganization.layout.js');
-const reorgI18n = catalogsSource;
+const history = source('src/VoltManager/wwwroot/js/sections/power-plans/history.js');
+const dashboard = source('src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js');
+const bridge = source('src/VoltManager/wwwroot/js/core/bridge.js');
 
 test('plan history is reachable from the plan reason and both power navigation shells', () => {
   assert.match(html, /id="open-plan-history"/);
-  assert.match(html, /data-pm="history"/);
-  assert.match(html, /id="plan-history-mount"/);
-  assert.match(reorgLayout, /panel\('power-plans', 'active',[\s\S]*?id="vm-power-history-disclosure"[\s\S]*?id="vm-power-history"/);
+  assert.match(html, /id="vm-panel-power-plans-active"[\s\S]*?id="vm-power-history-disclosure"[\s\S]*?id="vm-power-history"/);
   assert.match(dashboard, /activateSubview\('power-plans', 'active'\)/);
   assert.match(dashboard, /vm-power-history-disclosure/);
 });
@@ -37,6 +32,7 @@ test('clicking plan history opens the disclosure and active power plans', () => 
   };
   vm.runInNewContext(handler, {
     openPlanHistoryButton: { addEventListener: (_type, listener) => { click = listener; } },
+    byId: id => id === 'vm-power-history-disclosure' ? disclosure : null,
     document: { getElementById: id => id === 'vm-power-history-disclosure' ? disclosure : null },
     window: { VoltUiReorg }, VoltUiReorg,
   });
@@ -79,13 +75,14 @@ test('history exposes empty, filtered-empty, load-error retry and clear states',
 });
 
 test('history translations cover Italian, English, Spanish and Chinese', () => {
-  assert.equal((catalogsSource.match(/"power_group_history"/g) || []).length, 4);
-  assert.equal((catalogsSource.match(/"plan_history_link"/g) || []).length, 4);
-  assert.equal((reorgI18n.match(/tab_plan_history:/g) || []).length, 4);
-  assert.match(catalogsSource, /it: \{[\s\S]*?note: 'Ultimi 500 eventi della sessione/);
-  assert.match(catalogsSource, /en: \{[\s\S]*?note: 'Last 500 events from this session/);
-  assert.match(catalogsSource, /es: \{[\s\S]*?note: 'Últimos 500 eventos de la sesión/);
-  assert.match(catalogsSource, /zh: \{[\s\S]*?note: '本次会话最近 500 个事件/);
+  for (const locale of ['it', 'en', 'es', 'zh']) {
+    assert.ok(namespaces.core[locale].plan_history_link);
+    assert.ok(namespaces.uiReorganization[locale].tab_plan_history);
+  }
+  assert.match(namespaces.planHistory.it.note, /^Ultimi 500 eventi della sessione/);
+  assert.match(namespaces.planHistory.en.note, /^Last 500 events from this session/);
+  assert.match(namespaces.planHistory.es.note, /^Últimos 500 eventos de la sesión/);
+  assert.match(namespaces.planHistory.zh.note, /^本次会话最近 500 个事件/);
 });
 
 test('bridge event subscription supports lifecycle cleanup', () => {
@@ -126,23 +123,23 @@ function historyHarness(language = 'en', withDisclosure = false) {
   const window = { addEventListener() {} };
   const context = vm.createContext({
     document, window, console: { error() {} },
-    lang: () => language, I18n: { t: key => key },
+    lang: () => language,
+    I18n: {
+      t: key => key,
+      getLang: () => language,
+      feature(namespace, key, requestedLanguage) {
+        const catalog = namespaces[namespace] || {};
+        return (catalog[requestedLanguage] && catalog[requestedLanguage][key]) ||
+          (catalog.en && catalog.en[key]) || key;
+      },
+    },
     Host: {
       available: true,
       on(name, handler) { events.set(name, handler); return () => events.delete(name); },
       call(method) { return new Promise((resolve, reject) => requests.push({ method, resolve, reject })); },
     },
   });
-  vm.runInContext(catalogsSource, context);
-  vm.runInContext(`
-    I18n.feature = function(namespace, key, requestedLanguage) {
-      const catalog = (window.VoltI18nCatalogs.namespaces || {})[namespace] || {};
-      return (catalog[requestedLanguage] && catalog[requestedLanguage][key]) ||
-        (catalog.en && catalog.en[key]) || key;
-    };
-    I18n.getLang = () => '${language}';
-    window.I18n = I18n;
-  `, context);
+  window.I18n = context.I18n;
   window.Host = context.Host;
   window.VoltViewLifecycle = {
     register(_id, descriptor) {

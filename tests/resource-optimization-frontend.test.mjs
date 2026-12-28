@@ -3,24 +3,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
 
 const resolvePath = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const readText = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const readBytes = (rel) => readFileSync(new URL(rel, import.meta.url));
 
-const perfGuardJsPath = resolvePath('../src/VoltManager/wwwroot/js/perf-guard.js');
-const statusJsPath = resolvePath('../src/VoltManager/wwwroot/js/ui-reorganization.status.js');
-const i18nJsPath = resolvePath('../src/VoltManager/wwwroot/js/i18n.js');
+const perfGuardJsPath = resolvePath('../src/VoltManager/wwwroot/js/core/perf-guard.js');
+const animationLevelJsPath = resolvePath('../src/VoltManager/wwwroot/js/core/animation-level.js');
 
-const effectsCss = readText('../src/VoltManager/wwwroot/css/effects.css');
-const redesignCss = readText('../src/VoltManager/wwwroot/css/redesign.css');
-const themeColorsCss = readText('../src/VoltManager/wwwroot/css/theme-colors.css');
+const effectsCss = readText('../src/VoltManager/wwwroot/css/theme.css');
+const redesignCss = readText('../src/VoltManager/wwwroot/css/layout.css');
+const themeColorsCss = effectsCss;
 const indexHtml = readText('../src/VoltManager/wwwroot/index.html');
-const perfGuardJs = readText('../src/VoltManager/wwwroot/js/perf-guard.js');
-const statusJs = readText('../src/VoltManager/wwwroot/js/ui-reorganization.status.js');
-const appJs = readText('../src/VoltManager/wwwroot/js/app.js');
-const i18nCatalogsJs = readText('../src/VoltManager/wwwroot/js/i18n.catalogs.js');
-const i18nJs = readText('../src/VoltManager/wwwroot/js/i18n.js');
+const perfGuardJs = readText('../src/VoltManager/wwwroot/js/core/perf-guard.js');
+const animationLevelJs = readText('../src/VoltManager/wwwroot/js/core/animation-level.js');
+const appJs = readText('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
 
 test('balanced surfaces keep their opaque, blur-free treatment and ring shadows stay off', () => {
   assert.doesNotMatch(redesignCss, /filter:\s*blur\(/);
@@ -28,7 +27,7 @@ test('balanced surfaces keep their opaque, blur-free treatment and ring shadows 
   assert.doesNotMatch(sideNavTag, /backdrop-blur-/);
   assert.match(sideNavTag, /\bbg-surface-container\b/);
   assert.match(effectsCss, /\.glass-panel,\s*\.glass-modal\s*\{[^}]*background:\s*var\(--vm-card/);
-  assert.match(effectsCss, /\.vm-search-overlay[^{]*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(redesignCss, /\.vm-search-overlay[^{]*\{[^}]*backdrop-filter:\s*none/);
   assert.match(effectsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
   assert.match(themeColorsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
 });
@@ -55,48 +54,91 @@ test('perf-guard.js preserves the hidden lifecycle signal while backgrounded', (
   assert.equal(document.documentElement.dataset.hidden, 'true');
 });
 
+test('perf-guard.js enforces RAM hysteresis and delegates hardware tier classification', () => {
+  const hostHandlers = new Map();
+  const document = {
+    hidden: false,
+    documentElement: { dataset: {} },
+    addEventListener() {},
+    dispatchEvent() {},
+  };
+  const Host = { on: (name, fn) => hostHandlers.set(name, fn) };
+  const window = { Host };
+  const ctx = { window, document, Host, console, CustomEvent: class {} };
+
+  vm.runInNewContext(animationLevelJs, ctx, { filename: animationLevelJsPath });
+  vm.runInNewContext(perfGuardJs, ctx, { filename: perfGuardJsPath });
+
+  const classify = window.VoltAnimationLevel.classifyHardwareTier;
+  assert.equal(classify(4, 2), 'lite');
+  assert.equal(classify(7.9, 8), 'lite');
+  assert.equal(classify(8, 4), 'balanced');
+  assert.equal(classify(8, 2), 'lite');
+  assert.equal(classify(16, 4), 'balanced');
+  assert.equal(classify(16, 5), 'full');
+  assert.equal(classify(32, 8), 'full');
+  assert.equal(classify(undefined, 8), 'full');
+  assert.equal(classify(16, NaN), 'full');
+
+  const onMetrics = hostHandlers.get('metrics');
+  onMetrics({ ramPct: 80 });
+  assert.notEqual(document.documentElement.dataset.perf, 'lite');
+  onMetrics({ ramPct: 90 });
+  assert.equal(document.documentElement.dataset.perf, 'lite');
+  onMetrics({ ramPct: 80 });
+  assert.equal(document.documentElement.dataset.perf, 'lite');
+  onMetrics({ ramPct: 70 });
+  assert.equal(document.documentElement.dataset.perf, '');
+});
+
 test('background intervals stop on document.hidden and restart when visible', () => {
   const docListeners = new Map();
   const cleared = [];
   let nextId = 10;
   const created = [];
-  const context = {
-    VoltUiReorg: { ready: true },
-    document: {
-      hidden: false,
-      getElementById: () => null,
-      addEventListener: (t, fn) => docListeners.set(t, fn),
-    },
-    MutationObserver: class { observe() {} },
-    requestAnimationFrame: () => 1,
-    setInterval: (fn, ms) => { const id = nextId++; created.push({ id, fn, ms }); return id; },
-    clearInterval: (id) => { cleared.push(id); },
+  const document = {
+    hidden: false,
+    getElementById: () => null,
+    addEventListener: (t, fn) => docListeners.set(t, fn),
   };
-  context.window = context;
-
-  vm.runInNewContext(statusJs, context, { filename: statusJsPath });
+  initOverviewStatus({
+    win: {
+      VoltUiReorg: { ready: true },
+      MutationObserver: class { observe() {} disconnect() {} },
+    },
+    doc: document,
+    Host: null,
+    raf: () => 1,
+    cancelRaf: () => {},
+    timers: {
+      setInterval: (fn, ms) => { const id = nextId++; created.push({ id, fn, ms }); return id; },
+      clearInterval: (id) => { cleared.push(id); },
+    },
+  });
   assert.equal(created.length, 1);
   assert.equal(created[0].ms, 5000);
 
-  context.document.hidden = true;
+  document.hidden = true;
   docListeners.get('visibilitychange')();
   assert.deepEqual(cleared, [10]);
 
-  context.document.hidden = false;
+  document.hidden = false;
   docListeners.get('visibilitychange')();
   assert.equal(created.length, 2);
 
 });
 
 test('one visible deadline wake updates remaining minutes; hidden routes and host expiry never dispatch power', () => {
-  const block = appJs.slice(appJs.indexOf('    function stopScheduleCountdownTimer('),
-    appJs.indexOf('    function renderSchedule('));
+  const scheduledJs = readText('../src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
+  const block =
+    scheduledJs.slice(scheduledJs.indexOf('    const stopCountdown ='), scheduledJs.indexOf('    function refreshLabels(')) + '\n' +
+    scheduledJs.slice(scheduledJs.indexOf("    window.VoltViewLifecycle?.register('schedule-countdown'"), scheduledJs.indexOf('    window.VoltScheduledTab ='));
   const timers = new Map(), listeners = new Map();
   const el = { textContent: '' };
   let lifecycle, now = 0, id = 0;
   const context = {
-    scheduleKnown: true, scheduleId: () => el, scheduleCountdownTimer: null, scheduleRouteVisible: false,
-    currentScheduleState: { enabled: true, mode: 'relative', executeAt: 125000 },
+    known: true, id: () => el, countdownTimer: null, routeVisible: false,
+    currentState: { enabled: true, mode: 'relative', executeAt: 125000 },
     Date: { now: () => now }, Intl, I18n: { getLocale: () => 'en-GB' }, t: k => k,
     setTimeout: (fn, delay) => { timers.set(++id, { fn, delay }); return id; },
     clearTimeout: key => timers.delete(key),
@@ -122,44 +164,29 @@ test('one visible deadline wake updates remaining minutes; hidden routes and hos
   now = 125001; context.window.VoltResourceProfile.uiVisible = true; listeners.get('resourceprofilechange')();
   assert.equal(timers.size, 0);
   assert.equal(el.textContent, 'awaitingHost', 'a local deadline is not confirmation from the OS');
-  assert.equal(context.currentScheduleState.enabled, true);
+  assert.equal(context.currentState.enabled, true);
   lifecycle.deactivate(); lifecycle.dispose();
   assert.equal(listeners.size, 0);
 });
 
-test('i18n.js prunes non-core namespaces in widget mode without affecting full app mode', () => {
-  const runI18n = (hasWidgetRoot) => {
-    const window = { addEventListener() {} };
-    const document = {
-      documentElement: { lang: '' },
-      getElementById: (id) => (hasWidgetRoot && id === 'widget-root' ? {} : null),
-      querySelectorAll: () => [],
-      addEventListener() {},
-      dispatchEvent() {},
-    };
-    const ctx = vm.createContext({
-      window,
-      document,
-      localStorage: { getItem: () => 'en', setItem() {} },
-      CustomEvent: class {},
-      Intl,
-      console,
-    });
-    vm.runInNewContext(i18nCatalogsJs, ctx);
-    vm.runInNewContext(i18nJs, ctx, { filename: i18nJsPath });
-    return {
-      namespaces: Object.keys(ctx.window.VoltI18nCatalogs.namespaces),
-      title: ctx.window.I18n.t('app_title'),
-    };
-  };
+test('i18n loads only core catalogs in widget mode without loading dashboard sections', async () => {
+  const widgetCatalogs = await loadSurfaceCatalogs('en', 'widget');
+  assert.deepEqual(Object.keys(widgetCatalogs), ['core']);
 
-  const widgetRes = runI18n(true);
-  assert.deepEqual(widgetRes.namespaces, ['core']);
-  assert.ok(widgetRes.title && widgetRes.title !== 'app_title');
+  const widgetApi = createI18n({
+    surface: 'widget',
+    load: loadSurfaceCatalogs,
+    view: { addEventListener() {} },
+    doc: { documentElement: { lang: '' }, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {} },
+    storage: { getItem: () => 'en', setItem() {} },
+    Event: class {},
+  });
+  await widgetApi.ready;
+  assert.ok(widgetApi.t('widget_clock') && widgetApi.t('widget_clock') !== 'widget_clock');
 
-  const appRes = runI18n(false);
-  assert.ok(appRes.namespaces.length > 1);
-  assert.ok(appRes.namespaces.includes('power'));
+  const appCatalogs = await loadSurfaceCatalogs('en', 'dashboard');
+  assert.ok(Object.keys(appCatalogs).length > 1);
+  assert.ok(Object.hasOwn(appCatalogs, 'power'));
 });
 
 test('PNG logos are downscaled to 96x96 RGBA and WOFF2 font is subsetted', () => {

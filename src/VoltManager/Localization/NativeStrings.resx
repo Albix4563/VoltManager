@@ -65,6 +65,10 @@
   <data name="FilePicker_AppProfileFilter" xml:space="preserve"><value>Applications (*.exe)|*.exe</value></data>
   <data name="FilePicker_LauncherTitle" xml:space="preserve"><value>Select app to add to the launcher</value></data>
   <data name="FilePicker_LauncherFilter" xml:space="preserve"><value>Applications (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url</value></data>
+  <data name="FilePicker_StartupAppTitle" xml:space="preserve"><value>Select application to start with Windows</value></data>
+  <data name="FilePicker_StartupAppFilter" xml:space="preserve"><value>Applications (*.exe)|*.exe|Shortcuts (*.lnk)|*.lnk|Executable scripts (*.bat;*.cmd)|*.bat;*.cmd|All files (*.*)|*.*</value></data>
+  <data name="FilePicker_BatteryHistoryTitle" xml:space="preserve"><value>Export battery history</value></data>
+  <data name="FilePicker_CsvFilter" xml:space="preserve"><value>CSV (*.csv)|*.csv|All files (*.*)|*.*</value></data>
   <data name="Launcher_Error_NotFound" xml:space="preserve"><value>The file no longer exists.</value></data>
   <data name="Launcher_Error_Unsupported" xml:space="preserve"><value>Only local programs and shortcuts (.exe, .lnk, .url) can be added.</value></data>
   <data name="Launcher_Error_Limit" xml:space="preserve"><value>You can add up to {0} apps.</value></data>
@@ -74,6 +78,7 @@
   <data name="Plan_Performance" xml:space="preserve"><value>Performance</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>Unknown</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>Unknown method: {0}</value></data>
+  <data name="Error_InvalidLanguage" xml:space="preserve"><value>Select a supported language.</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>Unknown power plan: {0}</value></data>
   <data name="Error_InvalidSettings" xml:space="preserve"><value>Invalid settings</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Gaming mode control unavailable</value></data>
@@ -128,4 +133,5 @@
   <data name="JumpList_Sleep60Desc" xml:space="preserve"><value>Schedule sleep in 1 hour</value></data>
   <data name="JumpList_OpenSchedulerDesc" xml:space="preserve"><value>Open the scheduler window</value></data>
   <data name="JumpList_CategorySchedule" xml:space="preserve"><value>Timer PC</value></data>
+  <data name="Dashboard_Loading" xml:space="preserve"><value>Loading interface…</value></data>
 </root>

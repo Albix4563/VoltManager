@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
 
 const read = file => readFileSync(new URL(`../src/VoltManager/wwwroot/${file}`, import.meta.url), 'utf8');
-const tourSource = read('js/tour.feature.js');
+const tourSource = read('js/core/overlays/tour.feature.js');
 
 function createTourHarness({ hasBattery = false, collapsedSidebar = false } = {}) {
   const document = createDocumentHarness();
@@ -170,10 +170,10 @@ test('guided tour covers every major section and subview on desktop and laptop',
   }
 });
 
-test('every tour target selector resolves in index.html or ui-reorganization.layout.js', () => {
+test('every tour target selector resolves in index.html or router.js', () => {
   const indexHtml = read('index.html');
-  const layoutJs = read('js/ui-reorganization.layout.js');
-  const combined = indexHtml + '\n' + layoutJs;
+  const routerJs = read('js/core/router.js');
+  const combined = indexHtml + '\n' + routerJs;
 
   const ids = [
     'nav-list', 'vm-top-status', 'btn-energy-tips', 'vm-brightness-card',
@@ -184,15 +184,15 @@ test('every tour target selector resolves in index.html or ui-reorganization.lay
     assert.ok(
       combined.includes(`id="${id}"`) ||
       combined.includes(`id='${id}'`) ||
-      combined.includes(`.id = '${id}'`) ||
-      id.startsWith('vm-panel-monitoring-') || id === 'vm-panel-system-tools-storage',
+      combined.includes(`.id = '${id}'`),
       `missing id ${id}`
     );
   }
-  assert.match(layoutJs, /id="vm-panel-\$\{group\}-\$\{id\}"/);
-  assert.match(layoutJs, /class="vm-overview-grid"/);
-  assert.match(layoutJs, /class="vm-subnav"/);
-  assert.match(layoutJs, /data-vm-view=\$\{?""\}?|section\.dataset\.vmView = id/);
+  assert.match(indexHtml, /id="vm-panel-system-tools-storage"/);
+  assert.match(indexHtml, /id="vm-panel-monitoring-battery"/);
+  assert.match(indexHtml, /class="vm-overview-grid"/);
+  assert.match(indexHtml, /class="vm-subnav"/);
+  assert.match(indexHtml, /data-vm-view="/);
 });
 
 test('collapsed sidebar allows tooltip to sit closer to the 64px rail', () => {

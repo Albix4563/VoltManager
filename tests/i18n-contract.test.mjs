@@ -2,17 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { metadata, namespaces } from './i18n-catalogs.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
 function loadCatalogs() {
-  const context = { window: {} };
-  vm.createContext(context);
-  vm.runInContext(read('src/VoltManager/wwwroot/js/i18n.catalogs.js'), context);
-  return context.window.VoltI18nCatalogs;
+  return { metadata, namespaces };
 }
 
 function placeholders(value) {
@@ -43,9 +41,10 @@ test('centralized web catalogs have key, value and placeholder parity', () => {
 });
 
 test('feature modules no longer own translation dictionaries', () => {
-  const settings = read('src/VoltManager/wwwroot/js/settings.js');
-  const power = read('src/VoltManager/wwwroot/js/power.js');
-  const app = read('src/VoltManager/wwwroot/js/app.js');
+  const settings = read('src/VoltManager/wwwroot/js/sections/settings/core.js');
+  const power = read('src/VoltManager/wwwroot/js/sections/automations/rules.js') + '\n' +
+    read('src/VoltManager/wwwroot/js/sections/power-plans/history.js');
+  const app = read('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
   const suspension = read('src/VoltManager/wwwroot/js/update-suspension.js');
 
   assert.doesNotMatch(settings, /const\s+localText\s*=\s*\{/);
@@ -62,8 +61,12 @@ test('catalog keys are referenced by the frontend or explicitly dynamic', () => 
   const collect = directory => {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const full = path.join(directory, entry.name);
-      if (entry.isDirectory()) collect(full);
-      else if (/\.(?:js|html)$/i.test(entry.name) && entry.name !== 'i18n.catalogs.js') sourceFiles.push(full);
+      if (entry.isDirectory()) {
+        if (full === path.join(wwwroot, 'js', 'i18n')) continue;
+        collect(full);
+      } else if (/\.(?:js|html)$/i.test(entry.name)) {
+        sourceFiles.push(full);
+      }
     }
   };
   collect(wwwroot);
@@ -98,30 +101,29 @@ test('catalog keys are referenced by the frontend or explicitly dynamic', () => 
   assert.deepEqual(orphanedKeys, [], 'orphaned feature translation keys');
 });
 
-test('I18n namespaced lookup has explicit fallback and shared formatting', () => {
+test('I18n namespaced lookup has explicit fallback and shared formatting', async () => {
   const localStore = new Map([['volt_lang', 'es']]);
-  const context = {
-    console,
-    Intl,
-    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
-    localStorage: {
-      getItem: key => localStore.get(key) ?? null,
-      setItem: (key, value) => localStore.set(key, value),
-    },
-    document: {
+  const api = createI18n({
+    surface: 'dashboard',
+    load: loadSurfaceCatalogs,
+    view: { addEventListener: () => {} },
+    doc: {
       documentElement: { lang: '' },
       querySelectorAll: () => [],
       addEventListener: () => {},
       dispatchEvent: () => {},
     },
-    window: { addEventListener: () => {} },
-  };
-  vm.createContext(context);
-  vm.runInContext(read('src/VoltManager/wwwroot/js/i18n.catalogs.js'), context);
-  vm.runInContext(read('src/VoltManager/wwwroot/js/i18n.js'), context);
+    storage: {
+      getItem: key => localStore.get(key) ?? null,
+      setItem: (key, value) => localStore.set(key, value),
+    },
+    Event: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    warn: () => {},
+  });
+  await api.ready;
 
-  const api = context.window.I18n;
   assert.equal(api.feature('settings', 'autoUpdates'), api.catalog('settings').es.autoUpdates);
+  await api.setLang('en');
   assert.equal(api.feature('settings', 'autoUpdates', 'en'), api.catalog('settings').en.autoUpdates);
   assert.equal(api.feature('missing', 'unknown', 'en', 'safe fallback'), 'safe fallback');
   assert.equal(api.format('{count} files', { count: 3 }), '3 files');

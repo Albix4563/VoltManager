@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { compileFunction } from 'node:vm';
 
-const require = createRequire(import.meta.url);
-const animationLevel = require('../src/VoltManager/wwwroot/js/animation-level.js');
+const animationModule = { exports: {} };
+compileFunction(readFileSync(new URL('../src/VoltManager/wwwroot/js/core/animation-level.js', import.meta.url), 'utf8'),
+  ['module'])(animationModule);
+const animationLevel = animationModule.exports;
 const indexHtml = readFileSync(
   new URL('../src/VoltManager/wwwroot/index.html', import.meta.url),
   'utf8');
@@ -50,12 +52,15 @@ test('levelRank and exceedsHardwareLimit only warn beyond the hardware ceiling, 
 });
 
 test('index loads the animation-level helper before perf-guard and exposes its select', () => {
-  const helperIndex = indexHtml.indexOf('js/animation-level.js');
-  const perfGuardIndex = indexHtml.indexOf('js/perf-guard.js');
+  const mainJs = readFileSync(
+    new URL('../src/VoltManager/wwwroot/js/main.js', import.meta.url),
+    'utf8');
+  const helperIndex = mainJs.indexOf('js/core/animation-level.js');
+  const perfGuardIndex = mainJs.indexOf('js/core/perf-guard.js');
 
-  assert.ok(helperIndex >= 0, 'animation-level.js should be loaded');
-  assert.ok(perfGuardIndex >= 0, 'perf-guard.js should be loaded');
-  assert.ok(helperIndex < perfGuardIndex, 'animation-level.js should load before perf-guard.js');
+  assert.ok(helperIndex >= 0, 'core/animation-level.js should be loaded');
+  assert.ok(perfGuardIndex >= 0, 'core/perf-guard.js should be loaded');
+  assert.ok(helperIndex < perfGuardIndex, 'core/animation-level.js should load before core/perf-guard.js');
   assert.match(indexHtml, /id=["']animation-level-select["']/);
 });
 

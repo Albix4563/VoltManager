@@ -13,12 +13,7 @@ The separate SwiftShader warm cases exercise both an immediate mapped reopen on 
 
 ## Historical replacement-only diagnostic comparisons (not resident release gates)
 
-These older controls require a genuinely detached controller; a resident close cannot qualify. A marked diagnostic Dev push still runs the five required product cases.
-Except for the separately reserved [layout A/B](../../docs/TRAY-LAYOUT-EXPERIMENT.md) and
-[first-slot preview boundary](../../docs/TRAY-PREVIEW-BOUNDARY.md) protocols, it then runs
-two independent fresh-process comparisons even if those gates failed. The release job is skipped
-whether verify is green or red. The comparisons use the same isolated hosted desktop, default renderer,
-passive Overview gate and subsequent live Hardware/Overview round trip; neither is a retry.
+These older controls require a genuinely detached controller; a resident close cannot qualify. The five required product cases remain the release gates. The comparisons below use the same isolated hosted desktop, default renderer, passive Overview gate and subsequent live Hardware/Overview round trip; neither is a retry.
 
 * **diag-exit-empty**: no widget or second WPF window. Subscribe to the initial core's own environment
   before the close. After the ordinary 350 ms hard boundary, allow up to 10 seconds for a **normal exit
@@ -38,23 +33,3 @@ There is no exact first-launch vs. reopened pre-Ensure probe. An optional read-o
 **after a latched eligible mismatch** cannot change that verdict. The process deadline is independent per case.
 The temporary synthetic profiles are outside uploads; no screenshots, screen buffers, identifiers or raw handles
 from these comparisons are persisted as evidence.
-
-### Post-verdict screen/preview boundary (diagnostic only)
-
-`diag-boundary-reopen` uses the ordinary fresh no-widget startup, actual hard close, 350 ms hidden, one
-XAML-mapped tray event and unchanged 15 s passive GDI oracle. No preview, script or forced layout during
-that window. Only an eligible mismatch whose eligible samples were all 0/0 can request one PNG, and
-only if the immediate owned GDI recheck remains 0/0. A match before capture is a later observation, not
-a rewrite of the original red. A natural passive match stops without more input; it is not the stock
-visual usability gate. `diag-boundary-calibration` must run later in a separate clean process: startup
-GDI reference only, no close, no tray input; both its own GDI rechecks and its own PNG must match.
-
-The check pins the real validation UDF, the same core/owner, the native router's loaded Overview
-navigation ID and the exact versioned fixture source. Screen and preview use the same registered ROI
-edges, scorer, DPI and physical viewport; no resizes or heuristic alignment. Unusable/transparent
-ROI pixels are not scored as blank. The adjacent GDI samples are observations, not proof the API is
-passive or a particular GPU/driver component is at fault. PNGs never leave memory. The native call
-has a 3 s observation deadline, one fixed 8 MiB seekable sink, a maximum four-million-pixel view and
-strict encoded/decoded size checks. The limits bound this harness's inputs, not WebView2's own
-internal allocations. A timed-out native writer keeps its sink until actual completion or supervised
-process exit; no second attempt and no late result is counted.

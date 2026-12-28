@@ -1,42 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readMainWindow, readWidgetWindow } from './backend-source.mjs';
 
-const widgetsJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/widgets.js', import.meta.url),
+const chromeJs = readFileSync(
+  new URL('../src/VoltManager/wwwroot/js/widgets-runtime/chrome.js', import.meta.url),
+  'utf8'
+);
+const widgetMainJs = readFileSync(
+  new URL('../src/VoltManager/wwwroot/js/widgets-runtime/main.js', import.meta.url),
+  'utf8'
+);
+const launcherJs = readFileSync(
+  new URL('../src/VoltManager/wwwroot/js/widgets-runtime/renderers/launcher.js', import.meta.url),
   'utf8'
 );
 const widgetsCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/widgets.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/widgets-runtime.css', import.meta.url),
   'utf8'
 );
 const appCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/app.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/sections/widgets-catalog.css', import.meta.url),
   'utf8'
 );
 
-const settingsJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/settings.js', import.meta.url),
-  'utf8'
-);
+const settingsJs =
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/widgets/appearance.js', import.meta.url), 'utf8') + '\n' +
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/widgets/catalog.js', import.meta.url), 'utf8');
 const mainWindowXaml = readFileSync(
-  new URL('../src/VoltManager/MainWindow.xaml', import.meta.url),
+  new URL('../src/VoltManager/Shell/MainWindow.xaml', import.meta.url),
   'utf8'
 );
-const mainWindowCs = readFileSync(
-  new URL('../src/VoltManager/MainWindow.xaml.cs', import.meta.url),
-  'utf8'
-);
-const widgetWindowCs = readFileSync(
-  new URL('../src/VoltManager/WidgetWindow.xaml.cs', import.meta.url),
-  'utf8'
-);
+const mainWindowCs = readMainWindow();
+const widgetWindowCs = readWidgetWindow();
 
 const widgetTypes = ['clock', 'calendar', 'usage', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
 
 test('desktop widgets expose their type and keep fixed chrome shrink-safe', () => {
   assert.match(
-    widgetsJs,
+    chromeJs,
     /data-size="' \+ size \+ '" data-widget-type="' \+ type \+ '"/,
     'desktop widget markup must expose data-widget-type without changing its RPC contract'
   );
@@ -84,15 +86,15 @@ test('widget settings cards wrap dynamic values and respond to card width', () =
 });
 
 test('launcher and apps widgets split categories and use secure WebView2 file drops', () => {
-  assert.match(widgetsJs, /'launcher',\s*'apps'/, 'apps must follow launcher in the widget type list');
+  assert.match(chromeJs, /'launcher',\s*'apps'/, 'apps must follow launcher in the widget type list');
   assert.match(
-    widgetsJs,
-    /launcherItems\s*=\s*launcherAllItems\.filter\(item\s*=>\s*!item\.hidden\s*&&\s*launcherCategoryOf\(item\)\s*===\s*launcherCategory\)/,
+    launcherJs,
+    /launcherItems\s*=\s*launcherAllItems\.filter\(\(?item\)?\s*=>\s*!item\.hidden\s*&&\s*launcherCategoryOf\(item\)\s*===\s*launcherCategory\)/,
     'launcher entries must be filtered by the active games/apps category'
   );
-  assert.match(widgetsJs, /postMessageWithAdditionalObjects\(\{\s*kind:\s*'launcherDropFiles'\s*\},\s*files\)/);
-  assert.match(widgetsJs, /addEventListener\('dragover',[\s\S]*?e\.preventDefault\(\)/);
-  assert.match(widgetsJs, /addEventListener\('drop',[\s\S]*?e\.preventDefault\(\)/);
+  assert.match(launcherJs, /postMessageWithAdditionalObjects\(\{\s*kind:\s*'launcherDropFiles'\s*\},\s*files\)/);
+  assert.match(chromeJs, /addEventListener\('dragover',[\s\S]*?e\.preventDefault\(\)/);
+  assert.match(chromeJs, /addEventListener\('drop',[\s\S]*?e\.preventDefault\(\)/);
   assert.match(widgetsCss, /\.launcher-drop-overlay\s*\{[^}]*border:\s*2px dashed[^}]*opacity:\s*0/s);
   assert.match(widgetsCss, /\.desktop-widget\[data-layout=horizontal\][^\{]*\.launcher-grid\s*\{[^}]*grid-auto-flow:\s*column/s);
   assert.match(widgetsCss, /\.desktop-widget\[data-layout=vertical\][^\{]*\.launcher-grid\s*\{[^}]*grid-auto-flow:\s*row/s);
@@ -103,20 +105,20 @@ test('launcher settings expose orientation separately from the three size preset
   assert.doesNotMatch(settingsJs, /LAUNCHER_WIDGET_PRESETS/);
   assert.match(settingsJs, /const WIDGET_ORIENTATIONS = \['horizontal', 'vertical'\]/);
   assert.match(settingsJs, /data-widget-orientation/);
-  assert.match(settingsJs, /Host\.call\('setWidgetOrientation', \{ type, orientation \}\)/);
+  assert.match(settingsJs, /Host\.call\('setWidgetOrientation', \{ type, orientation:/);
   assert.match(settingsJs, /var selected = preset === sizeKey/);
 });
 
 test('launcher layout is deterministic, fixed-size and scrolls instead of shrinking icons', () => {
-  assert.match(widgetsJs, /params\.get\('o'\)/);
-  assert.match(widgetsJs, /data-layout="' \+ orientation \+ '"/);
-  assert.doesNotMatch(widgetsJs, /ResizeObserver|observeLauncherLayout/);
-  assert.match(widgetsJs, /launcherGrid\.scrollLeft \+= e\.deltaY/);
-  assert.doesNotMatch(widgetsJs, /launcher-name/);
-  assert.match(widgetsJs, /class="widget-resize-cap" id="widget-resize"/);
-  assert.doesNotMatch(widgetsJs, /widget-resize-grip|south_east/);
-  assert.match(widgetsJs, /id="widget-drag"/);
-  assert.match(widgetsJs, /if \(e\.target\.closest\('button'\)\) return;[\s\S]*?beginWidgetDrag/);
+  assert.match(widgetMainJs, /params\.get\('o'\)/);
+  assert.match(chromeJs, /data-layout="' \+ orientation \+ '"/);
+  assert.doesNotMatch(widgetMainJs + chromeJs + launcherJs, /ResizeObserver|observeLauncherLayout/);
+  assert.match(launcherJs, /launcherGrid\.scrollLeft \+= e\.deltaY/);
+  assert.doesNotMatch(launcherJs, /launcher-name/);
+  assert.match(chromeJs, /class="widget-resize-cap" id="widget-resize"/);
+  assert.doesNotMatch(chromeJs, /widget-resize-grip|south_east/);
+  assert.match(chromeJs, /id="widget-drag"/);
+  assert.match(chromeJs, /if \(e\.target\.closest\('button'\)\) return;[\s\S]*?beginWidgetDrag/);
   assert.match(widgetsCss, /--launcher-icon-size:\s*32px/);
   assert.match(widgetsCss, /--launcher-icon-size:\s*40px/);
   assert.match(widgetsCss, /--launcher-icon-size:\s*52px/);
@@ -129,8 +131,8 @@ test('launcher layout is deterministic, fixed-size and scrolls instead of shrink
   assert.match(widgetsCss, /\.desktop-widget\[data-layout=horizontal\]\s*\{[^}]*flex-direction:\s*row/s);
   assert.match(widgetsCss, /\.desktop-widget\[data-layout=vertical\] \.launcher-empty \.widget-muted\s*\{[^}]*display:\s*none/s);
   assert.match(widgetsCss, /\.widget-resize-cap\s*\{[^}]*flex:\s*0 0 var\(--launcher-resize-cap\)/s);
-  assert.match(widgetsJs, /const manageLabel = t\('widget_launcher_manage', 'Manage apps'\)/);
-  assert.match(widgetsJs, /orientation === 'vertical' \? ' title="' \+ esc\(emptyHint\)/);
+  assert.match(launcherJs, /const manageLabel = t\('widget_launcher_manage', 'Manage apps'\)/);
+  assert.match(launcherJs, /orientation === 'vertical' \? ' title="' \+ esc\(emptyHint\)/);
 });
 
 test('widget chrome and the main window enforce readable minimums', () => {

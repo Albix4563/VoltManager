@@ -4,6 +4,8 @@ namespace VoltManager.Models;
 
 public class PowerSourcePlanSettings
 {
+    internal PowerSourcePlanSettings DeepClone() => (PowerSourcePlanSettings)MemberwiseClone();
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
     [JsonPropertyName("pluggedPlan")] public PlanId PluggedPlan { get; set; } = PlanId.Performance;
     [JsonPropertyName("unpluggedMode")] public string UnpluggedMode { get; set; } = "previous";

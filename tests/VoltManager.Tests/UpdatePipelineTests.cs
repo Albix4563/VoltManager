@@ -90,6 +90,30 @@ public sealed class UpdatePipelineTests
     }
 
     [Fact]
+    public async Task Service_requests_commits_only_for_a_newer_release()
+    {
+        int commitRequests = 0;
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            bool isRelease = request.RequestUri!.AbsolutePath.EndsWith("/latest", StringComparison.Ordinal);
+            if (!isRelease) commitRequests++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(isRelease
+                    ? """{"tag_name":"v1.0.0","name":"Release","prerelease":false,"assets":[]}"""
+                    : "[]", Encoding.UTF8, "application/json"),
+            };
+        }));
+        using var current = CreateService(http, new MemoryUpdateFileSystem(), "1.0.0");
+        using var older = CreateService(http, new MemoryUpdateFileSystem(), "0.9.0");
+
+        Assert.False((await current.CheckForUpdatesAsync()).UpdateAvailable);
+        Assert.Equal(0, commitRequests);
+        Assert.True((await older.CheckForUpdatesAsync()).UpdateAvailable);
+        Assert.Equal(1, commitRequests);
+    }
+
+    [Fact]
     public async Task Service_reports_available_release_without_installer_asset_explicitly()
     {
         const string releaseJson = """

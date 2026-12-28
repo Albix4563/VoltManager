@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDocumentHarness, FakeNode } from './helpers/dom-harness.mjs';
+import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
 
 const read = file => readFileSync(new URL('../src/VoltManager/wwwroot/js/' + file, import.meta.url), 'utf8');
-const scripts = ['bridge.js', 'perf-guard.js', 'view-lifecycle.js', 'advanced.js'].map(read);
+const scripts = ['core/bridge.js', 'core/perf-guard.js', 'sections/system-tools/memory.js'].map(read);
 const modern = { view: 'system-tools', subviews: { 'system-tools': 'memory' } };
 const legacy = { view: 'power', subviews: { power: 'ram' } };
 const other = { view: 'system-tools', subviews: { 'system-tools': 'storage' } };
@@ -44,8 +45,8 @@ function fixture(route = modern) {
     console: { assert: assert.ok, error: (...args) => errors.push(args) },
   });
   context.window = context;
+  const lifecycle = createLifecycle(context);
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const lifecycle = context.VoltViewLifecycle;
   const navigate = (next = route) => lifecycle.transition(next);
   const n = id => document.getElementById(id);
   const sample = () => ['ram-val-inuse', 'ram-val-standby', 'ram-val-free', 'ram-total-val']

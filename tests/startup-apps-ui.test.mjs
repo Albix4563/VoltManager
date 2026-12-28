@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src/VoltManager/wwwroot/js/app.js', import.meta.url), 'utf8');
-const systemHandlers = source.slice(
-  source.indexOf('    function setSystemStatus('),
-  source.indexOf('    async function loadStartupApps('),
-);
+const source = readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/system-tools/startup.js', import.meta.url), 'utf8');
+const systemHandlers =
+  source.slice(source.indexOf('    let statusState ='), source.indexOf('    function esc(')) + '\n' +
+  source.slice(source.indexOf('    function isHostAvailable('), source.indexOf('    function updateStartupCounters(')) + '\n' +
+  source.slice(source.indexOf('    function wireSystemUi()'), source.indexOf('    function maybeActivate()'));
 
 function createHarness(method, response) {
   const classes = new Set(['hidden']);
@@ -35,7 +35,7 @@ function createHarness(method, response) {
     },
   };
   const context = vm.createContext({
-    document, Host, window: {}, setTimeout() {},
+    document, Host, window: { Host }, setTimeout() {},
     t: key => key,
     async loadStartupApps() { refreshes += 1; },
   });

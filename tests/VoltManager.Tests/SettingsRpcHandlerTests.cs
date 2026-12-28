@@ -55,9 +55,7 @@ public class SettingsRpcHandlerTests
         string[] expected =
         [
             "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
-            "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks",
-            "setSilentAutoUpdates", "setUpdateChannel", "snoozeUpdate",
-            "skipUpdateVersion", "exportSettings", "importSettings",
+            "setStartWithWindows", "setStartMaximized", "setCloseToTray", "exportSettings", "importSettings",
         ];
 
         Assert.Equal(expected.OrderBy(x => x), handler.Methods.OrderBy(x => x));

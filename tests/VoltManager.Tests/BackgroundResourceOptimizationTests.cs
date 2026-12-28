@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using VoltManager.Bridge;
+using VoltManager.Bridge.Rpc;
 using VoltManager.Models;
 using VoltManager.Performance;
 using VoltManager.Services;
@@ -29,15 +30,11 @@ public sealed class BackgroundResourceOptimizationTests
     [Fact]
     public void HostBridge_SetSurfaceVisible_TogglesStateAndShortCircuitsHiddenEvents()
     {
-        var bridge = (HostBridge)RuntimeHelpers.GetUninitializedObject(typeof(HostBridge));
-        using var lifetime = new VoltManager.Bridge.Rpc.BridgeLifetime();
-        typeof(HostBridge).GetField("_lifetime", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(bridge, lifetime);
-        typeof(HostBridge).GetField("_metricsPublisher", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(bridge, new VoltManager.Performance.UiMetricsPublisher());
+        using var bridge = CreateBridgeWithoutWebView(out var publisher);
+        Assert.True(bridge.IsSurfaceVisible);
 
+        bridge.SetSurfaceVisible(false);
         Assert.False(bridge.IsSurfaceVisible);
-
         bridge.SetSurfaceVisible(true);
         Assert.True(bridge.IsSurfaceVisible);
 
@@ -45,10 +42,10 @@ public sealed class BackgroundResourceOptimizationTests
         Assert.False(bridge.IsSurfaceVisible);
 
         // With surface hidden, PushEvent and PostEvent must return before formatting or touching _webView.
-        MethodInfo postEvent = typeof(HostBridge).GetMethod("PostEvent", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo postEvent = typeof(DashboardStatePublisher).GetMethod("PostEvent", BindingFlags.NonPublic | BindingFlags.Instance)!;
         Exception? metricsPushError = Record.Exception(() => bridge.PushEvent(BridgeEventNames.Metrics, new { cpu = 1 }));
         Exception? themePushError = Record.Exception(() => bridge.PushEvent(BridgeEventNames.ThemeChanged, new { theme = "dark" }));
-        Exception? directPostError = Record.Exception(() => postEvent.Invoke(bridge, [BridgeEventNames.Metrics, new { cpu = 1 }]));
+        Exception? directPostError = Record.Exception(() => postEvent.Invoke(publisher, [BridgeEventNames.Metrics, new { cpu = 1 }]));
         Assert.Null(metricsPushError);
         Assert.Null(themePushError);
         Assert.Null(directPostError);
@@ -153,12 +150,7 @@ public sealed class BackgroundResourceOptimizationTests
                     Assert.True((bool)tryApplyNative.Invoke(null, [headlessSource, "acrylic", ResourceProfile.Gaming])!);
 
                     // Exercise cross-thread PushResourceProfile dispatch path and hidden bridge sync
-                    var bridge = (HostBridge)RuntimeHelpers.GetUninitializedObject(typeof(HostBridge));
-                    using var bridgeLifetime = new VoltManager.Bridge.Rpc.BridgeLifetime();
-                    typeof(HostBridge).GetField("_lifetime", BindingFlags.NonPublic | BindingFlags.Instance)!
-                        .SetValue(bridge, bridgeLifetime);
-                    typeof(HostBridge).GetField("_metricsPublisher", BindingFlags.NonPublic | BindingFlags.Instance)!
-                        .SetValue(bridge, new UiMetricsPublisher());
+                    using var bridge = CreateBridgeWithoutWebView(out _);
                     bridge.SetSurfaceVisible(true);
                     typeof(WidgetWindow).GetField("_bridge", BindingFlags.NonPublic | BindingFlags.Instance)!
                         .SetValue(window, bridge);
@@ -194,6 +186,18 @@ public sealed class BackgroundResourceOptimizationTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "STA WidgetWindow test timed out");
         Assert.Null(failure);
+    }
+
+    private static HostBridge CreateBridgeWithoutWebView(out DashboardStatePublisher publisher)
+    {
+        var bridge = (HostBridge)RuntimeHelpers.GetUninitializedObject(typeof(HostBridge));
+        var lifetime = new BridgeLifetime();
+        publisher = new DashboardStatePublisher(null!, null!, null!, null!, false, lifetime,
+            () => lifetime.Token.IsCancellationRequested);
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        typeof(HostBridge).GetField("_lifetime", flags)!.SetValue(bridge, lifetime);
+        typeof(HostBridge).GetField("_publisher", flags)!.SetValue(bridge, publisher);
+        return bridge;
     }
 
     [Fact]

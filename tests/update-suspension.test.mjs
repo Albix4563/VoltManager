@@ -1,18 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readMainWindow } from './backend-source.mjs';
+import { namespaces } from './i18n-catalogs.mjs';
 
 const uiPath = new URL('../src/VoltManager/wwwroot/js/update-suspension.js', import.meta.url);
-const mainWindowPath = new URL('../src/VoltManager/MainWindow.xaml.cs', import.meta.url);
-const updateCoordinatorPath = new URL('../src/VoltManager/Services/UpdateCoordinator.cs', import.meta.url);
-const settingsPath = new URL('../src/VoltManager/wwwroot/js/settings.js', import.meta.url);
-const catalogPath = new URL('../src/VoltManager/wwwroot/js/i18n.catalogs.js', import.meta.url);
+const updateCoordinatorPath = new URL('../src/VoltManager/Features/Updates/UpdateCoordinator.cs', import.meta.url);
+const updateLifecyclePath = new URL('../src/VoltManager/Features/Updates/UpdateLifecycleCoordinator.cs', import.meta.url);
+const settingsPath = new URL('../src/VoltManager/wwwroot/js/sections/settings/updates-section.js', import.meta.url);
 
 const uiSource = fs.readFileSync(uiPath, 'utf8');
-const mainWindowSource = fs.readFileSync(mainWindowPath, 'utf8');
+const mainWindowSource = readMainWindow();
 const updateCoordinatorSource = fs.readFileSync(updateCoordinatorPath, 'utf8');
 const settingsSource = fs.readFileSync(settingsPath, 'utf8');
-const catalogSource = fs.readFileSync(catalogPath, 'utf8');
+const catalogSource = JSON.stringify(namespaces);
 
 test('update suspension UI exposes exactly the requested day presets', () => {
     assert.match(uiSource, /SUPPORTED_DAYS\s*=\s*\[1, 5, 7, 12\]/);
@@ -38,17 +39,22 @@ test('automatic update lifecycle starts before the minimized-tray branch', () =>
     assert.ok(lifecycleIndex >= 0, 'startup update lifecycle must be initialized');
     assert.ok(minimizedIndex >= 0, 'minimized startup branch must exist');
     assert.ok(lifecycleIndex < minimizedIndex, 'update lifecycle must not wait for WebView/tray restore');
-    assert.match(mainWindowSource, /_app\.UpdateCoordinator\.Start\(\);\s*_ = _app\.UpdateCoordinator\.CheckNowAsync\(automatic: true\);/s);
-    assert.match(updateCoordinatorSource, /UpdateSchedulePolicy\.AutomaticCheckInterval/);
+    assert.match(mainWindowSource, /InitializeAutoUpdateLifecycle\(\)\s*=>\s*_updateLifecycle\.Start\(\)/);
+    assert.match(fs.readFileSync(updateLifecyclePath, 'utf8'), /app\.UpdateCoordinator\.Start\(\);/);
+    assert.doesNotMatch(mainWindowSource, /CheckNowAsync\(automatic: true\)/);
+    assert.match(updateCoordinatorSource, /FirstCheckDelay\s*=\s*TimeSpan\.FromSeconds\(25\)/);
+    assert.match(updateCoordinatorSource, /_createTimer\(FirstCheckDelay,\s*UpdateSchedulePolicy\.AutomaticCheckInterval,/);
 });
 
 test('the Windows smoke injects the same versioned suspension module as the main WebView', () => {
     assert.match(mainWindowSource, /LoadUpdateSuspensionUi\(core\)/);
-    const asset = /s\.src='(js\/update-suspension\.js\?v=[^']+)'/;
+    const asset = /s\.src=window\.VM_ASSET_URL\s*\?\s*window\.VM_ASSET_URL\('(js\/update-suspension\.js)'\)\s*:\s*'js\/update-suspension\.js'/;
     const mainAsset = mainWindowSource.match(asset)?.[1];
-    assert.ok(mainAsset, 'main WebView must inject a versioned asset');
+    assert.equal(mainAsset, 'js/update-suspension.js', 'main WebView must inject update-suspension.js via VM_ASSET_URL');
+    assert.doesNotMatch(mainWindowSource, /update-suspension\.js\?v=/, 'main WebView must not hardcode update-suspension.js version');
     const smoke = fs.readFileSync(new URL('./VoltManager.WindowsHarness/SettingsIndexSmoke.cs', import.meta.url), 'utf8');
     assert.equal(smoke.match(asset)?.[1], mainAsset);
+    assert.doesNotMatch(smoke, /update-suspension\.js\?v=/, 'Windows smoke must not hardcode update-suspension.js version');
 });
 
 test('manual update check remains wired to the normal checkForUpdates RPC', () => {

@@ -42,6 +42,7 @@
 
   <ItemGroup>
     <None Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Remove="wwwroot\js\package.json" />
     <Resource Include="Assets\voltmanager.ico" />
     <Resource Include="Assets\voltmanager-opening.ico" />
   </ItemGroup>

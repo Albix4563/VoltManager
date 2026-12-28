@@ -2,25 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { readMainWindow } from './backend-source.mjs';
 
 const perfGuard = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/perf-guard.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/core/perf-guard.js', import.meta.url),
   'utf8'
 );
 const bridge = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/bridge.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/core/bridge.js', import.meta.url),
   'utf8'
 );
 const effectsCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/effects.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/theme.css', import.meta.url),
   'utf8'
 );
-const mainWindowHost = readFileSync(
-  new URL('../src/VoltManager/MainWindow.xaml.cs', import.meta.url),
-  'utf8'
-);
+const mainWindowHost = readMainWindow();
 const webViewTrayCoordinator = readFileSync(
-  new URL('../src/VoltManager/Services/WebViewTrayCoordinator.cs', import.meta.url),
+  new URL('../src/VoltManager/WebView/WebViewTrayCoordinator.cs', import.meta.url),
   'utf8'
 );
 
@@ -87,7 +85,7 @@ test('tray lifecycle does not trim the host or WebView working sets', () => {
 });
 
 test('mounted tray hide parks the dashboard; cold retirement disposes only its owned control', () => {
-  const xaml = readFileSync(new URL('../src/VoltManager/MainWindow.xaml', import.meta.url), 'utf8');
+  const xaml = readFileSync(new URL('../src/VoltManager/Shell/MainWindow.xaml', import.meta.url), 'utf8');
   assert.doesNotMatch(xaml, /<[^>]*WebView2\b/);
   const hide = webViewTrayCoordinator.match(/public void HideToTray\([^)]*\)[\s\S]*?\n    }/)[0];
   const retire = hide.indexOf('EndDashboardGeneration();');

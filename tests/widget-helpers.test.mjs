@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as planOverride from '../src/VoltManager/wwwroot/js/widgets-runtime/plan-override.js';
 
 const read = relative => readFileSync(new URL(relative, import.meta.url), 'utf8');
 
@@ -10,17 +11,12 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 function loadAppearanceHelpers() {
   const window = {};
-  vm.runInNewContext(read('../src/VoltManager/wwwroot/js/widget-appearance-helpers.js'), { window });
+  vm.runInNewContext(read('../src/VoltManager/wwwroot/js/sections/widgets/appearance-helpers.js'), { window });
   return window.VoltWidgetAppearanceHelpers;
 }
 
-function loadPlanOverride({ search = '' } = {}) {
-  const window = { URLSearchParams, location: { search } };
-  vm.runInNewContext(
-    read('../src/VoltManager/wwwroot/js/widget-plan-override.js'),
-    { window, URLSearchParams, console }
-  );
-  return window.VoltWidgetPlanOverride;
+function loadPlanOverride() {
+  return planOverride;
 }
 
 test('choicePayload sends no override for the global material', () => {
@@ -273,32 +269,27 @@ test('interceptor evaluates dynamic plan-widget state on every call', async () =
 });
 
 test('install patches only the plan widget and never wraps Host.call twice', () => {
-  const usageWindow = {
+  const usageGlobal = {
     URLSearchParams,
     location: { search: '?w=usage' },
     document: {},
     Host: { call() { return Promise.resolve(); } },
   };
-  vm.runInNewContext(
-    read('../src/VoltManager/wwwroot/js/widget-plan-override.js'),
-    { window: usageWindow, URLSearchParams, console }
-  );
-  assert.equal(usageWindow.Host.call.__voltWidgetPlanOverride, undefined);
-  assert.equal(usageWindow.VoltWidgetPlanOverride.install(), false);
+  planOverride.createPlanOverrideApi(usageGlobal);
+  assert.equal(planOverride.install(usageGlobal), false);
+  assert.equal(usageGlobal.Host.call.__voltWidgetPlanOverride, undefined);
 
-  const planWindow = {
+  const planGlobal = {
     URLSearchParams,
     location: { search: '?w=plans' },
     document: {},
     Host: { call() { return Promise.resolve(); } },
   };
-  vm.runInNewContext(
-    read('../src/VoltManager/wwwroot/js/widget-plan-override.js'),
-    { window: planWindow, URLSearchParams, console }
-  );
+  planOverride.createPlanOverrideApi(planGlobal);
+  assert.equal(planOverride.install(planGlobal), true);
 
-  const patched = planWindow.Host.call;
+  const patched = planGlobal.Host.call;
   assert.equal(patched.__voltWidgetPlanOverride, true);
-  assert.equal(planWindow.VoltWidgetPlanOverride.install(), true);
-  assert.equal(planWindow.Host.call, patched);
+  assert.equal(planOverride.install(planGlobal), true);
+  assert.equal(planGlobal.Host.call, patched);
 });

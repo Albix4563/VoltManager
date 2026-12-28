@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
+import { namespaces } from './i18n-catalogs.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 
 function loadSearchModule() {
-  const source = read('src/VoltManager/wwwroot/js/global-search.js');
+  const source = read('src/VoltManager/wwwroot/js/core/global-search-catalog.js') + '\n' +
+    read('src/VoltManager/wwwroot/js/core/global-search.js');
   const document = {
     readyState: 'loading',
     addEventListener() {},
@@ -102,18 +104,18 @@ test('new catalog entries have searchable labels and correct routes', () => {
 });
 
 test('palette ships its structural accessibility hooks and startup entry point', () => {
-  const layout = read('src/VoltManager/wwwroot/js/ui-reorganization.layout.js');
-  const bootstrap = read('src/VoltManager/wwwroot/js/bootstrap-loader.js');
-  const changelog = read('src/VoltManager/wwwroot/js/changelog.js');
+  const html = read('src/VoltManager/wwwroot/index.html');
+  const mainJs = read('src/VoltManager/wwwroot/js/main.js');
+  const changelog = read('src/VoltManager/wwwroot/js/core/overlays/changelog.js');
 
-  assert.match(layout, /vm-global-search-button/);
-  assert.match(bootstrap, /'js\/global-search\.js'/);
+  assert.match(html, /vm-global-search-button/);
+  assert.match(mainJs, /'js\/core\/global-search\.js'/);
   assert.doesNotMatch(changelog, /data-vm-reorg-src|loadReorganization/);
 });
 
 test('palette strings exist in every reorganized UI language and CSS handles reduced motion', () => {
-  const strings = read('src/VoltManager/wwwroot/js/i18n.catalogs.js');
-  const css = read('src/VoltManager/wwwroot/css/ui-reorganization.css');
+  const css = read('src/VoltManager/wwwroot/css/layout.css');
+  const reorg = namespaces.uiReorganization;
 
   for (const key of [
     'search_button',
@@ -123,7 +125,9 @@ test('palette strings exist in every reorganized UI language and CSS handles red
     'search_hint',
     'search_category_overview',
   ]) {
-    assert.equal((strings.match(new RegExp(`${key}:`, 'g')) || []).length, 4, `${key} must exist for four languages`);
+    for (const locale of ['it', 'en', 'es', 'zh']) {
+      assert.ok(reorg[locale]?.[key], `${key} must exist for ${locale}`);
+    }
   }
 
   assert.match(css, /\.vm-search-overlay/);
@@ -134,7 +138,8 @@ test('palette strings exist in every reorganized UI language and CSS handles red
 });
 
 test('navigation waits for a lazy target then scrolls, focuses, and highlights it', async () => {
-  const source = read('src/VoltManager/wwwroot/js/global-search.js');
+  const source = read('src/VoltManager/wwwroot/js/core/global-search-catalog.js') + '\n' +
+    read('src/VoltManager/wwwroot/js/core/global-search.js');
   const calls = [];
   let lookups = 0;
   let scrollOptions = null;
@@ -206,7 +211,8 @@ test('history and changelog search navigation opens the corresponding disclosure
   const disclosures = new Map(['vm-power-history-disclosure', 'vm-changelog-disclosure'].map(id => [id, { open: false }]));
   const document = { readyState: 'loading', addEventListener() {}, getElementById: id => disclosures.get(id), querySelectorAll: () => [] };
   const context = vm.createContext({ window: { VoltUiReorg: { activateView() {}, activateSubview() {} } }, document, Date, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: cb => cb() });
-  vm.runInContext(read('src/VoltManager/wwwroot/js/global-search.js'), context);
+  vm.runInContext(read('src/VoltManager/wwwroot/js/core/global-search-catalog.js') + '\n' +
+    read('src/VoltManager/wwwroot/js/core/global-search.js'), context);
   const search = context.window.VoltGlobalSearch;
   for (const id of ['power-history', 'settings-changelog']) {
     const entry = search.catalog.find(item => item.id === id);
@@ -216,7 +222,8 @@ test('history and changelog search navigation opens the corresponding disclosure
 });
 
 test('search modal opens and closes through user events without duplicating its trigger listener', () => {
-  const source = read('src/VoltManager/wwwroot/js/global-search.js');
+  const source = read('src/VoltManager/wwwroot/js/core/global-search-catalog.js') + '\n' +
+    read('src/VoltManager/wwwroot/js/core/global-search.js');
   const document = createDocumentHarness({ readyState: 'complete' });
   const button = document.registerId(new FakeNode({ id: 'vm-global-search-button' }));
   const dialog = new FakeNode({ id: 'vm-global-search', classes: ['vm-search-overlay', 'hidden'] });
@@ -262,15 +269,17 @@ test('search modal opens and closes through user events without duplicating its 
 });
 
 test('every search description and keyword used by the catalog is localized in all languages', () => {
-  const searchSource = read('src/VoltManager/wwwroot/js/global-search.js');
-  const strings = read('src/VoltManager/wwwroot/js/i18n.catalogs.js');
+  const searchSource = read('src/VoltManager/wwwroot/js/core/global-search-catalog.js');
+  const reorg = namespaces.uiReorganization;
   const keys = [...new Set(
     [...searchSource.matchAll(/'(search_(?:desc|kw)_[a-z0-9_]+)'/g)].map(match => match[1])
   )];
 
   assert.ok(keys.length > 40);
   for (const key of keys) {
-    assert.equal((strings.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 4, `${key} must exist for four languages`);
+    for (const locale of ['it', 'en', 'es', 'zh']) {
+      assert.ok(reorg[locale]?.[key], `${key} must exist for ${locale}`);
+    }
   }
 });
 

@@ -12,7 +12,13 @@ public sealed class UpdateCoordinatorTests
         using var coordinator = UpdateCoordinator.ForTest(
             check: () => Task.FromResult(new UpdateInfo()),
             protectedWorkload: () => false,
-            createTimer: (_, _) => { timers++; return new CallbackDisposable(); });
+            createTimer: (delay, interval, _) =>
+            {
+                Assert.Equal(TimeSpan.FromSeconds(25), delay);
+                Assert.Equal(UpdateSchedulePolicy.AutomaticCheckInterval, interval);
+                timers++;
+                return new CallbackDisposable();
+            });
 
         coordinator.Start();
         coordinator.Start();
@@ -31,7 +37,7 @@ public sealed class UpdateCoordinatorTests
                 return release.Task;
             },
             protectedWorkload: () => false,
-            createTimer: (_, _) => new CallbackDisposable());
+            createTimer: (_, _, _) => new CallbackDisposable());
 
         coordinator.Start();
         Task first = coordinator.CheckNowAsync(automatic: true);
@@ -53,7 +59,7 @@ public sealed class UpdateCoordinatorTests
                 return Task.FromResult(new UpdateInfo());
             },
             protectedWorkload: () => protectedWorkload,
-            createTimer: (_, _) => new CallbackDisposable());
+            createTimer: (_, _, _) => new CallbackDisposable());
 
         coordinator.Start();
         await coordinator.CheckNowAsync(automatic: true);
@@ -71,7 +77,7 @@ public sealed class UpdateCoordinatorTests
         using var coordinator = UpdateCoordinator.ForTest(
             check: () => release.Task,
             protectedWorkload: () => false,
-            createTimer: (_, _) => new CallbackDisposable());
+            createTimer: (_, _, _) => new CallbackDisposable());
         int published = 0;
         coordinator.UpdateAvailable += _ => published++;
 
@@ -96,7 +102,7 @@ public sealed class UpdateCoordinatorTests
         using var coordinator = UpdateCoordinator.ForTest(
             check: () => Task.FromResult(new UpdateInfo()),
             protectedWorkload: () => protectedWorkload,
-            createTimer: (_, _) => new CallbackDisposable());
+            createTimer: (_, _, _) => new CallbackDisposable());
         string? installPath = null;
         coordinator.InstallRequested += verified =>
         {

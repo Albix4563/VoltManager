@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
+import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
 
 const assetPath = name => fileURLToPath(new URL(`../src/VoltManager/wwwroot/js/${name}`, import.meta.url));
 const read = name => readFileSync(assetPath(name), 'utf8');
@@ -30,8 +31,7 @@ test('central capability state hides laptop and brightness nodes until supported
   document.registerSelector('[data-vm-laptop-only]', [laptop, shared]);
   document.registerSelector('[data-vm-brightness-only]', [brightness, shared]);
   const context = contextFor(document);
-  run('ui-reorganization.js', context);
-  const api = context.window.VoltUiReorg;
+  const { api } = createRouter({ win: context.window, doc: document, Host: context.Host });
 
   api.syncLaptopOnly();
   assert.equal(document.documentElement.dataset.vmHasBattery, 'unknown');
@@ -58,7 +58,8 @@ test('desktop search removes battery results and its power source keyword', () =
   const document = createDocumentHarness();
   document.documentElement.dataset.vmHasBattery = 'false';
   const context = contextFor(document);
-  run('global-search.js', context);
+  run('core/global-search-catalog.js', context);
+  run('core/global-search.js', context);
   const entries = context.window.VoltGlobalSearch.localizedCatalog();
   assert.equal(entries.some(item => item.id === 'monitor-battery'), false);
   assert.equal(entries.find(item => item.id === 'power-source').keywords.includes('search_kw_battery'), false);
@@ -72,7 +73,7 @@ test('tips carousel hides laptop tips until battery is confirmed and refreshes o
     'energy-tip-body', 'energy-tip-counter', 'energy-tip-dots', 'energy-tip-prev', 'energy-tip-next',
     'energy-tips-close', 'btn-energy-tips']) document.registerId(new FakeNode({ id }));
   const context = contextFor(document);
-  run('tips.feature.js', context);
+  run('core/overlays/tips.feature.js', context);
   document.dispatchEvent(event('DOMContentLoaded'));
   context.window.__tips.open();
   assert.equal(document.getElementById('energy-tip-dots').children.length, 3);
@@ -106,7 +107,7 @@ test('tour navigation skips hidden brightness step in both directions', () => {
     return node;
   };
   const context = contextFor(document);
-  run('tour.feature.js', context);
+  run('core/overlays/tour.feature.js', context);
   context.window.__tour.open();
   const pop = document.body.children.at(-1).children.at(-1);
   const next = pop.querySelector('[data-act="next"]');
@@ -134,7 +135,7 @@ test('brightness buttons step by ten and show the real host value', async () => 
     calls.push({ name, payload });
     return name === 'getDisplayBrightness' ? { supported: true, percent: 37 } : { supported: true, percent: 45 };
   };
-  run('brightness.js', context);
+  run('sections/overview/brightness.js', context);
   document.dispatchEvent(event('voltuiready'));
   document.dispatchEvent(event('DOMContentLoaded'));
   await new Promise(resolve => setImmediate(resolve));
@@ -155,7 +156,7 @@ test('brightness applies a value fetched before the overview card is rendered', 
     assert.equal(name, 'getDisplayBrightness');
     return { supported: true, percent: 37 };
   };
-  run('brightness.js', context);
+  run('sections/overview/brightness.js', context);
   document.dispatchEvent(event('DOMContentLoaded'));
   await new Promise(resolve => setImmediate(resolve));
 
@@ -198,7 +199,7 @@ test('brightness refresh does not override a pending or in-flight set', async ()
     }
     return new Promise(resolve => { resolveSet = resolve; });
   };
-  run('brightness.js', context);
+  run('sections/overview/brightness.js', context);
   document.dispatchEvent(event('voltuiready'));
   await new Promise(resolve => setImmediate(resolve));
   const initialGets = getCalls;
@@ -233,7 +234,7 @@ test('brightness handles rejected setDisplayBrightness and fallback refresh with
   context.setTimeout = callback => { timer = callback; return 1; };
   context.Host.call = async () => { throw new Error('rpc_failed'); };
 
-  run('brightness.js', context);
+  run('sections/overview/brightness.js', context);
   document.dispatchEvent(event('voltuiready'));
   await new Promise(resolve => setImmediate(resolve));
   slider.value = '55';

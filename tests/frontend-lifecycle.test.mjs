@@ -1,30 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
 
-const source = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/view-lifecycle.js', import.meta.url),
-  'utf8'
-);
-const advanced = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/advanced.js', import.meta.url),
-  'utf8'
-);
+const advanced = [
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/timeouts.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/advanced-params.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/system-tools/memory.js', import.meta.url), 'utf8'),
+].join('\n');
 const reorgRouter = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/ui-reorganization.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/core/router.js', import.meta.url),
   'utf8'
 );
-const dashboard = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/dashboard.js', import.meta.url),
-  'utf8'
-);
-const settings = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/settings.js', import.meta.url),
-  'utf8'
-);
+const dashboard = [
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/monitoring/processes.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/monitoring/battery.js', import.meta.url), 'utf8'),
+].join('\n');
+const settings = [
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/settings/core.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/settings/appearance-settings.js', import.meta.url), 'utf8'),
+].join('\n');
 const settingsPreferencesTools = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/settings-preferences-tools.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/sections/settings/preferences-tools.js', import.meta.url),
   'utf8'
 );
 const indexHtml = readFileSync(
@@ -32,27 +29,18 @@ const indexHtml = readFileSync(
   'utf8'
 );
 const powerModules = [
-  ['power-app-profiles.js', 'app-power-profiles'],
-  ['power-detection.js', 'heavy-app-detection'],
-  ['power-keep-awake.js', 'keep-awake'],
-  ['power-protections.js', 'power-protections'],
-  ['power-history.js', 'plan-history'],
+  ['sections/automations/app-profiles.js', 'app-power-profiles'],
+  ['sections/automations/detection.js', 'heavy-app-detection'],
+  ['sections/power-plans/keep-awake.js', 'keep-awake'],
+  ['sections/automations/protections.js', 'power-protections'],
+  ['sections/power-plans/history.js', 'plan-history'],
 ].map(([file, id]) => [
   readFileSync(new URL(`../src/VoltManager/wwwroot/js/${file}`, import.meta.url), 'utf8'),
   id,
 ]);
 
 function loadLifecycle() {
-  const windowEvents = new Map();
-  const window = {
-    addEventListener(name, handler) {
-      if (!windowEvents.has(name)) windowEvents.set(name, []);
-      windowEvents.get(name).push(handler);
-    },
-  };
-  window.window = window;
-  vm.runInContext(source, vm.createContext({ window, console }));
-  return { lifecycle: window.VoltViewLifecycle, windowEvents };
+  return { lifecycle: createLifecycle(null) };
 }
 
 test('view lifecycle initializes once and does not duplicate activation for the same route', () => {
@@ -113,11 +101,13 @@ test('disposing the lifecycle releases every initialized module exactly once', (
 });
 
 test('advanced and read-only RAM lazy views are lifecycle-owned instead of route-event owned', () => {
-  assert.match(advanced, /VoltViewLifecycle\.register\('advanced-parameters'/);
+  assert.match(advanced, /const CONSUMER_ID = 'advanced-parameters'/);
+  assert.match(advanced, /VoltViewLifecycle\.register\((?:'advanced-parameters'|CONSUMER_ID)/);
   assert.match(advanced, /VoltViewLifecycle\.register\('memory-status'/);
-  assert.match(advanced, /VoltViewLifecycle\.register\('power-timeouts'/);
-  assert.match(advanced, /getElementById\('vm-power-advanced'\) \|\| document\.getElementById\('advanced-params-mount'\)/);
-  assert.match(advanced, /getElementById\('vm-system-memory'\) \|\| document\.getElementById\('ram-status-mount'\)/);
+  assert.match(advanced, /const CONSUMER_ID = 'power-timeouts'/);
+  assert.match(advanced, /VoltViewLifecycle\.register\((?:'power-timeouts'|CONSUMER_ID)/);
+  assert.match(advanced, /(?:document\.getElementById|byId)\('vm-power-advanced'\) \|\| (?:document\.getElementById|byId)\('advanced-params-mount'\)/);
+  assert.match(advanced, /(?:document\.getElementById|byId)\('vm-system-memory'\) \|\| (?:document\.getElementById|byId)\('ram-status-mount'\)/);
   // The actual 5 s cadence, single owner and pause/resume are exercised in memory-panel-lifecycle.test.mjs.
   assert.doesNotMatch(advanced, /addEventListener\('viewchange'/);
   assert.doesNotMatch(advanced, /addEventListener\('voltuiviewchanged'/);
@@ -132,8 +122,8 @@ test('dashboard polling is route-owned and does not subscribe to parallel routin
   assert.match(dashboard, /VoltViewLifecycle\.register\('dashboard-processes'/);
   assert.match(dashboard, /VoltViewLifecycle\.register\('dashboard-battery'/);
   assert.doesNotMatch(dashboard, /\['viewchange', 'voltuiviewchanged', 'voltuisubviewchanged', 'voltuiready'\]/);
-  assert.match(dashboard, /if \(!processRouteActive\) return/);
-  assert.match(dashboard, /if \(!batteryRouteActive\) return/);
+  assert.match(dashboard, /if \(!processRouteActive[^;]*\)\s*return;/);
+  assert.match(dashboard, /if \(!batteryRouteActive[^;]*\)\s*return;/);
 });
 
 test('settings preferences and maintenance tools have one lifecycle owner with cleanup', () => {
@@ -144,15 +134,20 @@ test('settings preferences and maintenance tools have one lifecycle owner with c
   }
   assert.doesNotMatch(settings, /getElementById\('pref-autostart'\)\?\.addEventListener/);
   assert.doesNotMatch(settings, /getElementById\('btn-export-settings'\)\?\.addEventListener/);
-  assert.ok(indexHtml.indexOf('js/settings.js') < indexHtml.indexOf('js/settings-preferences-tools.js'));
+  const mainJs = readFileSync(
+    new URL('../src/VoltManager/wwwroot/js/main.js', import.meta.url),
+    'utf8'
+  );
+  assert.ok(mainJs.indexOf('js/sections/settings/core.js') >= 0);
+  assert.ok(mainJs.indexOf('js/sections/settings/core.js') < mainJs.indexOf('js/sections/settings/preferences-tools.js'));
 });
 
 test('power feature styles are owned by one stylesheet instead of runtime injection', () => {
   const power = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/power.js', import.meta.url),
+    new URL('../src/VoltManager/wwwroot/js/sections/automations/rules.js', import.meta.url),
     'utf8'
   );
-  assert.match(indexHtml, /css\/power-features\.css/);
+  assert.match(indexHtml, /css\/sections\/power-plans\.css/);
   assert.doesNotMatch(power, /power-feature-styles/);
   assert.doesNotMatch(power, /style\.textContent\s*=/);
 });

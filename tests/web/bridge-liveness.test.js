@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 
 const source = readFileSync(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/bridge.js'),
+    path.join(__dirname, '../../src/VoltManager/wwwroot/js/core/bridge.js'),
     'utf8');
 
 function createBridge(session = 'session-a') {

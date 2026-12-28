@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/settings-preferences-tools.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/sections/settings/preferences-tools.js', import.meta.url),
   'utf8'
 );
 

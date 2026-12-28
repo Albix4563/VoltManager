@@ -3,19 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const reorgCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/ui-reorganization.css', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/css/sections/monitoring.css', import.meta.url),
   'utf8'
 );
-const polishCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/polish.css', import.meta.url),
-  'utf8'
-);
-const reorgLayoutJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/ui-reorganization.layout.js', import.meta.url),
+const polishCss = reorgCss;
+const indexHtml = readFileSync(
+  new URL('../src/VoltManager/wwwroot/index.html', import.meta.url),
   'utf8'
 );
 const effectsJs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/effects.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/core/effects.js', import.meta.url),
   'utf8'
 );
 
@@ -28,9 +25,9 @@ function rule(css, selector) {
 
 test('process subview does not animate the whole live panel when it becomes active', () => {
   assert.match(
-    reorgLayoutJs,
-    /panel\('monitoring',\s*'processes',/,
-    'layout must keep processes in the monitoring process subview'
+    indexHtml,
+    /id="vm-panel-monitoring-processes"[\s\S]*?id="vm-monitoring-processes"/,
+    'index.html must keep processes in the monitoring process subview'
   );
 
   const selector = '.vm-subview[data-vm-panel-group="monitoring"][data-vm-panel="processes"].active';

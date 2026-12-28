@@ -2,8 +2,29 @@ using System.Text.Json.Serialization;
 
 namespace VoltManager.Models;
 
-public class AppSettings
+public partial class AppSettings
 {
+    internal AppSettings DeepClone()
+    {
+        var copy = (AppSettings)MemberwiseClone();
+        copy.Rules = Rules?.ConvertAll(static rule => rule?.DeepClone()!)!;
+        copy.AutoShutdown = AutoShutdown?.DeepClone()!;
+        copy.AutoUpdates = AutoUpdates?.DeepClone()!;
+        copy.HeavyAppDetection = HeavyAppDetection?.DeepClone()!;
+        copy.AppPowerProfiles = AppPowerProfiles?.DeepClone()!;
+        copy.KeepAwake = KeepAwake?.DeepClone()!;
+        copy.PowerSourcePlan = PowerSourcePlan?.DeepClone()!;
+        copy.IdlePowerGuard = IdlePowerGuard?.DeepClone()!;
+        copy.CpuAutomation = CpuAutomation?.DeepClone()!;
+        copy.GlobalHotkeys = GlobalHotkeys?.DeepClone()!;
+        copy.Widgets = Widgets?.DeepClone()!;
+        copy.Launcher = Launcher?.DeepClone()!;
+        copy.PlanGuidMap = PlanGuidMap == null ? null! : new(PlanGuidMap);
+        copy.DismissedExtraPlanGuids = DismissedExtraPlanGuids == null ? null! : new(DismissedExtraPlanGuids);
+        copy.Override = Override?.DeepClone();
+        return copy;
+    }
+
     public const string DefaultUpdateRepo = "Albix4563/VoltManager";
     [JsonPropertyName("themeColor")]
     [JsonConverter(typeof(AppThemeColorJsonConverter))]

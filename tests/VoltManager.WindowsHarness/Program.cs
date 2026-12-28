@@ -245,7 +245,8 @@ internal static partial class Program
                 WebViewRuntimeOptions.BrowserArguments(WebViewRendererVariant.SwiftShader)));
 
         string theme = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "theme.js");
-        string search = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "global-search.js");
+        string search = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "core", "global-search-catalog.js") + "\n" +
+            ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "core", "global-search.js");
         string html = "<!doctype html><html data-theme-color=\"blue\"><head><meta charset=\"utf-8\"></head><body>" +
             "<button id=\"vm-global-search-button\" type=\"button\">Search</button>" +
             "<script>window.__voltSmokeErrors=[];" +
@@ -331,6 +332,15 @@ internal static partial class Program
                     catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_scheduled_actions", "failed", ex.ToString())); }
                 }
                 finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            }
+            else
+            {
+                string moduleReady = await surface.ExecuteAsync("""
+                    Boolean(window.I18n?.ready && window.Host &&
+                        document.querySelector('#widget-root [data-widget-type="clock"]'))
+                    """).WaitAsync(TimeSpan.FromSeconds(10));
+                report.Checks.Add(new HarnessCheck("ui_smoke_widget_esm", moduleReady == "true" ? "passed" : "failed",
+                    "The widget entry imported its language catalog and rendered the clock under the production CSP."));
             }
         }
 
@@ -1215,11 +1225,15 @@ internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
             foreach (var (lang, shutdown, restart, refresh) in new[] {
                 ("en", "Shut down PC", "Restart PC", "Refresh"), ("it", "Spegni PC", "Riavvia PC", "Aggiorna") })
             {
+                await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+                {
+                    expression = $"I18n.setLang({JsonSerializer.Serialize(lang)})",
+                    awaitPromise = true,
+                })).WaitAsync(TimeSpan.FromSeconds(5));
                 bool backwards = lang == "en";
                 string action = backwards ? "shutdown" : "restart";
                 string setup = $$"""
                     (() => {
-                      I18n.setLang({{JsonSerializer.Serialize(lang)}});
                       const footer = document.querySelector('#vm-panel-automations-scheduled #schedule-immediate');
                       if (!Host.available || !footer) return false;
                       footer.scrollIntoView({block:'center', behavior:'instant'});

@@ -10,23 +10,22 @@ function loadPowerCore() {
     const document = createDocumentHarness();
     let core;
     const window = { VoltPowerFeatureFactories: { capture: api => { core = api; return {}; } } };
-    vm.runInNewContext(read('js/power.js'), { document, window, Host: { available: true, call: () => new Promise(() => {}) } });
+    vm.runInNewContext(read('js/sections/automations/rules.js'), { document, window, Host: { available: true, call: () => new Promise(() => {}) } });
     return core;
 }
 
 test('gaming manual, detection and idle each get a separate mount before their settings', () => {
-    const document = createDocumentHarness();
-    const main = document.registerId(new FakeNode({ id: 'main-content' }));
-    const window = {};
-    vm.runInNewContext(read('js/ui-reorganization.layout.js'), { document, window });
-    window.VoltUiReorg.installViews();
-    const automations = main.children[0].children.find(node => node.dataset.vmView === 'automations');
+    const html = read('index.html');
+    const start = html.indexOf('id="view-automations"');
+    const end = html.indexOf('id="view-system-tools"', start);
+    assert.ok(start !== -1 && end > start, 'view-automations section must exist');
+    const automationsHtml = html.slice(start, end);
     const slots = ['vm-automation-gaming', 'vm-automation-detection', 'vm-automation-protections',
         'vm-gaming-detection-settings', 'vm-gaming-app-rules', 'vm-gaming-idle-settings'];
     // Mounting one feature must never replace a sibling's wired control.
-    const emptyDivs = [...automations.innerHTML.matchAll(/<div\b[^>]*\bid="([^"]+)"[^>]*>\s*<\/div>/g)]
+    const slotIds = [...automationsHtml.matchAll(/<div\b[^>]*\bid="([^"]+)"/g)]
         .map(match => match[1]).filter(id => slots.includes(id));
-    assert.deepEqual(emptyDivs, slots);
+    assert.deepEqual(slotIds, slots);
 });
 
 test('opt-in power switches expose their visible label and keep accessibility state in sync', () => {

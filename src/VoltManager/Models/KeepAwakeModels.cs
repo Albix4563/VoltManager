@@ -4,6 +4,8 @@ namespace VoltManager.Models;
 
 public class KeepAwakeSettings
 {
+    internal KeepAwakeSettings DeepClone() => (KeepAwakeSettings)MemberwiseClone();
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
     [JsonPropertyName("lastChangedUtc")] public DateTime? LastChangedUtc { get; set; }
 

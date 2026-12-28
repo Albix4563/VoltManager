@@ -38,7 +38,7 @@ public partial class UnhandledExceptionPolicyTests
     public void App_xaml_cs_does_not_register_DispatcherUnhandledException_keep_alive()
     {
         string appXaml = LocateSource("App.xaml.cs");
-        string reliability = LocateSource("App.Reliability.cs");
+        string reliability = LocateSource("Host/App.Reliability.cs");
 
         // Legacy keep-alive handler must be gone.
         Assert.DoesNotContain("OnDispatcherUnhandledException", appXaml);
@@ -58,7 +58,7 @@ public partial class UnhandledExceptionPolicyTests
     [Fact]
     public void Bridge_js_still_forwards_global_errors_to_logError()
     {
-        string bridgeJs = LocateWwwroot("js/bridge.js");
+        string bridgeJs = LocateWwwroot("js/core/bridge.js");
         Assert.Contains("addEventListener('error'", bridgeJs);
         Assert.Contains("addEventListener('unhandledrejection'", bridgeJs);
         Assert.Contains("logError", bridgeJs);

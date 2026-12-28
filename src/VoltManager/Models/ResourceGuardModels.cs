@@ -8,6 +8,8 @@ namespace VoltManager.Models;
 /// </summary>
 public class IdlePowerGuardSettings
 {
+    internal IdlePowerGuardSettings DeepClone() => (IdlePowerGuardSettings)MemberwiseClone();
+
     public const int MinIdleMinutes = 1;
     public const int MaxIdleMinutes = 120;
 

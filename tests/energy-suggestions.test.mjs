@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
+import { namespaces } from './i18n-catalogs.mjs';
 
-const source = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/energy-suggestions.js', import.meta.url), 'utf8');
-const catalogs = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/i18n.catalogs.js', import.meta.url), 'utf8');
+const source =
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/overview/suggestions-rules.js', import.meta.url), 'utf8') + '\n' +
+  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js', import.meta.url), 'utf8');
 const tipsFeature = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/tips.feature.js', import.meta.url), 'utf8');
+  new URL('../src/VoltManager/wwwroot/js/core/overlays/tips.feature.js', import.meta.url), 'utf8');
 const suggestionsCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/energy-suggestions.css', import.meta.url), 'utf8');
+  new URL('../src/VoltManager/wwwroot/css/sections/overview.css', import.meta.url), 'utf8');
 
 test('hidden badge overrides its inline-flex display', () => {
   assert.match(suggestionsCss, /\.vm-tips-badge\.hidden\s*\{\s*display:\s*none\s*;/);
@@ -141,9 +141,7 @@ const baseState = {
 };
 
 test('every suggestion string is localized in all supported languages', () => {
-  const context = vm.createContext({ window: {} });
-  vm.runInContext(catalogs, context);
-  const namespace = context.window.VoltI18nCatalogs.namespaces.energySuggestions;
+  const namespace = namespaces.energySuggestions;
   assert.ok(namespace, 'energySuggestions namespace must exist');
   for (const locale of ['it', 'en', 'es', 'zh']) {
     for (const key of CATALOG_KEYS) {

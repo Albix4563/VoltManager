@@ -65,6 +65,10 @@
   <data name="FilePicker_AppProfileFilter" xml:space="preserve"><value>Applicazioni (*.exe)|*.exe</value></data>
   <data name="FilePicker_LauncherTitle" xml:space="preserve"><value>Seleziona app da aggiungere al launcher</value></data>
   <data name="FilePicker_LauncherFilter" xml:space="preserve"><value>Applicazioni (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url</value></data>
+  <data name="FilePicker_StartupAppTitle" xml:space="preserve"><value>Seleziona applicazione da avviare con Windows</value></data>
+  <data name="FilePicker_StartupAppFilter" xml:space="preserve"><value>Applicazioni (*.exe)|*.exe|Collegamenti (*.lnk)|*.lnk|Script avviabili (*.bat;*.cmd)|*.bat;*.cmd|Tutti i file (*.*)|*.*</value></data>
+  <data name="FilePicker_BatteryHistoryTitle" xml:space="preserve"><value>Esporta cronologia batteria</value></data>
+  <data name="FilePicker_CsvFilter" xml:space="preserve"><value>CSV (*.csv)|*.csv|Tutti i file (*.*)|*.*</value></data>
   <data name="Launcher_Error_NotFound" xml:space="preserve"><value>Il file non esiste più.</value></data>
   <data name="Launcher_Error_Unsupported" xml:space="preserve"><value>Puoi aggiungere solo programmi e collegamenti locali (.exe, .lnk, .url).</value></data>
   <data name="Launcher_Error_Limit" xml:space="preserve"><value>Puoi aggiungere al massimo {0} app.</value></data>
@@ -74,6 +78,7 @@
   <data name="Plan_Performance" xml:space="preserve"><value>Prestazioni</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>Sconosciuto</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>Metodo sconosciuto: {0}</value></data>
+  <data name="Error_InvalidLanguage" xml:space="preserve"><value>Seleziona una lingua supportata.</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>Piano sconosciuto: {0}</value></data>
   <data name="Error_InvalidSettings" xml:space="preserve"><value>Impostazioni non valide</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Controllo modalità gaming non disponibile</value></data>
@@ -128,4 +133,5 @@
   <data name="JumpList_Sleep60Desc" xml:space="preserve"><value>Programma la sospensione tra 1 ora</value></data>
   <data name="JumpList_OpenSchedulerDesc" xml:space="preserve"><value>Apri la finestra di pianificazione</value></data>
   <data name="JumpList_CategorySchedule" xml:space="preserve"><value>Timer PC</value></data>
+  <data name="Dashboard_Loading" xml:space="preserve"><value>Caricamento dell'interfaccia…</value></data>
 </root>

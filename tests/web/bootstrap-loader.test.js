@@ -6,108 +6,77 @@ const path = require('node:path');
 
 const assetVersionSource = readFileSync(
     path.join(__dirname, '../../src/VoltManager/wwwroot/js/asset-version.js'), 'utf8');
-const loaderSource = readFileSync(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/bootstrap-loader.js'), 'utf8');
+const shellSource = readFileSync(
+    path.join(__dirname, '../../src/VoltManager/wwwroot/js/sections/overview/shell.js'), 'utf8');
+const lazySource = readFileSync(
+    path.join(__dirname, '../../src/VoltManager/wwwroot/js/core/router-lazy.js'), 'utf8')
+    .replace(/^export\s+/gm, '');
 
-function createHarness() {
-    const appendedScripts = [];
-    const timers = [];
-    const hostCalls = [];
-    const windowListeners = new Map();
-    let styleNode = null;
-
-    const document = {
-        readyState: 'loading',
-        getElementById(id) {
-            return id === 'vm-ui-reorganization-style' ? styleNode : null;
-        },
-        createElement(tag) {
-            const node = {
-                tagName: String(tag).toUpperCase(),
-                dataset: {},
-                parentNode: null,
-                remove() {
-                    if (this.tagName === 'SCRIPT') {
-                        const index = appendedScripts.indexOf(this);
-                        if (index >= 0) appendedScripts.splice(index, 1);
-                    }
-                    this.parentNode = null;
-                },
-            };
-            return node;
-        },
-        querySelector(selector) {
-            const scriptMatch = selector.match(/^script\[data-vm-reorg-src="(.+)"\]$/);
-            if (scriptMatch)
-                return appendedScripts.find(node => node.dataset.vmReorgSrc === scriptMatch[1]) || null;
-            return null;
-        },
-        head: {
-            insertBefore(node) {
-                styleNode = node;
-                node.parentNode = this;
-            },
-        },
-        body: {
-            appendChild(node) {
-                node.parentNode = this;
-                appendedScripts.push(node);
-            },
-        },
-    };
-
-    const window = {
-        Host: {
-            call(method, payload) {
-                hostCalls.push({ method, payload });
-                return Promise.resolve();
-            },
-        },
-        addEventListener(name, handler) { windowListeners.set(name, handler); },
-        setTimeout(handler, delay) { timers.push({ handler, delay }); return timers.length; },
-    };
-    const context = vm.createContext({ window, document, console, Promise, Error, encodeURIComponent });
+function createLazyHarness() {
+    const loads = new Map();
+    const calls = [];
+    const window = { document: { addEventListener() {} } };
+    const document = { baseURI: 'https://voltmanager.local/' };
+    const context = vm.createContext({ window, document, URL, Promise, Error, Map, Set, setImmediate });
     vm.runInContext(assetVersionSource, context);
-    vm.runInContext(loaderSource, context);
-
-    return { window, document, appendedScripts, timers, hostCalls };
+    vm.runInContext(lazySource, context);
+    context.window.VoltSectionLoader = context.createSectionLoader({
+        win: context.window,
+        doc: document,
+        importer(href) {
+            calls.push(href);
+            return new Promise((resolve, reject) => {
+                loads.set(href, { resolve, reject });
+            });
+        },
+    });
+    const slice = shellSource.slice(
+        shellSource.indexOf('    const deferredPowerScripts'),
+        shellSource.indexOf('    function needsPowerScripts'));
+    vm.runInContext(
+        slice.slice(0, slice.indexOf('    const navList =')) + '\n' +
+        slice.slice(slice.indexOf('    let pendingPowerScripts = null;'), slice.indexOf('    function isHostAvailable')) + '\n' +
+        slice.slice(slice.indexOf('    function loadScriptOnce(')),
+        context,
+    );
+    return { context, loads, calls };
 }
 
-test('failed reorganization script is removed and a fresh node succeeds on retry', async () => {
-    const harness = createHarness();
-    const promise = harness.window.VoltBootstrapLoader.loadScriptWithRetry('js/example.js', {
-        setTimeout(handler, delay) { harness.timers.push({ handler, delay }); },
-    });
+test('failed deferred script is removed and a fresh node succeeds on retry', async () => {
+    const { context, loads, calls } = createLazyHarness();
+    const firstPromise = context.loadScriptOnce('js/sections/power-plans/advanced-params.js');
+    await Promise.resolve();
+    const href = calls[0];
+    const rejection = assert.rejects(firstPromise, /load failed: advanced-params\.js/);
+    loads.get(href).reject(new Error('load failed: advanced-params.js'));
+    await rejection;
 
-    const first = harness.appendedScripts[0];
-    first.onerror();
-    assert.equal(first.parentNode, null, 'failed script node must be removed');
-    assert.equal(harness.appendedScripts.length, 0);
-    assert.equal(harness.timers[0].delay, 250);
+    assert.equal(calls.length, 1);
 
-    harness.timers.shift().handler();
-    const second = harness.appendedScripts[0];
-    assert.notEqual(second, first, 'retry must create a new script node');
-    second.onload();
-    assert.equal(await promise, second);
+    const secondPromise = context.loadScriptOnce('js/sections/power-plans/advanced-params.js');
+    await Promise.resolve();
+    assert.equal(calls.length, 2, 'retry must re-trigger dynamic import');
+    loads.get(calls[1]).resolve({});
+    await secondPromise;
 });
 
-test('exhausting reorganization retries reports through the host logError bridge', async () => {
-    const harness = createHarness();
-    const promise = harness.window.VoltBootstrapLoader.loadReorganization({
-        setTimeout(handler, delay) { harness.timers.push({ handler, delay }); },
-    });
-
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-        const script = harness.appendedScripts[0];
-        assert.ok(script, `missing attempt ${attempt + 1}`);
-        script.onerror();
-        if (attempt < 2) harness.timers.shift().handler();
-    }
-
-    assert.equal(await promise, false);
-    assert.equal(harness.appendedScripts.length, 0);
-    assert.equal(harness.hostCalls.length, 1);
-    assert.equal(harness.hostCalls[0].method, 'logError');
-    assert.match(harness.hostCalls[0].payload.message, /after 3 attempts/);
+test('concurrent deferred power script loads share a single loader chain', async () => {
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const { context, loads, calls } = createLazyHarness();
+    const p1 = context.ensurePowerScripts();
+    const p2 = context.ensurePowerScripts();
+    await tick();
+    assert.equal(calls.length, 1);
+    loads.get(calls[0]).resolve({});
+    await tick();
+    assert.equal(calls.length, 2);
+    loads.get(calls[1]).resolve({});
+    await tick();
+    assert.equal(calls.length, 3);
+    loads.get(calls[2]).resolve({});
+    await tick();
+    assert.equal(calls.length, 4);
+    loads.get(calls[3]).resolve({});
+    await Promise.all([p1, p2]);
+    assert.equal(context.window.__voltPowerScriptsLoaded, true);
 });

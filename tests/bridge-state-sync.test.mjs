@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readMainWindow } from './backend-source.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 
-const keepAwake = read('src/VoltManager/wwwroot/js/power-keep-awake.js');
-const reorg = read('src/VoltManager/wwwroot/js/ui-reorganization.js');
-const status = read('src/VoltManager/wwwroot/js/ui-reorganization.status.js');
-const search = read('src/VoltManager/wwwroot/js/global-search.js');
-const mainWindow = read('src/VoltManager/MainWindow.xaml.cs');
-const adaptive = read('src/VoltManager/MainWindow.AdaptiveResources.cs');
+const keepAwake = read('src/VoltManager/wwwroot/js/sections/power-plans/keep-awake.js');
+const reorg = read('src/VoltManager/wwwroot/js/core/router.js');
+const routerActions = read('src/VoltManager/wwwroot/js/core/router-actions.js');
+const status = read('src/VoltManager/wwwroot/js/sections/overview/status.js');
+const searchCatalog = read('src/VoltManager/wwwroot/js/core/global-search-catalog.js');
+const mainWindow = readMainWindow();
+const adaptive = read('src/VoltManager/Shell/MainWindow.AdaptiveResources.cs');
 
 function methodBody(source, signature, nextSignature) {
   const start = source.indexOf(signature);
@@ -30,7 +32,7 @@ test('Keep Awake activation reads authoritative host state and rejects stale RPC
   );
   assert.match(
     keepAwake,
-    /keepAwakeEventRevision\s*\+=\s*1[\s\S]*?applyKeepAwakeState\(state\)/
+    /Host\.on\('keepAwakeChanged'[\s\S]*?keepAwakeEventRevision\s*\+=\s*1[\s\S]*?applyKeepAwakeState\(/
   );
   // A later host event must not hide a rejected user action. The competing
   // command/error/event orderings are exercised in keep-awake-state.test.mjs.
@@ -39,7 +41,7 @@ test('Keep Awake activation reads authoritative host state and rejects stale RPC
 });
 
 test('Overview Keep Awake quick action is bridge-driven and concurrency guarded', () => {
-  const quickAction = methodBody(reorg, 'function quickAction(action)', 'function configureWidgets()');
+  const quickAction = methodBody(routerActions, 'async function quickAction(action)', 'function filterWidgets(filter)');
   assert.match(quickAction, /keepAwakeInFlight/);
   assert.match(quickAction, /Host\.call\('getKeepAwakeState'\)/);
   assert.match(quickAction, /Host\.call\('setKeepAwake',\s*\{\s*enabled:/);
@@ -59,7 +61,7 @@ test('Overview status uses bridge snapshots for Keep Awake and App Profiles', ()
 
 test('global search targets the current Keep Awake mount', () => {
   assert.match(
-    search,
+    searchCatalog,
     /id:\s*'power-keep-awake'[\s\S]*?targetId:\s*'vm-keep-awake'/
   );
 });

@@ -65,6 +65,10 @@
   <data name="FilePicker_AppProfileFilter" xml:space="preserve"><value>Aplicaciones (*.exe)|*.exe</value></data>
   <data name="FilePicker_LauncherTitle" xml:space="preserve"><value>Seleccionar aplicación para añadir al lanzador</value></data>
   <data name="FilePicker_LauncherFilter" xml:space="preserve"><value>Aplicaciones (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url</value></data>
+  <data name="FilePicker_StartupAppTitle" xml:space="preserve"><value>Seleccionar aplicación para iniciar con Windows</value></data>
+  <data name="FilePicker_StartupAppFilter" xml:space="preserve"><value>Aplicaciones (*.exe)|*.exe|Accesos directos (*.lnk)|*.lnk|Scripts ejecutables (*.bat;*.cmd)|*.bat;*.cmd|Todos los archivos (*.*)|*.*</value></data>
+  <data name="FilePicker_BatteryHistoryTitle" xml:space="preserve"><value>Exportar historial de batería</value></data>
+  <data name="FilePicker_CsvFilter" xml:space="preserve"><value>CSV (*.csv)|*.csv|Todos los archivos (*.*)|*.*</value></data>
   <data name="Launcher_Error_NotFound" xml:space="preserve"><value>El archivo ya no existe.</value></data>
   <data name="Launcher_Error_Unsupported" xml:space="preserve"><value>Solo puedes añadir programas y accesos directos locales (.exe, .lnk, .url).</value></data>
   <data name="Launcher_Error_Limit" xml:space="preserve"><value>Puedes añadir hasta {0} apps.</value></data>
@@ -74,6 +78,7 @@
   <data name="Plan_Performance" xml:space="preserve"><value>Alto rendimiento</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>Desconocido</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>Método desconocido: {0}</value></data>
+  <data name="Error_InvalidLanguage" xml:space="preserve"><value>Selecciona un idioma compatible.</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>Plan de energía desconocido: {0}</value></data>
   <data name="Error_InvalidSettings" xml:space="preserve"><value>Configuración no válida</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Control de modo de juego no disponible</value></data>
@@ -128,4 +133,5 @@
   <data name="JumpList_Sleep60Desc" xml:space="preserve"><value>Programar suspensión en 1 hora</value></data>
   <data name="JumpList_OpenSchedulerDesc" xml:space="preserve"><value>Abrir la ventana de programación</value></data>
   <data name="JumpList_CategorySchedule" xml:space="preserve"><value>Timer PC</value></data>
+  <data name="Dashboard_Loading" xml:space="preserve"><value>Cargando la interfaz…</value></data>
 </root>

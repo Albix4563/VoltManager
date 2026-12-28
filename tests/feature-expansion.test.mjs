@@ -8,14 +8,21 @@ function source(path) {
 }
 
 const html = source('src/VoltManager/wwwroot/index.html');
-const dashboard = source('src/VoltManager/wwwroot/js/dashboard.js');
-const power = source('src/VoltManager/wwwroot/js/power.js');
-const appProfiles = source('src/VoltManager/wwwroot/js/power-app-profiles.js');
-const settings = source('src/VoltManager/wwwroot/js/settings.js');
-const app = source('src/VoltManager/wwwroot/js/app.js');
-const hostBridge = source('src/VoltManager/Bridge/HostBridge.cs');
-const energyRpcHandler = source('src/VoltManager/Bridge/Handlers/EnergyRpcHandler.cs');
-const bridgeHandlerFactory = source('src/VoltManager/Bridge/BridgeHandlerFactory.cs');
+const dashboard = source('src/VoltManager/wwwroot/js/sections/monitoring/battery.js') + '\n' +
+  source('src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js');
+const power = source('src/VoltManager/wwwroot/js/sections/automations/rules.js');
+const appProfiles = source('src/VoltManager/wwwroot/js/sections/automations/app-profiles.js');
+const settings = [
+  source('src/VoltManager/wwwroot/js/sections/widgets/launcher.js'),
+  source('src/VoltManager/wwwroot/js/sections/settings/appearance-settings.js'),
+  source('src/VoltManager/wwwroot/js/sections/settings/hotkeys.js'),
+  source('src/VoltManager/wwwroot/js/sections/settings/updates-section.js'),
+].join('\n');
+const app = source('src/VoltManager/wwwroot/js/sections/system-tools/startup.js') + '\n' +
+  source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
+const hostBridge = source('src/VoltManager/WebView/HostBridge.cs');
+const energyRpcHandler = source('src/VoltManager/Features/Power/ScheduledPowerRpcHandler.cs');
+const bridgeHandlerFactory = source('src/VoltManager/WebView/BridgeHandlerFactory.Services.cs');
 
 test('advanced battery history exposes range, metrics and CSV export', () => {
   assert.match(html, /data-hours="6"/);
@@ -46,7 +53,7 @@ test('global shortcut UI captures and persists native hotkey gestures', () => {
   assert.match(settings, /globalHotkeys/);
   assert.match(settings, /data-hotkey-field/);
   assert.match(settings, /Ctrl\+Alt\+1/);
-  assert.match(settings, /window\.__voltSettings\.save\?\.\(\)/);
+  assert.match(settings, /window\.__voltSettings\.(?:save\?\.\(\)|save\(\))/);
 });
 
 test('power action presets select a delay without scheduling immediately', () => {
@@ -60,17 +67,21 @@ test('power action presets select a delay without scheduling immediately', () =>
     return buttons.get(id);
   }
   const context = {
-    scheduleId: element, renderSchedule() {}, scheduleFocus() {}, changeSchedule: p => writes.push({ ...p }),
-    schedulePending: false, scheduleKnown: true, scheduleEditing: false, currentScheduleState: {enabled:false},
-    schedulePreset: '30', scheduleMode: 'relative',
+    id: element, renderSchedule() {}, focusEl() {}, setFeedback() {}, changeSchedule: p => writes.push({ ...p }),
+    validDailyTime: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || ''), isHostAvailable: () => true,
+    window: { Host: { available: true } }, document: { addEventListener() {} },
+    pending: false, known: true, editing: false, wired: false, currentState: { enabled: false },
+    preset: '30', mode: 'relative', draftActions: { relative: 'shutdown', daily: 'shutdown' },
   };
-  const payload = app.slice(app.indexOf('    function clearScheduleValidation('), app.indexOf('    function seedScheduleDraft('));
-  const wire = app.slice(app.indexOf('    function wireScheduleUi('), app.indexOf('    function setSystemStatus('));
-  vm.runInNewContext(payload + wire + 'wireScheduleUi();', context);
+  const scheduled = source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
+  const payload = scheduled.slice(scheduled.indexOf('    const clearValidation ='), scheduled.indexOf('    function seedDraft(')) +
+    scheduled.slice(scheduled.indexOf('    function validDelay('), scheduled.indexOf('    async function changeSchedule('));
+  const wire = scheduled.slice(scheduled.indexOf('    function wireUi()'), scheduled.indexOf('    function mount()'));
+  vm.runInNewContext(payload + wire + 'wireUi();', context);
   for (const n of ['30','45','60','120','240','custom','60']) {
     const button = { dataset: {minutes:n} };
     element('schedule-panel').handlers.click({ target:{ closest: () => button } });
-    assert.equal(context.schedulePreset, n);
+    assert.equal(context.preset, n);
     assert.deepEqual(writes, [], 'selecting a delay must not call the power service');
   }
   element('schedule-editor').handlers.submit({ preventDefault() {} });
@@ -78,16 +89,16 @@ test('power action presets select a delay without scheduling immediately', () =>
 });
 
 test('startup applications expose a client-side search filter', () => {
-  assert.match(app, /id="startup-search" type="search"/);
+  assert.match(html, /id="startup-search" type="search"/);
   assert.match(app, /function filterStartupApps\(query\)/);
   assert.match(app, /card\.hidden = normalized !== ''/);
 });
 
 test('immediate shutdown and restart are confirmed and delegated to the host', () => {
-  assert.match(app, /data-power-action="shutdown"/);
-  assert.match(app, /data-power-action="restart"/);
-  assert.match(app, /window\.confirm\(t\(confirmKey\)\)/);
-  assert.match(app, /Host\.call\('executePowerAction', \{ action: immediateAction \}\)/);
+  assert.match(html, /data-power-action="shutdown"/);
+  assert.match(html, /data-power-action="restart"/);
+  assert.match(app, /window\.confirm\(t\(/);
+  assert.match(app, /Host\.call\('executePowerAction', \{ action: btn\.dataset\.powerAction \}\)/);
   assert.doesNotMatch(hostBridge, /case "executePowerAction":/);
   assert.match(energyRpcHandler, /case "executePowerAction":/);
   assert.match(energyRpcHandler, /action is not \(ScheduledPowerActionType\.Shutdown or ScheduledPowerActionType\.Restart\)/);

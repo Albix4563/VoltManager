@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
-const status = readFileSync(new URL('../src/VoltManager/wwwroot/js/ui-reorganization.status.js', import.meta.url), 'utf8');
+import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
 
 test('status projection consumes the dashboard sample without observing metric text nodes', () => {
     const observed = [];
@@ -17,27 +15,32 @@ test('status projection consumes the dashboard sample without observing metric t
         ids.set(id, { id, classList: { contains: () => false }, textContent: '--', getAttribute: () => null });
     }
     const api = { ready: true, t: value => value, activateView() {}, activateSubview() {} };
-    const context = vm.createContext({
-        window: { VoltUiReorg: api, VoltDashboardMetrics: dashboard },
-        document: {
-            hidden: false,
-            body: { id: 'body' },
-            getElementById: id => ids.get(id) || null,
-            querySelectorAll: () => [],
-            querySelector: () => null,
-            addEventListener: (name, handler) => listeners.set(name, handler),
-        },
+    const win = {
+        VoltUiReorg: api,
+        VoltDashboardMetrics: dashboard,
         MutationObserver: class {
             constructor(callback) { this.callback = callback; this.nodes = []; observers.push(this); }
             observe(node, options) { this.nodes.push(node); observed.push({ node, options }); }
             fire(records) { this.callback(records); }
             disconnect() {}
         },
-        requestAnimationFrame: callback => { pendingFrame = callback; return ++frames; },
-        setInterval: () => 1,
-        getComputedStyle: () => ({ display: 'block' }),
+    };
+    const document = {
+        hidden: false,
+        body: { id: 'body' },
+        getElementById: id => ids.get(id) || null,
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        addEventListener: (name, handler) => listeners.set(name, handler),
+    };
+    initOverviewStatus({
+        win,
+        doc: document,
+        Host: null,
+        raf: callback => { pendingFrame = callback; return ++frames; },
+        cancelRaf: () => {},
+        timers: { setInterval: () => 1, clearInterval() {} },
     });
-    vm.runInContext(status, context);
     pendingFrame();
     assert.equal(observed.filter(({ node }) => /^(cpu|gpu|ram|disk)-pct$/.test(node.id)).length, 0);
     assert.equal(observers.length, 1, 'status retains a non-metric observer');
@@ -55,7 +58,7 @@ test('status projection consumes the dashboard sample without observing metric t
 });
 
 test('the update version dot stays static without suppressing actual loading indicators', () => {
-    const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/effects.css', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/theme.css', import.meta.url), 'utf8');
     assert.match(css, /(?:^|\n)\.theme-pulse-dot\s*\{[^}]*animation:\s*none/);
     assert.doesNotMatch(css, /\.(?:animate-spin|spinning)\s*\{[^}]*animation:\s*none/);
 });

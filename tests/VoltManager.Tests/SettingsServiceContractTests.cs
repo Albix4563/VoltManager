@@ -103,6 +103,40 @@ public sealed class SettingsServiceContractTests
     }
 
     [Fact]
+    public void Internal_readers_share_the_published_snapshot_and_writes_own_their_graph()
+    {
+        var settings = TestSettings.Create();
+        var before = settings.ReadSnapshot;
+        var observed = new List<AppSettings>();
+        settings.SnapshotChanged += observed.Add;
+        settings.SnapshotChanged += observed.Add;
+        AppSettings? retainedDraft = null;
+        var appearance = new WidgetAppearance { Intensity = 75 };
+
+        settings.Update(draft =>
+        {
+            retainedDraft = draft;
+            draft.Language = "it";
+            draft.Widgets.Items[0].Appearance = appearance;
+            draft.HeavyAppDetection.AlwaysGamePaths.Add(@"D:\Games\Example");
+            draft.Rules[0].ThresholdPct = 25;
+        });
+
+        var after = settings.ReadSnapshot;
+        Assert.NotSame(before, after);
+        Assert.Same(after, settings.ReadSnapshot);
+        Assert.Collection(observed, first => Assert.Same(after, first), second => Assert.Same(after, second));
+        appearance.Intensity = 5;
+        retainedDraft!.HeavyAppDetection.AlwaysGamePaths.Clear();
+        retainedDraft.Rules[0].ThresholdPct = 99;
+        Assert.Equal(75, after.Widgets.Items[0].Appearance!.Intensity);
+        Assert.Single(after.HeavyAppDetection.AlwaysGamePaths);
+        Assert.Equal(25, after.Rules[0].ThresholdPct);
+        Assert.Empty(before.HeavyAppDetection.AlwaysGamePaths);
+        Assert.Equal(20, before.Rules[0].ThresholdPct);
+    }
+
+    [Fact]
     public void Current_ReturnsDetachedSnapshot()
     {
         var settings = TestSettings.Create(out string path);

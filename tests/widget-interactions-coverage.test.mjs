@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import vm from 'node:vm';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-
-const widgetsPath = fileURLToPath(new URL('../src/VoltManager/wwwroot/js/widgets.js', import.meta.url));
-const source = await readFile(widgetsPath, 'utf8');
+import { startWidgetRuntime } from '../src/VoltManager/wwwroot/js/widgets-runtime/main.js';
 
 function createElement(tagName = 'DIV') {
   const classes = new Set();
@@ -67,7 +62,7 @@ function createElement(tagName = 'DIV') {
   return el;
 }
 
-function loadWidget(type, { size = 'medium', hostAvailable = true, hostCall } = {}) {
+async function loadWidget(type, { size = 'medium', hostAvailable = true, hostCall } = {}) {
   const elements = new Map();
   const handlers = new Map();
   const docListeners = new Map();
@@ -136,19 +131,8 @@ function loadWidget(type, { size = 'medium', hostAvailable = true, hostCall } = 
     },
   };
 
-  vm.runInContext(source, vm.createContext({
-    window: {},
-    document,
-    Host,
-    location: { search: `?w=${type}&s=${size}` },
-    URLSearchParams,
-    Date,
-    Intl,
-    Promise,
-    Number,
-    Array,
-    Math,
-    console,
+  const win = { location: { search: `?w=${type}&s=${size}` } };
+  const timerApi = {
     setTimeout(fn, delay) {
       const id = nextTimerId++;
       timeouts.push({ id, fn, delay });
@@ -167,7 +151,15 @@ function loadWidget(type, { size = 'medium', hostAvailable = true, hostCall } = 
       const idx = intervals.findIndex(t => t.id === id);
       if (idx >= 0) intervals.splice(idx, 1);
     },
-  }), { filename: widgetsPath });
+  };
+
+  await startWidgetRuntime({
+    win,
+    doc: document,
+    Host,
+    timers: timerApi,
+    installPlanOverride: async () => {},
+  });
 
   return {
     elements,
@@ -187,8 +179,8 @@ function loadWidget(type, { size = 'medium', hostAvailable = true, hostCall } = 
   };
 }
 
-test('medium calendar widget renders full weekday headers and 42 day cells', () => {
-  const widget = loadWidget('calendar', { size: 'medium', hostAvailable: false });
+test('medium calendar widget renders full weekday headers and 42 day cells', async () => {
+  const widget = await loadWidget('calendar', { size: 'medium', hostAvailable: false });
   const head = widget.elements.get('calendar-head');
   const grid = widget.elements.get('calendar-grid');
 
@@ -199,7 +191,7 @@ test('medium calendar widget renders full weekday headers and 42 day cells', () 
 });
 
 test('medium power widget polls active plan and CPU automation state on startup', async () => {
-  const widget = loadWidget('power', {
+  const widget = await loadWidget('power', {
     size: 'medium',
     hostCall: async (name) => {
       if (name === 'getBatteryPower') return { available: true, powerWatts: -12.4, batteryPercent: 80, timeKind: 'toEmpty', minutesRemaining: 95 };
@@ -217,7 +209,7 @@ test('medium power widget polls active plan and CPU automation state on startup'
 });
 
 test('plans widget selects plans via click and arrow key navigation', async () => {
-  const widget = loadWidget('plans', {
+  const widget = await loadWidget('plans', {
     size: 'medium',
     hostCall: async (name) => {
       if (name === 'getActivePlan') return { planId: 'powerSaver' };
@@ -250,7 +242,7 @@ test('plans widget selects plans via click and arrow key navigation', async () =
 test('launcher widget queues concurrent reloads, retries missing icons, reloads on missing launch error, and handles launchersChanged', async () => {
   let resolveFirstLoad;
   let loadCount = 0;
-  const widget = loadWidget('launcher', {
+  const widget = await loadWidget('launcher', {
     size: 'medium',
     hostCall: (name) => {
       if (name === 'getLaunchers') {
@@ -299,7 +291,7 @@ test('launcher widget queues concurrent reloads, retries missing icons, reloads 
 
 test('actions widget handles quick action clicks, timer preset clicks, and executeAtUtc schedule countdown', async () => {
   const futureUtc = new Date(Date.now() + 95 * 1000).toISOString();
-  const widget = loadWidget('actions', {
+  const widget = await loadWidget('actions', {
     size: 'medium',
     hostCall: async (name, payload) => {
       if (name === 'getKeepAwakeState') return { enabled: false };
@@ -338,7 +330,7 @@ test('actions widget handles quick action clicks, timer preset clicks, and execu
 });
 
 test('processes widget renders rows and sets proc-bar widths', async () => {
-  const widget = loadWidget('processes', {
+  const widget = await loadWidget('processes', {
     size: 'medium',
     hostCall: async (name) => {
       if (name === 'getTopProcesses') {
@@ -361,7 +353,7 @@ test('processes widget renders rows and sets proc-bar widths', async () => {
 
 test('the memory widget shows live usage without an OS memory cleanup control in any size', async () => {
   for (const size of ['mini', 'medium', 'large']) {
-    const widget = loadWidget('memory', {
+    const widget = await loadWidget('memory', {
       size,
       hostCall: async name => name === 'getMemoryStatus'
         ? { totalGb: 32, inUseGb: 18, standbyGb: 6, freeGb: 8, inUsePct: 56.3, standbyPct: 18.8 }
@@ -374,9 +366,9 @@ test('the memory widget shows live usage without an OS memory cleanup control in
   }
 });
 
-test('quick actions render the three remaining actions and never offer to free RAM', () => {
+test('quick actions render the three remaining actions and never offer to free RAM', async () => {
   for (const size of ['mini', 'medium', 'large']) {
-    const widget = loadWidget('actions', { size });
+    const widget = await loadWidget('actions', { size });
     const markup = widget.elements.get('widget-root').innerHTML;
     const actions = [...markup.matchAll(/data-action="([^"]+)"/g)].map(match => match[1]);
     assert.deepEqual(actions, ['awake', 'gaming', 'open']);

@@ -30,8 +30,8 @@ internal sealed partial class TrayLifecycleSmoke
     private sealed class VisualEvidence(string scenario)
     {
         public string Stage { get; set; } = "isolated first launch";
-        public string Entry => scenario == "diag-boundary-calibration" ? "Startup only, no tray entry." : "One WPF TrayLeftMouseUp on the XAML-bound icon; not an Explorer or physical click.";
-        public string Capture => IsBoundaryScenario(scenario) ? "Owned GDI landmarks; at most one bounded in-memory WebView preview, never retained." : "OS screen pixels from the selected navigation rows and page heading in the owned client; no images retained.";
+        public string Entry => "One WPF TrayLeftMouseUp on the XAML-bound icon; not an Explorer or physical click.";
+        public string Capture => "OS screen pixels from the selected navigation rows and page heading in the owned client; no images retained.";
         public bool SyntheticControlsPassed { get; set; }
         public int TrayEventsSent { get; set; }
         public int NativeOpenRequests { get; set; }
@@ -119,10 +119,6 @@ internal sealed partial class TrayLifecycleSmoke
             r.GetProperty("titleLeft").GetDouble(), r.GetProperty("titleRight").GetDouble());
     }
 
-    // Keep the SDK getter (and its delegate) entirely outside the five stock test paths.
-    private static bool VerifyLayoutProfile(TrayLayoutTrial trial, bool startup, CoreWebView2 core) =>
-        trial.VerifyRuntimeProfile(startup, () => core.Environment.UserDataFolder);
-
     private async Task ExerciseVisualAsync(App app, MainWindow window, string scenario)
     {
         bool withWidget = scenario == "visual-widget";
@@ -132,12 +128,6 @@ internal sealed partial class TrayLifecycleSmoke
         await UntilAsync(() => window.IsVisible && window.WebView?.IsVisible == true &&
             DashboardRouteSession.IsDashboardDocument(window.WebView?.CoreWebView2?.Source),
             "first launch reached a visible dashboard in a fresh profile");
-        var first = window.WebView!.CoreWebView2!;
-        if (_layout is { } trial && !VerifyLayoutProfile(trial, true, first))
-            throw new DesktopNotVerified(trial.Scope);
-        var boundary = _boundary;
-        if (boundary != null && !VerifyLayoutProfile(boundary.Profiles, true, first))
-            throw new DesktopNotVerified("Startup runtime profile unverified.");
         WidgetWindow? widget = null;
         if (withWidget)
         {
@@ -182,29 +172,7 @@ internal sealed partial class TrayLifecycleSmoke
             return;
         }
         // Historical diagnostics below compare replacement surfaces. They are never a resident release gate.
-        if (boundary != null)
-        {
-            void CheckStartup()
-            {
-                if (_dashboardControls != 1 || !WidgetUnchanged() || !ReferenceEquals(window.WebView?.CoreWebView2, first) ||
-                    app.Windows.Cast<Window>().Any(w => w.IsVisible && w != window))
-                    throw new DesktopNotVerified("No single owned startup dashboard.");
-            }
-            CheckStartup();
-            var startupNavigation = BoundaryNavigation(window, first);
-            if (startupNavigation == null || !BoundaryExactSource(first))
-                throw new DesktopNotVerified("Startup is not the mounted, loaded fixture Overview.");
-            if (boundary.Role == "calibration")
-            {
-                evidence.Stage = "startup calibration";
-                boundary.Trigger = "startup-reference";
-                await ObserveBoundaryAsync(window, window.WebView!, first, hwnd, startupNavigation, startup, CheckStartup);
-                if (!boundary.Calibrated) throw new DesktopNotVerified("Startup preview did not calibrate both landmarks.");
-                evidence.Stage = "completed";
-                _passed.Add("Startup-only preview matched the isolated live GDI Overview reference; no tray input.");
-                return;
-            }
-        }
+        var first = window.WebView!.CoreWebView2!;
         int before = _dashboardControls;
         evidence.Stage = "close to tray";
         isolation.Prepare(app, window, first);
@@ -232,21 +200,15 @@ internal sealed partial class TrayLifecycleSmoke
                     view, core, stage == "ready" && DashboardRouteSession.IsDashboardDocument(core?.Source));
                 evidence.NativeOpenRequests = order.Requests; evidence.NativeAttachments = order.Attachments; evidence.NativeReadyEvents = order.Readies;
                 if (stage == "requested") evidence.RequestedRoute = route;
-                if (stage == "timeout" && window.HasVisibleResourceSurface) _layout?.SawVisibleTimeout();
                 evidence.LifecycleOrdered = order.Complete;
                 if (stage == "attached")
                 {
-                    if (_layout != null) _layoutEntryChild ??= view;
                     evidence.OwnerVisibleAtAttachment = window.IsVisible && nativeVisible;
                     isolation.AtTrayAttachment = Geometry.Read(window, view);
                 }
                 if (stage == "ready")
                 {
                     evidence.ReadyRoute = route;
-                    if (boundary != null && core != null && order.Owns(view, core))
-                        boundary.ReadyNavigation = BoundaryNavigation(window, core);
-                    if (_layout != null && core is { } replacement && order.Owns(view, replacement))
-                        VerifyLayoutProfile(_layout, false, replacement);
                     isolation.Replacement(core);
                     isolation.AtNativeReady = Geometry.Read(window, view);
                 }
@@ -278,36 +240,14 @@ internal sealed partial class TrayLifecycleSmoke
             ++evidence.TrayEventsSent;
             isolation.Entry();
             window.TrayIcon.RaiseEvent(new RoutedEventArgs(TaskbarIcon.TrayLeftMouseUpEvent));
-            await UntilAsync(() => observerError != null || order.Error != null || order.Complete || _layout?.Blocked == true,
+            await UntilAsync(() => observerError != null || order.Error != null || order.Complete,
                 "ordered readiness for the single tray entry");
-            if (_layout is { Scope: not "eligible" } row) throw new DesktopNotVerified(row.Scope);
             CheckOwner();
-            if (boundary != null && !VerifyLayoutProfile(boundary.Profiles, false, window.WebView!.CoreWebView2!))
-                throw new DesktopNotVerified("Replacement runtime profile unverified.");
             // The first Overview may correctly be identical to its original image. Verify it passively,
             // then challenge that SAME already-visible owner below; never repair or trigger the initial paint.
             evidence.Stage = "passive reopened Overview";
             DashboardClientPattern reopened;
             try { reopened = await StablePixelsAsync(window, evidence.Reopened, p => p.Matches(startup), evidence.Stage, CheckOwner, plain: isolation.PlainHandle); }
-            catch (VisualMismatch) when (boundary != null && evidence.Reopened.Verdict == "eligible-mismatch")
-            {
-                // Latch the stock red before any supplemental reads; nothing below can convert it to a pass or skip.
-                var r = evidence.Reopened;
-                bool zero = BoundaryRules.LatchedZero(r.Verdict, r.EligibleSamples, r.BothZero, r.SidebarMax, r.ContentMax);
-                boundary.Trigger = zero ? "latched-zero" : "mixed-mismatch";
-                if (zero)
-                {
-                    try
-                    {
-                        CheckOwner();
-                        var liveView = window.WebView!;
-                        await ObserveBoundaryAsync(window, liveView, liveView.CoreWebView2!, hwnd,
-                            boundary.ReadyNavigation, startup, CheckOwner);
-                    }
-                    catch (Exception) { boundary.Invalidate(); } // Preserve the original VisualMismatch.
-                }
-                throw;
-            }
             catch (VisualMismatch) when (IsIsolationScenario(scenario) && evidence.Reopened.Verdict == "eligible-mismatch")
             {
                 // Initial screen result is already final. No input, repaint, DOM geometry or extra screen sample after it.
@@ -324,20 +264,7 @@ internal sealed partial class TrayLifecycleSmoke
                 catch (Exception) { isolation.PostMismatchDocument = "unavailable"; }
                 throw;
             }
-            finally { if (boundary == null) isolation.AfterPassiveVerdict = Geometry.Read(window, window.WebView); }
-
-            if (boundary != null)
-            {
-                boundary.Trigger = "passive-match";
-                CheckOwner();
-                if (!boundary.ReadRuntime(window.WebView!.CoreWebView2!) ||
-                    !BoundaryRules.SameDocument(boundary.ReadyNavigation, BoundaryNavigation(window, window.WebView.CoreWebView2!)) ||
-                    !BoundaryExactSource(window.WebView.CoreWebView2!))
-                    throw new DesktopNotVerified("Passive match is not bound to the same loaded fixture document.");
-                evidence.Stage = "completed";
-                _passed.Add("Ordinary passive reopen matched; no preview or further input.");
-                return;
-            }
+            finally { isolation.AfterPassiveVerdict = Geometry.Read(window, window.WebView); }
 
             await ExerciseLiveLandmarksAsync(window, evidence, first, startup, reopened, EligibleOwner, CheckOwner, isolation.PlainHandle);
             evidence.LifecycleOrdered = order.Complete;

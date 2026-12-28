@@ -65,6 +65,10 @@
   <data name="FilePicker_AppProfileFilter" xml:space="preserve"><value>应用程序 (*.exe)|*.exe</value></data>
   <data name="FilePicker_LauncherTitle" xml:space="preserve"><value>选择要添加到启动器的应用</value></data>
   <data name="FilePicker_LauncherFilter" xml:space="preserve"><value>应用程序 (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url</value></data>
+  <data name="FilePicker_StartupAppTitle" xml:space="preserve"><value>选择随 Windows 启动的应用程序</value></data>
+  <data name="FilePicker_StartupAppFilter" xml:space="preserve"><value>应用程序 (*.exe)|*.exe|快捷方式 (*.lnk)|*.lnk|可执行脚本 (*.bat;*.cmd)|*.bat;*.cmd|所有文件 (*.*)|*.*</value></data>
+  <data name="FilePicker_BatteryHistoryTitle" xml:space="preserve"><value>导出电池历史记录</value></data>
+  <data name="FilePicker_CsvFilter" xml:space="preserve"><value>CSV (*.csv)|*.csv|所有文件 (*.*)|*.*</value></data>
   <data name="Launcher_Error_NotFound" xml:space="preserve"><value>该文件已不存在。</value></data>
   <data name="Launcher_Error_Unsupported" xml:space="preserve"><value>只能添加本地程序和快捷方式（.exe、.lnk、.url）。</value></data>
   <data name="Launcher_Error_Limit" xml:space="preserve"><value>最多可添加 {0} 个应用。</value></data>
@@ -74,6 +78,7 @@
   <data name="Plan_Performance" xml:space="preserve"><value>高性能</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>未知</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>未知方法：{0}</value></data>
+  <data name="Error_InvalidLanguage" xml:space="preserve"><value>请选择支持的语言。</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>未知电源计划：{0}</value></data>
   <data name="Error_InvalidSettings" xml:space="preserve"><value>无效设置</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>游戏模式控件不可用</value></data>
@@ -128,4 +133,5 @@
   <data name="JumpList_Sleep60Desc" xml:space="preserve"><value>在 1 小时后计划睡眠</value></data>
   <data name="JumpList_OpenSchedulerDesc" xml:space="preserve"><value>打开计划窗口</value></data>
   <data name="JumpList_CategorySchedule" xml:space="preserve"><value>定时电脑</value></data>
+  <data name="Dashboard_Loading" xml:space="preserve"><value>正在加载界面…</value></data>
 </root>

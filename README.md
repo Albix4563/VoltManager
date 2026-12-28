@@ -206,8 +206,6 @@ Puoi disabilitarlo nelle impostazioni, oppure usare **Esci** dal menu dell’ico
 | Eventi di ripristino | `%APPDATA%\VoltManager\logs\supervisor-events.jsonl` |
 | Report di crash | `%APPDATA%\VoltManager\crashes\crash-*.json` |
 
-Policy di riavvio automatico e recovery: [Automatic crash restart](docs/reliability/automatic-restart.md).
-
 ---
 
 ## Per sviluppatori

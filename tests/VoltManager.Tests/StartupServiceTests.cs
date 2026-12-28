@@ -6,6 +6,41 @@ namespace VoltManager.Tests;
 
 public sealed class StartupServiceTests
 {
+    [Fact]
+    public void IsEnabled_caches_queries_until_expiry_or_a_write()
+    {
+        long timestamp = 0;
+        int queries = 0;
+        bool enabled = true;
+        var service = new StartupService(args =>
+        {
+            if (args.StartsWith("/delete", StringComparison.Ordinal))
+            {
+                enabled = false;
+                return 0;
+            }
+            queries++;
+            return enabled ? 0 : 1;
+        }, clock: new TestTimeProvider(() => timestamp));
+
+        Assert.True(service.IsEnabled());
+        timestamp = TimeSpan.FromSeconds(29).Ticks;
+        Assert.True(service.IsEnabled());
+        Assert.Equal(1, queries);
+        timestamp = TimeSpan.FromSeconds(30).Ticks;
+        Assert.True(service.IsEnabled());
+        Assert.Equal(2, queries);
+        Assert.True(service.SetStartWithWindows(false));
+        Assert.False(service.IsEnabled());
+        Assert.Equal(3, queries);
+    }
+
+    private sealed class TestTimeProvider(Func<long> timestamp) : TimeProvider
+    {
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => timestamp();
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(1, false)]

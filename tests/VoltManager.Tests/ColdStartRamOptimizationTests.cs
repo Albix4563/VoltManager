@@ -67,17 +67,15 @@ public sealed class ColdStartRamOptimizationTests
     }
 
     [Fact]
-    public void MonitorService_ShouldSampleGpu_defers_cold_background_reads_until_interval_elapses()
+    public void MonitorService_ShouldSampleGpu_requires_a_visible_surface_or_game_detection()
     {
-        DateTime created = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
         var backgroundOnly = new MonitorSamplingDemand(VisualDetails: false, GpuProcessDetection: false);
         var visual = new MonitorSamplingDemand(VisualDetails: true, GpuProcessDetection: false);
         var gameDetect = new MonitorSamplingDemand(VisualDetails: false, GpuProcessDetection: true);
 
-        Assert.True(MonitorService.ShouldSampleGpu(visual, created, created));
-        Assert.True(MonitorService.ShouldSampleGpu(gameDetect, created, created));
-        Assert.False(MonitorService.ShouldSampleGpu(backgroundOnly, created, created.AddSeconds(14)));
-        Assert.True(MonitorService.ShouldSampleGpu(backgroundOnly, created, created.AddSeconds(15)));
+        Assert.True(MonitorService.ShouldSampleGpu(visual));
+        Assert.True(MonitorService.ShouldSampleGpu(gameDetect));
+        Assert.False(MonitorService.ShouldSampleGpu(backgroundOnly));
     }
 
     [Fact]

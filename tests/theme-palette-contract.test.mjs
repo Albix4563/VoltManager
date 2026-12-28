@@ -6,10 +6,10 @@ import vm from 'node:vm';
 
 const themePath = fileURLToPath(new URL('../src/VoltManager/wwwroot/js/theme.js', import.meta.url));
 const themeSource = readFileSync(themePath, 'utf8');
-const themeCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/theme-colors.css', import.meta.url),
-  'utf8'
-);
+const themeCss = [
+  '../src/VoltManager/wwwroot/css/tokens.css',
+  '../src/VoltManager/wwwroot/css/theme.css',
+].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 
 const cssVariables = new Set(
   [...themeCss.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map(match => match[1])

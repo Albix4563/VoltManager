@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readMainWindow, readWidgetWindow } from './backend-source.mjs';
 
 const read = name => readFileSync(new URL('../src/VoltManager/' + name, import.meta.url), 'utf8');
-const main = read('MainWindow.xaml.cs'), widget = read('WidgetWindow.xaml.cs');
-const theme = read('MainWindow.ThemeBootstrap.cs');
+const main = readMainWindow(), widget = readWidgetWindow();
+const theme = read('Shell/MainWindow.ThemeBootstrap.cs');
 const method = (source, signature) => {
   const start = source.indexOf(signature);
   assert.notEqual(start, -1, signature);

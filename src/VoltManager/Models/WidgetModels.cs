@@ -4,6 +4,8 @@ namespace VoltManager.Models;
 
 public class WidgetAppearance
 {
+    internal WidgetAppearance DeepClone() => (WidgetAppearance)MemberwiseClone();
+
     public static readonly string[] Materials = ["solid", "acrylic", "transparent"];
     public static readonly string[] Tints = ["theme", "midnight", "graphite", "aurora", "ember", "neutral"];
     public static readonly string[] Gradients = ["vertical", "diagonal", "radial", "flat"];
@@ -57,6 +59,13 @@ public class WidgetAppearance
 
 public class WidgetItem
 {
+    internal WidgetItem DeepClone()
+    {
+        var copy = (WidgetItem)MemberwiseClone();
+        copy.Appearance = Appearance?.DeepClone();
+        return copy;
+    }
+
     [JsonPropertyName("type")] public string Type { get; set; } = "";
     // Off until the user (or installer) explicitly enables a widget type.
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = false;
@@ -80,6 +89,14 @@ public class WidgetItem
 
 public class WidgetSettings
 {
+    internal WidgetSettings DeepClone()
+    {
+        var copy = (WidgetSettings)MemberwiseClone();
+        copy.Appearance = Appearance?.DeepClone()!;
+        copy.Items = Items?.ConvertAll(static item => item?.DeepClone()!)!;
+        return copy;
+    }
+
     public static readonly string[] Types =
     [
         "clock", "calendar", "usage", "power", "plans",
@@ -225,7 +242,9 @@ public class WidgetSettings
             byType.TryAdd(item.Type, item);
         }
 
-        Items = Types.Select(t => byType.TryGetValue(t, out var item) ? item : new WidgetItem { Type = t }).ToList();
+        Items = Types.Select(t => byType.TryGetValue(t, out var item)
+            ? item
+            : new WidgetItem { Type = t, Orientation = "horizontal" }).ToList();
     }
 
     public WidgetItem GetOrAdd(string type)
@@ -241,12 +260,7 @@ public class WidgetSettings
     }
 
     public WidgetAppearance ResolveAppearance(WidgetItem item)
-    {
-        Appearance ??= new WidgetAppearance();
-        Appearance.Normalize();
-        item.Appearance?.Normalize();
-        return (item.Appearance ?? Appearance).CloneNormalized();
-    }
+        => (item.Appearance ?? Appearance ?? new WidgetAppearance()).CloneNormalized();
 
     private static double? NormalizeDimension(double? value, double min, double max)
     {

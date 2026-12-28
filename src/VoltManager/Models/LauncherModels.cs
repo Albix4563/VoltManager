@@ -7,6 +7,8 @@ namespace VoltManager.Models;
 
 public class CustomLauncherApp
 {
+    internal CustomLauncherApp DeepClone() => (CustomLauncherApp)MemberwiseClone();
+
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("path")] public string Path { get; set; } = "";
@@ -15,6 +17,14 @@ public class CustomLauncherApp
 
 public class LauncherSettings
 {
+    internal LauncherSettings DeepClone()
+    {
+        var copy = (LauncherSettings)MemberwiseClone();
+        copy.CustomApps = CustomApps?.ConvertAll(static app => app?.DeepClone()!)!;
+        copy.HiddenIds = HiddenIds == null ? null! : new(HiddenIds);
+        return copy;
+    }
+
     public const int MaxCustomApps = 24;
     public const int MaxPerCategory = 10;
 

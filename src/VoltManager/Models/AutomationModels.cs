@@ -4,6 +4,8 @@ namespace VoltManager.Models;
 
 public class AutomationRule
 {
+    internal AutomationRule DeepClone() => (AutomationRule)MemberwiseClone();
+
     // Comparison: "lt" fires when CPU below threshold, "gt" when above.
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
@@ -15,6 +17,8 @@ public class AutomationRule
 
 public class ManualOverride
 {
+    internal ManualOverride DeepClone() => (ManualOverride)MemberwiseClone();
+
     [JsonPropertyName("plan")] public string Plan { get; set; } = "";
     [JsonPropertyName("expiresAtUtc")] public DateTime? ExpiresAtUtc { get; set; }
 
@@ -23,6 +27,8 @@ public class ManualOverride
 
 public class GlobalHotkeySettings
 {
+    internal GlobalHotkeySettings DeepClone() => (GlobalHotkeySettings)MemberwiseClone();
+
     [JsonPropertyName("enabled")] public bool Enabled { get; set; }
     [JsonPropertyName("powerSaver")] public string PowerSaver { get; set; } = "Ctrl+Alt+1";
     [JsonPropertyName("balanced")] public string Balanced { get; set; } = "Ctrl+Alt+2";
@@ -33,6 +39,8 @@ public class GlobalHotkeySettings
 
 public class CpuAutomationSettings
 {
+    internal CpuAutomationSettings DeepClone() => (CpuAutomationSettings)MemberwiseClone();
+
     public const int MinSampleIntervalSeconds = 1;
     public const int MaxSampleIntervalSeconds = 60;
 

@@ -1,46 +1,54 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import vm from 'node:vm';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { startWidgetRuntime } from '../src/VoltManager/wwwroot/js/widgets-runtime/main.js';
 
-const widgetsPath = fileURLToPath(new URL('../src/VoltManager/wwwroot/js/widgets.js', import.meta.url));
-const source = await readFile(widgetsPath, 'utf8');
-
-function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 17).getTime()) {
+async function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 17).getTime()) {
   const handlers = new Map();
-  const events = new Map();
+  const docEvents = new Map();
   const timers = new Map();
   const elements = new Map();
   const calls = [];
   const powerReplies = [];
   let nextTimer = 1;
   let now = initialTime;
+  let locale = 'it-IT';
+
   class ClockDate extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return now; }
   }
+
   const document = {
     hidden: false,
     documentElement: { dataset: {} },
     getElementById(id) {
       if (id === 'widget-keep-awake' && type !== 'plans') return null;
-      if (!elements.has(id)) elements.set(id, {
-        innerHTML: '', textContent: '', dataset: {}, style: {},
-        addEventListener() {}, setAttribute() {},
-        classList: { toggle() {} },
-      });
+      if (!elements.has(id)) {
+        elements.set(id, {
+          innerHTML: '',
+          textContent: '',
+          dataset: {},
+          style: { setProperty() {} },
+          addEventListener() {},
+          setAttribute() {},
+          classList: { toggle() {} },
+        });
+      }
       return elements.get(id);
     },
     querySelectorAll() { return []; },
     querySelector() { return null; },
-    addEventListener(name, handler) { events.set(name, handler); },
+    addEventListener(name, handler) {
+      if (!docEvents.has(name)) docEvents.set(name, []);
+      docEvents.get(name).push(handler);
+    },
   };
+
   const Host = {
     available: false,
     call(name) {
       calls.push(name);
-      if (name === 'getBatteryPower') return new Promise(resolve => powerReplies.push(resolve));
+      if (name === 'getBatteryPower') return new Promise((resolve) => powerReplies.push(resolve));
       return Promise.resolve({});
     },
     on(name, handler) {
@@ -48,17 +56,17 @@ function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 1
       handlers.get(name).push(handler);
     },
   };
-  const window = {};
-  vm.runInContext(source, vm.createContext({
-    window,
-    document,
-    Host,
+
+  const win = {
     location: { search: `?w=${type}&s=mini` },
-    URLSearchParams,
-    Date: ClockDate,
-    Intl,
-    Promise,
-    console,
+    I18n: {
+      getLocale: () => locale,
+      t: (k) => k,
+      apply: () => {},
+    },
+  };
+
+  const timerApi = {
     setInterval(handler, delay) {
       const id = nextTimer++;
       timers.set(id, { handler, delay });
@@ -71,8 +79,20 @@ function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 1
       return id;
     },
     clearTimeout(id) { timers.delete(id); },
-  }), { filename: widgetsPath });
+  };
+
+  const runtime = await startWidgetRuntime({
+    win,
+    doc: document,
+    Host,
+    timers: timerApi,
+    DateCtor: ClockDate,
+    IntlObj: Intl,
+    installPlanOverride: async () => {},
+  });
+
   return {
+    runtime,
     timers,
     elements,
     calls,
@@ -83,31 +103,37 @@ function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12, 34, 1
       timer.handler();
     },
     setNow(value) { now = value; },
-    setHidden(value) { document.hidden = value; events.get('visibilitychange')(); },
-    profile(profile) { for (const handler of handlers.get('resourceProfileChanged') || []) handler({ profile }); },
+    setHidden(value) {
+      document.hidden = value;
+      for (const handler of docEvents.get('visibilitychange') || []) handler();
+    },
+    profile(profile) {
+      for (const handler of handlers.get('resourceProfileChanged') || []) handler({ profile });
+    },
     async finishPowerRead() {
       powerReplies.shift()({ available: false });
       await new Promise(setImmediate);
     },
     languageChanged(data) {
-      for (const handler of handlers.get('languageChanged') || []) handler(data);
+      if (data?.locale) locale = data.locale;
+      for (const handler of docEvents.get('langchanged') || []) handler(data);
     },
   };
 }
 
-test('clock widget keeps one timer across language changes', () => {
-  const widget = loadWidget();
+test('clock widget keeps one timer across language changes', async () => {
+  const widget = await loadWidget();
 
   for (const locale of ['en-US', 'es-ES', 'it-IT']) {
     widget.languageChanged({ language: locale.slice(0, 2), locale });
   }
 
   assert.equal(widget.timers.size, 1);
-  assert.deepEqual([...widget.timers.values()].map(timer => timer.delay), [43000]);
+  assert.deepEqual([...widget.timers.values()].map((timer) => timer.delay), [43000]);
 });
 
-test('clock wakes at the minute boundary and refreshes immediately after being hidden', () => {
-  const widget = loadWidget();
+test('clock wakes at the minute boundary and refreshes immediately after being hidden', async () => {
+  const widget = await loadWidget();
   widget.setNow(new Date(2026, 8, 5, 12, 35).getTime());
   widget.fireTimer();
   assert.match(widget.elements.get('clock-time').textContent, /12:35/);
@@ -120,8 +146,8 @@ test('clock wakes at the minute boundary and refreshes immediately after being h
   assert.equal([...widget.timers.values()][0].delay, 48000);
 });
 
-test('calendar rolls over at local midnight without reopening the widget', () => {
-  const widget = loadWidget('calendar', new Date(2026, 8, 5, 23, 59, 55).getTime());
+test('calendar rolls over at local midnight without reopening the widget', async () => {
+  const widget = await loadWidget('calendar', new Date(2026, 8, 5, 23, 59, 55).getTime());
   assert.equal([...widget.timers.values()][0].delay, 5000);
   widget.setNow(new Date(2026, 8, 6).getTime());
   widget.fireTimer();
@@ -130,15 +156,15 @@ test('calendar rolls over at local midnight without reopening the widget', () =>
 });
 
 test('power widget adapts its timer, prevents overlapping reads, and parks while hidden', async () => {
-  const widget = loadWidget('power');
+  const widget = await loadWidget('power');
   assert.equal([...widget.timers.values()][0].delay, 5000);
   for (let i = 0; i < 10; i++) widget.fireTimer();
   widget.profile('gaming');
   assert.equal([...widget.timers.values()][0].delay, 10000);
-  assert.equal(widget.calls.filter(name => name === 'getBatteryPower').length, 1);
+  assert.equal(widget.calls.filter((name) => name === 'getBatteryPower').length, 1);
   await widget.finishPowerRead();
   widget.fireTimer();
-  assert.equal(widget.calls.filter(name => name === 'getBatteryPower').length, 2);
+  assert.equal(widget.calls.filter((name) => name === 'getBatteryPower').length, 2);
   widget.profile('critical');
   assert.equal([...widget.timers.values()][0].delay, 15000);
   widget.setHidden(true);
@@ -147,61 +173,77 @@ test('power widget adapts its timer, prevents overlapping reads, and parks while
   assert.equal(widget.timers.size, 1);
 });
 
-test('language changes never accumulate power-plan event listeners', () => {
-  const widget = loadWidget('plans');
-  for (const locale of ['en-US', 'es-ES', 'it-IT'])
+test('language changes never accumulate power-plan event listeners', async () => {
+  const widget = await loadWidget('plans');
+  for (const locale of ['en-US', 'es-ES', 'it-IT']) {
     widget.languageChanged({ language: locale.slice(0, 2), locale });
+  }
   assert.equal(widget.handlers.get('activePlanChanged').length, 1);
   assert.equal(widget.timers.size, 0);
 });
 
-test('widget fire-and-forget async calls handle Host.call rejections without unhandled rejections', async () => {
+test('widget fire-and-forget async calls handle Host.call rejections and throttle pointerenter reads', async () => {
   const elements = new Map();
   const calls = [];
+  let now = 5000;
+  class MockDate extends Date {
+    static now() { return now; }
+  }
   const document = {
     hidden: false,
     documentElement: { dataset: {} },
     getElementById(id) {
-      if (!elements.has(id)) elements.set(id, {
-        innerHTML: '', textContent: '', value: '42', dataset: {}, style: { setProperty() {} },
-        addEventListener(name, handler) { (this.listeners ??= new Map()).set(name, handler); },
-        setAttribute() {},
-        classList: { toggle() {} },
-      });
+      if (!elements.has(id)) {
+        elements.set(id, {
+          innerHTML: '',
+          textContent: '',
+          value: '42',
+          dataset: {},
+          style: { setProperty() {} },
+          addEventListener(name, handler) { (this.listeners ??= new Map()).set(name, handler); },
+          setAttribute() {},
+          classList: { toggle() {} },
+        });
+      }
       return elements.get(id);
     },
     querySelectorAll() { return []; },
     querySelector() { return null; },
     addEventListener() {},
   };
-  vm.runInContext(source, vm.createContext({
-    window: {},
-    document,
-    Host: { available: true, call: async name => { calls.push(name); throw new Error('host_down'); }, on() {} },
-    location: { search: '?w=brightness&s=mini' },
-    URLSearchParams,
-    Date,
-    Intl,
-    Promise,
-    console,
-    setInterval() { return 1; },
-    clearInterval() {},
-    setTimeout() { return 1; },
-    clearTimeout() {},
-  }), { filename: widgetsPath });
+
+  await startWidgetRuntime({
+    win: { location: { search: '?w=brightness&s=mini' } },
+    doc: document,
+    Host: {
+      available: true,
+      call: async (name) => {
+        calls.push(name);
+        throw new Error('host_down');
+      },
+      on() {},
+    },
+    timers: { setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {} },
+    DateCtor: MockDate,
+  });
+
+  await new Promise(setImmediate);
+  elements.get('brightness-control').listeners.get('pointerenter')();
+  now += 1500;
+  elements.get('brightness-control').listeners.get('pointerenter')();
   await new Promise(setImmediate);
   elements.get('brightness-slider').listeners.get('change')();
   await new Promise(setImmediate);
-  assert.deepEqual(calls.filter(name => name === 'setDisplayBrightness' || name === 'getDisplayBrightness'), [
-    'getDisplayBrightness',
-    'setDisplayBrightness',
-    'getDisplayBrightness',
-  ]);
+
+  assert.deepEqual(
+    calls.filter((name) => name === 'setDisplayBrightness' || name === 'getDisplayBrightness'),
+    ['getDisplayBrightness', 'getDisplayBrightness', 'setDisplayBrightness', 'getDisplayBrightness']
+  );
 });
 
 for (const type of ['temps', 'cpuTemp']) {
-  test(`retired widget link ${type} uses the clock fallback without subscribing to metrics`, () => {
-    const widget = loadWidget(type);
+  test(`retired widget link ${type} uses the clock fallback without subscribing to metrics`, async () => {
+    const widget = await loadWidget(type);
     assert.match(widget.elements.get('widget-root').innerHTML, /data-widget-type="clock"/);
     assert.equal(widget.handlers.has('metrics'), false);
   });

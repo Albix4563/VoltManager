@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
+import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
 
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const resolveFile = (rel) => fileURLToPath(new URL(rel, import.meta.url));
-const read = (rel) => readFileSync(resolveFile(rel), 'utf8');
-const runFile = (rel, ctx) => vm.runInContext(read(rel), ctx, { filename: resolveFile(rel) });
+const runFile = (rel, ctx) => vm.runInContext(readFileSync(resolveFile(rel), 'utf8'), ctx, { filename: resolveFile(rel) });
 
 class FakeClassList {
   constructor(initial = []) { this.set = new Set(initial); }
@@ -72,73 +74,78 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   };
   const overviewLink = makeEl('a', { classes: ['nav-item'], dataset: { view: 'overview' } });
   const plansLink = makeEl('a', { classes: ['nav-item'], dataset: { view: 'power-plans' } });
-  const legacyView = makeEl('section', { classes: ['vm-legacy-view', 'flex'] });
   const main = makeEl('main', { id: 'main-content' });
   const emitted = [];
   let lifecycleCalls = 0;
 
-  const ctx = vm.createContext({
-    window: {
-      VoltUiReorg: {
-        positionIndicator() { order.push('position-indicator'); },
-      },
-      VoltViewLifecycle: { transition() { lifecycleCalls += 1; } },
-      __voltEnsurePowerScripts() {
-        powerLoadCalls += 1;
-        return new Promise(resolve => { resolvePowerLoad = resolve; });
-      },
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent() {},
+  const doc = {
+    readyState: 'loading',
+    documentElement: { dataset: {} },
+    getElementById: (id) => (id === 'main-content' ? main : null),
+    querySelector: (sel) => {
+      if (sel === '.vm-reorg-view[data-vm-view="power-plans"]') return plans;
+      if (sel === '.vm-reorg-view[data-vm-view="overview"]') return overview;
+      return null;
     },
-    document: {
-      readyState: 'loading',
-      documentElement: { dataset: {} },
-      getElementById: (id) => (id === 'main-content' ? main : null),
-      querySelector: (sel) => {
-        if (sel === '.vm-reorg-view[data-vm-view="power-plans"]') return plans;
-        if (sel === '.vm-reorg-view[data-vm-view="overview"]') return overview;
-        return null;
-      },
-      querySelectorAll: (sel) => {
-        if (sel === '.vm-reorg-view') return [overview, plans];
-        if (sel === '.vm-legacy-view') return [legacyView];
-        if (sel === '#nav-list .nav-item[data-view]') return [overviewLink, plansLink];
-        return [];
-      },
-      addEventListener() {},
-      dispatchEvent(ev) { emitted.push(ev); },
+    querySelectorAll: (sel) => {
+      if (sel === '.vm-reorg-view') return [overview, plans];
+      if (sel === '#nav-list .nav-item[data-view]') return [overviewLink, plansLink];
+      return [];
+    },
+    addEventListener() {},
+    dispatchEvent(ev) { emitted.push(ev); },
+  };
+  const win = {
+    document: doc,
+    VoltUiReorg: {
+      positionIndicator() { order.push('position-indicator'); },
+    },
+    VoltViewLifecycle: { transition() { lifecycleCalls += 1; } },
+    __voltEnsurePowerScripts() {
+      powerLoadCalls += 1;
+      return new Promise(resolve => { resolvePowerLoad = resolve; });
     },
     CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+    MouseEvent: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+    Event: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
     history: { replaceState() {} },
     location: { hash: '' },
-    setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
-    clearTimeout: () => {},
-  });
-  ctx.window.document = ctx.document;
-  runFile('../src/VoltManager/wwwroot/js/ui-reorganization.js', ctx);
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
 
-  ctx.window.VoltUiReorg.activateView('power-plans', false);
+  const { api } = createRouter({
+    win,
+    doc,
+    Host: null,
+    timers: {
+      setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
+      requestAnimationFrame: () => 1,
+    },
+    getComputedStyleFn: () => ({ display: 'block' }),
+  });
+
+  api.activateView('power-plans', false);
   // Indicator positioned BEFORE view visibility toggle, and switch completed synchronously
   assert.deepEqual(order, ['position-indicator', 'toggle-view']);
   assert.equal(plans.classList.contains('hidden'), false);
   assert.equal(plans.getAttribute('aria-hidden'), 'false');
   assert.equal(overview.getAttribute('aria-hidden'), 'true');
   assert.ok(timers.every(t => t.delay === 0), 'only deferred legacy dispatch may be scheduled');
-  assert.equal(legacyView.classList.contains('hidden'), true);
   assert.equal(powerLoadCalls, 1);
   assert.equal(lifecycleCalls, 1);
 
   // Clicking the already-active section is a no-op (still updates hash when requested)
   const eventsBefore = emitted.length;
-  ctx.window.VoltUiReorg.activateView('power-plans', true);
+  api.activateView('power-plans', true);
   assert.equal(emitted.length, eventsBefore);
   assert.equal(powerLoadCalls, 1);
 
   // Subview activation updates state and emits voltuisubviewchanged
-  ctx.window.VoltUiReorg.activateSubview('power-plans', 'advanced');
+  api.activateSubview('power-plans', 'advanced');
   assert.equal(plans.classList.contains('vm-view-switching'), false);
-  assert.equal(ctx.window.VoltUiReorg.state.subviews['power-plans'], 'advanced');
+  assert.equal(api.state.subviews['power-plans'], 'advanced');
   assert.equal(lifecycleCalls, 2);
 
   // When deferred advanced.js finishes loading, lifecycle syncs once
@@ -147,8 +154,7 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   assert.equal(lifecycleCalls, 3);
 });
 
-test('ui-reorganization.status skips overview DOM writes off-overview and uses scaleX meters without getComputedStyle', () => {
-  let getComputedStyleCalls = 0;
+test('overview status skips overview DOM writes off-overview and uses scaleX meters without getComputedStyle', () => {
   const nodes = new Map();
   for (const id of [
     'cpu-pct', 'gpu-pct', 'ram-pct', 'disk-pct',
@@ -167,12 +173,13 @@ test('ui-reorganization.status skips overview DOM writes off-overview and uses s
   const flush = () => { const callback = paint; paint = null; callback?.(); };
   const api = { ready: true, state: { view: 'overview' }, t: k => k, activateView() {}, activateSubview() {} };
 
-  const ctx = vm.createContext({
-    window: {
+  initOverviewStatus({
+    win: {
       VoltUiReorg: api,
       VoltDashboardMetrics: dashboard,
+      MutationObserver: class { observe() {} disconnect() {} },
     },
-    document: {
+    doc: {
       hidden: false,
       body: { id: 'body' },
       getElementById: id => nodes.get(id) || null,
@@ -180,18 +187,15 @@ test('ui-reorganization.status skips overview DOM writes off-overview and uses s
       querySelectorAll: () => [],
       addEventListener() {},
     },
-    MutationObserver: class { observe() {} disconnect() {} },
-    requestAnimationFrame: cb => { paint = cb; return 1; },
-    setInterval: () => 1,
-    clearInterval: () => {},
-    getComputedStyle: () => { getComputedStyleCalls += 1; return { display: 'block' }; },
+    Host: null,
+    raf: cb => { paint = cb; return 1; },
+    cancelRaf: () => {},
+    timers: { setInterval: () => 1, clearInterval() {} },
   });
-  runFile('../src/VoltManager/wwwroot/js/ui-reorganization.status.js', ctx);
   flush();
 
   assert.equal(nodes.get('ov-meter-cpu').style.transform, 'scaleX(0.45)');
   assert.equal(nodes.get('ov-meter-cpu').style.width, undefined);
-  assert.equal(getComputedStyleCalls, 0);
 
   // Switching away from overview skips hidden overview metric writes on metrics ticks
   api.state.view = 'automations';
@@ -248,7 +252,8 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
   ctx.Host = ctx.window.Host;
   ctx.I18n = ctx.window.I18n;
   ctx.window.document = ctx.document;
-  runFile('../src/VoltManager/wwwroot/js/energy-suggestions.js', ctx);
+  runFile('../src/VoltManager/wwwroot/js/sections/overview/suggestions-rules.js', ctx);
+  runFile('../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js', ctx);
 
   // Already mounted after boot -> subsequent viewchange/voltuiviewchanged do not re-query or re-mount
   docListeners.get('voltuiready')[0]();
@@ -269,39 +274,46 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
   assert.equal(badgeWrites, 0);
 });
 
-test('app.js only pulls deferred advanced.js for power/system views and marks loaded flag', async () => {
-  const appPath = resolveFile('../src/VoltManager/wwwroot/js/app.js');
-  const appSrc = readFileSync(appPath, 'utf8');
-  const start = appSrc.indexOf('    const deferredPowerScripts');
-  const end = appSrc.indexOf('    let viewTransitionEpoch');
-  const prefixLines = appSrc.slice(0, start).split('\n').length - 1;
-  const scripts = [];
+test('shell only pulls deferred power modules for power/system views and marks loaded flag', async () => {
+  const shellPath = resolveFile('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
+  const shellSrc = readFileSync(shellPath, 'utf8');
+  const start = shellSrc.indexOf('    const deferredPowerScripts');
+  const end = shellSrc.indexOf('    function isHostAvailable');
+  const loadStart = shellSrc.indexOf('    function loadScriptOnce(');
+  const loadEnd = shellSrc.indexOf('    function needsPowerScripts(') + shellSrc.slice(shellSrc.indexOf('    function needsPowerScripts(')).indexOf('    }') + 5;
+  const loads = [];
   const docListeners = new Map();
   const ctx = vm.createContext({
-    window: { VM_ASSET_URL: p => p },
+    window: {
+      VM_ASSET_URL: p => p,
+      VoltSectionLoader: {
+        loadModuleOnce: async (p) => { loads.push(p); },
+      },
+    },
     document: {
-      createElement: () => ({ dataset: {}, remove() {} }),
-      body: { appendChild: s => scripts.push(s) },
       addEventListener(type, fn) { (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn); },
     },
   });
-  vm.runInContext('\n'.repeat(prefixLines) + appSrc.slice(start, end), ctx, { filename: appPath });
+  vm.runInContext(
+    shellSrc.slice(start, shellSrc.indexOf('    const navList')) + '\n' +
+    'let pendingPowerScripts = null;\n' +
+    shellSrc.slice(loadStart, loadEnd),
+    ctx,
+    { filename: shellPath },
+  );
   assert.equal(ctx.needsPowerScripts('settings'), false);
   assert.equal(ctx.needsPowerScripts('automations'), false);
   assert.equal(ctx.needsPowerScripts('power-plans'), true);
   assert.equal(ctx.needsPowerScripts('system-tools'), true);
-  const p = ctx.window.__voltEnsurePowerScripts();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(scripts.length, 1);
-  scripts[0].onload();
-  await p;
+  await ctx.ensurePowerScripts();
+  assert.equal(loads.length, 4);
   assert.equal(ctx.window.__voltPowerScriptsLoaded, true);
 });
 
 test('main layout still contains offscreen work and preserves the overview meter geometry', () => {
-  const effectsCss = read('../src/VoltManager/wwwroot/css/effects.css');
-  const polishCss = read('../src/VoltManager/wwwroot/css/polish.css');
-  const reorgCss = read('../src/VoltManager/wwwroot/css/ui-reorganization.css');
+  const effectsCss = read('../src/VoltManager/wwwroot/css/layout.css');
+  const polishCss = read('../src/VoltManager/wwwroot/css/layout.css');
+  const reorgCss = read('../src/VoltManager/wwwroot/css/sections/overview.css');
   assert.match(polishCss, /#main-content\s*\{[^}]*contain:\s*layout\s+style;/);
   assert.match(effectsCss, /content-visibility:\s*hidden/);
   assert.match(reorgCss, /\.vm-meter\s*>\s*span\s*\{[^}]*transform:\s*scaleX\(0\)/);
@@ -309,12 +321,10 @@ test('main layout still contains offscreen work and preserves the overview meter
 });
 
 test('startup waits for DOMContentLoaded instead of window load', () => {
-  for (const file of ['bootstrap-loader.js', 'ui-reorganization.js']) {
-    const source = read('../src/VoltManager/wwwroot/js/' + file);
-    assert.match(source, /document\.readyState !== 'loading'/);
-    assert.match(source, /document\.addEventListener\('DOMContentLoaded'/);
-    assert.match(source, /typeof document\.addEventListener === 'function'/);
-  }
+  const source = read('../src/VoltManager/wwwroot/js/core/router.js');
+  assert.match(source, /doc\.readyState !== 'loading'/);
+  assert.match(source, /doc\.addEventListener\('DOMContentLoaded'/);
+  assert.match(source, /typeof doc\.addEventListener === 'function'/);
 });
 
 test('real metric events only paint the active surface, without querying for the visible route', async () => {

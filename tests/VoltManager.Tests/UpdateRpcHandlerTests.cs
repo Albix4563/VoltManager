@@ -10,7 +10,11 @@ namespace VoltManager.Tests;
 
 public class UpdateRpcHandlerTests
 {
-    private static readonly string[] ExpectedUpdateMethods = ["checkForUpdates", "downloadUpdate", "getReleaseHistory"];
+    private static readonly string[] ExpectedUpdateMethods =
+    [
+        "checkForUpdates", "downloadUpdate", "getReleaseHistory", "setAutoUpdateChecks",
+        "setSilentAutoUpdates", "setUpdateChannel", "skipUpdateVersion", "snoozeUpdate",
+    ];
 
     private static JsonElement Payload(object value)
         => JsonSerializer.SerializeToElement(value, BridgeRpc.JsonOpts);
@@ -18,10 +22,31 @@ public class UpdateRpcHandlerTests
     [Fact]
     public void Methods_match_update_contract()
     {
-        var handler = Create();
+        var handler = Create(settings: TestSettings.Create());
         Assert.Equal(
             ExpectedUpdateMethods,
             handler.Methods.OrderBy(x => x));
+    }
+
+    [Fact]
+    public async Task Update_preferences_use_persisted_settings_without_network_requests()
+    {
+        var settings = TestSettings.Create();
+        var handler = Create(settings: settings);
+        await handler.HandleAsync("setUpdateChannel", Payload(new { channel = "preview" }), CancellationToken.None);
+        await handler.HandleAsync("setSilentAutoUpdates", Payload(new { enabled = false }), CancellationToken.None);
+        await handler.HandleAsync("snoozeUpdate", Payload(new { minutes = 60 }), CancellationToken.None);
+        Assert.NotNull(settings.Current.AutoUpdates.SnoozedUntilUtc);
+
+        await handler.HandleAsync("skipUpdateVersion", Payload(new { version = " v2.0.0 " }), CancellationToken.None);
+        await handler.HandleAsync("setAutoUpdateChecks", Payload(new { enabled = false }), CancellationToken.None);
+
+        AutoUpdateSettings saved = settings.Current.AutoUpdates;
+        Assert.Equal("preview", saved.UpdateChannel);
+        Assert.False(saved.SilentInstallEnabled);
+        Assert.False(saved.Enabled);
+        Assert.Equal("2.0.0", saved.SkippedVersion);
+        Assert.Null(saved.SnoozedUntilUtc);
     }
 
     [Fact]
@@ -324,7 +349,8 @@ public class UpdateRpcHandlerTests
         Action<string>? defer = null,
         Func<VerifiedUpdateDownload, string, CancellationToken, Task>? launch = null,
         Action? exit = null,
-        CancellationToken? shutdown = null)
+        CancellationToken? shutdown = null,
+        SettingsService? settings = null)
         => new(new LocalizationService(), new UpdateRpcActions(
             CheckForUpdates: () => Task.FromResult(new UpdateInfo()),
             GetReleaseHistory: () => Task.FromResult(new ReleaseHistory()),
@@ -333,5 +359,5 @@ public class UpdateRpcHandlerTests
             IsHeavyAppSessionActive: heavy ?? (() => false),
             DeferUpdateUntilGameEnds: defer ?? (_ => { }),
             LaunchInstaller: launch ?? ((_, _, _) => Task.CompletedTask),
-            RequestExit: exit ?? (() => { })), shutdown);
+            RequestExit: exit ?? (() => { })), shutdown, settings);
 }

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(
-  new URL('../src/VoltManager/wwwroot/js/bridge.js', import.meta.url),
+  new URL('../src/VoltManager/wwwroot/js/core/bridge.js', import.meta.url),
   'utf8',
 );
 

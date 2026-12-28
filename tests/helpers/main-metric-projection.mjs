@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './dom-harness.mjs';
+import { initOverviewStatus } from '../../src/VoltManager/wwwroot/js/sections/overview/status.js';
 
 const script = name => readFileSync(new URL('../../src/VoltManager/wwwroot/js/' + name, import.meta.url), 'utf8');
 const sample = { cpu: 20.1, gpu: 10, gpuAvailable: true, ramPct: 47.8, disk: 8,
@@ -68,12 +69,23 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
     }
     function mountStatus() {
         context.Host.available = bridge;
-        run('ui-reorganization.status.js');
+        initOverviewStatus({
+            win: context,
+            doc: document,
+            Host: context.Host,
+            raf: context.requestAnimationFrame,
+            cancelRaf: context.cancelAnimationFrame,
+            timers: { setInterval: context.setInterval, clearInterval: context.clearInterval },
+        });
         flush();
     }
-    run('battery-history-request.js');
-    run('effects.js');
-    run('dashboard.js');
+    run('sections/monitoring/battery-history-request.js');
+    run('core/effects.js');
+    run('sections/monitoring/battery-chart.js');
+    run('sections/monitoring/battery.js');
+    run('sections/monitoring/metrics.js');
+    run('sections/monitoring/processes.js');
+    run('sections/power-plans/active-plan.js');
     if (mount) mountStatus();
     return { id, plans, actions, stats, frames, intervals, requests, metrics, flush, host, dispatch, context, route, mountStatus,
         language(value) { lang = value; dispatch('langchanged'); dispatch('voltuistranslated'); },

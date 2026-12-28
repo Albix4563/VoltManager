@@ -5,15 +5,18 @@ import vm from 'node:vm';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const motion = read('../src/VoltManager/wwwroot/css/motion.css');
-const redesign = read('../src/VoltManager/wwwroot/css/redesign.css');
-const polish = read('../src/VoltManager/wwwroot/css/polish.css');
+const motion = read('../src/VoltManager/wwwroot/css/tokens.css');
+const redesign = read('../src/VoltManager/wwwroot/css/layout.css');
+const polish = [
+  read('../src/VoltManager/wwwroot/css/layout.css'),
+  read('../src/VoltManager/wwwroot/css/components.css'),
+].join('\n');
 const indexHtml = read('../src/VoltManager/wwwroot/index.html');
 const widgetsHtml = read('../src/VoltManager/wwwroot/widgets.html');
 
 test('shared motion tokens are loaded by the app and widget surfaces', () => {
   for (const html of [indexHtml, widgetsHtml]) {
-    assert.match(html, /css\/motion\.css/);
+    assert.match(html, /css\/tokens\.css/);
   }
 
   const tokens = {
@@ -34,9 +37,9 @@ test('shared motion tokens are loaded by the app and widget surfaces', () => {
   }
 });
 
-const effectSource = read('../src/VoltManager/wwwroot/js/effects.js');
-const guardSource = read('../src/VoltManager/wwwroot/js/perf-guard.js');
-const levelSource = read('../src/VoltManager/wwwroot/js/animation-level.js');
+const effectSource = read('../src/VoltManager/wwwroot/js/core/effects.js');
+const guardSource = read('../src/VoltManager/wwwroot/js/core/perf-guard.js');
+const levelSource = read('../src/VoltManager/wwwroot/js/core/animation-level.js');
 
 function boot(ramTotalGb, logicalCores, animationLevel, reduced) {
   const events = new Map();
@@ -138,7 +141,7 @@ test('responsive sidebar retains both accessible glyphs and the collapsed label 
 });
 
 test('opening then cancelling the theme chooser in one task cannot refocus or reopen it on a later frame', () => {
-  const settings = read('../src/VoltManager/wwwroot/js/settings.js');
+  const settings = read('../src/VoltManager/wwwroot/js/sections/settings/theme-chooser.js');
   const handlers = settings.slice(settings.indexOf('    function closeThemeChooser('), settings.indexOf('    function applyThemeChooser('));
   const frameQueue = [];
   const classes = new Set();

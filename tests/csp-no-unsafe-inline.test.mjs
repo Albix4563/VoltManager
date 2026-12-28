@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wwwroot = path.join(root, 'src', 'VoltManager', 'wwwroot');
 const read = (...parts) => fs.readFileSync(path.join(wwwroot, ...parts), 'utf8');
 
@@ -20,8 +21,13 @@ test('HTML and JS assets enforce style-src self without inline styles or style t
     assert.doesNotMatch(html, /\sstyle\s*=\s*['"]/i, `${page} must not use inline style attributes`);
   }
 
+  const listJsFiles = (dir, prefix = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return listJsFiles(path.join(dir, entry.name), rel);
+    return entry.name.endsWith('.js') ? [rel] : [];
+  });
   const jsDir = path.join(wwwroot, 'js');
-  for (const file of fs.readdirSync(jsDir).filter(name => name.endsWith('.js'))) {
+  for (const file of listJsFiles(jsDir)) {
     const src = read('js', file);
     assert.doesNotMatch(src, /createElement\s*\(\s*['"]style['"]\s*\)/, `${file}: must not inject <style> elements`);
     assert.doesNotMatch(src, /setAttribute\s*\(\s*['"]style['"]/i, `${file}: must not call setAttribute('style', ...)`);
@@ -30,29 +36,21 @@ test('HTML and JS assets enforce style-src self without inline styles or style t
   }
 });
 
-test('widgets renderProcesses applies bar width via CSSOM without inline style attributes', () => {
-  const widgetsSrc = read('js', 'widgets.js');
-  const fnStart = widgetsSrc.indexOf('    function renderProcesses(list)');
-  const fnEnd = widgetsSrc.indexOf('    // ---- Memory', fnStart);
-  assert.ok(fnStart > 0 && fnEnd > fnStart);
-
+test('widgets renderProcesses applies bar width via CSSOM without inline style attributes', async () => {
+  const { renderProcesses } = await import('../src/VoltManager/wwwroot/js/widgets-runtime/renderers/processes.js');
   const bars = [{ style: {} }, { style: {} }];
   const host = {
     innerHTML: '',
     querySelectorAll: selector => (selector === '.proc-bar > span' ? bars : []),
   };
-  const ctx = vm.createContext({
-    document: { getElementById: id => (id === 'proc-list' ? host : null) },
-    size: 'medium',
-    pct: value => Math.max(0, Math.min(100, Number(value) || 0)),
-    mb: value => `${value} MB`,
-    esc: value => String(value),
-  });
-  vm.runInContext(widgetsSrc.slice(fnStart, fnEnd), ctx);
-  ctx.renderProcesses([
+  renderProcesses([
     { name: 'Code', instances: 2, ramMb: 512, cpuPercent: 42.3 },
     { name: 'Render', instances: 1, ramMb: 256, cpuPercent: 140 },
-  ]);
+  ], {
+    doc: { getElementById: id => (id === 'proc-list' ? host : null) },
+    win: null,
+    size: 'medium',
+  });
 
   assert.doesNotMatch(host.innerHTML, /\sstyle\s*=/i);
   assert.equal(bars[0].style.width, '42.3%');
@@ -60,8 +58,8 @@ test('widgets renderProcesses applies bar width via CSSOM without inline style a
 });
 
 test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS classes', () => {
-  const advSrc = read('js', 'advanced.js');
-  const buildFnStart = advSrc.indexOf('    function mountAdvancedUi()');
+  const advSrc = read('js', 'sections', 'power-plans', 'advanced-params.js');
+  const buildFnStart = advSrc.indexOf('    const PARAM_KEYS =');
   const buildFnEnd = advSrc.indexOf('    function refreshAdvLabels()', buildFnStart);
   assert.ok(buildFnStart > 0 && buildFnEnd > buildFnStart);
 
@@ -81,9 +79,15 @@ test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS clas
     document: {
       getElementById: id => (id === 'vm-power-advanced' ? mount : null),
     },
+    catalog: {
+      fillPlanSelect() {},
+      getActiveGuid: () => null,
+    },
     advMounted: false,
+    advGuid: null,
+    advParams: null,
     refreshAdvLabels() {},
-    checkBatteryPresence() {},
+    syncBatteryPresence() {},
     window: {},
   });
   vm.runInContext(advSrc.slice(buildFnStart, buildFnEnd) + '\nmountAdvancedUi();', ctx);
@@ -94,14 +98,17 @@ test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS clas
 });
 
 test('dashboard source strip and toasts rely on CSS classes rather than inline styles', () => {
-  const dashSrc = read('js', 'dashboard.js');
-  assert.match(dashSrc, /class="battery-source-seg ' \+ \(s\.ac \? 'is-ac' : 'is-dc'\)/);
+  const chartSrc = read('js', 'sections', 'monitoring', 'battery-chart.js');
+  assert.match(chartSrc, /battery-source-seg/);
+  assert.match(chartSrc, /classList\.toggle\('is-ac'/);
+  assert.match(chartSrc, /classList\.toggle\('is-dc'/);
 
-  const detectSrc = read('js', 'power-detection.js');
+  const detectSrc = read('js', 'sections', 'automations', 'detection.js');
   assert.match(detectSrc, /plan-conflict-toast__icon/);
   assert.match(detectSrc, /plan-conflict-toast__close/);
 
-  const settingsSrc = read('js', 'settings.js');
+  const settingsSrc = read('js', 'sections', 'settings', 'updates-modal.js') + '\n' +
+    read('js', 'sections', 'settings', 'updates-section.js');
   assert.match(settingsSrc, /upd-channel-tag--alpha/);
   assert.match(settingsSrc, /updated-toast-content/);
 });

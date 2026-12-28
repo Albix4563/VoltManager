@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const setupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/setup.js', import.meta.url), 'utf8');
-const cleanupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/setup-extra-plans.js', import.meta.url), 'utf8');
-const reorgSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/ui-reorganization.js', import.meta.url), 'utf8');
-const layoutSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/ui-reorganization.layout.js', import.meta.url), 'utf8');
+const setupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/core/overlays/setup.js', import.meta.url), 'utf8');
+const cleanupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/core/overlays/setup-extra-plans.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/power-features.css', import.meta.url), 'utf8');
+const css = [
+  readFileSync(new URL('../src/VoltManager/wwwroot/css/components.css', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/VoltManager/wwwroot/css/sections/power-plans.css', import.meta.url), 'utf8'),
+].join('\n');
 
 class FakeClassList {
   constructor(initial = []) { this.values = new Set(initial); }
@@ -261,10 +262,9 @@ test('extra-plan startup consumes the single setup readiness promise instead of 
   assert.doesNotMatch(cleanupSource, /waitForSetupToFinish|setupOverlay/);
 });
 
-test('cleanup action is relocated into the new Advanced view as one existing node', () => {
+test('cleanup action lives directly inside the Advanced cleanup panel as one node', () => {
   assert.equal((html.match(/id="btn-clean-extra-plans"/g) || []).length, 1);
-  assert.match(layoutSource, /id="vm-power-advanced-actions"/);
-  assert.match(reorgSource, /move\(\$\('btn-clean-extra-plans'\), \$\('vm-power-advanced-actions'\)\)/);
+  assert.match(html, /id="vm-power-advanced-actions"[^>]*>[\s\S]*?id="btn-clean-extra-plans"/);
 });
 
 test('duplicate reminder owns selection state, focus restoration, focus trap and a scrollable dialog body', () => {

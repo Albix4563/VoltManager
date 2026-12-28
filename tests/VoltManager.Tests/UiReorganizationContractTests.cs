@@ -9,7 +9,7 @@ public class UiReorganizationContractTests
     [Fact]
     public void Reorganized_ui_uses_the_single_rounded_token_scale()
     {
-        string css = LocateWebAsset("css", "ui-reorganization.css");
+        string css = LocateWebAsset("css", "tokens.css") + "\n" + LocateWebAsset("css", "layout.css");
 
         string[] expectedTokens =
         {
@@ -39,22 +39,21 @@ public class UiReorganizationContractTests
     [Fact]
     public void Reorganized_views_use_semantic_shell_classes_and_mark_embedded_legacy_content()
     {
-        string layout = LocateWebAsset("js", "ui-reorganization.layout.js");
-        string runtime = LocateWebAsset("js", "ui-reorganization.js");
+        string html = LocateWebAsset("index.html");
 
-        Assert.Contains("vm-ui-panel vm-section-card", layout);
-        Assert.Contains("vm-ui-section", layout);
-        Assert.Contains("vm-ui-group", layout);
-        Assert.DoesNotContain("glass-panel rounded-xl p-lg vm-section-card", layout);
+        Assert.Contains("vm-ui-panel vm-section-card", html);
+        Assert.Contains("vm-ui-section", html);
+        Assert.Contains("vm-ui-group", html);
+        Assert.DoesNotContain("glass-panel rounded-xl p-lg vm-section-card", html);
 
-        Assert.Contains("node.classList.add('vm-legacy-embedded')", runtime);
-        Assert.Contains(".vm-legacy-embedded", LocateWebAsset("css", "ui-reorganization.css"));
+        Assert.Contains("vm-legacy-embedded", html);
+        Assert.Contains(".vm-legacy-embedded", LocateWebAsset("css", "layout.css"));
     }
 
     [Fact]
     public void Reorganized_typography_and_responsive_shell_match_the_design_contract()
     {
-        string css = LocateWebAsset("css", "ui-reorganization.css");
+        string css = LocateWebAsset("css", "layout.css");
 
         Assert.Contains("font-size: 28px;", css);
         Assert.Contains("line-height: 34px;", css);
@@ -77,7 +76,7 @@ public class UiReorganizationContractTests
     [Fact]
     public void Reorganized_views_prevent_embedded_legacy_overflow_during_intermediate_resize()
     {
-        string css = LocateWebAsset("css", "ui-reorganization.css");
+        string css = LocateWebAsset("css", "layout.css") + "\n" + LocateWebAsset("css", "sections", "settings.css");
 
         Assert.Contains("@media (max-width: 1100px)", css);
         Assert.Contains(".vm-reorg-view .vm-legacy-embedded :is(.flex, .grid) > *", css);
@@ -89,15 +88,16 @@ public class UiReorganizationContractTests
     [Fact]
     public void Embedded_legacy_panels_render_accent_glow_on_the_rounded_parent_card()
     {
-        string advancedStyles = LocateWebAsset("js", "advanced.js");
-        string appStyles = LocateWebAsset("css", "app.css");
-        string themeStyles = LocateWebAsset("css", "theme-colors.css");
-        string reorganizationStyles = LocateWebAsset("css", "ui-reorganization.css");
+        string advancedStyles = LocateWebAsset("js", "sections", "power-plans", "advanced-params.js");
+        string memoryStyles = LocateWebAsset("js", "sections", "system-tools", "memory.js");
+        string appStyles = LocateWebAsset("css", "sections", "widgets-catalog.css");
+        string themeStyles = LocateWebAsset("css", "theme.css");
+        string reorganizationStyles = LocateWebAsset("css", "layout.css");
         string markup = LocateWebAsset("index.html");
 
         Assert.DoesNotContain("blur-2xl", markup);
         Assert.DoesNotContain(".adv-panel:before", advancedStyles);
-        Assert.DoesNotContain(".ram-panel:before", advancedStyles);
+        Assert.DoesNotContain(".ram-panel:before", memoryStyles);
         Assert.DoesNotContain(".widgets-category-card:before", appStyles);
         Assert.DoesNotContain(".widgets-category-card::before", themeStyles);
         Assert.Contains(".vm-ui-panel:has(#adv-panel, #ram-panel, #widgets-card)", reorganizationStyles);
@@ -107,12 +107,12 @@ public class UiReorganizationContractTests
     [Fact]
     public void Scheduled_footer_pairs_each_immediate_action_with_a_decorative_icon_and_a_localized_label()
     {
-        var footer = ReadTemplateElement(LocateWebAsset("js", "app.js"), "footer", "schedule-immediate");
+        var footer = ReadTemplateElement(LocateWebAsset("index.html"), "footer", "schedule-immediate");
         Assert.Collection(footer.Descendants("button"),
             button => CheckButton(button, "shutdown", "power_settings_new", "shutdownNow"),
             button => CheckButton(button, "restart", "restart_alt", "restartNow"));
 
-        string css = LocateWebAsset("css", "power-features.css");
+        string css = LocateWebAsset("css", "sections", "automations.css");
         Assert.Contains("#schedule-panel .schedule-immediate-button:hover", css);
         Assert.Contains("#schedule-panel :is(button,input,select):focus-visible", css);
 
@@ -134,10 +134,11 @@ public class UiReorganizationContractTests
     [Fact]
     public void Startup_refresh_remains_an_icon_only_button_with_a_localized_hover_and_focus_tooltip()
     {
-        string app = LocateWebAsset("js", "app.js");
-        string polish = LocateWebAsset("css", "polish.css");
+        string app = LocateWebAsset("js", "sections", "system-tools", "startup.js");
+        string html = LocateWebAsset("index.html");
+        string polish = LocateWebAsset("css", "components.css");
 
-        var refresh = ReadTemplateElement(app, "button", "btn-refresh-startup-apps");
+        var refresh = ReadTemplateElement(html, "button", "btn-refresh-startup-apps");
         foreach (var token in new[] { "system-icon-action", "system-icon-action--neutral", "system-icon-action--edge", "system-startup-refresh" })
             Assert.Contains(token, ClassTokens(refresh));
         Assert.Equal("button", (string?)refresh.Attribute("type"));
@@ -146,7 +147,8 @@ public class UiReorganizationContractTests
         Assert.Equal("true", (string?)icon.Attribute("aria-hidden"));
         Assert.Equal("refresh", icon.Value.Trim());
         Assert.Equal("refresh", refresh.Value.Trim());
-        Assert.Contains("['.system-startup-refresh', 'refresh']", app);
+        Assert.Contains("'.system-startup-refresh'", app);
+        Assert.Contains("t('refresh')", app);
         Assert.Contains("setAttribute('data-tooltip', label)", app);
         Assert.Contains("setAttribute('aria-label', label)", app);
         Assert.Contains(".system-icon-action::after", polish);

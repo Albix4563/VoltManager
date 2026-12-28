@@ -12,20 +12,19 @@ public sealed class PowerRequestCoordinatorTests
     [InlineData("profile", "power,idle,profile")]
     [InlineData("heavy", "power,idle,profile,heavy")]
     [InlineData("none", "power,idle,profile,heavy,cpu")]
-    public void ProcessMetrics_preserves_priority(string blocker, string expected)
+    public void PowerPolicyPipeline_preserves_priority(string blocker, string expected)
     {
         var calls = new List<string>();
         bool Hit(string name) { calls.Add(name); return blocker == name; }
 
-        using var coordinator = PowerRequestCoordinator.ForPolicyTest(new PowerPolicyPipeline(
+        var pipeline = new PowerPolicyPipeline(
             _ => Hit("power"),
             _ => Hit("idle"),
             _ => Hit("profile"),
             _ => Hit("heavy"),
-            (_, _) => calls.Add("cpu")));
+            (_, _) => calls.Add("cpu"));
 
-        coordinator.Start();
-        coordinator.ProcessMetrics(new MetricsSnapshot(), DateTime.UnixEpoch);
+        pipeline.OnSample(new MetricsSnapshot(), DateTime.UnixEpoch, () => true);
 
         Assert.Equal(expected, string.Join(",", calls));
     }
@@ -180,11 +179,11 @@ public sealed class PowerRequestCoordinatorTests
 
         coordinator.Start();
         coordinator.RefreshActivePlanFromSystem(DateTime.UnixEpoch);
-        SetField(coordinator, "_heavyAppPlanSessionActive", true);
-        SetField(coordinator, "_planBeforeHeavyAppSession", (PlanId?)PlanId.Balanced);
+        var session = GetField<TimedPlanSession>(coordinator, "_heavyAppSession");
+        session.Observe(PlanId.Balanced, DateTime.UnixEpoch, honorGrace: false);
 
         Assert.False(coordinator.SetManualOverride(PlanId.PowerSaver, null));
-        Assert.Equal(PlanId.Balanced, GetField<PlanId?>(coordinator, "_planBeforeHeavyAppSession"));
+        Assert.Equal(PlanId.Balanced, session.PreviousPlan);
 
         MethodInfo endSession = typeof(PowerRequestCoordinator).GetMethod(
             "HandleHeavyAppDetection", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -195,9 +194,14 @@ public sealed class PowerRequestCoordinatorTests
     [Fact]
     public void Power_coordinator_dispose_is_terminal()
     {
-        using var coordinator = PowerRequestCoordinator.ForPolicyTest(
-            new PowerPolicyPipeline(_ => false, _ => false,
-                _ => false, _ => false, (_, _) => { }));
+        var settings = TestSettings.Create();
+        using var awake = new PowerAwakeService(settings, () => false);
+        using var profiles = new AppPowerProfileService(settings);
+        using var heavy = new HeavyAppDetectionService(settings);
+        using var coordinator = new PowerRequestCoordinator(
+            settings, new PowerPlanService(settings, () => null, _ => ""), awake, new AutomationEngine(),
+            profiles, heavy, new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(true, 100)),
+            new IdlePowerGuardService(settings, () => 0, () => false), () => null);
 
         coordinator.Start();
         coordinator.Stop();
@@ -206,10 +210,6 @@ public sealed class PowerRequestCoordinatorTests
 
         Assert.Throws<ObjectDisposedException>(() => coordinator.Start());
     }
-
-    private static void SetField<T>(PowerRequestCoordinator coordinator, string name, T value)
-        => typeof(PowerRequestCoordinator).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(coordinator, value);
 
     private static T GetField<T>(PowerRequestCoordinator coordinator, string name)
         => (T)typeof(PowerRequestCoordinator).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!

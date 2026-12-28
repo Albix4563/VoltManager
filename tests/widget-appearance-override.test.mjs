@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const helperPath = path.join(root, 'src/VoltManager/wwwroot/js/widget-appearance-helpers.js');
+const helperPath = path.join(root, 'src/VoltManager/wwwroot/js/sections/widgets/appearance-helpers.js');
 const source = fs.readFileSync(helperPath, 'utf8');
 
 function helpers() {
@@ -90,24 +90,16 @@ test('reset all clears overridden widgets sequentially and refetches after a fai
   assert.deepEqual(recovered, { refetched: true });
 });
 
-test('every card of the legacy widgets view is relocated into the visible reorganized view', () => {
+test('every card of the widgets view renders natively in its dedicated subview panel', () => {
   const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
   const html = read('src/VoltManager/wwwroot/index.html');
-  const reorg = read('src/VoltManager/wwwroot/js/ui-reorganization.js');
-  const layout = read('src/VoltManager/wwwroot/js/ui-reorganization.layout.js');
   const start = html.indexOf('id="view-widgets"');
   assert.ok(start > 0);
-  const end = html.indexOf('<!-- ============ VIEW', start);
-  const legacyView = html.slice(start, end > 0 ? end : undefined);
-  const cardIds = Array.from(legacyView.matchAll(/<div class="glass-panel[^"]*" id="([^"]+)"/g), m => m[1]);
+  const end = html.indexOf('id="view-settings"', start);
+  const widgetsView = html.slice(start, end > 0 ? end : undefined);
+  const cardIds = Array.from(widgetsView.matchAll(/<div class="glass-panel[^"]*" id="([^"]+)"/g), m => m[1]);
   assert.deepEqual(cardIds.sort(), ['launcher-apps-card', 'widget-appearance-card', 'widgets-card']);
-  for (const id of cardIds) {
-    const call = `move($('${id}'), $('`;
-    const at = reorg.indexOf(call);
-    const moved = at >= 0 ? [null, reorg.slice(at + call.length, reorg.indexOf("'", at + call.length))] : null;
-    assert.ok(moved, `${id} must be moved out of the hidden legacy view`);
-    assert.match(layout, new RegExp(`id="${moved[1]}"`), `${moved[1]} target must exist in the widgets layout`);
-  }
-  assert.ok(reorg.indexOf("move($('widget-appearance-card')") < reorg.indexOf("move($('widgets-card')"),
-    'the global style card comes before the widget list');
+  assert.match(widgetsView, /id="vm-widgets-content"[\s\S]*id="widgets-card"/);
+  assert.match(widgetsView, /id="vm-widgets-appearance"[\s\S]*id="widget-appearance-card"/);
+  assert.match(widgetsView, /id="vm-widgets-launcher"[\s\S]*id="launcher-apps-card"/);
 });

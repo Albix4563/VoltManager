@@ -3,18 +3,15 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
+import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
 
-const layoutScript = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/ui-reorganization.layout.js', import.meta.url),
-    'utf8');
 const appScript = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/app.js', import.meta.url), 'utf8');
+    new URL('../src/VoltManager/wwwroot/js/sections/overview/shell.js', import.meta.url), 'utf8');
 const indexHtml = readFileSync(
     new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
 const sidebarCss = readFileSync(
-    new URL('../src/VoltManager/wwwroot/css/redesign.css', import.meta.url), 'utf8');
-const reorgCss = readFileSync(
-    new URL('../src/VoltManager/wwwroot/css/ui-reorganization.css', import.meta.url), 'utf8');
+    new URL('../src/VoltManager/wwwroot/css/layout.css', import.meta.url), 'utf8');
+const reorgCss = sidebarCss;
 
 const rule = (css, selector) => {
     const start = css.indexOf(`${selector}{`);
@@ -23,8 +20,10 @@ const rule = (css, selector) => {
 };
 
 function mountWireSidebarCollapse({ savedValue = null, isNarrow = false, throwStorage = false } = {}) {
-    const sidebarBlock = appScript.match(/\(function wireSidebarCollapse\(\)[\s\S]*?\}\)\(\);/s)?.[0];
-    assert.ok(sidebarBlock, 'wireSidebarCollapse IIFE mancante in app.js');
+    const start = appScript.indexOf('    function wireSidebarCollapse()');
+    const end = appScript.indexOf('    function wireShellControls()');
+    assert.ok(start >= 0 && end > start, 'wireSidebarCollapse mancante in shell.js');
+    const sidebarBlock = appScript.slice(start, end) + '\nwireSidebarCollapse();';
 
     const document = createDocumentHarness({ readyState: 'complete' });
     const nav = new FakeNode({ id: 'side-nav', tagName: 'NAV', dataset: { collapsed: 'false' } });
@@ -206,16 +205,20 @@ test('settings footer and rail dividers retain their layout and indicator positi
         /background:\s*linear-gradient\(var\(--vm-nav-group-divider\),\s*var\(--vm-nav-group-divider\)\) top \/ 100% 1px no-repeat;/);
     assert.match(rule(sidebarCss, ':root'), /--side-nav-w-collapsed:\s*64px;/);
 
-    const nav = {};
     const parent = { getBoundingClientRect: () => ({ top: 100 }) };
     const indicator = { offsetParent: parent, style: {} };
-    const document = { getElementById: id => ({ 'nav-list': nav, 'nav-indicator': indicator })[id] || null };
-    const window = {};
-    vm.runInNewContext(layoutScript, { document, window });
-    window.VoltUiReorg.installSidebar();
-    assert.match(nav.innerHTML, /<li class="vm-nav-footer-item"><a[^>]*data-view="settings"/);
+    const document = {
+        documentElement: { dataset: {} },
+        getElementById: id => ({ 'nav-indicator': indicator })[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+        dispatchEvent() {},
+    };
+    const { api } = createRouter({ win: { document }, doc: document, Host: null });
+    assert.match(indexHtml, /<li class="vm-nav-footer-item"><a[^>]*data-view="settings"/);
     const settingsLink = { getBoundingClientRect: () => ({ top: 620, height: 48 }) };
-    window.VoltUiReorg.positionIndicator(settingsLink);
+    api.positionIndicator(settingsLink);
     assert.equal(indicator.style.top, '520px');
     assert.equal(indicator.style.height, '48px');
 });
@@ -239,15 +242,17 @@ test('positions the sidebar indicator relative to its offset parent', () => {
         'nav-indicator': indicator,
         'nav-list': list
     };
-    const context = {
-        document: {
-            getElementById: id => elements[id] || null
-        },
-        window: {}
+    const document = {
+        documentElement: { dataset: {} },
+        getElementById: id => elements[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+        dispatchEvent() {},
     };
 
-    vm.runInNewContext(layoutScript, context);
-    context.window.VoltUiReorg.positionIndicator(link);
+    const { api } = createRouter({ win: { document }, doc: document, Host: null });
+    api.positionIndicator(link);
 
     assert.equal(indicator.style.top, '88px');
     assert.equal(indicator.style.height, '48px');

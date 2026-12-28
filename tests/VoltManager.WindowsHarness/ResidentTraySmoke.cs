@@ -33,7 +33,7 @@ internal sealed partial class TrayLifecycleSmoke
     private static (ulong? Navigation, CancellationToken? Lifetime) Mounted(MainWindow window, CoreWebView2 core)
     {
 #if VOLTMANAGER_VALIDATION_HOOKS
-        return (window.ValidationRestoreDocument(core), window.ValidationRestoreLifetime(core));
+        return (window.ValidationDocumentNavigation(core), window.ValidationControllerLifetime(core));
 #else
         throw new InvalidDataException("A mounted document can only be verified in the isolated validation build.");
 #endif

@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const assetPath = file => fileURLToPath(new URL(`../src/VoltManager/wwwroot/js/${file}`, import.meta.url));
 const read = file => readFileSync(assetPath(file), 'utf8');
-const storagePath = assetPath('storage.js');
-const source = read('storage.js');
+const storagePath = assetPath('sections/system-tools/storage.js');
+const source = read('sections/system-tools/storage.js');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(call, { locale = 'it-IT' } = {}) {
@@ -207,33 +207,35 @@ test('unità assenti o errore non bloccano l’interfaccia', async () => {
 });
 
 test('sezione integrata in Strumenti di sistema con tabella semantica e caricamento modulo', () => {
-  const layout = read('ui-reorganization.layout.js');
-  assert.match(layout, /id: 'storage', icon: 'hard_drive', label: 'tab_storage'/);
-  assert.match(layout, /panel\('system-tools', 'storage'/);
-  assert.match(layout, /<label for="storage-drive"/);
-  assert.match(layout, /id="storage-status" role="status" aria-live="polite"/);
-  assert.match(layout, /<th scope="col" data-vm-i18n="storage_name"/);
-  assert.match(read('bootstrap-loader.js'), /'js\/storage.js'/);
+  const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
+  const router = read('core/router-routes.js');
+  assert.match(router, /'system-tools': \['storage', 'startup', 'memory'\]/);
+  assert.match(html, /id="vm-tab-system-tools-storage"[^>]*data-vm-subnav-target="storage"[\s\S]*hard_drive[\s\S]*data-vm-i18n="tab_storage"/);
+  assert.match(html, /id="vm-panel-system-tools-storage"/);
+  assert.match(html, /<label for="storage-drive"/);
+  assert.match(html, /id="storage-status" role="status" aria-live="polite"/);
+  assert.match(html, /<th scope="col" data-vm-i18n="storage_name"/);
+  assert.match(read('main.js'), /'js\/sections\/system-tools\/storage\.js'/);
   assert.doesNotMatch(source, /setInterval|setTimeout|innerHTML/);
 });
 
 test('restyling archiviazione integra pulsanti standard, selettore accessibile e gerarchia visiva', () => {
-  const layout = read('ui-reorganization.layout.js');
-  assert.match(layout, /<button type="button" class="btn-ghost vm-ui-control" id="storage-refresh" disabled><span class="material-symbols-outlined" aria-hidden="true">refresh<\/span><span data-vm-i18n="storage_refresh"><\/span><\/button>/);
-  assert.match(layout, /<div class="vm-storage-drive-picker">/);
-  assert.match(layout, /<label for="storage-drive" class="vm-storage-drive-label" data-vm-i18n="storage_drive"><\/label>/);
-  assert.match(layout, /<select id="storage-drive" class="vm-storage-drive-select" disabled><\/select>/);
-  assert.match(layout, /<dl id="storage-summary" class="vm-storage-summary"><\/dl>/);
-  assert.match(layout, /<div class="vm-divider"><\/div>/);
-  assert.match(layout, /<h4 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">folder_open<\/span><span data-vm-i18n="storage_details"><\/span><\/h4>/);
-  assert.match(layout, /<button type="button" class="btn-primary vm-ui-control" id="storage-analyze" disabled><span class="material-symbols-outlined" aria-hidden="true">search<\/span><span data-vm-i18n="storage_analyze"><\/span><\/button>/);
-  assert.match(layout, /<p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="storage_hint"><\/p>/);
-  assert.match(layout, /<p id="storage-status" role="status" aria-live="polite"><\/p>/);
-  assert.match(layout, /<div class="vm-storage-table-wrap"><table class="vm-storage-table"><caption class="sr-only" data-vm-i18n="storage_details"><\/caption>/);
+  const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<button type="button" class="btn-ghost vm-ui-control" id="storage-refresh" disabled><span class="material-symbols-outlined" aria-hidden="true">refresh<\/span><span data-vm-i18n="storage_refresh"><\/span><\/button>/);
+  assert.match(html, /<div class="vm-storage-drive-picker">/);
+  assert.match(html, /<label for="storage-drive" class="vm-storage-drive-label" data-vm-i18n="storage_drive"><\/label>/);
+  assert.match(html, /<select id="storage-drive" class="vm-storage-drive-select" disabled><\/select>/);
+  assert.match(html, /<dl id="storage-summary" class="vm-storage-summary"><\/dl>/);
+  assert.match(html, /<div class="vm-divider"><\/div>/);
+  assert.match(html, /<h4 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">folder_open<\/span><span data-vm-i18n="storage_details"><\/span><\/h4>/);
+  assert.match(html, /<button type="button" class="btn-primary vm-ui-control" id="storage-analyze" disabled><span class="material-symbols-outlined" aria-hidden="true">search<\/span><span data-vm-i18n="storage_analyze"><\/span><\/button>/);
+  assert.match(html, /<p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="storage_hint"><\/p>/);
+  assert.match(html, /<p id="storage-status" role="status" aria-live="polite"><\/p>/);
+  assert.match(html, /<div class="vm-storage-table-wrap"><table class="vm-storage-table"><caption class="sr-only" data-vm-i18n="storage_details"><\/caption>/);
 });
 
 test('regole CSS archiviazione rispettano i token di tema e gestiscono stati vuoti/focus/disabled', () => {
-  const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/ui-reorganization.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/sections/system-tools.css', import.meta.url), 'utf8');
   assert.match(css, /\.vm-storage-table-wrap:has\(tbody:empty\)\s*\{\s*display:\s*none;\s*\}/);
   assert.match(css, /\.vm-storage-summary\s*\{[^}]*background:\s*var\(--vm-border\)/);
   assert.match(css, /\.vm-storage-summary dd\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
@@ -245,30 +247,20 @@ test('regole CSS archiviazione rispettano i token di tema e gestiscono stati vuo
   assert.match(css, /\.vm-storage button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--vm-accent\)/);
   assert.match(css, /\.vm-storage \.btn-primary\s*\{[^}]*white-space:\s*normal/);
   assert.match(css, /\.vm-storage-summary\s*\{[^}]*minmax\(min\(100%, 150px\), 1fr\)/);
-  const storageRules = css.slice(css.indexOf('.vm-storage {'), css.indexOf('.vm-view-heading {'));
+  const storageRules = css.slice(css.indexOf('.vm-storage {'), css.indexOf('/* RAM diagnostics */'));
   assert.doesNotMatch(storageRules, /#[0-9a-f]{3,8}\b/i);
   assert.doesNotMatch(storageRules, /\b(?:animation|transition)\s*:/);
 });
 
 test('rendered Storage view keeps drive analysis without cleanup or optimization controls', () => {
-  const sections = [];
-  const fragment = { appendChild: section => sections.push(section) };
-  const main = { querySelector: () => null, appendChild() {}, querySelectorAll: () => [] };
-  const window = {};
-  vm.runInNewContext(read('ui-reorganization.layout.js'), {
-    window,
-    document: {
-      getElementById: id => id === 'main-content' ? main : null,
-      createElement: () => ({ dataset: {} }),
-      createDocumentFragment: () => fragment,
-    },
-  });
-  window.VoltUiReorg.installViews();
-  const view = sections.find(section => section.dataset.vmView === 'system-tools').innerHTML;
+  const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('id="view-system-tools"');
+  const end = html.indexOf('id="view-widgets"', start);
+  assert.ok(start !== -1 && end > start, 'view-system-tools section must exist');
+  const view = html.slice(start, end);
   for (const id of ['storage-drive', 'storage-summary', 'storage-analyze', 'vm-system-memory']) {
     assert.ok(view.includes('id="' + id + '"'), id + ' is missing');
   }
   assert.equal(/id="storage-(?:clean-temp|cleanmgr|defrag)"/.test(view), false, 'drive maintenance controls must not be rendered');
-  const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
   assert.equal(html.includes('id="storage-clean-overlay"'), false);
 });

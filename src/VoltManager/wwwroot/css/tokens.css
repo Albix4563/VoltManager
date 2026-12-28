@@ -1,0 +1,146 @@
+/* Shared VoltManager Design Tokens & Fonts (loaded by dashboard and desktop widgets). */
+
+@font-face {
+  font-display: swap;
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  src: url(../vendor/fonts/inter-latin.woff2) format("woff2");
+  unicode-range: U+00??, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  src: url(../vendor/fonts/inter-latin-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-display: block;
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 400;
+  src: url(../vendor/fonts/material-symbols-outlined.woff2) format("woff2");
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  font-family: "Material Symbols Outlined";
+  font-size: 24px;
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: "liga";
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  -webkit-font-smoothing: antialiased;
+  width: 1em;
+  min-width: 1em;
+  max-width: 1em;
+  overflow: hidden;
+  text-align: center;
+  flex: 0 0 auto;
+}
+
+.icon-fill {
+  font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24 !important;
+}
+
+:root {
+  /* Semantic palette tokens */
+  --vm-bg: #0b1120;
+  --vm-bg-deep: #0b1120;
+  --vm-surface: #111827;
+  --vm-surface-low: #111827;
+  --vm-surface-high: #1e293b;
+  --vm-panel: #111827;
+  --vm-card: #1e293b;
+  --vm-border: #2f578b;
+  --vm-border-strong: #60a5fa;
+  --vm-text: #f8fafc;
+  --vm-muted: #cbd5e1;
+  --vm-muted-soft: #cbd5e1;
+  --vm-nav-section-color: var(--vm-muted);
+  --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 18%, transparent);
+  --vm-accent: #3b82f6;
+  --vm-accent-dim: #60a5fa;
+  --vm-accent-hover: #2563eb;
+  --vm-accent-text: #0f172a;
+  --vm-on-accent: #0f172a;
+  --vm-accent-rgb: 59 130 246;
+  --vm-control-shell-bg: color-mix(in srgb, var(--vm-surface) 76%, transparent);
+  --vm-control-shell-border: color-mix(in srgb, var(--vm-border) 78%, transparent);
+  --vm-control-text-muted: var(--vm-muted);
+  --vm-control-text: var(--vm-text);
+  --vm-control-active-bg: rgb(var(--vm-accent-rgb) / .12);
+  --vm-control-active-border: rgb(var(--vm-accent-rgb) / .40);
+  --vm-control-active-shadow: 0 0 16px rgb(var(--vm-accent-rgb) / .12), inset 0 0 0 1px rgb(var(--vm-accent-rgb) / .08);
+  --vm-pm-subnav-bg: color-mix(in srgb, var(--vm-surface-high) 92%, transparent);
+  --vm-pm-subnav-border: color-mix(in srgb, var(--vm-border) 72%, transparent);
+  --vm-scrim-bg: color-mix(in srgb, var(--vm-bg) 84%, transparent);
+
+  /* Compatibility aliases resolved through active theme */
+  --md-sys-color-background: var(--vm-bg);
+  --md-sys-color-surface: var(--vm-surface);
+  --md-sys-color-surface-container-lowest: var(--vm-bg-deep);
+  --md-sys-color-surface-container-low: var(--vm-surface-low);
+  --md-sys-color-surface-container: var(--vm-panel);
+  --md-sys-color-surface-container-high: var(--vm-surface-high);
+  --md-sys-color-surface-container-highest: var(--vm-card);
+  --md-sys-color-on-surface: var(--vm-text);
+  --md-sys-color-on-surface-variant: var(--vm-muted);
+  --md-sys-color-outline: var(--vm-border);
+  --md-sys-color-outline-variant: var(--vm-border);
+  --md-sys-color-secondary: var(--vm-accent-dim);
+  --md-sys-color-secondary-container: var(--vm-accent);
+  --md-sys-color-on-secondary-container: var(--vm-on-accent);
+
+  /* Radii & spacing scale */
+  --vm-radius-panel: 16px;
+  --vm-radius-card: 12px;
+  --vm-radius-control: 10px;
+  --vm-radius-pill: 999px;
+  --vm-space-1: 4px;
+  --vm-space-2: 8px;
+  --vm-space-3: 12px;
+  --vm-space-4: 16px;
+  --vm-space-5: 24px;
+  --vm-space-6: 32px;
+  --vm-section-gap: 24px;
+  --vm-panel-padding: 24px;
+
+  /* Sidebar geometry */
+  --side-nav-w: 280px;
+  --side-nav-w-collapsed: 64px;
+
+  /* Interaction motion budget */
+  --vm-motion-fast: 120ms;
+  --vm-motion-base: 180ms;
+  --vm-motion-sidebar: 240ms;
+  --vm-motion-slow: 220ms;
+  --vm-motion-enter: 200ms;
+  --vm-motion-exit: 140ms;
+  --vm-motion-stagger: 30ms;
+  --vm-ease-standard: cubic-bezier(.25,.9,.3,1);
+  --vm-ease-emphasized: cubic-bezier(.22,1,.36,1);
+  --vm-ease-exit: cubic-bezier(.35,0,.25,1);
+
+  color-scheme: dark;
+}
+
+html[data-anim="low"] {
+  --vm-motion-fast: 120ms;
+  --vm-motion-base: 120ms;
+  --vm-motion-sidebar: 120ms;
+  --vm-motion-slow: 1ms;
+  --vm-motion-enter: 1ms;
+  --vm-motion-exit: 1ms;
+  --vm-motion-stagger: 0ms;
+}

@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { createDocumentHarness, FakeNode } from './helpers/dom-harness.mjs';
 
-const source = readFileSync(new URL('../src/VoltManager/wwwroot/js/power-keep-awake.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/keep-awake.js', import.meta.url), 'utf8');
 const manualOff = { enabled: false, lastChangedUtc: '2026-03-10T09:30:00Z', maxMinutes: 45, autoDisableOnBattery: true };
 const idle = { ...manualOff, applied: false, automationRequested: false, remainingSeconds: null, message: 'inactive', lastAutoDisableReason: null };
 const profile = { ...idle, applied: true, automationRequested: true, message: 'active', lastAutoDisableReason: 'timeout' };
