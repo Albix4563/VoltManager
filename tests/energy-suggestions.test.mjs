@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { event, FakeNode } from './helpers/dom-harness.mjs';
 import { namespaces } from './i18n-catalogs.mjs';
-
-const source =
-  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/overview/suggestions-rules.js', import.meta.url), 'utf8') + '\n' +
-  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js', import.meta.url), 'utf8');
+import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { ui } from '../src/VoltManager/wwwroot/js/core/ui.js';
+import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
+import {
+  initEnergySuggestions,
+  evaluate,
+  isSuggestionsMounted,
+  getRenderedSuggestions,
+} from '../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js';
 
 const CATALOG_KEYS = [
   'card_title', 'card_subtitle',
@@ -26,9 +31,12 @@ function flush() {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-function bootModule(options = {}) {
-  const document = createDocumentHarness();
+function bootModule(t, options = {}) {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { document, window } = env;
   document.documentElement.dataset.vmHasBattery = options.hasBattery ?? 'true';
+  document.readyState = 'loading';
 
   const view = new FakeNode({ id: 'view-overview' });
   const grid = new FakeNode();
@@ -65,52 +73,42 @@ function bootModule(options = {}) {
       }
     : options.powerState;
 
-  const window = {
-    document,
-    innerWidth: 1200,
-    addEventListener() {},
-    removeEventListener() {},
-    VoltUiReorg: { activateView() {}, activateSubview() {} },
+  installBridge();
+  Host.available = true;
+  Host.call = async name => {
+    calls.push(name);
+    if (name === 'getPowerSourcePlanState') return powerState;
+    if (name === 'getKeepAwakeState') return { enabled: !!options.keepAwake };
+    return {};
   };
-  const Host = {
-    available: true,
-    call: async name => {
-      calls.push(name);
-      if (name === 'getPowerSourcePlanState') return powerState;
-      if (name === 'getKeepAwakeState') return { enabled: !!options.keepAwake };
-      return {};
-    },
-    on(name, handler) {
-      handlers.set(name, handler);
-      return () => handlers.delete(name);
-    },
-    fail() {},
+  Host.on = (name, handler) => {
+    handlers.set(name, handler);
+    return () => handlers.delete(name);
   };
-  window.Host = Host;
-  window.__voltSettings = { get: () => settings };
-  window.I18n = { feature: (_ns, key) => key, t: key => key, getLang: () => 'en' };
-  window.__voltGamingMode = { isActive: () => !!options.gaming, setEnabled: async () => ({}) };
+  Host.fail = () => {};
 
-  const context = vm.createContext({
-    window,
-    document,
-    Host,
-    I18n: window.I18n,
-    CustomEvent: class { constructor(type, detail) { this.type = type; this.detail = detail?.detail; } },
-    MouseEvent: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
-    Event: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
-    Math,
-    JSON,
-    Date,
-    console,
-    getComputedStyle: () => ({ display: 'block' }),
-  });
-  vm.runInContext(source, context);
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({}), storage: env.localStorage, warn() {} });
+  i18n.feature = (_ns, key) => key;
+  i18n.t = key => key;
+  i18n.getLang = () => 'en';
+  i18n.ready.catch(() => {});
+
+  ui.state = { view: 'overview' };
+  ui.activateView = () => {};
+  ui.activateSubview = () => {};
+  window.__voltSettings = { get: () => settings };
+  applyGamingModeState({ active: !!options.gaming });
+
+  initEnergySuggestions();
   document.dispatchEvent(event('DOMContentLoaded'));
   document.dispatchEvent(event('voltuiready'));
 
   return {
-    api: window.__energySuggestions,
+    api: {
+      evaluate,
+      isMounted: isSuggestionsMounted,
+      getRenderedSuggestions,
+    },
     document, window, Host, view, grid, planButtons, handlers, calls,
   };
 }
@@ -140,8 +138,8 @@ test('every suggestion string is localized in all supported languages', () => {
   }
 });
 
-test('low battery proposes the saver plan and the saver tip', () => {
-  const { api } = bootModule();
+test('low battery proposes the saver plan and the saver tip', (t) => {
+  const { api } = bootModule(t);
   const suggestions = api.evaluate({
     ...baseState, batteryPercent: 12, plan: 'balanced',
   });
@@ -150,8 +148,8 @@ test('low battery proposes the saver plan and the saver tip', () => {
   assert.equal(suggestions[0].tipId, 'tip1');
 });
 
-test('desktop systems receive no suggestion when automation is enabled', () => {
-  const { api } = bootModule({ hasBattery: 'false' });
+test('desktop systems receive no suggestion when automation is enabled', (t) => {
+  const { api } = bootModule(t, { hasBattery: 'false' });
   const ids = api.evaluate({
     ...baseState, hasBattery: false, onAc: null, batteryPercent: null,
     brightness: 90, keepAwake: true, gaming: true,
@@ -159,8 +157,8 @@ test('desktop systems receive no suggestion when automation is enabled', () => {
   assert.deepEqual([...ids], []);
 });
 
-test('battery-specific rules stay active and ordered by urgency', () => {
-  const { api } = bootModule();
+test('battery-specific rules stay active and ordered by urgency', (t) => {
+  const { api } = bootModule(t);
   const perf = api.evaluate({
     ...baseState, plan: 'performance', powerSourcePlan: false, batteryPercent: 70,
   }).map(item => item.id);
@@ -178,8 +176,8 @@ test('battery-specific rules stay active and ordered by urgency', () => {
   assert.deepEqual([...override], ['override-on-battery', 'brightness-high']);
 });
 
-test('automation advice exists even on AC and suppresses plan nagging', () => {
-  const { api } = bootModule();
+test('automation advice exists even on AC and suppresses plan nagging', (t) => {
+  const { api } = bootModule(t);
   const ids = api.evaluate({
     ...baseState, onAc: true, automation: false, plan: 'performance',
   }).map(item => item.id);
@@ -189,8 +187,8 @@ test('automation advice exists even on AC and suppresses plan nagging', () => {
   })[0].action }, { kind: 'open-automations' });
 });
 
-test('Home projects the live suggestion and mounts once', async () => {
-  const h = bootModule();
+test('Home projects the live suggestion and mounts once', async (t) => {
+  const h = bootModule(t);
   await flush();
   await flush();
 
@@ -200,8 +198,8 @@ test('Home projects the live suggestion and mounts once', async () => {
   assert.ok(h.calls.includes('getPowerSourcePlanState'));
 });
 
-test('a healthy state hides the suggestions card until a rule matches', async () => {
-  const h = bootModule({
+test('a healthy state hides the suggestions card until a rule matches', async (t) => {
+  const h = bootModule(t, {
     powerState: {
       enabled: true, powerSourceKnown: true, pluggedIn: true, batteryPercent: 100,
       manualOverrideActive: false,
@@ -223,8 +221,8 @@ test('a healthy state hides the suggestions card until a rule matches', async ()
   assert.equal(card.getAttribute('hidden'), null);
 });
 
-test('host power events refresh the projection without remounting', async () => {
-  const h = bootModule();
+test('host power events refresh the projection without remounting', async (t) => {
+  const h = bootModule(t);
   await flush();
   const card = h.grid.children.find(node => node.id === 'vm-energy-suggestions');
   h.handlers.get('powerSourcePlanChanged')({

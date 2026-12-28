@@ -2,21 +2,28 @@
  * Detects and optionally removes power plans beyond VoltManager's three primary plans.
  * Deletion only happens after an explicit user click.
  */
-(function () {
-    if (!window.Host || !Host.available) return;
+import { Host } from '../bridge.js';
+import { I18n } from '../../i18n/index.js';
+import { byId } from '../dom.js';
+import { ui } from '../ui.js';
+import { publish } from '../host-globals.js';
+import { getSetupReady } from './setup.js';
 
-    const overlay = document.getElementById('extra-plans-overlay');
-    const modal = document.getElementById('extra-plans-modal');
-    const list = document.getElementById('extra-plans-list');
-    const description = document.getElementById('extra-plans-description');
-    const count = document.getElementById('extra-plans-count');
-    const retained = document.getElementById('extra-plans-retained');
-    const selectedCount = document.getElementById('extra-plans-selected-count');
-    const status = document.getElementById('extra-plans-status');
-    const btnDelete = document.getElementById('btn-extra-plans-delete');
-    const btnLater = document.getElementById('btn-extra-plans-later');
-    const btnDismiss = document.getElementById('btn-extra-plans-dismiss');
-    const welcomeOverlay = document.getElementById('welcome-overlay');
+export function initSetupExtraPlans() {
+    if (!Host.available) return;
+
+    const overlay = byId('extra-plans-overlay');
+    const modal = byId('extra-plans-modal');
+    const list = byId('extra-plans-list');
+    const description = byId('extra-plans-description');
+    const count = byId('extra-plans-count');
+    const retained = byId('extra-plans-retained');
+    const selectedCount = byId('extra-plans-selected-count');
+    const status = byId('extra-plans-status');
+    const btnDelete = byId('btn-extra-plans-delete');
+    const btnLater = byId('btn-extra-plans-later');
+    const btnDismiss = byId('btn-extra-plans-dismiss');
+    const welcomeOverlay = byId('welcome-overlay');
     if (!overlay || !modal || !list || !description || !count || !retained || !selectedCount ||
         !status || !btnDelete || !btnLater || !btnDismiss) return;
 
@@ -26,10 +33,8 @@
     let closeTimer = null;
     let previousFocus = null;
 
-    const t = key => window.I18n ? I18n.t(key) : key;
-    const format = (key, values) => window.I18n && I18n.format
-        ? I18n.format(t(key), values)
-        : t(key);
+    const t = key => I18n.t(key);
+    const format = (key, values) => I18n.format(t(key), values);
 
     function isHidden(element) {
         return !element || element.classList.contains('hidden');
@@ -155,6 +160,7 @@
 
     async function refreshAdvancedPlans() {
         try {
+            // Published by the lazy sections/power-plans/plan-catalog.js: absent until the power view is opened.
             await window.VoltAdvanced?.reloadPowerPlans?.();
         } catch (err) {
             console.error('advanced power plan refresh failed', err);
@@ -226,7 +232,7 @@
 
     async function autoCheck() {
         try {
-            if (window.VoltSetupReady) await window.VoltSetupReady;
+            await getSetupReady();
             await waitUntilHidden(welcomeOverlay);
 
             const report = await Host.call('findExtraPlans');
@@ -264,17 +270,18 @@
             first.focus();
         }
     });
+
     document.addEventListener('langchanged', () => {
         if (!currentReport || isHidden(overlay)) return;
         renderReport(currentReport);
     });
 
     let checked = false;
-    window.ExtraPlansCleanup = { open: openManual, get checked() { return checked; } };
+    publish('ExtraPlansCleanup', { open: openManual, get checked() { return checked; } });
     document.addEventListener('settingsloaded', () => {
         autoCheck().then(() => {
             checked = true;
-            window.VoltUiReorg?.checkReveal?.();
+            ui.checkReveal?.();
         });
     }, { once: true });
-})();
+}

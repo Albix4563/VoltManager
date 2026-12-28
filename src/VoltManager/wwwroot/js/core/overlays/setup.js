@@ -1,32 +1,44 @@
 /**
  * Setup overlay: owns default-plan readiness for the whole frontend.
  */
-(function () {
-    const hostAvailable = !!(window.Host && Host.available);
-    if (!hostAvailable) {
-        window.VoltSetupReady = Promise.resolve();
+import { Host } from '../bridge.js';
+import { I18n } from '../../i18n/index.js';
+import { byId } from '../dom.js';
+import { ui } from '../ui.js';
+import { publish } from '../host-globals.js';
+
+let setupReady = Promise.resolve();
+
+export function getSetupReady() {
+    return setupReady;
+}
+
+export function initSetup() {
+    if (!Host.available) {
+        setupReady = Promise.resolve();
+        publish('VoltSetupReady', setupReady);
         return;
     }
 
-    const overlay = document.getElementById('setup-overlay');
-    const modal = document.getElementById('setup-modal');
-    const status = document.getElementById('setup-status');
-    const association = document.getElementById('setup-association');
-    const associationList = document.getElementById('setup-association-list');
-    const btnAssociate = document.getElementById('btn-setup-associate');
-    const btnInstall = document.getElementById('btn-setup-install');
-    const btnRetry = document.getElementById('btn-setup-retry');
-    const btnExit = document.getElementById('btn-setup-exit');
+    const overlay = byId('setup-overlay');
+    const modal = byId('setup-modal');
+    const status = byId('setup-status');
+    const association = byId('setup-association');
+    const associationList = byId('setup-association-list');
+    const btnAssociate = byId('btn-setup-associate');
+    const btnInstall = byId('btn-setup-install');
+    const btnRetry = byId('btn-setup-retry');
+    const btnExit = byId('btn-setup-exit');
     if (!overlay || !modal || !status || !association || !associationList ||
         !btnAssociate || !btnInstall || !btnRetry || !btnExit) return;
 
-    const t = key => window.I18n ? I18n.t(key) : key;
     let currentState = null;
     let busy = false;
     let readyResolved = false;
     let previousFocus = null;
     let resolveReady;
-    window.VoltSetupReady = new Promise(resolve => { resolveReady = resolve; });
+    setupReady = new Promise(resolve => { resolveReady = resolve; });
+    publish('VoltSetupReady', setupReady);
 
     function hasSelectedAssociations() {
         return !!associationList.querySelector('select[data-plan-id] option:checked:not([value=""])');
@@ -70,7 +82,7 @@
             Balanced: 'setup_plan_balanced',
             Performance: 'setup_plan_performance',
         }[planId];
-        return key ? t(key) : planId;
+        return key ? I18n.t(key) : planId;
     }
 
     function updateAssociationButton() {
@@ -100,7 +112,7 @@
 
             const placeholder = document.createElement('option');
             placeholder.value = '';
-            placeholder.textContent = t('setup_choose_existing');
+            placeholder.textContent = I18n.t('setup_choose_existing');
             select.appendChild(placeholder);
             for (const plan of candidates) {
                 const option = document.createElement('option');
@@ -134,7 +146,6 @@
             markReady(message || '');
             return;
         }
-
         show();
         btnInstall.classList.remove('hidden');
         renderAssociations(state);
@@ -148,7 +159,7 @@
         associationList.replaceChildren();
         btnInstall.classList.add('hidden');
         btnRetry.classList.remove('hidden');
-        setStatus(t('setup_check_error'), true);
+        setStatus(I18n.t('setup_check_error'), true);
     }
 
     async function checkDefaults({ startup = false, message = '' } = {}) {
@@ -189,13 +200,13 @@
         if (associations.length === 0) return;
 
         setBusy(true);
-        setStatus(t('setup_associating'), false);
+        setStatus(I18n.t('setup_associating'), false);
         try {
             await Host.call('associateDefaultPlans', { associations });
-            await checkDefaults({ message: t('setup_associate_ok') });
+            await checkDefaults({ message: I18n.t('setup_associate_ok') });
         } catch (err) {
             console.error('power plan association failed', err);
-            setStatus(t('setup_associate_error'), true);
+            setStatus(I18n.t('setup_associate_error'), true);
         } finally {
             setBusy(false);
         }
@@ -204,14 +215,14 @@
     btnInstall.addEventListener('click', async () => {
         if (busy || !currentState || currentState.allPresent || hasSelectedAssociations()) return;
         setBusy(true);
-        setStatus(t('msg_installing'), false);
+        setStatus(I18n.t('msg_installing'), false);
         try {
             await Host.call('restoreDefaultPlans');
             const state = await checkDefaults();
-            if (state && !state.allPresent) setStatus(t('msg_install_part'), false);
+            if (state && !state.allPresent) setStatus(I18n.t('msg_install_part'), false);
         } catch (err) {
             console.error('power plan restore failed', err);
-            setStatus(t('setup_restore_error'), true);
+            setStatus(I18n.t('setup_restore_error'), true);
         } finally {
             setBusy(false);
         }
@@ -245,9 +256,9 @@
     });
 
     let checked = false;
-    window.VoltSetup = { ready: window.VoltSetupReady, recheck: checkDefaults, get checked() { return checked; } };
+    publish('VoltSetup', { ready: setupReady, recheck: checkDefaults, get checked() { return checked; } });
     checkDefaults({ startup: true }).then(() => {
         checked = true; // Includes an actionable missing-plan or retry screen, unlike ready.
-        window.VoltUiReorg?.checkReveal?.();
+        ui.checkReveal?.();
     });
-})();
+}

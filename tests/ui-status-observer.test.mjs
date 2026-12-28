@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
-test('status projection consumes the dashboard sample without observing metric text nodes', () => {
+test('status projection consumes the dashboard sample without observing metric text nodes', (t) => {
+    const env = installBrowser({ timers: false });
+    t.after(env.restore);
     const observed = [];
     const listeners = new Map();
     const dashboard = { latest: null };
@@ -17,7 +20,6 @@ test('status projection consumes the dashboard sample without observing metric t
     const api = { ready: true, t: value => value, activateView() {}, activateSubview() {} };
     const win = {
         VoltUiReorg: api,
-        VoltDashboardMetrics: dashboard,
         MutationObserver: class {
             constructor(callback) { this.callback = callback; this.nodes = []; observers.push(this); }
             observe(node, options) { this.nodes.push(node); observed.push({ node, options }); }
@@ -38,6 +40,7 @@ test('status projection consumes the dashboard sample without observing metric t
         doc: document,
         api,
         Host: null,
+        dashboard,
         raf: callback => { pendingFrame = callback; return ++frames; },
         cancelRaf: () => {},
         timers: { setInterval: () => 1, clearInterval() {} },

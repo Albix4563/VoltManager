@@ -74,9 +74,6 @@ test('only host-globals.js, theme.js and unconverted files assign globals', () =
   const allowedAlways = new Set(['core/host-globals.js', 'theme.js']);
   // Shrinking allowlist of files not yet converted to ESM imports/exports.
   const unconvertedAllowlist = new Set([
-    'core/overlays/setup-extra-plans.js',
-    'core/overlays/setup.js',
-    'core/overlays/welcome.js',
     'core/router-actions.js',
     'core/router-lazy.js',
     'core/router.js',
@@ -84,12 +81,6 @@ test('only host-globals.js, theme.js and unconverted files assign globals', () =
     'sections/automations/detection.js',
     'sections/automations/rules.js',
     'sections/automations/scheduled.js',
-    'sections/monitoring/battery-chart.js',
-    'sections/monitoring/battery.js',
-    'sections/monitoring/metrics.js',
-    'sections/overview/energy-suggestions.js',
-    'sections/overview/settings-store.js',
-    'sections/overview/shell.js',
     'sections/power-plans/active-plan.js',
     'sections/power-plans/history.js',
     'sections/power-plans/keep-awake.js',

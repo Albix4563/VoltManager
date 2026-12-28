@@ -1,16 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-const { compileFunction } = require('node:vm');
 
-const historyModule = { exports: {} };
-const historyScript = path.resolve(__dirname, '../../src/VoltManager/wwwroot/js/sections/monitoring/battery-history-request.js');
-compileFunction(readFileSync(historyScript, 'utf8'), ['module'])(historyModule);
-const {
-    createBatteryHistoryRequestCoordinator,
-    formatSelectedWindow,
-} = historyModule.exports;
+const historyUrl = pathToFileURL(
+    path.resolve(__dirname, '../../src/VoltManager/wwwroot/js/sections/monitoring/battery-history-request.js')
+).href;
+const loadHistory = () => import(historyUrl);
 
 function deferred() {
     let resolve;
@@ -19,6 +15,7 @@ function deferred() {
 }
 
 test('latest battery history range wins when an older request resolves later', async () => {
+    const { createBatteryHistoryRequestCoordinator } = await loadHistory();
     const requests = [];
     const rendered = [];
     const coordinator = createBatteryHistoryRequestCoordinator({
@@ -47,6 +44,7 @@ test('latest battery history range wins when an older request resolves later', a
 });
 
 test('latest request wins even after selecting the same range again', async () => {
+    const { createBatteryHistoryRequestCoordinator } = await loadHistory();
     const requests = [];
     const rendered = [];
     const coordinator = createBatteryHistoryRequestCoordinator({
@@ -72,13 +70,15 @@ test('latest request wins even after selecting the same range again', async () =
     ]);
 });
 
-test('battery history window text follows the selected range', () => {
+test('battery history window text follows the selected range', async () => {
+    const { formatSelectedWindow } = await loadHistory();
     assert.equal(formatSelectedWindow(6), '6h');
     assert.equal(formatSelectedWindow(24), '24h');
     assert.equal(formatSelectedWindow(48), '48h');
 });
 
-test('battery history range can be stored without starting a request', () => {
+test('battery history range can be stored without starting a request', async () => {
+    const { createBatteryHistoryRequestCoordinator } = await loadHistory();
     let requestCount = 0;
     const coordinator = createBatteryHistoryRequestCoordinator({
         initialHours: 24,

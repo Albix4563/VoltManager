@@ -14,13 +14,21 @@ const PERMANENT = new Set([
     'VoltUiReorg',
     // src/VoltManager/wwwroot/js/theme.js (fallback palette lookup and live state)
     '__voltThemeCatalog',
+    // src/VoltManager/wwwroot/js/theme.js, Shell/MainWindow.ThemeBootstrap.cs
     '__voltThemeState',
+    // src/VoltManager/Features/Updates/MainWindow.UpdateReady.cs, Shell/Validation/DashboardValidationAdapter.cs,
+    // tests/VoltManager.WindowsHarness/TrayLifecycleSmoke.cs, TrayReadiness.js
+    '__voltSettings',
+    // src/VoltManager/Features/Updates/MainWindow.UpdateReady.cs, Shell/Validation/DashboardValidationAdapter.cs
+    'VoltSystemInfo',
+    // tests/VoltManager.WindowsHarness/TrayLifecycleSmoke.cs, TrayReadiness.js
+    'VoltSetup',
 ]);
 
 const TRANSITIONAL = new Set([
-    // sections/automations/rules.js, sections/overview/settings-store.js, sections/settings/appearance-settings.js
+    // sections/automations/rules.js, sections/settings/appearance-settings.js
     'VoltFont',
-    // sections/monitoring/battery.js, sections/monitoring/metrics.js
+    // sections/monitoring/battery.js, sections/monitoring/metrics.js (no readers left in OVERVIEW; retained for core/effects.js)
     'VoltFx',
     // sections/settings/appearance-settings.js (includes hardwareTier/recommended/effective from perf-guard)
     'VoltAnimationLevel',
@@ -28,10 +36,26 @@ const TRANSITIONAL = new Set([
     'VoltDom',
     // core/router.js, sections/automations/*, monitoring/*, overview/shell.js, power-plans/*, settings/*, widgets/catalog.js
     'VoltViewLifecycle',
-    // core/router-feedback.js, sections/automations/scheduled.js, monitoring/*, overview/status.js, widgets/catalog.js
+    // core/router-feedback.js, sections/automations/scheduled.js, widgets/catalog.js
     'VoltResourceProfile',
     // core/reveal.js (reads prepareReveal)
     'VoltSettingsCore',
+    // main.js, sections/automations/*, power-plans/*, settings/*
+    'VoltSettingsStore',
+    // core/router-actions.js, sections/power-plans/active-plan.js
+    '__voltGamingMode',
+    // sections/power-plans/active-plan.js
+    '__voltBatteryChannel',
+    // core/reveal.js, sections/settings/updates-modal.js
+    '__welcome',
+    // core/reveal.js, sections/power-plans/advanced-params.js
+    'ExtraPlansCleanup',
+    // tests/power-plan-setup-ui.test.mjs
+    'VoltSetupReady',
+    // core/router.js
+    '__voltPowerScriptsLoaded',
+    // core/router.js
+    '__voltEnsurePowerScripts',
 ]);
 
 export function publish(name, value) {

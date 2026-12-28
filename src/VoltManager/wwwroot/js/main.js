@@ -16,6 +16,17 @@ import { initThemeChooser } from './sections/settings/theme-chooser.js';
 import { initHotkeys } from './sections/settings/hotkeys.js';
 import { initAppearanceSettings } from './sections/settings/appearance-settings.js';
 import { initPreferencesTools } from './sections/settings/preferences-tools.js';
+import { initSettingsStore } from './sections/overview/settings-store.js';
+import { initShell } from './sections/overview/shell.js';
+import { initBrightness } from './sections/overview/brightness.js';
+import { initBattery } from './sections/monitoring/battery.js';
+import { initMetrics } from './sections/monitoring/metrics.js';
+import { initProcesses } from './sections/monitoring/processes.js';
+import { initWelcome } from './core/overlays/welcome.js';
+import { initChangelog } from './core/overlays/changelog.js';
+import { initSetup } from './core/overlays/setup.js';
+import { initSetupExtraPlans } from './core/overlays/setup-extra-plans.js';
+import { initEnergySuggestions } from './sections/overview/energy-suggestions.js';
 
 installBridge();
 const i18n = createI18n({ surface: 'dashboard' });
@@ -29,21 +40,17 @@ initPerfGuard();
 
 // Startup order. Strings are scripts not converted to modules yet; functions are init…() of converted ones.
 const startup = [
-    'js/sections/overview/settings-store.js',
-    'js/sections/overview/shell.js',
-    'js/sections/overview/brightness.js',
-    'js/sections/monitoring/battery-history-request.js',
-    'js/sections/monitoring/battery-chart.js',
-    'js/sections/monitoring/battery.js',
-    'js/sections/monitoring/metrics.js',
-    'js/sections/monitoring/processes.js',
+    initSettingsStore,
+    initShell,
+    initBrightness,
+    initBattery,
+    initMetrics,
+    initProcesses,
     'js/sections/power-plans/active-plan.js',
     'js/sections/power-plans/keep-awake.js',
     'js/sections/power-plans/history.js',
     'js/sections/automations/scheduled.js',
     initSettingsCore,
-    () => {}, // sections/widgets/appearance-helpers.js (pure module)
-    () => {}, // sections/widgets/appearance.js (pure module)
     initWidgetsCatalog,
     initUpdatesModal,
     initUpdatesSection,
@@ -51,15 +58,14 @@ const startup = [
     initHotkeys,
     initAppearanceSettings,
     initPreferencesTools,
-    'js/core/overlays/welcome.js',
-    'js/core/overlays/changelog.js',
-    'js/core/overlays/setup.js',
-    'js/core/overlays/setup-extra-plans.js',
+    initWelcome,
+    initChangelog,
+    initSetup,
+    initSetupExtraPlans,
     'js/sections/automations/app-profiles.js',
     'js/sections/automations/detection.js',
     'js/sections/automations/rules.js',
-    'js/sections/overview/suggestions-rules.js',
-    'js/sections/overview/energy-suggestions.js',
+    initEnergySuggestions,
 ];
 
 for (const step of startup) {

@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
 import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
+import { wireSidebarCollapse } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
-const appScript = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/sections/overview/shell.js', import.meta.url), 'utf8');
 const indexHtml = readFileSync(
     new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
 const sidebarCss = readFileSync(
@@ -19,13 +19,10 @@ const rule = (css, selector) => {
     return css.slice(start, css.indexOf('}', start) + 1);
 };
 
-function mountWireSidebarCollapse({ savedValue = null, isNarrow = false, throwStorage = false } = {}) {
-    const start = appScript.indexOf('    function wireSidebarCollapse()');
-    const end = appScript.indexOf('    function wireShellControls()');
-    assert.ok(start >= 0 && end > start, 'wireSidebarCollapse mancante in shell.js');
-    const sidebarBlock = appScript.slice(start, end) + '\nwireSidebarCollapse();';
-
-    const document = createDocumentHarness({ readyState: 'complete' });
+function mountWireSidebarCollapse(t, { savedValue = null, isNarrow = false, throwStorage = false } = {}) {
+    const env = installBrowser({ timers: false });
+    t.after(env.restore);
+    const { document, window } = env;
     const nav = new FakeNode({ id: 'side-nav', tagName: 'NAV', dataset: { collapsed: 'false' } });
     const toggleBtn = new FakeNode({ id: 'btn-sidebar-toggle', tagName: 'BUTTON' });
     toggleBtn.setAttribute('aria-expanded', 'true');
@@ -47,19 +44,13 @@ function mountWireSidebarCollapse({ savedValue = null, isNarrow = false, throwSt
             store.set(key, String(value));
         },
     };
+    Object.defineProperty(globalThis, 'localStorage', { value: localStorage, writable: true, configurable: true });
 
     let narrow = isNarrow;
     let repositionCalls = 0;
-    const window = {
-        matchMedia: (query) => ({ matches: query === '(max-width: 900px)' ? narrow : false }),
-    };
+    window.matchMedia = (query) => ({ matches: query === '(max-width: 900px)' ? narrow : false });
 
-    vm.runInNewContext(sidebarBlock, {
-        document,
-        localStorage,
-        window,
-        _sidebarReposition: () => { repositionCalls += 1; },
-    });
+    wireSidebarCollapse(() => { repositionCalls += 1; });
 
     return {
         document,
@@ -138,8 +129,8 @@ test('il marchio usa una dimensione compatta e si nasconde nella barra ridotta',
     assert.match(rule(sidebarCss, 'body.sidebar-collapsed .side-nav__brand'), /max-width:\s*0;/);
 });
 
-test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su click rapidi senza transitionend', () => {
-    const restored = mountWireSidebarCollapse({ savedValue: '1' });
+test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su click rapidi senza transitionend', (t) => {
+    const restored = mountWireSidebarCollapse(t, { savedValue: '1' });
     assert.equal(restored.document.body.classList.contains('sidebar-collapsed'), true);
     assert.equal(restored.nav.dataset.collapsed, 'true');
     assert.equal(restored.toggleBtn.getAttribute('aria-expanded'), 'false');
@@ -149,7 +140,7 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
     assert.equal(restored.getRepositionCalls(), 1);
     assert.equal(restored.nav.listenerCount('transitionend'), 0);
 
-    const fresh = mountWireSidebarCollapse();
+    const fresh = mountWireSidebarCollapse(t);
     assert.equal(fresh.document.body.classList.contains('sidebar-collapsed'), false);
     assert.equal(fresh.nav.dataset.collapsed, 'false');
     assert.equal(fresh.toggleBtn.getAttribute('aria-expanded'), 'true');
@@ -175,8 +166,8 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
     assert.equal(fresh.getRepositionCalls(), 1 + expectedStates.length);
 });
 
-test('wireSidebarCollapse preserva la preferenza salvata sotto <=900px e tollera errori localStorage', () => {
-    const narrow = mountWireSidebarCollapse({ savedValue: '0', isNarrow: true });
+test('wireSidebarCollapse preserva la preferenza salvata sotto <=900px e tollera errori localStorage', (t) => {
+    const narrow = mountWireSidebarCollapse(t, { savedValue: '0', isNarrow: true });
     assert.equal(narrow.document.body.classList.contains('sidebar-collapsed'), false);
     assert.equal(narrow.store.get('volt.sidebarCollapsed'), '0');
     assert.equal(narrow.getSetCalls(), 0);
@@ -191,7 +182,7 @@ test('wireSidebarCollapse preserva la preferenza salvata sotto <=900px e tollera
     assert.equal(narrow.store.get('volt.sidebarCollapsed'), '1');
     assert.equal(narrow.document.body.classList.contains('sidebar-collapsed'), true);
 
-    const noStorage = mountWireSidebarCollapse({ throwStorage: true });
+    const noStorage = mountWireSidebarCollapse(t, { throwStorage: true });
     assert.equal(noStorage.document.body.classList.contains('sidebar-collapsed'), false);
     noStorage.toggleBtn.dispatchEvent(event('click'));
     assert.equal(noStorage.document.body.classList.contains('sidebar-collapsed'), true);

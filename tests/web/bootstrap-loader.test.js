@@ -1,76 +1,83 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const vm = require('node:vm');
-const { readFileSync } = require('node:fs');
+const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
-const shellSource = readFileSync(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/sections/overview/shell.js'), 'utf8');
-const lazySource = readFileSync(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/core/router-lazy.js'), 'utf8')
-    .replace(/^export\s+/gm, '');
+const shellUrl = pathToFileURL(
+    path.join(__dirname, '../../src/VoltManager/wwwroot/js/sections/overview/shell.js')
+).href;
+const loadShell = () => import(shellUrl);
 
-function createLazyHarness() {
-    const loads = new Map();
-    const calls = [];
-    const window = { document: { addEventListener() {} } };
-    const document = { baseURI: 'https://voltmanager.local/' };
-    const context = vm.createContext({ window, document, URL, Promise, Error, Map, Set, setImmediate });
-    vm.runInContext(lazySource, context);
-    context.window.VoltSectionLoader = context.createSectionLoader({
-        win: context.window,
-        doc: document,
-        importer(href) {
-            calls.push(href);
-            return new Promise((resolve, reject) => {
-                loads.set(href, { resolve, reject });
-            });
-        },
-    });
-    const slice = shellSource.slice(
-        shellSource.indexOf('    const deferredPowerScripts'),
-        shellSource.indexOf('    function needsPowerScripts'));
-    vm.runInContext(
-        slice.slice(0, slice.indexOf('    const navList =')) + '\n' +
-        slice.slice(slice.indexOf('    let pendingPowerScripts = null;'), slice.indexOf('    function isHostAvailable')) + '\n' +
-        slice.slice(slice.indexOf('    function loadScriptOnce(')),
-        context,
-    );
-    return { context, loads, calls };
+function deferred() {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
 }
 
-test('failed deferred script is removed and a fresh node succeeds on retry', async () => {
-    const { context, loads, calls } = createLazyHarness();
-    const firstPromise = context.loadScriptOnce('js/sections/power-plans/advanced-params.js');
-    await Promise.resolve();
-    const href = calls[0];
-    const rejection = assert.rejects(firstPromise, /load failed: advanced-params\.js/);
-    loads.get(href).reject(new Error('load failed: advanced-params.js'));
+test('failed deferred power module is not marked done and succeeds on retry', async () => {
+    const { createPowerScriptLoader } = await loadShell();
+    const calls = [];
+    const inits = [];
+    const firstAttempt = deferred();
+    const secondAttempt = deferred();
+    let stepCalls = 0;
+
+    const ensure = createPowerScriptLoader([
+        ['first', async () => { calls.push('first'); return { initFirst: () => inits.push('first') }; }, 'initFirst'],
+        ['second', () => {
+            calls.push('second');
+            return ++stepCalls === 1 ? firstAttempt.promise : secondAttempt.promise;
+        }, 'initSecond'],
+    ]);
+
+    const firstPromise = ensure();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['first', 'second']);
+    assert.deepEqual(inits, ['first']);
+
+    const rejection = assert.rejects(firstPromise, /load failed: second/);
+    firstAttempt.reject(new Error('load failed: second'));
     await rejection;
 
-    assert.equal(calls.length, 1);
-
-    const secondPromise = context.loadScriptOnce('js/sections/power-plans/advanced-params.js');
-    await Promise.resolve();
-    assert.equal(calls.length, 2, 'retry must re-trigger dynamic import');
-    loads.get(calls[1]).resolve({});
-    await secondPromise;
+    const retryPromise = ensure();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['first', 'second', 'second'], 'completed step is not re-run; failed step retries');
+    secondAttempt.resolve({ initSecond: () => inits.push('second') });
+    await retryPromise;
+    assert.deepEqual(inits, ['first', 'second']);
 });
 
-test('concurrent deferred power script loads share a single loader chain', async () => {
+test('concurrent deferred power script loads share a single sequential chain', async () => {
+    const { createPowerScriptLoader } = await loadShell();
     const tick = () => new Promise(resolve => setImmediate(resolve));
-    const { context, loads, calls } = createLazyHarness();
-    const p1 = context.ensurePowerScripts();
-    const p2 = context.ensurePowerScripts();
+    const calls = [];
+    const loads = new Map();
+    const inits = [];
+
+    const makeStep = (key, initName) => [key, () => {
+        calls.push(key);
+        const d = deferred();
+        loads.set(key, d);
+        return d.promise;
+    }, initName];
+
+    const ensure = createPowerScriptLoader([
+        makeStep('plan-catalog', 'initPlanCatalog'),
+        makeStep('timeouts', 'initTimeouts'),
+        makeStep('advanced-params', 'initAdvancedParams'),
+    ]);
+
+    const p1 = ensure();
+    const p2 = ensure();
     await tick();
-    assert.equal(calls.length, 1);
-    loads.get(calls[0]).resolve({});
+    assert.deepEqual(calls, ['plan-catalog']);
+    loads.get('plan-catalog').resolve({ initPlanCatalog: () => inits.push('plan-catalog') });
     await tick();
-    assert.equal(calls.length, 2);
-    loads.get(calls[1]).resolve({});
+    assert.deepEqual(calls, ['plan-catalog', 'timeouts']);
+    loads.get('timeouts').resolve({ initTimeouts: () => inits.push('timeouts') });
     await tick();
-    assert.equal(calls.length, 3);
-    loads.get(calls[2]).resolve({});
+    assert.deepEqual(calls, ['plan-catalog', 'timeouts', 'advanced-params']);
+    loads.get('advanced-params').resolve({ initAdvancedParams: () => inits.push('advanced-params') });
     await Promise.all([p1, p2]);
-    assert.equal(context.window.__voltPowerScriptsLoaded, true);
+    assert.deepEqual(inits, ['plan-catalog', 'timeouts', 'advanced-params']);
 });

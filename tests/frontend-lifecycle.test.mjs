@@ -112,8 +112,8 @@ test('advanced lazy views are lifecycle-owned instead of route-event owned', () 
 });
 
 test('dashboard polling is route-owned and does not subscribe to parallel routing events', () => {
-  assert.match(dashboard, /VoltViewLifecycle\.register\('dashboard-processes'/);
-  assert.match(dashboard, /VoltViewLifecycle\.register\('dashboard-battery'/);
+  assert.match(dashboard, /installLifecycle\(\)\.register\('dashboard-processes'/);
+  assert.match(dashboard, /installLifecycle\(\)\.register\('dashboard-battery'/);
   assert.doesNotMatch(dashboard, /\['viewchange', 'voltuiviewchanged', 'voltuisubviewchanged', 'voltuiready'\]/);
   assert.match(dashboard, /if \(!processRouteActive[^;]*\)\s*return;/);
   assert.match(dashboard, /if \(!batteryRouteActive[^;]*\)\s*return;/);

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { initSetup } from '../src/VoltManager/wwwroot/js/core/overlays/setup.js';
 
-const setupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/core/overlays/setup.js', import.meta.url), 'utf8');
 const cleanupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/core/overlays/setup-extra-plans.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
 const css = [
@@ -72,7 +74,10 @@ class FakeElement {
   }
 }
 
-function createSetupHarness(checkResponses) {
+function createSetupHarness(t, checkResponses) {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { window } = env;
   const elements = new Map();
   const document = {
     activeElement: null,
@@ -84,6 +89,18 @@ function createSetupHarness(checkResponses) {
       this.listeners.get(type).push(handler);
     },
   };
+  Object.defineProperty(globalThis, 'document', { value: document, writable: true, configurable: true });
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevError = console.error;
+  Object.defineProperty(globalThis, 'requestAnimationFrame', { value: cb => queueMicrotask(cb), writable: true, configurable: true });
+  window.setTimeout = cb => { queueMicrotask(cb); return 1; };
+  console.error = () => {};
+  t.after(() => {
+    console.error = prevError;
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame;
+    else Object.defineProperty(globalThis, 'requestAnimationFrame', { value: prevRaf, writable: true, configurable: true });
+  });
+
   const add = (id, tag = 'div', hidden = false) => {
     const node = new FakeElement(document, tag, id);
     if (hidden) node.classList.add('hidden');
@@ -107,33 +124,25 @@ function createSetupHarness(checkResponses) {
 
   const calls = [];
   const queue = [...checkResponses];
-  const Host = {
-    available: true,
-    async call(method, payload) {
-      calls.push({ method, payload });
-      if (method === 'checkDefaultPlans') {
-        const next = queue.shift();
-        if (next instanceof Error) throw next;
-        return next;
-      }
-      if (method === 'associateDefaultPlans') return { success: true };
-      if (method === 'restoreDefaultPlans') return { success: true };
-      if (method === 'exitApp') return { success: true };
-      throw new Error(`Unexpected Host.call(${method})`);
-    },
+  installBridge();
+  Host.available = true;
+  Host.call = async (method, payload) => {
+    calls.push({ method, payload });
+    if (method === 'checkDefaultPlans') {
+      const next = queue.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    }
+    if (method === 'associateDefaultPlans') return { success: true };
+    if (method === 'restoreDefaultPlans') return { success: true };
+    if (method === 'exitApp') return { success: true };
+    throw new Error(`Unexpected Host.call(${method})`);
   };
-  const I18n = { t: key => key };
-  const immediateTimer = callback => { queueMicrotask(callback); return 1; };
-  const window = { Host, I18n, setTimeout: immediateTimer };
-  window.window = window;
-  const quietConsole = { ...console, error() {} };
-  const context = vm.createContext({
-    window, document, Host, I18n, console: quietConsole,
-    requestAnimationFrame: callback => queueMicrotask(callback),
-    queueMicrotask,
-    Promise,
-  });
-  vm.runInContext(setupSource, context);
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({}), storage: env.localStorage, warn() {} });
+  i18n.t = key => key;
+  i18n.ready.catch(() => {});
+
+  initSetup();
   return { window, document, elements, calls };
 }
 
@@ -142,15 +151,15 @@ async function settle() {
   await new Promise(resolve => setImmediate(resolve));
 }
 
-test('setup readiness resolves immediately after a successful all-present check', async () => {
-  const harness = createSetupHarness([{ allPresent: true, missing: [], installed: [] }]);
+test('setup readiness resolves immediately after a successful all-present check', async (t) => {
+  const harness = createSetupHarness(t, [{ allPresent: true, missing: [], installed: [] }]);
   await harness.window.VoltSetupReady;
   assert.deepEqual(harness.calls.map(call => call.method), ['checkDefaultPlans']);
   assert.equal(harness.elements.get('setup-overlay').classList.contains('hidden'), true);
 });
 
-test('setup read errors expose retry and never expose restore until a successful check', async () => {
-  const harness = createSetupHarness([
+test('setup read errors expose retry and never expose restore until a successful check', async (t) => {
+  const harness = createSetupHarness(t, [
     new Error('read failed'),
     new Error('read failed again'),
     { allPresent: true, missing: [], installed: [] },
@@ -166,9 +175,9 @@ test('setup read errors expose retry and never expose restore until a successful
   assert.equal(harness.calls.filter(call => call.method === 'checkDefaultPlans').length, 3);
 });
 
-test('setup is already hidden when association releases the next dialog', async () => {
+test('setup is already hidden when association releases the next dialog', async (t) => {
   const guid = '11111111-1111-4111-8111-111111111111';
-  const harness = createSetupHarness([
+  const harness = createSetupHarness(t, [
     { allPresent: false, missing: ['PowerSaver'], installed: [{ planId: null, guid, name: 'Existing copy' }] },
     { allPresent: true, missing: [], installed: [] },
   ]);
@@ -182,8 +191,8 @@ test('setup is already hidden when association releases the next dialog', async 
   assert.equal(harness.elements.get('setup-overlay').classList.contains('hidden'), true);
 });
 
-test('a later successful recheck also closes an already completed setup', async () => {
-  const harness = createSetupHarness([
+test('a later successful recheck also closes an already completed setup', async (t) => {
+  const harness = createSetupHarness(t, [
     { allPresent: true, missing: [], installed: [] },
     { allPresent: false, missing: ['PowerSaver'], installed: [] },
     { allPresent: true, missing: [], installed: [] },
@@ -195,9 +204,9 @@ test('a later successful recheck also closes an already completed setup', async 
   assert.equal(harness.elements.get('setup-overlay').classList.contains('hidden'), true);
 });
 
-test('selecting an existing plan blocks restore until the selection is applied or cleared', async () => {
+test('selecting an existing plan blocks restore until the selection is applied or cleared', async (t) => {
   const guid = '11111111-1111-4111-8111-111111111111';
-  const harness = createSetupHarness([
+  const harness = createSetupHarness(t, [
     { allPresent: false, missing: ['PowerSaver'], installed: [{ planId: null, guid, name: 'Existing copy' }] },
   ]);
   await settle();
@@ -213,9 +222,9 @@ test('selecting an existing plan blocks restore until the selection is applied o
   assert.equal(harness.elements.get('btn-setup-install').disabled, false);
 });
 
-test('setup can associate an explicit installed plan and readiness resolves only after recheck', async () => {
+test('setup can associate an explicit installed plan and readiness resolves only after recheck', async (t) => {
   const copyGuid = '11111111-1111-4111-8111-111111111111';
-  const harness = createSetupHarness([
+  const harness = createSetupHarness(t, [
     {
       allPresent: false,
       missing: ['PowerSaver'],
@@ -239,8 +248,8 @@ test('setup can associate an explicit installed plan and readiness resolves only
   assert.equal(harness.calls.filter(call => call.method === 'checkDefaultPlans').length, 2);
 });
 
-test('restore success is followed by an authoritative default-plan recheck', async () => {
-  const harness = createSetupHarness([
+test('restore success is followed by an authoritative default-plan recheck', async (t) => {
+  const harness = createSetupHarness(t, [
     { allPresent: false, missing: ['Performance'], installed: [] },
     { allPresent: true, missing: [], installed: [] },
   ]);
@@ -257,7 +266,7 @@ test('restore success is followed by an authoritative default-plan recheck', asy
 });
 
 test('extra-plan startup consumes the single setup readiness promise instead of running a second default check', () => {
-  assert.match(cleanupSource, /await window\.VoltSetupReady/);
+  assert.match(cleanupSource, /await getSetupReady\(\)/);
   assert.doesNotMatch(cleanupSource, /Host\.call\('checkDefaultPlans'/);
   assert.doesNotMatch(cleanupSource, /waitForSetupToFinish|setupOverlay/);
 });

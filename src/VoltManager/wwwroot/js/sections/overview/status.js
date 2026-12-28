@@ -1,5 +1,9 @@
 import { ui } from '../../core/ui.js';
 import { publish } from '../../core/host-globals.js';
+import { Host as bridgeHost } from '../../core/bridge.js';
+import { currentSettings, getResourceProfile } from '../../core/state.js';
+import { dashboardMetrics } from '../monitoring/metrics.js';
+import { isGamingModeActive } from './shell.js';
 
 /**
  * Overview and top-bar status projection.
@@ -9,7 +13,8 @@ export function initOverviewStatus({
     win = typeof window !== 'undefined' ? window : globalThis,
     doc = typeof document !== 'undefined' ? document : null,
     api = ui,
-    Host = win?.Host,
+    Host = bridgeHost,
+    dashboard = dashboardMetrics,
     raf = (cb) => (win.requestAnimationFrame || requestAnimationFrame)(cb),
     cancelRaf = (id) => (win.cancelAnimationFrame || cancelAnimationFrame)?.(id),
     timers = {
@@ -23,7 +28,6 @@ export function initOverviewStatus({
     let frameId = null;
     let statusDirty = true;
     let refreshHardware = true;
-    const dashboard = win.VoltDashboardMetrics;
     const overviewMeters = ['cpu', 'gpu', 'ram', 'disk'].map((name) => ({
         name,
         key: name === 'ram' ? 'ramPct' : name,
@@ -56,7 +60,7 @@ export function initOverviewStatus({
             button.getAttribute('aria-pressed') === 'true' ||
             button.dataset.active === 'true');
         if (active) return { id: active.dataset.plan, label: active.textContent.trim() };
-        const id = win.__voltSettings?.get?.()?.override?.plan;
+        const id = currentSettings()?.override?.plan;
         return { id, label: id ? String(id) : '--' };
     }
 
@@ -152,7 +156,7 @@ export function initOverviewStatus({
 
     function syncQuickButtons(planId) {
         const planAction = planId === 'powerSaver' ? 'saver' : planId;
-        const gaming = !!win.__voltGamingMode?.isActive?.();
+        const gaming = isGamingModeActive();
         const keepAwake = !!keepAwakeState?.enabled;
 
         doc.querySelectorAll('#view-overview [data-vm-action]').forEach((button) => {
@@ -205,7 +209,7 @@ export function initOverviewStatus({
         set('ov-status-override', override);
         set('ov-status-automation', automation);
         set('ov-auto-profile', appProfileStatus?.active ? api.t('profile_detected') : api.t('no_profile'));
-        set('ov-auto-gaming', win.__voltGamingMode?.isActive?.() ? api.t('state_active') : api.t('state_inactive'));
+        set('ov-auto-gaming', isGamingModeActive() ? api.t('state_active') : api.t('state_inactive'));
         set('ov-auto-scheduled', $('schedule-active') && !hidden($('schedule-active'))
             ? api.t('scheduled_yes') : api.t('scheduled_no'));
 
@@ -213,7 +217,7 @@ export function initOverviewStatus({
     }
 
     function visible() {
-        return !doc.hidden && win.VoltResourceProfile?.uiVisible !== false;
+        return !doc.hidden && getResourceProfile()?.uiVisible !== false;
     }
 
     function queue() {

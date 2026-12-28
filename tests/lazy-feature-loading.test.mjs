@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { createPowerScriptLoader } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 
 function text(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -11,15 +11,14 @@ test('shared settings bootstrap loads at startup before its consumers, while adv
   const html = text('src/VoltManager/wwwroot/index.html');
   const htmlScripts = [...html.matchAll(/<script\b[^>]*\bsrc="js\/([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>/g)].map(match => match[1]);
   const mainJs = text('src/VoltManager/wwwroot/js/main.js');
-  const bootModules = [...mainJs.matchAll(/'js\/([^']+\.js)'/g)].map(match => match[1]);
-  const startupBlock = mainJs.slice(mainJs.indexOf('const startup = ['));
+  const startupBlock = mainJs.match(/const startup = \[([\s\S]*?)\];/)?.[1] || '';
+  const entries = [...startupBlock.matchAll(/^\s*(?:'js\/([^']+\.js)'|(\w+)),/gm)].map(m => m[1] || m[2]);
   assert.equal(htmlScripts.includes('sections/power-plans/advanced-params.js'), false);
-  assert.equal(bootModules.filter(name => name === 'sections/automations/rules.js').length, 1);
-  assert.ok(startupBlock.indexOf('initSettingsCore') >= 0 && startupBlock.indexOf('initSettingsCore') < startupBlock.indexOf("'js/sections/automations/rules.js'"));
-  for (const consumer of ['sections/monitoring/metrics.js', 'core/overlays/welcome.js']) {
-    assert.ok(bootModules.indexOf(consumer) >= 0 && bootModules.indexOf(consumer) < bootModules.indexOf('sections/automations/rules.js'));
+  assert.equal(entries.filter(name => name === 'sections/automations/rules.js').length, 1);
+  for (const consumer of ['initSettingsCore', 'initMetrics', 'initWelcome']) {
+    assert.ok(entries.indexOf(consumer) >= 0 && entries.indexOf(consumer) < entries.indexOf('sections/automations/rules.js'));
   }
-  assert.equal(bootModules.includes('sections/power-plans/advanced-params.js'), false);
+  assert.equal(entries.includes('sections/power-plans/advanced-params.js'), false);
 });
 
 test('existing loaders see late section registrations and cache imports independently', async () => {
@@ -36,49 +35,40 @@ test('existing loaders see late section registrations and cache imports independ
 });
 
 test('concurrent lazy loads share completion and a failed module can be retried', async () => {
-  const lazySource = text('src/VoltManager/wwwroot/js/core/router-lazy.js').replace(/^export\s+/gm, '');
-  const shellSource = text('src/VoltManager/wwwroot/js/sections/overview/shell.js');
   const calls = [];
   const deferred = new Map();
-  const context = vm.createContext({
-    window: { VM_ASSET_URL: path => `${path}?v=test` },
-    document: { baseURI: 'https://voltmanager.local/' },
-    URL, Promise, Error, Map, Set, setImmediate,
-  });
-  vm.runInContext(lazySource, context);
-  context.window.VoltSectionLoader = context.createSectionLoader({
-    win: context.window,
-    doc: context.document,
-    importer(href) {
-      calls.push(href);
-      return new Promise((resolve, reject) => deferred.set(href, { resolve, reject }));
-    },
-  });
-  vm.runInContext(
-    "const deferredPowerScripts = ['js/sections/power-plans/plan-catalog.js'];\nlet pendingPowerScripts = null;\n" +
-    shellSource.slice(shellSource.indexOf('    function loadScriptOnce('), shellSource.indexOf('    function needsPowerScripts(')),
-    context,
-  );
-  const first = context.ensurePowerScripts();
-  const concurrent = context.ensurePowerScripts();
+  const makeStep = (key, initName) => [key, () => {
+    calls.push(key);
+    return new Promise((resolve, reject) => deferred.set(key + '#' + calls.length, { resolve, reject }));
+  }, initName];
+
+  const ensure = createPowerScriptLoader([makeStep('plan-catalog', 'initPlanCatalog')]);
+  const first = ensure();
+  const concurrent = ensure();
   let completed = false;
   concurrent.then(() => { completed = true; });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
   assert.equal(completed, false);
-  deferred.get(calls[0]).resolve({});
+  deferred.get('plan-catalog#1').resolve({});
   await Promise.all([first, concurrent]);
-  await context.ensurePowerScripts();
+  await ensure();
   assert.equal(calls.length, 1);
 
-  const failed = context.loadScriptOnce('js/retry.js');
+  const retryCalls = [];
+  const retryDeferred = [];
+  const ensureRetry = createPowerScriptLoader([['retry', () => {
+    retryCalls.push('retry');
+    return new Promise((resolve, reject) => retryDeferred.push({ resolve, reject }));
+  }, 'initRetry']]);
+  const failed = ensureRetry();
   await Promise.resolve();
-  const rejection = assert.rejects(failed, /load failed: retry\.js/);
-  deferred.get(calls[1]).reject(new Error('load failed: retry.js'));
+  const rejection = assert.rejects(failed, /load failed: retry/);
+  retryDeferred[0].reject(new Error('load failed: retry'));
   await rejection;
-  const retry = context.loadScriptOnce('js/retry.js');
+  const retry = ensureRetry();
   await Promise.resolve();
-  assert.equal(calls.length, 3);
-  deferred.get(calls[2]).resolve({});
+  assert.equal(retryCalls.length, 2);
+  retryDeferred[1].resolve({});
   await retry;
 });

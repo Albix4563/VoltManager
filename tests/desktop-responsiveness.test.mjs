@@ -155,7 +155,10 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   assert.equal(lifecycleCalls, 3);
 });
 
-test('overview status skips overview DOM writes off-overview and uses scaleX meters without getComputedStyle', () => {
+test('overview status skips overview DOM writes off-overview and uses scaleX meters without getComputedStyle', async (t) => {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
   const nodes = new Map();
   for (const id of [
     'cpu-pct', 'gpu-pct', 'ram-pct', 'disk-pct',
@@ -176,10 +179,10 @@ test('overview status skips overview DOM writes off-overview and uses scaleX met
 
   initOverviewStatus({
     win: {
-      VoltDashboardMetrics: dashboard,
       MutationObserver: class { observe() {} disconnect() {} },
     },
     api,
+    dashboard,
     doc: {
       hidden: false,
       body: { id: 'body' },
@@ -210,53 +213,43 @@ test('overview status skips overview DOM writes off-overview and uses scaleX met
   assert.equal(nodes.get('ov-metric-cpu').textContent, '45%');
 });
 
-test('energy-suggestions avoids redundant viewchange and desktop metrics work after mounting', () => {
-  const docListeners = new Map();
+test('energy-suggestions avoids redundant viewchange and desktop metrics work after mounting', async (t) => {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const bridge = await import('../src/VoltManager/wwwroot/js/core/bridge.js');
+  const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
+  const { ui } = await import('../src/VoltManager/wwwroot/js/core/ui.js');
+  const { initEnergySuggestions } = await import('../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js');
+
+  const env = installBrowser({ hasWebView: false, timers: false });
+  t.after(env.restore);
+  const { document } = env;
   const hostSubs = new Map();
+  document.documentElement.dataset.vmHasBattery = 'false';
+
   const overview = makeEl('section', { id: 'view-overview' });
   const grid = makeEl('div', { classes: ['vm-overview-grid'] });
   let selectorQueries = 0;
+  document.registerId(overview);
+  document.querySelector = (sel) => {
+    selectorQueries += 1;
+    return sel === '#view-overview .vm-overview-grid' ? grid : null;
+  };
 
-  const ctx = vm.createContext({
-    window: {
-      Host: {
-        available: false,
-        on: (name, fn) => hostSubs.set(name, fn),
-      },
-      I18n: { t: k => k, getLang: () => 'en' },
-    },
-    document: {
-      readyState: 'complete',
-      hidden: false,
-      documentElement: { dataset: { vmHasBattery: 'false' } },
-      getElementById: (id) => {
-        if (id === 'view-overview') return overview;
-        return null;
-      },
-      querySelector: (sel) => {
-        selectorQueries += 1;
-        return sel === '#view-overview .vm-overview-grid' ? grid : null;
-      },
-      querySelectorAll: () => [],
-      createElement: (tag) => makeEl(tag),
-      addEventListener(type, fn) { (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn); },
-    },
-    console,
-    Date,
-    setTimeout: () => 1,
-    clearTimeout: () => {},
-  });
-  ctx.Host = ctx.window.Host;
-  ctx.I18n = ctx.window.I18n;
-  ctx.window.document = ctx.document;
-  runFile('../src/VoltManager/wwwroot/js/sections/overview/suggestions-rules.js', ctx);
-  runFile('../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js', ctx);
+  ui.state = { view: 'overview' };
+  bridge.installBridge();
+  bridge.Host.on = (name, fn) => { hostSubs.set(name, fn); return () => {}; };
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({}), storage: env.localStorage, warn() {} });
+  i18n.t = k => k;
+  i18n.feature = (_ns, k) => k;
+  i18n.ready.catch(() => {});
+
+  initEnergySuggestions();
 
   // Already mounted after boot -> subsequent viewchange/voltuiviewchanged do not re-query or re-mount
-  docListeners.get('voltuiready')[0]();
+  document.dispatchEvent(new env.CustomEvent('voltuiready'));
   const queriesAfterMount = selectorQueries;
-  docListeners.get('viewchange')[0]();
-  docListeners.get('voltuiviewchanged')[0]();
+  document.dispatchEvent(new env.CustomEvent('viewchange'));
+  document.dispatchEvent(new env.CustomEvent('voltuiviewchanged'));
   assert.equal(selectorQueries, queriesAfterMount);
 
   // Desktop metrics tick with vmHasBattery === 'false' skips render
@@ -265,39 +258,19 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
 });
 
 test('shell only pulls deferred power modules for power/system views and marks loaded flag', async () => {
-  const shellPath = resolveFile('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
-  const shellSrc = readFileSync(shellPath, 'utf8');
-  const start = shellSrc.indexOf('    const deferredPowerScripts');
-  const end = shellSrc.indexOf('    function isHostAvailable');
-  const loadStart = shellSrc.indexOf('    function loadScriptOnce(');
-  const loadEnd = shellSrc.indexOf('    function needsPowerScripts(') + shellSrc.slice(shellSrc.indexOf('    function needsPowerScripts(')).indexOf('    }') + 5;
+  const { needsPowerScripts, createPowerScriptLoader } = await import('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
   const loads = [];
-  const docListeners = new Map();
-  const ctx = vm.createContext({
-    window: {
-      VM_ASSET_URL: p => p,
-      VoltSectionLoader: {
-        loadModuleOnce: async (p) => { loads.push(p); },
-      },
-    },
-    document: {
-      addEventListener(type, fn) { (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn); },
-    },
-  });
-  vm.runInContext(
-    shellSrc.slice(start, shellSrc.indexOf('    const navList')) + '\n' +
-    'let pendingPowerScripts = null;\n' +
-    shellSrc.slice(loadStart, loadEnd),
-    ctx,
-    { filename: shellPath },
-  );
-  assert.equal(ctx.needsPowerScripts('settings'), false);
-  assert.equal(ctx.needsPowerScripts('automations'), false);
-  assert.equal(ctx.needsPowerScripts('power-plans'), true);
-  assert.equal(ctx.needsPowerScripts('system-tools'), false);
-  await ctx.ensurePowerScripts();
-  assert.equal(loads.length, 3);
-  assert.equal(ctx.window.__voltPowerScriptsLoaded, true);
+  const ensure = createPowerScriptLoader([
+    ['plan-catalog', async () => { loads.push('plan-catalog'); }, 'initPlanCatalog'],
+    ['timeouts', async () => { loads.push('timeouts'); }, 'initTimeouts'],
+    ['advanced-params', async () => { loads.push('advanced-params'); }, 'initAdvancedParams'],
+  ]);
+  assert.equal(needsPowerScripts('settings'), false);
+  assert.equal(needsPowerScripts('automations'), false);
+  assert.equal(needsPowerScripts('power-plans'), true);
+  assert.equal(needsPowerScripts('system-tools'), false);
+  await ensure();
+  assert.deepEqual(loads, ['plan-catalog', 'timeouts', 'advanced-params']);
 });
 
 test('main layout still contains offscreen work and preserves the overview meter geometry', () => {

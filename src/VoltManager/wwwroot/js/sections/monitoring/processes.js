@@ -1,57 +1,66 @@
 /**
  * Top processes monitoring panel with DOM row pooling and CSSOM meter transforms.
  */
-(function () {
-    const processesList = document.getElementById('processes-list');
-    const processesStatus = document.getElementById('processes-status');
-    const PROC_COUNT = 8;
+import { Host } from '../../core/bridge.js';
+import { I18n } from '../../i18n/index.js';
+import { byId, setText, show } from '../../core/dom.js';
+import { installLifecycle } from '../../core/lifecycle.js';
+import { getResourceProfile } from '../../core/state.js';
+
+const PROC_COUNT = 8;
+
+const clampPct = v => Math.max(0, Math.min(100, Number(v) || 0));
+const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+};
+
+function formatRam(mb) {
+    const num = Number(mb) || 0;
+    if (num >= 1024) {
+        const gb = num / 1024;
+        return gb >= 10 ? Math.round(gb) + ' GB' : gb.toFixed(1) + ' GB';
+    }
+    return Math.round(num) + ' MB';
+}
+
+function setProcessMeter(fill, pct) {
+    const clamped = clampPct(pct);
+    const transform = 'scaleX(' + (clamped / 100).toFixed(3) + ')';
+    if (fill.style.transform !== transform) fill.style.transform = transform;
+    const pctVar = clamped.toFixed(1) + '%';
+    if (fill.style.getPropertyValue('--pct') !== pctVar) fill.style.setProperty('--pct', pctVar);
+}
+
+function buildMetricCell(kind) {
+    const root = el('div', 'process-metric process-' + kind);
+    const value = el('span', 'process-value');
+    const meter = el('div', 'process-meter');
+    const fill = el('div', 'process-meter-fill');
+    meter.appendChild(fill);
+    root.append(value, meter);
+    return { root, value, fill };
+}
+
+function sameProcess(p, prev) {
+    return p.pid === prev.pid && p.name === prev.name && p.instances === prev.instances &&
+        p.cpuPercent === prev.cpuPercent && p.ramMb === prev.ramMb;
+}
+
+export function initProcesses() {
+    const processesList = byId('processes-list');
+    const processesStatus = byId('processes-status');
     const procRows = [];
     let processTable = null, lastProcesses = null, failedProcessReadAt = null;
     let processMessage = 'dash_proc_loading', processesTimer = null, processesPolling = false, processRouteActive = false;
-
-    const t = key => (window.I18n?.t ? I18n.t(key) : key);
-    const setText = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
-    const show = (node, visible) => { if (node && node.classList.contains('hidden') === visible) node.classList.toggle('hidden', !visible); };
-    const clampPct = v => Math.max(0, Math.min(100, Number(v) || 0));
-    const el = (tag, cls, text) => {
-        const node = document.createElement(tag);
-        if (cls) node.className = cls;
-        if (text != null) node.textContent = text;
-        return node;
-    };
-
-    function formatRam(mb) {
-        const num = Number(mb) || 0;
-        if (num >= 1024) {
-            const gb = num / 1024;
-            return gb >= 10 ? Math.round(gb) + ' GB' : gb.toFixed(1) + ' GB';
-        }
-        return Math.round(num) + ' MB';
-    }
-
-    function setProcessMeter(fill, pct) {
-        const clamped = clampPct(pct);
-        const transform = 'scaleX(' + (clamped / 100).toFixed(3) + ')';
-        if (fill.style.transform !== transform) fill.style.transform = transform;
-        const pctVar = clamped.toFixed(1) + '%';
-        if (fill.style.getPropertyValue('--pct') !== pctVar) fill.style.setProperty('--pct', pctVar);
-    }
-
-    function buildMetricCell(kind) {
-        const root = el('div', 'process-metric process-' + kind);
-        const value = el('span', 'process-value');
-        const meter = el('div', 'process-meter');
-        const fill = el('div', 'process-meter-fill');
-        meter.appendChild(fill);
-        root.append(value, meter);
-        return { root, value, fill };
-    }
 
     function buildProcessRows() {
         if (processTable || !processesList) return;
         const table = el('div', 'process-table');
         const header = el('div', 'process-head');
-        const hName = el('span', 'process-head-name', t('dash_proc_name'));
+        const hName = el('span', 'process-head-name', I18n.t('dash_proc_name'));
         hName.setAttribute('data-i18n', 'dash_proc_name');
         header.append(hName, el('span', 'process-head-metric', 'CPU'), el('span', 'process-head-metric', 'RAM'));
         table.appendChild(header);
@@ -83,13 +92,8 @@
         if (!processesStatus) return;
         if (key) processesStatus.dataset.i18n = key;
         else processesStatus.removeAttribute('data-i18n');
-        setText(processesStatus, key ? t(key) : '');
+        setText(processesStatus, key ? I18n.t(key) : '');
         show(processesStatus, !!key);
-    }
-
-    function sameProcess(p, prev) {
-        return p.pid === prev.pid && p.name === prev.name && p.instances === prev.instances &&
-            p.cpuPercent === prev.cpuPercent && p.ramMb === prev.ramMb;
     }
 
     function renderProcesses(procs) {
@@ -119,7 +123,7 @@
                 r.row.classList.remove('hidden');
                 if (r.row.dataset.load !== load) r.row.dataset.load = load;
                 setText(r.rankEl, '#' + (i + 1));
-                setText(r.nameEl, p.name || t('dash_proc_name'));
+                setText(r.nameEl, p.name || I18n.t('dash_proc_name'));
                 setText(r.metaEl, (instances > 1 ? instances + '× · ' : '') + 'PID ' + (p.pid ?? '--'));
                 setText(r.cpuEl, cpu.toFixed(1) + '%');
                 setText(r.ramEl, formatRam(ram));
@@ -133,12 +137,12 @@
 
     function canPoll() {
         return !document.hidden && processesList && !processesList.closest('.hidden') &&
-            window.VoltResourceProfile?.allowProcessPolling !== false;
+            getResourceProfile()?.allowProcessPolling !== false;
     }
 
     async function pollProcesses() {
         if (!canPoll() || !Host.available || processesPolling) return;
-        const cacheMs = Number(window.VoltResourceProfile?.processPollingIntervalMs) || 0;
+        const cacheMs = Number(getResourceProfile()?.processPollingIntervalMs) || 0;
         if (failedProcessReadAt !== null && Date.now() - failedProcessReadAt < cacheMs) return;
         processesPolling = true;
         let dispatchedAt = Date.now();
@@ -161,7 +165,7 @@
         const tier = document.documentElement.dataset.hwTier || document.documentElement.dataset.perfTier;
         return Math.max(
             tier === 'lite' ? 10000 : tier === 'balanced' ? 6000 : 3000,
-            Number(window.VoltResourceProfile?.processPollingIntervalMs) || 0
+            Number(getResourceProfile()?.processPollingIntervalMs) || 0
         );
     }
 
@@ -181,13 +185,11 @@
     document.addEventListener('resourceprofilechange', restartPolling);
     document.addEventListener('perftierchange', restartPolling);
 
-    if (window.VoltViewLifecycle) {
-        VoltViewLifecycle.register('dashboard-processes', {
-            matches: route => route.view === 'home' || (route.view === 'monitoring' && route.subviews.monitoring === 'processes'),
-            init() {},
-            activate() { processRouteActive = true; startProcessPolling(); },
-            deactivate() { processRouteActive = false; stopProcessPolling(); },
-            dispose() { processRouteActive = false; stopProcessPolling(); },
-        });
-    }
-})();
+    installLifecycle().register('dashboard-processes', {
+        matches: route => route.view === 'home' || (route.view === 'monitoring' && route.subviews.monitoring === 'processes'),
+        init() {},
+        activate() { processRouteActive = true; startProcessPolling(); },
+        deactivate() { processRouteActive = false; stopProcessPolling(); },
+        dispose() { processRouteActive = false; stopProcessPolling(); },
+    });
+}
