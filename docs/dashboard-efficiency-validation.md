@@ -1,17 +1,6 @@
 # Dashboard resource validation
 
-There are two different tests. The browser replay proves what the shipped HTML, CSS and JavaScript display and schedule. To measure Windows CPU, memory, or graphics, run the **two applications** on the same interactive Windows machine. A missing counter or an unverified adapter is *not* zero usage.
-
-## Offline Chromium replay
-
-With Python Playwright and its Chromium installed, run from the candidate checkout. Point `--root` at a separate, unmodified `src/VoltManager/wwwroot` from **v1.0.516-alpha**. Both runs must use the same Chromium binary, fonts and scale. The dashboard uses standard Chromium raster settings. The widget pixel check launches a separate Chromium with `--disable-partial-raster` identically on A and B; it requires three identical resting PNGs and compares them with zero pixel tolerance; optionally add separate `--widget-frames <directory>` paths to preserve and compare the actual PNGs. Add `--chromium <path>` if using a system executable. Outputs go outside either source tree.
-
-```text
-python tests/efficiency-e2e/dashboard.py --observe --root <516-wwwroot> --output baseline.json
-python tests/efficiency-e2e/dashboard.py --reference baseline.json --output candidate.json
-```
-
-All requests serve real assets from an intercepted `https://app.local/`. Only the native JSON-RPC endpoint is simulated. The fixture never launches, modifies, or shuts down anything. The replay covers the seven sidebar views, 21 laptop / 20 desktop subtabs, real pointer hover and keyboard focus, read-only storage, widget material preview, update-channel warning/cancel, fast navigation, and fresh RAM **text** after hide/resume. A deliberately late old reply must not overwrite the next visit's displayed value. The hardware-card hover must not shift the candidate layout. The replay compares the centers and edges of two rings and four icons with motion enabled and reduced. `restoredText` must be the changed visible value (12.0 → 19.0 GB); this check does not publish a restore latency. Per-profile output includes actual controls, callback/interval counts, RAM reads and status-specific versus total selector scans (laptop energy suggestions are a separate consumer). The widget comparison checks 11 real documents, three sizes, both launcher orientations, pixels plus computed geometry/styles, and interactions such as pin, drag, resize and plan override on a simulated host.
+To measure Windows CPU, memory, or graphics, run the **two applications** on the same interactive Windows machine. A missing counter or an unverified adapter is *not* zero usage.
 
 ## Interactive Windows: prerequisites and isolation
 
