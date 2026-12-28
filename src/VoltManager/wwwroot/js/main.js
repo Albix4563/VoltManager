@@ -1,19 +1,26 @@
-import './core/bridge.js';
+import { installBridge } from './core/bridge.js';
 import { createI18n } from './i18n/index.js';
 import { installLifecycle } from './core/lifecycle.js';
-import './core/dom.js';
+import { initDom } from './core/dom.js';
 import './core/state.js';
 import './core/router-lazy.js';
+import { initFont } from './core/font.js';
+import { initEffects } from './core/effects.js';
+import { initAnimationLevel } from './core/animation-level.js';
+import { initPerfGuard } from './core/perf-guard.js';
 
-window.I18n = createI18n({ surface: 'dashboard' });
-await window.I18n.ready;
-installLifecycle(window);
+installBridge();
+const i18n = createI18n({ surface: 'dashboard' });
+await i18n.ready;
+installLifecycle();
+initDom();
+initFont();
+initEffects();
+initAnimationLevel();
+initPerfGuard();
 
-const modules = [
-    'js/core/font.js',
-    'js/core/effects.js',
-    'js/core/animation-level.js',
-    'js/core/perf-guard.js',
+// Startup order. Strings are scripts not converted to modules yet; functions are init…() of converted ones.
+const startup = [
     'js/sections/overview/settings-store.js',
     'js/sections/overview/shell.js',
     'js/sections/overview/brightness.js',
@@ -47,8 +54,9 @@ const modules = [
     'js/sections/overview/energy-suggestions.js',
 ];
 
-for (const path of modules) {
-    await import(new URL(window.VM_ASSET_URL(path), document.baseURI).href);
+for (const step of startup) {
+    if (typeof step === 'function') step();
+    else await import(new URL(step, document.baseURI).href);
 }
 
 const { bootRouter } = await import('./core/router.js');

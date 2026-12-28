@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './dom-harness.mjs';
 import { initOverviewStatus } from '../../src/VoltManager/wwwroot/js/sections/overview/status.js';
+import { initEffects } from '../../src/VoltManager/wwwroot/js/core/effects.js';
 
 const script = name => readFileSync(new URL('../../src/VoltManager/wwwroot/js/' + name, import.meta.url), 'utf8');
 const sample = { cpu: 20.1, gpu: 10, gpuAvailable: true, ramPct: 47.8, disk: 8,
@@ -72,6 +73,7 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
         initOverviewStatus({
             win: context,
             doc: document,
+            api: context.VoltUiReorg,
             Host: context.Host,
             raf: context.requestAnimationFrame,
             cancelRaf: context.cancelAnimationFrame,
@@ -80,7 +82,12 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
         flush();
     }
     run('sections/monitoring/battery-history-request.js');
-    run('core/effects.js');
+    const prevWindow = globalThis.window;
+    globalThis.window = context;
+    try { initEffects(); } finally {
+        if (prevWindow === undefined) delete globalThis.window;
+        else globalThis.window = prevWindow;
+    }
     run('sections/monitoring/battery-chart.js');
     run('sections/monitoring/battery.js');
     run('sections/monitoring/metrics.js');

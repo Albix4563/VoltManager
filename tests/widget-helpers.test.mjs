@@ -275,8 +275,7 @@ test('install patches only the plan widget and never wraps Host.call twice', () 
     document: {},
     Host: { call() { return Promise.resolve(); } },
   };
-  planOverride.createPlanOverrideApi(usageGlobal);
-  assert.equal(planOverride.install(usageGlobal), false);
+  assert.equal(planOverride.install(usageGlobal, usageGlobal.Host), false);
   assert.equal(usageGlobal.Host.call.__voltWidgetPlanOverride, undefined);
 
   const planGlobal = {
@@ -285,11 +284,10 @@ test('install patches only the plan widget and never wraps Host.call twice', () 
     document: {},
     Host: { call() { return Promise.resolve(); } },
   };
-  planOverride.createPlanOverrideApi(planGlobal);
-  assert.equal(planOverride.install(planGlobal), true);
+  assert.equal(planOverride.install(planGlobal, planGlobal.Host), true);
 
   const patched = planGlobal.Host.call;
   assert.equal(patched.__voltWidgetPlanOverride, true);
-  assert.equal(planOverride.install(planGlobal), true);
+  assert.equal(planOverride.install(planGlobal, planGlobal.Host), true);
   assert.equal(planGlobal.Host.call, patched);
 });

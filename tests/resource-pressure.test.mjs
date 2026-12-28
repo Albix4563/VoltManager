@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { readMainWindow } from './backend-source.mjs';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { initPerfGuard } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
+import { getResourceProfile } from '../src/VoltManager/wwwroot/js/core/state.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
 const perfGuard = readFileSync(
   new URL('../src/VoltManager/wwwroot/js/core/perf-guard.js', import.meta.url),
@@ -22,21 +25,13 @@ const webViewTrayCoordinator = readFileSync(
   'utf8'
 );
 
-test('same profile updates polling on focus and visibility changes without duplicate events', () => {
-  const handlers = new Map();
-  const events = [];
-  const document = {
-    documentElement: { dataset: {} },
-    addEventListener() {},
-    dispatchEvent(event) { events.push(event); },
-  };
-  const Host = { on(name, callback) { handlers.set(name, callback); } };
-  const window = { Host };
-  runInNewContext(perfGuard, {
-    window, document, Host, console,
-    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
-  });
-  const emit = handlers.get('resourceProfileChanged');
+test('same profile updates polling on focus and visibility changes without duplicate events', (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { document } = env;
+  installBridge();
+  initPerfGuard();
+  const emit = data => env.respond({ event: 'resourceProfileChanged', data });
   const active = { profile: 'full', uiActive: true, uiVisible: true, allowProcessPolling: true,
     processPollingIntervalMs: 3000, metricsIntervalMs: 1000, reducedEffects: false };
   emit(active);
@@ -46,28 +41,67 @@ test('same profile updates polling on focus and visibility changes without dupli
   emit({ ...active, uiVisible: false, allowProcessPolling: false, processPollingIntervalMs: 0 });
   emit(active);
   assert.equal(document.documentElement.dataset.perf, '');
-  const changes = events.filter(event => event.type === 'resourceprofilechange');
+  const changes = env.documentEvents.filter(event => event.type === 'resourceprofilechange');
   assert.deepEqual(changes.map(event => event.detail.processPollingIntervalMs), [3000, 10000, 0, 3000]);
 });
 
-test('frontend consumes one host resource profile signal', () => {
-  assert.match(perfGuard, /Host\.on\(['"]resourceProfileChanged['"]/);
-  assert.match(perfGuard, /dataset\.resourceProfile/);
-  assert.match(perfGuard, /resourceprofilechange/);
+test('frontend consumes one host resource profile signal', (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installBridge();
+  initPerfGuard();
+  const payload = {
+    profile: 'gaming',
+    uiActive: true,
+    uiVisible: true,
+    reducedEffects: true,
+    allowProcessPolling: false,
+    processPollingIntervalMs: 0,
+    metricsIntervalMs: 2000,
+  };
+  env.respond({ event: 'resourceProfileChanged', data: payload });
+  assert.equal(env.document.documentElement.dataset.resourceProfile, 'gaming');
+  assert.equal(env.document.documentElement.dataset.perf, 'lite');
+  assert.deepEqual(getResourceProfile(), payload);
+  assert.deepEqual(env.window.VoltResourceProfile, payload);
+  const events = env.documentEvents.filter(e => e.type === 'resourceprofilechange');
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].detail, payload);
 });
 
-test('gaming workload and critical profiles reuse the proven lite rendering path', () => {
-  assert.match(perfGuard, /state\.reducedEffects/);
-  assert.match(perfGuard, /profile === 'gaming' \|\| profile === 'workload' \|\| profile === 'critical'/);
-  assert.match(perfGuard, /dataset\.perf\s*=\s*effectiveLite \? 'lite'/);
+test('gaming workload and critical profiles reuse the proven lite rendering path', (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installBridge();
+  initPerfGuard();
+  for (const profile of ['gaming', 'workload', 'critical']) {
+    env.respond({ event: 'resourceProfileChanged', data: { profile, reducedEffects: false } });
+    assert.equal(env.document.documentElement.dataset.resourceProfile, profile);
+    assert.equal(env.document.documentElement.dataset.perf, 'lite');
+  }
+  env.respond({ event: 'resourceProfileChanged', data: { profile: 'full', reducedEffects: false } });
+  assert.equal(env.document.documentElement.dataset.perf, '');
   assert.match(effectsCss, /data-perf="lite"/);
 });
 
-test('top-process RPC is elastic while safety RPCs remain ungated', () => {
-  assert.match(bridge, /method === 'getTopProcesses'/);
-  assert.match(bridge, /allowProcessPolling === false/);
-  assert.match(bridge, /processPollingIntervalMs/);
-  assert.match(bridge, /return rawCall\(method, payload(?:, options && options\.timeoutMs)?\)/);
+test('top-process RPC is elastic while safety RPCs remain ungated', async (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  installBridge();
+  initPerfGuard();
+  env.respond({
+    event: 'resourceProfileChanged',
+    data: { profile: 'gaming', allowProcessPolling: false, processPollingIntervalMs: 0 },
+  });
+  const cached = await env.window.Host.call('getTopProcesses', { count: 8 });
+  assert.deepEqual(cached, []);
+  assert.equal(env.sent.length, 0);
+
+  const safety = env.window.Host.call('setKeepAwake', { enabled: true });
+  assert.equal(env.sent.length, 1);
+  assert.equal(env.sent[0].method, 'setKeepAwake');
+  env.respond({ id: env.sent[0].id, ok: true, result: { enabled: true } });
+  assert.deepEqual(await safety, { enabled: true });
 });
 
 test('ordinary visibility still uses soft suspend-resume and adaptive memory target levels', () => {

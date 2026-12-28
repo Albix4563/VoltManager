@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compileFunction } from 'node:vm';
+import * as animationLevel from '../src/VoltManager/wwwroot/js/core/animation-level.js';
+import { initPerfGuard, effective, hardwareTier } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
-const animationModule = { exports: {} };
-compileFunction(readFileSync(new URL('../src/VoltManager/wwwroot/js/core/animation-level.js', import.meta.url), 'utf8'),
-  ['module'])(animationModule);
-const animationLevel = animationModule.exports;
 const indexHtml = readFileSync(
   new URL('../src/VoltManager/wwwroot/index.html', import.meta.url),
   'utf8');
@@ -51,16 +49,19 @@ test('levelRank and exceedsHardwareLimit only warn beyond the hardware ceiling, 
   assert.equal(animationLevel.exceedsHardwareLimit('high', 'full'), false);
 });
 
-test('index loads the animation-level helper before perf-guard and exposes its select', () => {
-  const mainJs = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/main.js', import.meta.url),
-    'utf8');
-  const helperIndex = mainJs.indexOf('js/core/animation-level.js');
-  const perfGuardIndex = mainJs.indexOf('js/core/perf-guard.js');
+test('perf-guard applies animation level after systeminfoloaded and settingsloaded and index exposes select', (t) => {
+  const env = installBrowser({ hasWebView: false, timers: false });
+  t.after(env.restore);
+  initPerfGuard();
+  env.document.dispatchEvent(new env.CustomEvent('systeminfoloaded', { detail: { ramTotalGb: 4, logicalCores: 2 } }));
+  assert.equal(hardwareTier(), 'lite');
+  assert.equal(effective(), 'low');
+  assert.equal(env.document.documentElement.dataset.anim, 'low');
 
-  assert.ok(helperIndex >= 0, 'core/animation-level.js should be loaded');
-  assert.ok(perfGuardIndex >= 0, 'core/perf-guard.js should be loaded');
-  assert.ok(helperIndex < perfGuardIndex, 'core/animation-level.js should load before core/perf-guard.js');
+  env.document.dispatchEvent(new env.CustomEvent('settingsloaded', { detail: { settings: { animationLevel: 'high' } } }));
+  assert.equal(effective(), 'high');
+  assert.equal(env.document.documentElement.dataset.anim, 'high');
+  assert.equal(env.document.documentElement.dataset.perfTier, 'full');
   assert.match(indexHtml, /id=["']animation-level-select["']/);
 });
 

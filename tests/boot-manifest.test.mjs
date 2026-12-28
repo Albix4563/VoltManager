@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pageModuleEntries, walkGraph } from './helpers/module-graph.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wwwroot = path.join(root, 'src/VoltManager/wwwroot');
@@ -75,16 +76,14 @@ test('bootstrap dependencies load before their consumers', () => {
     return index;
   };
 
-  assert.equal(scripts[0], 'js/asset-version.js', 'VM_ASSET_URL must exist before any module loads');
+  assert.equal(scripts[0], 'js/theme.js', 'theme bootstrap must load before main module');
   assert.ok(position('js/theme.js') < position('js/main.js'));
+  // step 8: main.js still dynamically imports unconverted IIFE scripts, so it cannot be imported in Node yet.
   const entry = readFileSync(path.join(wwwroot, 'js', 'main.js'), 'utf8');
-  assert.match(entry, /import '\.\/core\/bridge\.js'/);
-  assert.match(entry, /await window\.I18n\.ready/);
-  assert.ok(entry.indexOf('I18n.ready') < entry.indexOf('js/sections/overview/shell.js'));
+  assert.ok(entry.indexOf('await i18n.ready') >= 0 && entry.indexOf('await i18n.ready') < entry.indexOf('const startup = ['));
   assert.ok(entry.indexOf('./core/lifecycle.js') >= 0);
   assert.ok(entry.indexOf('./core/router.js') >= 0);
   assert.ok(entry.indexOf('./sections/overview/status.js') >= 0);
-  assert.ok(entry.indexOf('js/core/animation-level.js') < entry.indexOf('js/core/perf-guard.js'));
 });
 
 test('pages remain free of inline scripts and inline event handlers', () => {
@@ -152,21 +151,19 @@ test('deferred power modules referenced by the shell exist on disk', () => {
 test('the widget page loads only widget-safe modules', () => {
   const modules = scriptsOf(pageSources['widgets.html']).map(assetPath);
   assert.deepEqual(modules, [
-    'js/asset-version.js',
     'js/theme.js',
     'js/widgets-runtime/main.js',
   ]);
-  assert.match(pageSources['widgets.html'], /<script type="module" src="js\/widgets-runtime\/main\.js\?/);
+  assert.match(pageSources['widgets.html'], /<script type="module" src="js\/widgets-runtime\/main\.js"/);
+  const { visited } = walkGraph(pageModuleEntries('widgets.html'), { includeDynamic: true });
+  for (const mod of visited) {
+    assert.ok(!mod.startsWith('sections/'), `widget graph must not reach dashboard section: ${mod}`);
+    assert.notEqual(mod, 'core/router.js', 'widget graph must not reach dashboard router');
+    assert.notEqual(mod, 'main.js', 'widget graph must not reach main.js');
+  }
   const entry = read('src/VoltManager/wwwroot/js/widgets-runtime/main.js');
   assert.match(entry, /createI18n\(\{ surface: 'widget' \}\)/);
-  assert.match(entry, /await window\.I18n\.ready;[\s\S]*?await startWidgetRuntime\(\)/);
-  for (const desktopOnly of [
-    'js/sections/overview/shell.js', 'js/sections/monitoring/metrics.js', 'js/sections/settings/core.js', 'js/sections/automations/rules.js',
-    'js/core/router.js',
-  ]) {
-    assert.equal(modules.includes(desktopOnly) || entry.includes(desktopOnly.replace('js/', '../')), false,
-      `widget page must not load ${desktopOnly}`);
-  }
+  assert.match(entry, /await i18n\.ready;[\s\S]*?await startWidgetRuntime\(\)/);
 });
 
 test('DOM ids stay unique within each page', () => {

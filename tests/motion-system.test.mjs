@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as fx from '../src/VoltManager/wwwroot/js/core/effects.js';
+import { initPerfGuard, effective } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -37,42 +40,24 @@ test('shared motion tokens are loaded by the app and widget surfaces', () => {
   }
 });
 
-const effectSource = read('../src/VoltManager/wwwroot/js/core/effects.js');
-const guardSource = read('../src/VoltManager/wwwroot/js/core/perf-guard.js');
-const levelSource = read('../src/VoltManager/wwwroot/js/core/animation-level.js');
-
-function boot(ramTotalGb, logicalCores, animationLevel, reduced) {
-  const events = new Map();
+function boot(t, ramTotalGb, logicalCores, animationLevel, reduced) {
   const work = { frames: 0, layouts: 0, timers: 0, styleReads: 0 };
-  const doc = {
-    hidden: false, readyState: 'complete',
-    documentElement: { dataset: {}, addEventListener() {}, removeEventListener() {} },
-    querySelector: () => null, querySelectorAll: () => [],
-    addEventListener(name, fn) { const list = events.get(name) || []; list.push(fn); events.set(name, list); },
-    removeEventListener(name, fn) { events.set(name, events.get(name)?.filter(f => f !== fn) || []); },
-    dispatchEvent(e) { (events.get(e.type) || []).forEach(fn => fn(e)); },
-  };
-  const ctx = vm.createContext({
-    document: doc, console,
-    VoltSystemInfo: { ramTotalGb, logicalCores }, __voltSettings: { animationLevel },
-    matchMedia: () => ({ matches: reduced, addEventListener() {} }),
-    addEventListener() {}, removeEventListener() {},
-    getComputedStyle() { work.styleReads++; return { getPropertyValue: () => '#3b82f6' }; },
-    requestAnimationFrame() { return ++work.frames; }, cancelAnimationFrame() {},
-    setTimeout() { return ++work.timers; }, clearTimeout() {},
-    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
-  });
-  ctx.window = ctx;
-  for (const [file, src] of [['animation-level.js', levelSource], ['perf-guard.js', guardSource], ['effects.js', effectSource]])
-    vm.runInContext(src, ctx, { filename: file });
-  return { ctx, doc, work, fx: ctx.VoltFx };
+  const env = installBrowser({ hasWebView: false, timers: false });
+  t.after(env.restore);
+  const { window: ctx, document: doc } = env;
+  ctx.VoltSystemInfo = { ramTotalGb, logicalCores };
+  ctx.__voltSettings = { animationLevel };
+  ctx.matchMedia = () => ({ matches: reduced, addEventListener() {} });
+  ctx.getComputedStyle = () => { work.styleReads++; return { getPropertyValue: () => '#3b82f6' }; };
+  initPerfGuard();
+  return { ctx, doc, work, fx, effective };
 }
 
 for (const [hardware, ram, cores] of [['low', 4, 2], ['mid', 8, 4], ['high', 32, 8]]) {
   for (const saved of ['auto', 'low', 'medium', 'high']) {
     for (const reduced of [false, true]) {
-      test(`main readings and pointer input stay immediate: ${hardware} PC, saved ${saved}, reduced=${reduced}`, () => {
-        const { ctx, doc, work, fx } = boot(ram, cores, saved, reduced);
+      test(`main readings and pointer input stay immediate: ${hardware} PC, saved ${saved}, reduced=${reduced}`, (t) => {
+        const { ctx, doc, work, fx } = boot(t, ram, cores, saved, reduced);
         const card = { dataset: {}, classList: { add() {}, remove() {}, contains: c => c === 'glass-card' },
           style: { setProperty() {} }, getBoundingClientRect() { work.layouts++; return { left: 0, top: 0, width: 200, height: 100 }; },
           addEventListener() {}, removeEventListener() {} };
@@ -114,8 +99,8 @@ for (const [hardware, ram, cores] of [['low', 4, 2], ['mid', 8, 4], ['high', 32,
   }
 }
 
-test('repeating a metric does not touch the live label, color, card level, ring or bar', () => {
-  const { fx } = boot(32, 8, 'high', false);
+test('repeating a metric does not touch the live label, color, card level, ring or bar', (t) => {
+  const { fx } = boot(t, 32, 8, 'high', false);
   let writes = 0;
   const watched = obj => new Proxy(obj, { set(o, k, v) { writes++; o[k] = v; return true; } });
   const card = { dataset: watched({}) };

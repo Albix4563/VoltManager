@@ -1,3 +1,6 @@
+import { ui } from '../../core/ui.js';
+import { publish } from '../../core/host-globals.js';
+
 /**
  * Overview and top-bar status projection.
  * Projects the latest dashboard sample separately from DOM and bridge state.
@@ -5,6 +8,7 @@
 export function initOverviewStatus({
     win = typeof window !== 'undefined' ? window : globalThis,
     doc = typeof document !== 'undefined' ? document : null,
+    api = ui,
     Host = win?.Host,
     raf = (cb) => (win.requestAnimationFrame || requestAnimationFrame)(cb),
     cancelRaf = (id) => (win.cancelAnimationFrame || cancelAnimationFrame)?.(id),
@@ -13,7 +17,7 @@ export function initOverviewStatus({
         clearInterval: (...args) => (win.clearInterval || clearInterval)(...args),
     },
 } = {}) {
-    const api = win.VoltUiReorg = win.VoltUiReorg || {};
+    if (win === globalThis.window) publish('VoltUiReorg', api);
     const $ = (id) => doc.getElementById(id);
 
     let frameId = null;

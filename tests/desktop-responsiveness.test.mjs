@@ -118,6 +118,7 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   const { api } = createRouter({
     win,
     doc,
+    api: win.VoltUiReorg,
     Host: null,
     timers: {
       setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
@@ -175,10 +176,10 @@ test('overview status skips overview DOM writes off-overview and uses scaleX met
 
   initOverviewStatus({
     win: {
-      VoltUiReorg: api,
       VoltDashboardMetrics: dashboard,
       MutationObserver: class { observe() {} disconnect() {} },
     },
+    api,
     doc: {
       hidden: false,
       body: { id: 'body' },

@@ -1,7 +1,7 @@
 /**
  * Shared DOM utility helpers for dashboard modules.
  */
-const ROOT = typeof globalThis !== 'undefined' ? globalThis : window;
+import { publish } from './host-globals.js';
 
 export function byId(id) {
     return typeof document !== 'undefined' ? document.getElementById(id) : null;
@@ -40,4 +40,6 @@ export function show(element, visible) {
     }
 }
 
-ROOT.VoltDom = { byId, esc, escAttr, setText, setToggle, show };
+export function initDom() {
+    return publish('VoltDom', { byId, esc, escAttr, setText, setToggle, show });
+}

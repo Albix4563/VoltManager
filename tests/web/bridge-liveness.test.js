@@ -1,105 +1,23 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const vm = require('node:vm');
-const { readFileSync } = require('node:fs');
+const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
-const source = readFileSync(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/core/bridge.js'),
-    'utf8');
+let installBridge;
+let installBrowser;
 
-function createBridge(session = 'session-a') {
-    let messageHandler;
-    let nextTimer = 1;
-    let now = 1_000;
-    const timers = new Map();
-    const sent = [];
-    const windowListeners = new Map();
-    const documentEvents = [];
+test.before(async () => {
+    const bridgeMod = await import(pathToFileURL(path.join(__dirname, '../../src/VoltManager/wwwroot/js/core/bridge.js')).href);
+    const envMod = await import(pathToFileURL(path.join(__dirname, '../helpers/browser-env.mjs')).href);
+    installBridge = bridgeMod.installBridge;
+    installBrowser = envMod.installBrowser;
+});
 
-    class CustomEvent {
-        constructor(type, options) {
-            this.type = type;
-            this.detail = options && options.detail;
-        }
-    }
-
-    const document = {
-        addEventListener() {},
-        dispatchEvent(event) { documentEvents.push(event); },
-    };
-    const window = {
-        crypto: { randomUUID: () => session },
-        chrome: {
-            webview: {
-                addEventListener(name, handler) {
-                    if (name === 'message') messageHandler = handler;
-                },
-                postMessage(message) { sent.push(message); },
-            },
-        },
-        addEventListener(name, handler) {
-            if (!windowListeners.has(name)) windowListeners.set(name, []);
-            windowListeners.get(name).push(handler);
-        },
-        dispatchEvent(event) {
-            for (const handler of windowListeners.get(event.type) || [])
-                handler(event);
-        },
-    };
-
-    const FakeDate = class extends Date {
-        static now() { return now; }
-    };
-
-    const context = vm.createContext({
-        window,
-        document,
-        CustomEvent,
-        Date: FakeDate,
-        Error,
-        Map,
-        Promise,
-        Uint32Array,
-        console,
-        setTimeout(handler, delay) {
-            const id = nextTimer++;
-            timers.set(id, { handler, delay });
-            return id;
-        },
-        clearTimeout(id) { timers.delete(id); },
-    });
-    vm.runInContext(source, context);
-
-    function fireTimer(id) {
-        const timer = timers.get(id);
-        assert.ok(timer, `missing timer ${id}`);
-        timers.delete(id);
-        timer.handler();
-    }
-
-    function fireFirstDelay(delay) {
-        const found = [...timers.entries()].find(([, timer]) => timer.delay === delay);
-        assert.ok(found, `missing timer with delay ${delay}`);
-        fireTimer(found[0]);
-    }
-
-    function emitWindow(name, event) {
-        for (const handler of windowListeners.get(name) || [])
-            handler(event);
-    }
-
-    return {
-        window,
-        sent,
-        timers,
-        documentEvents,
-        respond: data => messageHandler({ data }),
-        fireTimer,
-        fireFirstDelay,
-        emitWindow,
-        setNow(value) { now = value; },
-    };
+function createBridge(t, session = 'session-a') {
+    const env = installBrowser({ sessionId: session });
+    t.after(env.restore);
+    installBridge();
+    return env;
 }
 
 async function timeoutCall(bridge, method = 'backgroundWork') {
@@ -108,11 +26,11 @@ async function timeoutCall(bridge, method = 'backgroundWork') {
     await assert.rejects(promise, /Timeout:/);
 }
 
-test('request ids are unique across page sessions', () => {
-    const first = createBridge('page-one');
-    const second = createBridge('page-two');
-
+test('request ids are unique across page sessions', (t) => {
+    const first = createBridge(t, 'page-one');
     first.window.Host.call('getSettings');
+
+    const second = createBridge(t, 'page-two');
     second.window.Host.call('getSettings');
 
     assert.equal(first.sent[0].id, 'rpc-page-one-1');
@@ -120,8 +38,7 @@ test('request ids are unique across page sessions', () => {
     assert.notEqual(first.sent[0].id, second.sent[0].id);
 });
 
-test('stale response from a previous page session is ignored', async () => {
-    const bridge = createBridge('current-page');
+test('stale response from a previous page session is ignored', async (t) => { const bridge = createBridge(t, 'current-page');
     const pending = bridge.window.Host.call('getSettings');
     const id = bridge.sent[0].id;
 
@@ -131,8 +48,7 @@ test('stale response from a previous page session is ignored', async () => {
     assert.equal(await pending, 'fresh');
 });
 
-test('three consecutive rpc timeouts enter degraded and background work fails fast', async () => {
-    const bridge = createBridge();
+test('three consecutive rpc timeouts enter degraded and background work fails fast', async (t) => { const bridge = createBridge(t);
 
     await timeoutCall(bridge);
     await timeoutCall(bridge);
@@ -150,8 +66,7 @@ test('three consecutive rpc timeouts enter degraded and background work fails fa
     assert.deepEqual(await userAction, { enabled: true });
 });
 
-test('successful response resets consecutive timeout count', async () => {
-    const bridge = createBridge();
+test('successful response resets consecutive timeout count', async (t) => { const bridge = createBridge(t);
     await timeoutCall(bridge);
     await timeoutCall(bridge);
 
@@ -168,8 +83,7 @@ test('successful response resets consecutive timeout count', async () => {
     assert.deepEqual(await background, []);
 });
 
-test('degraded probes use 1s 2s 5s backoff sequence', async () => {
-    const bridge = createBridge();
+test('degraded probes use 1s 2s 5s backoff sequence', async (t) => { const bridge = createBridge(t);
     await timeoutCall(bridge);
     await timeoutCall(bridge);
     await timeoutCall(bridge);
@@ -190,8 +104,7 @@ test('degraded probes use 1s 2s 5s backoff sequence', async () => {
     assert.equal(bridge.sent.at(-1).method, 'bridge.ping');
 });
 
-test('probe recovery emits reconnected once and requests fresh host state', async () => {
-    const bridge = createBridge();
+test('probe recovery emits reconnected once and requests fresh host state', async (t) => { const bridge = createBridge(t);
     let reconnects = 0;
     bridge.window.Host.on('bridge:reconnected', () => reconnects++);
     await timeoutCall(bridge);
@@ -218,8 +131,7 @@ test('probe recovery emits reconnected once and requests fresh host state', asyn
         1);
 });
 
-test('late response after timeout is ignored', async () => {
-    const bridge = createBridge();
+test('late response after timeout is ignored', async (t) => { const bridge = createBridge(t);
     const old = bridge.window.Host.call('oldMethod', {}, { timeoutMs: 10 });
     const oldId = bridge.sent.at(-1).id;
     bridge.fireFirstDelay(10);
@@ -231,8 +143,7 @@ test('late response after timeout is ignored', async () => {
     assert.equal(await current, 'current');
 });
 
-test('javascript error forwarding is limited to 20 per minute plus one summary', () => {
-    const bridge = createBridge();
+test('javascript error forwarding is limited to 20 per minute plus one summary', (t) => { const bridge = createBridge(t);
 
     for (let i = 0; i < 30; i++)
         bridge.emitWindow('error', { message: `boom-${i}`, error: new Error(`boom-${i}`) });

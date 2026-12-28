@@ -1,3 +1,6 @@
+import { Host as sharedHost } from '../core/bridge.js';
+import { I18n as sharedI18n } from '../i18n/index.js';
+
 const CANCELLED_MESSAGE = 'Widget plan override cancelled';
 const DURATION_OPTIONS = [
     { hours: 1, key: 'override_1h', fallback: '1 ora' },
@@ -57,25 +60,25 @@ export function createCallInterceptor(originalCall, options) {
     };
 }
 
-function translate(global, key, fallback) {
+function translate(i18n, key, fallback) {
     try {
-        if (global?.I18n && typeof global.I18n.t === 'function') {
-            const value = global.I18n.t(key);
+        if (i18n && typeof i18n.t === 'function') {
+            const value = i18n.t(key);
             if (value && value !== key) return value;
         }
     } catch (_) { }
     return fallback;
 }
 
-function planLabel(global, plan) {
+function planLabel(i18n, plan) {
     const normalized = String(plan || '').toLowerCase();
-    if (normalized === 'powersaver') return translate(global, 'dash_plan_saver', 'Risparmio energia');
-    if (normalized === 'balanced') return translate(global, 'dash_plan_balanced', 'Bilanciato');
-    if (normalized === 'performance') return translate(global, 'dash_plan_performance', 'Prestazioni elevate');
+    if (normalized === 'powersaver') return translate(i18n, 'dash_plan_saver', 'Risparmio energia');
+    if (normalized === 'balanced') return translate(i18n, 'dash_plan_balanced', 'Bilanciato');
+    if (normalized === 'performance') return translate(i18n, 'dash_plan_performance', 'Prestazioni elevate');
     return String(plan || '');
 }
 
-export function chooseDurationDialog(plan, global = globalThis) {
+export function chooseDurationDialog(plan, global = globalThis, i18n = sharedI18n) {
     const doc = global?.document;
     if (!doc || !doc.body) return Promise.resolve(null);
 
@@ -120,7 +123,7 @@ export function chooseDurationDialog(plan, global = globalThis) {
             const button = doc.createElement('button');
             button.type = 'button';
             button.className = 'widget-override-close';
-            button.setAttribute('aria-label', translate(global, 'override_cancel', 'Annulla'));
+            button.setAttribute('aria-label', translate(i18n, 'override_cancel', 'Annulla'));
             button.textContent = '×';
             button.addEventListener('click', () => cleanup(null));
             return button;
@@ -138,12 +141,12 @@ export function chooseDurationDialog(plan, global = globalThis) {
             const title = doc.createElement('strong');
             title.id = 'widget-override-title';
             title.className = 'widget-override-title';
-            title.textContent = translate(global, 'override_title', 'Per quanto tempo mantenere questo piano?');
+            title.textContent = translate(i18n, 'override_title', 'Per quanto tempo mantenere questo piano?');
 
             const subtitle = doc.createElement('span');
             subtitle.id = 'widget-override-plan';
             subtitle.className = 'widget-override-plan';
-            subtitle.textContent = planLabel(global, plan);
+            subtitle.textContent = planLabel(i18n, plan);
 
             heading.append(title, subtitle);
             header.append(heading, createCloseButton());
@@ -155,7 +158,7 @@ export function chooseDurationDialog(plan, global = globalThis) {
                 const button = doc.createElement('button');
                 button.type = 'button';
                 button.className = 'widget-override-option';
-                button.textContent = translate(global, option.key, option.fallback);
+                button.textContent = translate(i18n, option.key, option.fallback);
                 if (option.forever) {
                     button.dataset.forever = 'true';
                     button.addEventListener('click', renderForeverConfirmation);
@@ -182,13 +185,13 @@ export function chooseDurationDialog(plan, global = globalThis) {
             const title = doc.createElement('strong');
             title.id = 'widget-override-title';
             title.className = 'widget-override-title';
-            title.textContent = translate(global, 'override_forever', 'Sempre');
+            title.textContent = translate(i18n, 'override_forever', 'Sempre');
 
             const warning = doc.createElement('span');
             warning.id = 'widget-override-plan';
             warning.className = 'widget-override-warning';
             warning.textContent = translate(
-                global,
+                i18n,
                 'override_forever_warning',
                 "L'app non cambierà più il piano automaticamente finché non annulli."
             );
@@ -202,13 +205,13 @@ export function chooseDurationDialog(plan, global = globalThis) {
             const cancel = doc.createElement('button');
             cancel.type = 'button';
             cancel.className = 'widget-override-option';
-            cancel.textContent = translate(global, 'override_cancel', 'Annulla');
+            cancel.textContent = translate(i18n, 'override_cancel', 'Annulla');
             cancel.addEventListener('click', renderDurationChoices);
 
             const confirm = doc.createElement('button');
             confirm.type = 'button';
             confirm.className = 'widget-override-option widget-override-option-primary';
-            confirm.textContent = translate(global, 'override_confirm', 'Conferma');
+            confirm.textContent = translate(i18n, 'override_confirm', 'Conferma');
             confirm.addEventListener('click', () => cleanup({ forever: true }));
 
             actions.append(cancel, confirm);
@@ -231,34 +234,32 @@ function isPlanWidgetUrl(global) {
     }
 }
 
-export function install(global = typeof window !== 'undefined' ? window : globalThis) {
-    if (!global?.Host || typeof global.Host.call !== 'function' || !global.document) return false;
+export function install(global = window, Host = sharedHost, i18n = sharedI18n) {
+    if (!Host || typeof Host.call !== 'function' || !global?.document) return false;
     if (!isPlanWidgetUrl(global)) return false;
-    if (global.Host.call.__voltWidgetPlanOverride === true) return true;
+    if (Host.call.__voltWidgetPlanOverride === true) return true;
 
-    const originalCall = global.Host.call.bind(global.Host);
+    const originalCall = Host.call.bind(Host);
     const intercepted = createCallInterceptor(originalCall, {
         isPlanWidget: true,
-        chooseDuration: (plan) => chooseDurationDialog(plan, global),
+        chooseDuration: (plan) => chooseDurationDialog(plan, global, i18n),
     });
     intercepted.__voltWidgetPlanOverride = true;
-    global.Host.call = intercepted;
+    Host.call = intercepted;
     return true;
 }
 
-export function createPlanOverrideApi(global = globalThis) {
+export function createPlanOverrideApi(global = globalThis, Host = sharedHost, i18n = sharedI18n) {
     const api = {
         shouldPrompt,
         buildPayload,
         createCallInterceptor,
-        chooseDurationDialog: (plan) => chooseDurationDialog(plan, global),
-        install: () => install(global),
+        chooseDurationDialog: (plan) => chooseDurationDialog(plan, global, i18n),
+        install: () => install(global, Host, i18n),
     };
-    if (global) global.VoltWidgetPlanOverride = api;
     return api;
 }
 
 if (typeof window !== 'undefined') {
-    createPlanOverrideApi(window);
     install(window);
 }

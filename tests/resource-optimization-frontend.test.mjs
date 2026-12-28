@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
+import { classifyHardwareTier } from '../src/VoltManager/wwwroot/js/core/animation-level.js';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { initPerfGuard } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
 const resolvePath = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const readText = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -31,44 +35,33 @@ test('balanced surfaces keep their opaque, blur-free treatment and ring shadows 
   assert.match(themeColorsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
 });
 
-test('perf-guard.js preserves the hidden lifecycle signal while backgrounded', () => {
-  const docListeners = new Map();
-  const document = {
-    hidden: true,
-    documentElement: { dataset: {} },
-    addEventListener: (t, fn) => docListeners.set(t, fn),
-    dispatchEvent() {},
-  };
-  const window = {};
+test('perf-guard.js preserves the hidden lifecycle signal while backgrounded', (t) => {
+  const env = installBrowser({ hasWebView: false, timers: false });
+  t.after(env.restore);
+  const { document } = env;
+  document.hidden = true;
 
-  vm.runInNewContext(perfGuardJs, { window, document, console, CustomEvent: class {} }, { filename: perfGuardJsPath });
+  initPerfGuard();
   assert.equal(document.documentElement.dataset.hidden, 'true');
 
   document.hidden = false;
-  docListeners.get('visibilitychange')();
+  document.dispatchEvent({ type: 'visibilitychange' });
   assert.equal(document.documentElement.dataset.hidden, undefined);
 
   document.hidden = true;
-  docListeners.get('visibilitychange')();
+  document.dispatchEvent({ type: 'visibilitychange' });
   assert.equal(document.documentElement.dataset.hidden, 'true');
 });
 
-test('perf-guard.js enforces RAM hysteresis and delegates hardware tier classification', () => {
-  const hostHandlers = new Map();
-  const document = {
-    hidden: false,
-    documentElement: { dataset: {} },
-    addEventListener() {},
-    dispatchEvent() {},
-  };
-  const Host = { on: (name, fn) => hostHandlers.set(name, fn) };
-  const window = { Host };
-  const ctx = { window, document, Host, console, CustomEvent: class {} };
+test('perf-guard.js enforces RAM hysteresis and delegates hardware tier classification', (t) => {
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const { document } = env;
 
-  vm.runInNewContext(animationLevelJs, ctx, { filename: animationLevelJsPath });
-  vm.runInNewContext(perfGuardJs, ctx, { filename: perfGuardJsPath });
+  installBridge();
+  initPerfGuard();
 
-  const classify = window.VoltAnimationLevel.classifyHardwareTier;
+  const classify = classifyHardwareTier;
   assert.equal(classify(4, 2), 'lite');
   assert.equal(classify(7.9, 8), 'lite');
   assert.equal(classify(8, 4), 'balanced');
@@ -79,7 +72,7 @@ test('perf-guard.js enforces RAM hysteresis and delegates hardware tier classifi
   assert.equal(classify(undefined, 8), 'full');
   assert.equal(classify(16, NaN), 'full');
 
-  const onMetrics = hostHandlers.get('metrics');
+  const onMetrics = data => env.respond({ event: 'metrics', data });
   onMetrics({ ramPct: 80 });
   assert.notEqual(document.documentElement.dataset.perf, 'lite');
   onMetrics({ ramPct: 90 });
@@ -102,9 +95,9 @@ test('background intervals stop on document.hidden and restart when visible', ()
   };
   initOverviewStatus({
     win: {
-      VoltUiReorg: { ready: true },
       MutationObserver: class { observe() {} disconnect() {} },
     },
+    api: { ready: true },
     doc: document,
     Host: null,
     raf: () => 1,

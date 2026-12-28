@@ -46,11 +46,11 @@ test('automatic update lifecycle starts before the minimized-tray branch', () =>
     assert.match(updateCoordinatorSource, /_createTimer\(FirstCheckDelay,\s*UpdateSchedulePolicy\.AutomaticCheckInterval,/);
 });
 
-test('the Windows smoke injects the same versioned suspension module as the main WebView', () => {
+test('the Windows smoke injects the same suspension module as the main WebView', () => {
     assert.match(mainWindowSource, /LoadUpdateSuspensionUi\(core\)/);
-    const asset = /s\.src=window\.VM_ASSET_URL\s*\?\s*window\.VM_ASSET_URL\('(js\/update-suspension\.js)'\)\s*:\s*'js\/update-suspension\.js'/;
+    const asset = /s\.src='(js\/update-suspension\.js)'/;
     const mainAsset = mainWindowSource.match(asset)?.[1];
-    assert.equal(mainAsset, 'js/update-suspension.js', 'main WebView must inject update-suspension.js via VM_ASSET_URL');
+    assert.equal(mainAsset, 'js/update-suspension.js', 'main WebView must inject plain js/update-suspension.js');
     assert.doesNotMatch(mainWindowSource, /update-suspension\.js\?v=/, 'main WebView must not hardcode update-suspension.js version');
     const smoke = fs.readFileSync(new URL('./VoltManager.WindowsHarness/SettingsIndexSmoke.cs', import.meta.url), 'utf8');
     assert.equal(smoke.match(asset)?.[1], mainAsset);

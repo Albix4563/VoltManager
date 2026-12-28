@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { setResourceProfile } from '../src/VoltManager/wwwroot/js/core/state.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => readFileSync(path.join(root, relative), 'utf8');
@@ -51,80 +53,22 @@ function eventInventory() {
   return { constants, allNames };
 }
 
-function createBridge({ profile, now = 1000 } = {}) {
-  const messageHandlers = [];
-  const sent = [];
-  const documentEvents = [];
-  const windowListeners = new Map();
-  const timers = new Map();
-  let nextTimer = 1;
-
-  const document = {
-    addEventListener() {},
-    dispatchEvent(event) { documentEvents.push(event); },
-  };
-  const window = {
-    crypto: { randomUUID: () => 'bridge-contract-session' },
-    chrome: {
-      webview: {
-        addEventListener(name, handler) {
-          if (name === 'message') messageHandlers.push(handler);
-        },
-        postMessage(message) { sent.push(message); },
-      },
-    },
-    addEventListener(name, handler) {
-      if (!windowListeners.has(name)) windowListeners.set(name, []);
-      windowListeners.get(name).push(handler);
-    },
-    dispatchEvent(event) {
-      for (const handler of windowListeners.get(event.type) || []) handler(event);
-    },
-    VoltResourceProfile: profile,
-  };
-
-  class CustomEvent {
-    constructor(type, options) {
-      this.type = type;
-      this.detail = options?.detail;
-    }
-  }
-
-  const FakeDate = class extends Date {
-    static now() { return now; }
-  };
-
-  const context = vm.createContext({
-    window,
-    document,
-    CustomEvent,
-    Date: FakeDate,
-    Error,
-    Map,
-    Promise,
-    Uint32Array,
-    console: { error() {}, warn() {}, log() {} },
-    setTimeout(handler, delay) {
-      const id = nextTimer++;
-      timers.set(id, { handler, delay });
-      return id;
-    },
-    clearTimeout(id) { timers.delete(id); },
-  });
-  vm.runInContext(read('src/VoltManager/wwwroot/js/core/bridge.js'), context);
-
+function createBridge(t, { profile, now = 1000 } = {}) {
+  const env = installBrowser({ sessionId: 'bridge-contract-session', now });
+  t.after(env.restore);
+  setResourceProfile(profile || null);
+  installBridge();
   return {
-    window,
-    sent,
-    documentEvents,
-    setProfile(value) { window.VoltResourceProfile = value; },
-    setNow(value) { now = value; },
-    emit(name, data) {
-      for (const handler of messageHandlers) handler({ data: { event: name, data } });
+    window: env.window,
+    sent: env.sent,
+    documentEvents: env.documentEvents,
+    setProfile(value) {
+      setResourceProfile(value || null);
+      env.window.VoltResourceProfile = value;
     },
-    respond(id, result) {
-      for (const handler of messageHandlers) handler({ data: { id, ok: true, result } });
-    },
+    setNow: env.setNow,
+    emit(name, data) { env.respond({ event: name, data }); },
+    respond(id, result) { env.respond({ id, ok: true, result }); },
   };
 }
 
@@ -185,8 +129,8 @@ test('event constants and the All inventory expose the same unique camelCase con
   }
 });
 
-test('host event listeners are isolated, can be removed once and still notify the document', () => {
-  const bridge = createBridge();
+test('host event listeners are isolated, can be removed once and still notify the document', (t) => {
+  const bridge = createBridge(t);
   const calls = [];
   const unsubscribeFirst = bridge.window.Host.on('demoEvent', value => calls.push(`first:${value}`));
   bridge.window.Host.on('demoEvent', () => { throw new Error('listener boom'); });
@@ -205,8 +149,8 @@ test('host event listeners are isolated, can be removed once and still notify th
   assert.equal(bridge.documentEvents.filter(event => event.type === 'demoEvent').length, 3);
 });
 
-test('Host.fail surfaces the message once, returns it and never masks the original failure', () => {
-  const bridge = createBridge();
+test('Host.fail surfaces the message once, returns it and never masks the original failure', (t) => {
+  const bridge = createBridge(t);
   const shown = [];
 
   assert.equal(
@@ -221,8 +165,8 @@ test('Host.fail surfaces the message once, returns it and never masks the origin
   );
 });
 
-test('top-process polling caches within the resource interval and honors the disabled policy', async () => {
-  const bridge = createBridge({
+test('top-process polling caches within the resource interval and honors the disabled policy', async (t) => {
+  const bridge = createBridge(t, {
     profile: { allowProcessPolling: true, processPollingIntervalMs: 3000 },
   });
 
@@ -245,8 +189,8 @@ test('top-process polling caches within the resource interval and honors the dis
   assert.equal(bridge.sent.length, 2, 'disabled polling must return the cache without an RPC');
 });
 
-test('concurrent top-process requests share one native enumeration', async () => {
-  const bridge = createBridge({
+test('concurrent top-process requests share one native enumeration', async (t) => {
+  const bridge = createBridge(t, {
     profile: { allowProcessPolling: true, processPollingIntervalMs: 0 },
   });
 

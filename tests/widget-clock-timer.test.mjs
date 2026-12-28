@@ -57,13 +57,15 @@ async function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12,
     },
   };
 
+  const i18n = {
+    getLocale: () => locale,
+    t: (k) => k,
+    apply: () => {},
+  };
+
   const win = {
     location: { search: `?w=${type}&s=mini` },
-    I18n: {
-      getLocale: () => locale,
-      t: (k) => k,
-      apply: () => {},
-    },
+    I18n: i18n,
   };
 
   const timerApi = {
@@ -85,6 +87,7 @@ async function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12,
     win,
     doc: document,
     Host,
+    i18n,
     timers: timerApi,
     DateCtor: ClockDate,
     IntlObj: Intl,

@@ -215,7 +215,7 @@ test('settings footer and rail dividers retain their layout and indicator positi
         addEventListener() {},
         dispatchEvent() {},
     };
-    const { api } = createRouter({ win: { document }, doc: document, Host: null });
+    const { api } = createRouter({ win: { document }, doc: document, api: {}, Host: null });
     assert.match(indexHtml, /<li class="vm-nav-footer-item"><a[^>]*data-view="settings"/);
     const settingsLink = { getBoundingClientRect: () => ({ top: 620, height: 48 }) };
     api.positionIndicator(settingsLink);
@@ -251,7 +251,7 @@ test('positions the sidebar indicator relative to its offset parent', () => {
         dispatchEvent() {},
     };
 
-    const { api } = createRouter({ win: { document }, doc: document, Host: null });
+    const { api } = createRouter({ win: { document }, doc: document, api: {}, Host: null });
     api.positionIndicator(link);
 
     assert.equal(indicator.style.top, '88px');

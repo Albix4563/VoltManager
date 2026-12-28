@@ -4,8 +4,6 @@ const vm = require('node:vm');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 
-const assetVersionSource = readFileSync(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/asset-version.js'), 'utf8');
 const shellSource = readFileSync(
     path.join(__dirname, '../../src/VoltManager/wwwroot/js/sections/overview/shell.js'), 'utf8');
 const lazySource = readFileSync(
@@ -18,7 +16,6 @@ function createLazyHarness() {
     const window = { document: { addEventListener() {} } };
     const document = { baseURI: 'https://voltmanager.local/' };
     const context = vm.createContext({ window, document, URL, Promise, Error, Map, Set, setImmediate });
-    vm.runInContext(assetVersionSource, context);
     vm.runInContext(lazySource, context);
     context.window.VoltSectionLoader = context.createSectionLoader({
         win: context.window,

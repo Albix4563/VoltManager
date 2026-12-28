@@ -4,8 +4,7 @@
 const sectionLoaders = new Map();
 
 function resolveAssetHref(win, doc, relativePath) {
-    const versioned = win.VM_ASSET_URL ? win.VM_ASSET_URL(relativePath) : relativePath;
-    if (doc?.baseURI) return new URL(versioned, doc.baseURI).href;
+    if (doc?.baseURI) return new URL(relativePath, doc.baseURI).href;
     return '../' + relativePath.replace(/^js\//, '');
 }
 

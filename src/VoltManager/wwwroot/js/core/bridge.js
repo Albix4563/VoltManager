@@ -3,15 +3,21 @@
  * Host.call(method, payload) -> Promise
  * Host.on(eventName, handler) for C#-pushed events.
  */
-(function () {
+import { getResourceProfile } from './state.js';
+import { publish } from './host-globals.js';
+
+const DEFAULT_RPC_TIMEOUT_MS = 120000;
+const DEGRADED_TIMEOUT_THRESHOLD = 3;
+const PROBE_TIMEOUT_MS = 2000;
+const PROBE_DELAYS_MS = [1000, 2000, 5000, 10000];
+const ERROR_FORWARD_LIMIT = 20;
+const ERROR_FORWARD_WINDOW_MS = 60000;
+
+export let Host = null;
+
+export function installBridge() {
     const pending = new Map();
     const listeners = new Map();
-    const DEFAULT_RPC_TIMEOUT_MS = 120000;
-    const DEGRADED_TIMEOUT_THRESHOLD = 3;
-    const PROBE_TIMEOUT_MS = 2000;
-    const PROBE_DELAYS_MS = [1000, 2000, 5000, 10000];
-    const ERROR_FORWARD_LIMIT = 20;
-    const ERROR_FORWARD_WINDOW_MS = 60000;
 
     const hasWebView = !!(window.chrome && window.chrome.webview);
     const sessionId = createSessionId();
@@ -153,7 +159,7 @@
     }
 
     function topProcessPolicy() {
-        const state = window.VoltResourceProfile;
+        const state = getResourceProfile();
         if (!state) return { allowed: true, intervalMs: 0 };
         if (state.allowProcessPolling === false) return { allowed: false, intervalMs: 0 };
         const intervalMs = Number(state.processPollingIntervalMs);
@@ -186,7 +192,7 @@
         return topProcessesInFlight;
     }
 
-    window.Host = {
+    const host = {
         available: hasWebView,
         call(method, payload, options) {
             if (method === 'getTopProcesses') return callTopProcesses(payload, options);
@@ -259,4 +265,7 @@
         const msg = (reason && reason.message) || String(reason) || 'Promise non gestita';
         reportToHost('Unhandled rejection: ' + msg, reason && reason.stack);
     });
-})();
+
+    Host = host;
+    publish('Host', host);
+}

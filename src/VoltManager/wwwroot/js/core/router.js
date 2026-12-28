@@ -9,12 +9,15 @@ import { ensureSection } from './router-lazy.js';
 import { createRouterFeedback } from './router-feedback.js';
 import { createRouterActions } from './router-actions.js';
 import { wireRouterInteractions } from './router-events.js';
+import { ui } from './ui.js';
+import { publish } from './host-globals.js';
 
 export { DETAIL_ROUTES, ROUTES, ALIASES, LEGACY_VIEWS, resolveRoute };
 
 export function createRouter({
-    win = typeof window !== 'undefined' ? window : globalThis,
-    doc = typeof document !== 'undefined' ? document : null,
+    win = window,
+    doc = document,
+    api = ui,
     Host = win?.Host,
     timers = {
         setTimeout: (...args) => (win.setTimeout || setTimeout)(...args),
@@ -22,7 +25,7 @@ export function createRouter({
     },
     getComputedStyleFn = (node) => (win.getComputedStyle || getComputedStyle)(node),
 } = {}) {
-    const api = win.VoltUiReorg = win.VoltUiReorg || {};
+    if (win === globalThis.window) publish('VoltUiReorg', api);
     const $ = (id) => doc.getElementById(id);
 
     const state = api.state = {

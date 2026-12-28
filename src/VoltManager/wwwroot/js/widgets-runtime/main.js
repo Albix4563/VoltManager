@@ -1,4 +1,8 @@
-import { createI18n } from '../i18n/index.js';
+import { Host as sharedHost, installBridge } from '../core/bridge.js';
+import { apply as applyFont } from '../core/font.js';
+import { classifyHardwareTier, resolveLevel } from '../core/animation-level.js';
+import { publish } from '../core/host-globals.js';
+import { I18n, createI18n } from '../i18n/index.js';
 import {
     SIZES,
     WIDGET_TYPES,
@@ -20,7 +24,8 @@ const RENDERER_LOADERS = {
 export async function startWidgetRuntime({
     win = window,
     doc = document,
-    Host = win.Host,
+    Host = sharedHost,
+    i18n = I18n,
     timers = {
         setTimeout: (...a) => win.setTimeout(...a),
         clearTimeout: (...a) => win.clearTimeout(...a),
@@ -48,7 +53,7 @@ export async function startWidgetRuntime({
         animationSetting: 'auto',
         animationHardwareTier: null,
         widgetAppearance: normalizeAppearance(null),
-        locale: win.I18n?.getLocale ? win.I18n.getLocale() : 'it-IT',
+        locale: i18n?.getLocale ? i18n.getLocale() : 'it-IT',
     };
 
     let renderer = null;
@@ -85,24 +90,24 @@ export async function startWidgetRuntime({
             setResolvedAnimationLevel(state.animationSetting);
             return;
         }
-        if (!state.animationHardwareTier || !win.VoltAnimationLevel) return;
-        setResolvedAnimationLevel(win.VoltAnimationLevel.resolveLevel(state.animationSetting, state.animationHardwareTier));
+        if (!state.animationHardwareTier) return;
+        setResolvedAnimationLevel(resolveLevel(state.animationSetting, state.animationHardwareTier));
     }
 
     function applyAnimationHardware(info) {
-        if (!info || !win.VoltAnimationLevel?.classifyHardwareTier) return;
-        state.animationHardwareTier = win.VoltAnimationLevel.classifyHardwareTier(info.ramTotalGb, info.logicalCores);
+        if (!info) return;
+        state.animationHardwareTier = classifyHardwareTier(info.ramTotalGb, info.logicalCores);
         doc.documentElement.dataset.hwTier = state.animationHardwareTier;
         applyAnimationLevel(state.animationSetting);
     }
 
     async function applySettings(res) {
         if (!res || !res.settings) return;
-        if (win.I18n?.initFromSettings) await win.I18n.initFromSettings(res);
+        if (i18n?.initFromSettings) await i18n.initFromSettings(res);
         applyAnimationLevel(res.settings.animationLevel || 'auto');
-        if (win.VoltFont?.apply) win.VoltFont.apply(res.settings.font || 'inter');
-        state.locale = win.I18n?.getLocale ? win.I18n.getLocale() : state.locale;
-        win.__voltThemeCatalog = res.themeCatalog || {};
+        applyFont(res.settings.font || 'inter');
+        state.locale = i18n?.getLocale ? i18n.getLocale() : state.locale;
+        if (win === globalThis.window) publish('__voltThemeCatalog', res.themeCatalog || {});
         if (res.theme && win.VoltTheme) {
             win.VoltTheme.apply(res.theme.themeColor || res.settings.themeColor, res.theme.palette);
         }
@@ -121,12 +126,13 @@ export async function startWidgetRuntime({
 
     Host.on('themeChanged', (data) => {
         if (!data || !data.themeColor || !data.palette || !win.VoltTheme) return;
-        win.__voltThemeCatalog = win.__voltThemeCatalog || {};
-        win.__voltThemeCatalog[data.themeColor] = data.palette;
+        const catalog = win.__voltThemeCatalog || {};
+        catalog[data.themeColor] = data.palette;
+        if (win === globalThis.window) publish('__voltThemeCatalog', catalog);
         win.VoltTheme.apply(data.themeColor, data.palette);
     });
     Host.on('fontChanged', (data) => {
-        if (win.VoltFont?.apply && data && data.font) win.VoltFont.apply(data.font);
+        if (data && data.font) applyFont(data.font);
     });
     Host.on('animationLevelChanged', (data) => applyAnimationLevel(data && data.level));
     Host.on('widgetAppearanceChanged', (value) => {
@@ -141,7 +147,7 @@ export async function startWidgetRuntime({
         reflectKeepAwake(doc, state.keepAwake);
     });
     doc.addEventListener('langchanged', () => {
-        state.locale = win.I18n?.getLocale ? win.I18n.getLocale() : state.locale;
+        state.locale = i18n?.getLocale ? i18n.getLocale() : state.locale;
         renderer?.onLocaleChange?.();
     });
     Host.on('resourceProfileChanged', (next) => {
@@ -164,8 +170,7 @@ export async function startWidgetRuntime({
         if (installPlanOverride) await installPlanOverride();
         else {
             const mod = await import('./plan-override.js');
-            mod.createPlanOverrideApi(win);
-            mod.install(win);
+            mod.install(win, Host, i18n);
         }
     }
 
@@ -216,10 +221,8 @@ export async function startWidgetRuntime({
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('widget-root')) {
-    await import('../core/bridge.js');
-    await import('../core/font.js');
-    await import('../core/animation-level.js');
-    window.I18n = createI18n({ surface: 'widget' });
-    await window.I18n.ready;
+    installBridge();
+    const i18n = createI18n({ surface: 'widget' });
+    await i18n.ready;
     await startWidgetRuntime();
 }

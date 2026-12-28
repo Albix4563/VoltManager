@@ -36,6 +36,7 @@ test('status projection consumes the dashboard sample without observing metric t
     initOverviewStatus({
         win,
         doc: document,
+        api,
         Host: null,
         raf: callback => { pendingFrame = callback; return ++frames; },
         cancelRaf: () => {},

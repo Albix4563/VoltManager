@@ -1,8 +1,10 @@
+import { publish } from './host-globals.js';
+
 /**
  * Central lifecycle for route-owned frontend modules.
  * Modules own their listeners/timers and expose init/activate/deactivate/dispose.
  */
-export function createLifecycle(win = typeof window !== 'undefined' ? window : null) {
+export function createLifecycle(win = window) {
     const modules = new Map();
     let currentRoute = { view: null, subviews: {} };
     let disposed = false;
@@ -110,11 +112,11 @@ export function createLifecycle(win = typeof window !== 'undefined' ? window : n
         dispose,
     };
 
-    if (win) win.VoltViewLifecycle = api;
+    if (win === globalThis.window) publish('VoltViewLifecycle', api);
     return api;
 }
 
-export function installLifecycle(win = typeof window !== 'undefined' ? window : null) {
+export function installLifecycle(win = window) {
     if (win?.VoltViewLifecycle) return win.VoltViewLifecycle;
     return createLifecycle(win);
 }

@@ -1,4 +1,7 @@
 import metadata from './metadata.js';
+import { publish } from '../core/host-globals.js';
+
+export let I18n = null;
 
 const storageKey = 'volt_lang';
 const sections = ['overview', 'monitoring', 'power-plans', 'automations', 'system-tools', 'settings'];
@@ -165,7 +168,7 @@ export function createI18n({
         if (code) void select(code);
     });
 
-    return {
+    const instance = {
         ready,
         isSupported: code => Boolean(normalizeLang(code)),
         setLang(code) {
@@ -190,4 +193,7 @@ export function createI18n({
         onHostLanguageChanged,
         initFromSettings,
     };
+    I18n = instance;
+    if (view === globalThis.window) publish('I18n', instance);
+    return instance;
 }
