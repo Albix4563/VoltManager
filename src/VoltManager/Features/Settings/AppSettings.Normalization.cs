@@ -75,13 +75,7 @@ public partial class AppSettings
         settings.Font = settings.Font?.Trim().ToLowerInvariant() switch
         {
             "segoe-ui" => "segoe-ui",
-            "arial" => "arial",
-            "calibri" => "calibri",
             "verdana" => "verdana",
-            "tahoma" => "tahoma",
-            "trebuchet-ms" => "trebuchet-ms",
-            "georgia" => "georgia",
-            "times-new-roman" => "times-new-roman",
             "consolas" => "consolas",
             _ => "inter",
         };

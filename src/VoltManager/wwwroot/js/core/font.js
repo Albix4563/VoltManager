@@ -2,22 +2,8 @@ window.VoltFont = (function() {
     const fonts = {
         'inter': 'Inter, system-ui, -apple-system, sans-serif',
         'segoe-ui': '"Segoe UI", system-ui, -apple-system, sans-serif',
-        'arial': 'Arial, Helvetica, sans-serif',
-        'calibri': 'Calibri, Candara, "Segoe UI", sans-serif',
         'verdana': 'Verdana, Geneva, sans-serif',
-        'tahoma': 'Tahoma, Verdana, sans-serif',
-        'trebuchet-ms': '"Trebuchet MS", Arial, sans-serif',
-        'candara': 'Candara, Calibri, "Segoe UI", sans-serif',
-        'corbel': 'Corbel, "Segoe UI", sans-serif',
-        'century-gothic': '"Century Gothic", Arial, sans-serif',
-        'franklin-gothic': '"Franklin Gothic Medium", "Arial Narrow", Arial, sans-serif',
-        'georgia': 'Georgia, serif',
-        'cambria': 'Cambria, Georgia, serif',
-        'palatino-linotype': '"Palatino Linotype", Palatino, Georgia, serif',
-        'times-new-roman': '"Times New Roman", Times, serif',
-        'consolas': 'Consolas, "Courier New", monospace',
-        'courier-new': '"Courier New", Courier, monospace',
-        'lucida-console': '"Lucida Console", Monaco, monospace'
+        'consolas': 'Consolas, "Courier New", monospace'
     };
 
     // The Latin families above carry no CJK glyphs, so Chinese text would fall

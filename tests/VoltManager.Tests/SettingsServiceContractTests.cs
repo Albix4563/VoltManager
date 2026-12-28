@@ -294,7 +294,7 @@ public sealed class SettingsServiceContractTests
             Assert.True(loaded.StartWithWindows);
             Assert.False(loaded.MasterAutomationEnabled);
             Assert.Equal("it", loaded.Language);
-            Assert.Equal("arial", loaded.Font);
+            Assert.Equal("inter", loaded.Font);
             Assert.Equal("Albix4563/VoltManager", loaded.UpdateRepo);
             Assert.Equal(50, loaded.PowerSourcePlan.LowBatteryThresholdPercent);
             Assert.Equal("stable", loaded.AutoUpdates.UpdateChannel);
@@ -348,6 +348,33 @@ public sealed class SettingsServiceContractTests
             Assert.Equal("", loaded.Language);
             Assert.True(File.Exists(path + ".corrupt"));
             Assert.Equal(original, File.ReadAllText(path + ".corrupt"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Removed_font_falls_back_to_inter_without_losing_other_settings_and_kept_font_stays()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "VoltManager.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string removedPath = Path.Combine(root, "removed.json");
+            File.WriteAllText(removedPath, """{ "font": "georgia", "language": "es", "closeToTray": false }""");
+            var removed = new SettingsService(removedPath).Current;
+            Assert.Equal("inter", removed.Font);
+            Assert.Equal("es", removed.Language);
+            Assert.False(removed.CloseToTray);
+
+            string keptPath = Path.Combine(root, "kept.json");
+            File.WriteAllText(keptPath, """{ "font": "verdana", "language": "en", "closeToTray": false }""");
+            var kept = new SettingsService(keptPath).Current;
+            Assert.Equal("verdana", kept.Font);
+            Assert.Equal("en", kept.Language);
+            Assert.False(kept.CloseToTray);
         }
         finally
         {
