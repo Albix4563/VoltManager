@@ -2,9 +2,9 @@ using System.Text.Json;
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Host;
 
-namespace VoltManager;
+namespace VoltManager.Shell;
 
 /// <summary>
 /// Keeps the WebView's very first paint on the same theme that SettingsService

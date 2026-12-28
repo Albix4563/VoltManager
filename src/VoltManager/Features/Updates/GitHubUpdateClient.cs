@@ -3,7 +3,7 @@ using System.Net.Http;
 using System.Text.Json;
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 internal enum UpdateRemoteStatus
 {

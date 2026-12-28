@@ -1,12 +1,14 @@
 using System.Diagnostics;
-using VoltManager.Bridge.Handlers;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
+using VoltManager.Features.Updates;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 internal static partial class BridgeHandlerFactory
 {

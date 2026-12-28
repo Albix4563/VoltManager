@@ -3,7 +3,8 @@ using System.Net.Http;
 using System.IO;
 using System.Text;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Tests;
 

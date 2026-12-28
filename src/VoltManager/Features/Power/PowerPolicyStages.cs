@@ -1,8 +1,9 @@
 using System.Globalization;
 using VoltManager.Models;
 using VoltManager.Performance;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public sealed partial class PowerRequestCoordinator
 {

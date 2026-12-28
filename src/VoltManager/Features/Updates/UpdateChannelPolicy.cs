@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 internal enum UpdateChannelKind
 {

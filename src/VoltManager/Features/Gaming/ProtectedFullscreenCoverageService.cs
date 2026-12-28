@@ -1,7 +1,11 @@
 using System.Runtime.InteropServices;
-using VoltManager.Services.GameDetection;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Widgets;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Gaming;
 
 /// <summary>
 /// Tracks whether one of VoltManager's native surfaces is actually behind a protected

@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.WebView;
 
 /// <summary>Distinguishes an actual dashboard load failure from a canceled navigation.</summary>
 internal sealed class DashboardNavigationGuard

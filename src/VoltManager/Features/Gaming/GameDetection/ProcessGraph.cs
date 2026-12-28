@@ -1,4 +1,6 @@
-namespace VoltManager.Services.GameDetection;
+using VoltManager.Features.Monitoring;
+
+namespace VoltManager.Features.Gaming.GameDetection;
 
 public sealed class ProcessGraph
 {

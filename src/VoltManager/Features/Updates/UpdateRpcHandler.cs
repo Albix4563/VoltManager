@@ -1,9 +1,10 @@
 using System.Text.Json;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.Updates;
 
 public sealed class UpdateRpcHandler : IBridgeRpcHandler
 {

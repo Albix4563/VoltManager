@@ -4,8 +4,9 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 internal interface IUpdateFileSystem
 {

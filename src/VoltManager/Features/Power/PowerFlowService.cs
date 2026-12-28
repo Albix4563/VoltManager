@@ -1,7 +1,9 @@
 using System;
 using VoltManager.Models;
+using VoltManager.Features.Monitoring;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Calcola il flusso energetico istantaneo della batteria (potenza in carica/scarica

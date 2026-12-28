@@ -1,4 +1,6 @@
-using VoltManager.Services;
+
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 

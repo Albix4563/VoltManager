@@ -5,7 +5,9 @@ using System.Windows;
 using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Shell;
+using VoltManager.WebView;
 
 namespace VoltManager.WindowsHarness;
 

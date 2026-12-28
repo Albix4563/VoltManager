@@ -1,3 +1,5 @@
+using VoltManager.Windows;
+
 namespace VoltManager.Tests;
 
 public sealed class SchedulePowerActionWindowTests

@@ -1,8 +1,12 @@
 using System.Globalization;
 using VoltManager.Models;
 using VoltManager.Performance;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public sealed partial class PowerRequestCoordinator : IDisposable
 {

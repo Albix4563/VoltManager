@@ -4,7 +4,11 @@ using System.Windows;
 using System.Windows.Interop;
 using H.NotifyIcon;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Features.Power;
+using VoltManager.Features.Widgets;
+using VoltManager.Shell;
+using VoltManager.WebView;
 
 namespace VoltManager.WindowsHarness;
 

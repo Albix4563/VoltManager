@@ -6,12 +6,14 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
-using VoltManager.Bridge;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Performance;
 using VoltManager.Reliability;
-using VoltManager.Services;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Updates;
+using VoltManager.Host;
 
 namespace VoltManager;
 

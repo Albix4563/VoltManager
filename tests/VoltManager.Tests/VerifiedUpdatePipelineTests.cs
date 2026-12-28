@@ -6,7 +6,8 @@ using System.Security.Cryptography;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using VoltManager.Services;
+using VoltManager.Features.Updates;
+using VoltManager.Host;
 
 namespace VoltManager.Tests;
 

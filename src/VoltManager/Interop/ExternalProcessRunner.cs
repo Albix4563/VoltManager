@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace VoltManager.Services;
+namespace VoltManager.Interop;
 
 internal sealed record ExternalProcessResult(
     bool Started,

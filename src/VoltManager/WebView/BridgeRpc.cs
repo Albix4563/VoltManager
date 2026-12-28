@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text;
 
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 /// <summary>
 /// Pure RPC reply formatting and dispatch-failure policy used by <see cref="HostBridge"/>.

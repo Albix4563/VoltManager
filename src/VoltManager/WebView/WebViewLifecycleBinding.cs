@@ -1,4 +1,6 @@
-namespace VoltManager.Services;
+using VoltManager.Host;
+
+namespace VoltManager.WebView;
 
 internal sealed class WebViewLifecycleBinding<TSource> : IDisposable
     where TSource : class

@@ -6,49 +6,74 @@ namespace VoltManager.Tests;
 
 public sealed partial class FeatureDependencyBoundaryTests
 {
+    private static readonly HashSet<string> AppNamespaceExceptions = new(StringComparer.Ordinal)
+    {
+        "App.xaml.cs",
+        "Host/App.AdaptiveResources.cs",
+        "Host/App.Reliability.cs",
+        "Host/App.UninstallLifecycle.cs",
+        "Host/AppLifecycleHost.cs",
+        "Host/CompositionRoot.cs",
+    };
+
     [GeneratedRegex(@"//[^\r\n]*|/\*[\s\S]*?\*/|@""(?:""""|[^""])*""|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'")]
     private static partial Regex CommentsAndStrings();
 
-    [GeneratedRegex(@"\b(?:class|struct|record(?:\s+(?:struct|class))?|interface|enum)\s+([A-Za-z_][A-Za-z0-9_]*)")]
-    private static partial Regex TypeDeclaration();
+    [GeneratedRegex(@"^\s*namespace\s+([A-Za-z0-9_.]+)\s*[;{]", RegexOptions.Multiline)]
+    private static partial Regex NamespaceDeclaration();
 
     [Fact]
-    public void Gaming_feature_does_not_reference_types_declared_under_Power_feature()
+    public void Gaming_feature_does_not_reference_Power_namespace()
     {
         string root = FindRepoRoot();
-        string powerDir = Path.Combine(root, "src", "VoltManager", "Features", "Power");
         string gamingDir = Path.Combine(root, "src", "VoltManager", "Features", "Gaming");
-
-        var powerTypes = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (string file in Directory.EnumerateFiles(powerDir, "*.cs", SearchOption.AllDirectories))
-        {
-            string code = StripCommentsAndStrings(File.ReadAllText(file));
-            string rel = Path.GetRelativePath(root, file).Replace('\\', '/');
-            foreach (Match match in TypeDeclaration().Matches(code))
-            {
-                string typeName = match.Groups[1].Value;
-                if (!powerTypes.TryGetValue(typeName, out var files))
-                    powerTypes[typeName] = files = [];
-                files.Add(rel);
-            }
-        }
-
-        Assert.NotEmpty(powerTypes);
-
         var violations = new List<string>();
+
         foreach (string file in Directory.EnumerateFiles(gamingDir, "*.cs", SearchOption.AllDirectories))
         {
             string code = StripCommentsAndStrings(File.ReadAllText(file));
-            string rel = Path.GetRelativePath(root, file).Replace('\\', '/');
-            foreach (var (typeName, declaringFiles) in powerTypes)
-            {
-                if (Regex.IsMatch(code, @"\b" + Regex.Escape(typeName) + @"\b"))
-                    violations.Add($"{rel} -> {typeName} ({string.Join(", ", declaringFiles)})");
-            }
+            if (code.Contains("VoltManager.Features.Power", StringComparison.Ordinal))
+                violations.Add(Path.GetRelativePath(root, file).Replace('\\', '/'));
         }
 
         Assert.True(violations.Count == 0,
-            "Features/Gaming must not reference Features/Power types:" + Environment.NewLine +
+            "Features/Gaming must not use or mention VoltManager.Features.Power:" + Environment.NewLine +
+            string.Join(Environment.NewLine, violations));
+    }
+
+    [Fact]
+    public void Source_namespaces_match_their_folders_except_App_partials()
+    {
+        string root = FindRepoRoot();
+        string vmDir = Path.Combine(root, "src", "VoltManager");
+        var violations = new List<string>();
+
+        foreach (string file in Directory.EnumerateFiles(vmDir, "*.cs", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(vmDir, file).Replace('\\', '/');
+            if (rel.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) ||
+                rel.StartsWith("obj/", StringComparison.OrdinalIgnoreCase) ||
+                rel == "Properties/AssemblyInfo.cs")
+                continue;
+
+            Match match = NamespaceDeclaration().Match(File.ReadAllText(file));
+            if (!match.Success)
+            {
+                violations.Add($"{rel}: missing namespace declaration");
+                continue;
+            }
+
+            string actual = match.Groups[1].Value;
+            string expected = AppNamespaceExceptions.Contains(rel)
+                ? "VoltManager"
+                : "VoltManager." + Path.GetDirectoryName(rel)!.Replace('\\', '/').Replace('/', '.');
+
+            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+                violations.Add($"{rel}: expected {expected}, found {actual}");
+        }
+
+        Assert.True(violations.Count == 0,
+            "Namespaces must match folders:" + Environment.NewLine +
             string.Join(Environment.NewLine, violations));
     }
 

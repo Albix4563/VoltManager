@@ -4,7 +4,12 @@ using System.Text.Json;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 

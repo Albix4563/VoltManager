@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Reads and writes Windows power-plan settings through powercfg. All reads use

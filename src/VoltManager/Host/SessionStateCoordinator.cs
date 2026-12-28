@@ -1,6 +1,6 @@
 using Microsoft.Win32;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 internal enum SessionStateTransition
 {

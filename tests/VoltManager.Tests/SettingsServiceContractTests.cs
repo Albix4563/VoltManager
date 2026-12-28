@@ -2,7 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
 
 namespace VoltManager.Tests;
 

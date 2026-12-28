@@ -1,7 +1,8 @@
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using VoltManager.WebView;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 internal sealed class WebViewEnvironmentHost
 {

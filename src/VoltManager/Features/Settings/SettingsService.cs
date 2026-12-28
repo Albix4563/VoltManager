@@ -1,7 +1,8 @@
 using System.IO;
 using VoltManager.Models;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Settings;
 
 internal readonly record struct PowerPolicySettings(
     bool MasterAutomationEnabled,

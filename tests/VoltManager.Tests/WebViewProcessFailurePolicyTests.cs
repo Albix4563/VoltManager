@@ -1,5 +1,6 @@
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Services;
+using VoltManager.Host;
+using VoltManager.WebView;
 
 namespace VoltManager.Tests;
 

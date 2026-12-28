@@ -1,8 +1,8 @@
 using System.Text.Json;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Models;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.Widgets;
 
 public sealed record WidgetRpcActions(
     Func<object> GetState,

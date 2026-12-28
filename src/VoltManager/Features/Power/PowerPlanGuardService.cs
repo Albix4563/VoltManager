@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 using VoltManager.Models;
+using VoltManager.Features.Monitoring;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public enum PowerPlanInterferenceConfidence
 {

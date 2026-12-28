@@ -1,5 +1,11 @@
-using VoltManager.Bridge;
-using VoltManager.Bridge.Handlers;
+
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Updates;
+using VoltManager.Features.Widgets;
+using VoltManager.WebView;
 
 namespace VoltManager.Tests;
 

@@ -1,6 +1,6 @@
 using System.IO;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 public sealed class VerifiedUpdateDownload : IDisposable
 {

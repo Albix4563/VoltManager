@@ -4,8 +4,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using VoltManager.Models;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public partial class PowerPlanService
 {

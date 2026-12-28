@@ -1,6 +1,7 @@
 using System.Globalization;
+using VoltManager.WebView;
 
-namespace VoltManager.Services;
+namespace VoltManager.Shell;
 
 /// <summary>One explicit tray-open request. Its deadlines belong to the click, not a document or navigation.</summary>
 internal sealed class DashboardTrayPresentation : IDisposable

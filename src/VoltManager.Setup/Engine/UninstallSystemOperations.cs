@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
-using VoltManager.Services;
+using VoltManager.Host;
 
 namespace VoltManager.Setup.Engine
 {

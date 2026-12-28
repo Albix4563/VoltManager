@@ -2,8 +2,9 @@ using System.Buffers;
 using System.Net.Http;
 using System.Reflection;
 using VoltManager.Models;
+using VoltManager.Features.Settings;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 public sealed class UpdateService : IDisposable
 {

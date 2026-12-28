@@ -1,6 +1,7 @@
 using VoltManager.Models;
+using VoltManager.Features.Settings;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Gaming;
 
 internal sealed class GamingModeController(
     SettingsService settings,

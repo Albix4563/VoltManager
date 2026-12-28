@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 internal sealed record ApplicationLifecycleActions(
     Action Attach,

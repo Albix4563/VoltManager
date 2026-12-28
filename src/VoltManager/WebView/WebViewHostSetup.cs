@@ -1,7 +1,7 @@
 using System.IO;
 using Microsoft.Web.WebView2.Core;
 
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 internal static class WebViewHostSetup
 {

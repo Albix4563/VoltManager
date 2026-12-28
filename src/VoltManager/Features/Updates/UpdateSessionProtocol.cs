@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using System.Text.Json;
 #endif
 
-namespace VoltManager.Services
+namespace VoltManager.Features.Updates
 {
     /// <summary>
     /// A single update handoff, confined to the interactive Windows session and

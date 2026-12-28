@@ -1,7 +1,7 @@
 using System.Windows;
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Widgets;
 
 internal static class WidgetSizeCatalog
 {

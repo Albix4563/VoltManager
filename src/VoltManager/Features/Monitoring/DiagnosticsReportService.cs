@@ -5,8 +5,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VoltManager.Models;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 /// <summary>
 /// Builds a plain-text diagnostics bundle (system, app state, recent logs)

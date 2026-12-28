@@ -2,10 +2,11 @@ using System.IO;
 using System.Text.Json.Serialization;
 using Microsoft.Win32;
 using VoltManager.Models;
-using VoltManager.Services.GameDetection;
-using static VoltManager.Services.GameDetection.GameSignatures;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Features.Monitoring;
+using static VoltManager.Features.Gaming.GameDetection.GameSignatures;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Gaming;
 
 public sealed partial class HeavyAppDetectionService
 {

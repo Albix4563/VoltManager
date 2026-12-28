@@ -1,4 +1,4 @@
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.SystemTools;
 
 public sealed record ApplicationRpcActions(
     Func<object> GetGamingMode,

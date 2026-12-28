@@ -1,7 +1,8 @@
 using System.Collections.Concurrent;
 using System.Management;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Interop;
 
 internal readonly record struct BoundedOperationResult<T>(bool Completed, bool TimedOut, T? Value, Exception? Error);
 

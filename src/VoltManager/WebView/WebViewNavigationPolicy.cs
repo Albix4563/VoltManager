@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using VoltManager.Host;
 
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 internal static class WebViewNavigationPolicy
 {
@@ -28,6 +29,6 @@ internal static class WebViewNavigationPolicy
         // Called from WebView2 event handlers: a failing shell launch must never
         // escalate into the UI unhandled-exception policy.
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { Services.Logger.Warn("Could not open external link: " + ex.Message); }
+        catch (Exception ex) { Logger.Warn("Could not open external link: " + ex.Message); }
     }
 }

@@ -2,8 +2,9 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.WebView;
 
 internal sealed class WebViewDiskCacheMaintenance
 {

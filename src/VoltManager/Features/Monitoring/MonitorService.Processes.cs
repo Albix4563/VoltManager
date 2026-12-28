@@ -2,8 +2,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using VoltManager.Models;
 using VoltManager.Performance;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 public partial class MonitorService
 {

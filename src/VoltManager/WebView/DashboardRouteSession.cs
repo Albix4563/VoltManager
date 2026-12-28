@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.WebView;
 
 /// <summary>One committed shell location for this window. Never retains a WebView, document, or browser storage.</summary>
 internal sealed class DashboardRouteSession

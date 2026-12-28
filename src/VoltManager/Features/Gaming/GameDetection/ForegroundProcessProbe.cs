@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
+using VoltManager.Features.Gaming;
 
-namespace VoltManager.Services.GameDetection;
+namespace VoltManager.Features.Gaming.GameDetection;
 
 /// <summary>
 /// Cheap presentation-window → process id probe used as a runtime game-start signal.

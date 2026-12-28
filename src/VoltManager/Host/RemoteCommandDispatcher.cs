@@ -1,6 +1,6 @@
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 internal static class RemoteCommandDispatcher
 {

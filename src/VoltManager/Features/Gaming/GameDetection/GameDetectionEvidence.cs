@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace VoltManager.Services.GameDetection;
+namespace VoltManager.Features.Gaming.GameDetection;
 
 public sealed record GameDetectionEvidence(
     [property: JsonPropertyName("code")] string Code,

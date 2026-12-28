@@ -2,8 +2,11 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using VoltManager.Models;
+using VoltManager.Features.Power;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 public partial class HardwareInfoService
 {

@@ -1,5 +1,8 @@
-using VoltManager.Services;
-using VoltManager.Services.GameDetection;
+
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Features.Monitoring;
+using VoltManager.Models;
 
 namespace VoltManager.Tests.GameDetection;
 

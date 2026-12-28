@@ -1,8 +1,10 @@
 using System.Globalization;
 using VoltManager.Models;
 using VoltManager.Reliability;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public sealed class ScheduledPowerActionService : IDisposable
 {

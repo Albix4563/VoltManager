@@ -1,8 +1,8 @@
 using System;
 using System.Text.Json;
-using VoltManager.Services;
+using VoltManager.Host;
 
-namespace VoltManager;
+namespace VoltManager.Features.Updates;
 
 internal sealed class UpdateReadyNotifier(
     bool justUpdated,

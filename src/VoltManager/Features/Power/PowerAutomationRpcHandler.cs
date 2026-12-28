@@ -2,12 +2,12 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.Power;
 
 internal sealed class PowerAutomationRpcHandler(EnergyRpcActions _actions, SettingsService _settings, LocalizationService _loc) : IBridgeRpcHandler
 {

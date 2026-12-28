@@ -1,7 +1,7 @@
 using System.IO;
 using System.Text;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 /// <summary>
 /// Lightweight, thread-safe, file-based logger. Never throws: logging must

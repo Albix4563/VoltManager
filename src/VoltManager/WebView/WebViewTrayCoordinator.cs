@@ -1,4 +1,6 @@
-namespace VoltManager.Services;
+using VoltManager.Host;
+
+namespace VoltManager.WebView;
 
 internal interface IDashboardSurface
 {

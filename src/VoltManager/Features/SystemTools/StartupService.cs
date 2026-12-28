@@ -3,8 +3,10 @@ using System.IO;
 using System.Security;
 using System.Security.Principal;
 using System.Xml.Linq;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.SystemTools;
 
 /// <summary>
 /// Autostart for an elevated app: HKCU Run is blocked by UAC for requireAdministrator

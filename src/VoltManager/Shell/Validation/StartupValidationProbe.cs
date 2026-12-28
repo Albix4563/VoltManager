@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using VoltManager.Features.Power;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Shell.Validation;
 
 /// <summary>Monotonic, per-process startup markers for isolated validation builds.</summary>
 internal static class StartupValidationProbe

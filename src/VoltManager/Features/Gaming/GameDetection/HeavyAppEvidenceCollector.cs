@@ -1,4 +1,7 @@
-namespace VoltManager.Services.GameDetection;
+using VoltManager.Features.Monitoring;
+using VoltManager.Models;
+
+namespace VoltManager.Features.Gaming.GameDetection;
 
 internal sealed record HeavyAppProcessEvidence(
     int ProcessId,

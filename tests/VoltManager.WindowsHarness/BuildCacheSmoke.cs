@@ -1,7 +1,9 @@
 using System.IO;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Host;
+using VoltManager.WebView;
 
 namespace VoltManager.WindowsHarness;
 

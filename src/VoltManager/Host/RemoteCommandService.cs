@@ -2,7 +2,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 /// <summary>
 /// Listens for plan commands signalled by the non-elevated jump-list helper

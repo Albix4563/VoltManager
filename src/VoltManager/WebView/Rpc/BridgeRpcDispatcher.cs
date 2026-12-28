@@ -1,7 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using VoltManager.WebView;
 
-namespace VoltManager.Bridge.Rpc;
+namespace VoltManager.WebView.Rpc;
 
 public sealed class BridgeRpcDispatcher
 {

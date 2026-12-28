@@ -1,8 +1,9 @@
 using System.IO;
 using System.Text.Json;
 using VoltManager.Models;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Settings;
 
 internal sealed class SettingsStore(string path, Action<string, string, string> replaceFile)
 {

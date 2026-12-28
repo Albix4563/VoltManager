@@ -1,8 +1,10 @@
 using System.IO;
 using System.Reflection;
 using VoltManager.Models;
-using VoltManager.Services;
 using Xunit.Abstractions;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
 
 namespace VoltManager.Tests;
 

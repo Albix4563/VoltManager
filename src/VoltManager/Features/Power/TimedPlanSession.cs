@@ -1,6 +1,6 @@
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 internal sealed class TimedPlanSession(TimeSpan gracePeriod)
 {

@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 /// <summary>One process as seen by a snapshot. No handle is kept open.</summary>
 public readonly record struct ProcessSample(

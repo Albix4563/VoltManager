@@ -1,6 +1,6 @@
 using VoltManager.Models;
-using VoltManager.Services;
 using Xunit;
+using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 

@@ -1,5 +1,5 @@
 using VoltManager.Reliability;
-using VoltManager.Services;
+using VoltManager.Host;
 
 namespace VoltManager.Tests;
 

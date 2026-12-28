@@ -1,7 +1,6 @@
 using VoltManager.Models;
-using VoltManager.Services;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.Updates;
 
 public sealed record UpdateRpcActions(
     Func<Task<UpdateInfo>> CheckForUpdates,

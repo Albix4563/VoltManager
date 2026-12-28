@@ -3,8 +3,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using VoltManager.Models;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Registra una cronologia campionata della batteria (%, potenza con segno, AC)

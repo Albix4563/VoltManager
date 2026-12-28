@@ -3,7 +3,8 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
 
 namespace VoltManager.Tests;
 

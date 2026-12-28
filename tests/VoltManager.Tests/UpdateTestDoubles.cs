@@ -1,6 +1,6 @@
 using System.IO;
 using System.Security.Cryptography;
-using VoltManager.Services;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Tests;
 

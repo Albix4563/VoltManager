@@ -1,11 +1,11 @@
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Bridge;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Performance;
+using VoltManager.WebView;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Widgets;
 
 public sealed partial class WidgetManager
 {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 /// <summary>
 /// GPU usage via "GPU Engine" performance counters (sum of engtype_3D utilization).

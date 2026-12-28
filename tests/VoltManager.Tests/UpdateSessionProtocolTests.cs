@@ -1,6 +1,6 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
-using VoltManager.Services;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Tests;
 

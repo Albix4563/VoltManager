@@ -1,4 +1,6 @@
-namespace VoltManager.Services.GameDetection;
+using VoltManager.Features.Gaming;
+
+namespace VoltManager.Features.Gaming.GameDetection;
 
 internal sealed class HeavyAppTracker
 {

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Bridge;
 using VoltManager.Models;
+using VoltManager.WebView;
 
 namespace VoltManager.WindowsHarness;
 

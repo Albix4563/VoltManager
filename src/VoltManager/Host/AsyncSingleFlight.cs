@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 /// <summary>Shares an in-progress asynchronous operation while allowing later retries.</summary>
 internal sealed class AsyncSingleFlight

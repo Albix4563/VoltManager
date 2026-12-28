@@ -1,12 +1,17 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
-using VoltManager.Bridge.Handlers;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Updates;
+using VoltManager.Host;
+using VoltManager.Shell;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 /// <summary>
 /// JSON-RPC transport over WebView2. Domain routing is delegated to BridgeRpcDispatcher.

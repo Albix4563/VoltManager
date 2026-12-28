@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 internal sealed class SharedAsyncResourceProvider<T>
     where T : class

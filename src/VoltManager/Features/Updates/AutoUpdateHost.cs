@@ -1,9 +1,11 @@
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
-namespace VoltManager;
+namespace VoltManager.Features.Updates;
 
 internal sealed record AutoUpdateWindowOps
 {

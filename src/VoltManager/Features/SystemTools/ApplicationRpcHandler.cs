@@ -1,8 +1,9 @@
 using System.Text.Json;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
+using VoltManager.WebView;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.SystemTools;
 
 public sealed class ApplicationRpcHandler : IBridgeRpcHandler
 {

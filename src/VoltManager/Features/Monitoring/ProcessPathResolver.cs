@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 /// <summary>
 /// Resolves a process image path. MainModule fails for WOW64, protected, or

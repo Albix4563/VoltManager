@@ -1,4 +1,4 @@
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 public static class BridgeEventNames
 {

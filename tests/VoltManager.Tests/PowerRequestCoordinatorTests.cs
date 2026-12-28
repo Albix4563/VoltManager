@@ -1,6 +1,7 @@
 using System.Reflection;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Power;
 
 namespace VoltManager.Tests;
 

@@ -1,6 +1,6 @@
 using VoltManager.Models;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.Power;
 
 public sealed record EnergyRpcActions(
     Func<object> GetBatteryHealth,

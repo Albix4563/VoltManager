@@ -1,6 +1,6 @@
 using System;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 /// <summary>
 /// Contract shared between VoltManager (elevated) and the non-elevated

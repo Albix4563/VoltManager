@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 internal sealed class UpdateInstallerLauncher
 {

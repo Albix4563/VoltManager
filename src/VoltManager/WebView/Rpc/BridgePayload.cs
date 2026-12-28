@@ -1,6 +1,7 @@
 using System.Text.Json;
+using VoltManager.WebView;
 
-namespace VoltManager.Bridge.Rpc;
+namespace VoltManager.WebView.Rpc;
 
 public static class BridgePayload
 {

@@ -1,7 +1,7 @@
 using System;
 using System.Text;
 using System.Threading.Tasks;
-using VoltManager.Services;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Setup.Tests
 {

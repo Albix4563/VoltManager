@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Services;
 #if VOLTMANAGER_VALIDATION_HOOKS
 using System.Text.Json;
+using VoltManager.Host;
+using VoltManager.Shell.Validation;
 #endif
 
-namespace VoltManager;
+namespace VoltManager.Shell;
 
 /// <summary>
 /// Centralizes CI-required validation hooks. Published builds compile out the

@@ -1,7 +1,8 @@
 using System.IO;
 using VoltManager.Models;
+using VoltManager.Features.Gaming;
 
-namespace VoltManager.Services.GameDetection;
+namespace VoltManager.Features.Gaming.GameDetection;
 
 internal sealed record HeavyAppClassificationResult(
     IReadOnlyList<DetectedHeavyApp> Detected,

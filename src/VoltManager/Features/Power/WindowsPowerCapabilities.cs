@@ -1,7 +1,7 @@
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 internal readonly record struct WindowsPowerCapabilityState(bool SleepAvailable, bool HibernateAvailable);
 

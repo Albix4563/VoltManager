@@ -1,7 +1,6 @@
 using System.Text.Json;
-using VoltManager.Bridge.Rpc;
 
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.WebView.Rpc;
 
 public sealed class BridgeHealthRpcHandler : IBridgeRpcHandler
 {

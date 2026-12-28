@@ -1,7 +1,7 @@
-namespace VoltManager.Services.GameDetection;
+namespace VoltManager.Features.Gaming.GameDetection;
 
 /// <summary>
-/// Path and process-name signatures used by <see cref="VoltManager.Services.HeavyAppDetectionService"/>.
+/// Path and process-name signatures used by <see cref="VoltManager.Features.Gaming.HeavyAppDetectionService"/>.
 /// Data only — the matching logic lives with the classifier. All entries are lowercase and
 /// matched as substrings against a normalized path, or as exact process names.
 /// </summary>

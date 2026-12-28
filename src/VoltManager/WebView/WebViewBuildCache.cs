@@ -1,7 +1,7 @@
 using System.IO;
 using System.Text;
 
-namespace VoltManager.Services;
+namespace VoltManager.WebView;
 
 internal sealed record WebViewCacheProfile(string UserDataFolder, bool IsAppDefaultController, string ProfilePath,
     bool IsInPrivate, Func<Task> ClearDiskCache);

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Reflection;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
 namespace VoltManager.Tests;
 
@@ -8,7 +9,7 @@ public sealed class UninstallLifecycleContractTests
 {
     private static Type RequireArtifactsType()
     {
-        Type? type = typeof(SettingsService).Assembly.GetType("VoltManager.Services.VoltManagerArtifacts");
+        Type? type = typeof(SettingsService).Assembly.GetType("VoltManager.Host.VoltManagerArtifacts");
         Assert.NotNull(type);
         return type!;
     }

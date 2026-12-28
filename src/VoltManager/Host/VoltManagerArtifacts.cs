@@ -7,7 +7,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 
-namespace VoltManager.Services
+namespace VoltManager.Host
 {
     /// <summary>
     /// Single source of truth for artifacts owned by VoltManager that must be

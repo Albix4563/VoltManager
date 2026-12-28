@@ -1,6 +1,6 @@
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Stabilizes noisy firmware charge/discharge rates with an EMA and enriches

@@ -3,8 +3,13 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Widgets;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.SystemTools;
 
 public sealed record DisplayInfo(
     string Id,

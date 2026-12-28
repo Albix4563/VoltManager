@@ -1,7 +1,10 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-using VoltManager.Services;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Host;
+using VoltManager.Shell;
+using VoltManager.WebView;
 using VisualTreeHelper = System.Windows.Media.VisualTreeHelper;
 
 namespace VoltManager.WindowsHarness;

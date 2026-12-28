@@ -1,4 +1,4 @@
-namespace VoltManager.Services.GameDetection;
+namespace VoltManager.Features.Gaming.GameDetection;
 
 public static class GameConfidenceScorer
 {

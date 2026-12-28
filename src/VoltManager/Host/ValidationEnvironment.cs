@@ -3,7 +3,7 @@ using System.IO.MemoryMappedFiles;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 /// <summary>
 /// Private validation hooks used by the repository's Windows harness. Published builds

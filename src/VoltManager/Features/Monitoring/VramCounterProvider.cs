@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using VoltManager.Models;
+using VoltManager.Features.SystemTools;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 public sealed partial class VramCounterProvider : IDisposable
 {

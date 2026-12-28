@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace VoltManager.Services;
+namespace VoltManager.Shell;
 
 /// <summary>
 /// Pure window-state policy for initial launch and restore from the notification area.

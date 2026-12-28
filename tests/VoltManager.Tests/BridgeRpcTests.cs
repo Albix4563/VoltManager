@@ -1,6 +1,6 @@
 using System.IO;
 using System.Text.Json;
-using VoltManager.Bridge;
+using VoltManager.WebView;
 
 namespace VoltManager.Tests;
 

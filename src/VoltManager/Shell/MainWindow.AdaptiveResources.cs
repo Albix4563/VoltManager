@@ -3,12 +3,13 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Bridge;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
+using VoltManager.Host;
+using VoltManager.WebView;
 
-namespace VoltManager;
+namespace VoltManager.Shell;
 
 public partial class MainWindow
 {

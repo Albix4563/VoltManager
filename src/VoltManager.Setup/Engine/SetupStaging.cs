@@ -6,7 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using VoltManager.Services;
+using VoltManager.Host;
 
 namespace VoltManager.Setup.Engine
 {

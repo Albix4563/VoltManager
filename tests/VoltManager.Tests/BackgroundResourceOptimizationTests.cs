@@ -2,11 +2,17 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using VoltManager.Bridge;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Widgets;
+using VoltManager.Localization;
+using VoltManager.WebView;
+using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Tests;
 

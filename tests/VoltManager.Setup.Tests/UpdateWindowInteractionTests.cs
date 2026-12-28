@@ -12,7 +12,8 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Windows;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Setup.Tests
 {

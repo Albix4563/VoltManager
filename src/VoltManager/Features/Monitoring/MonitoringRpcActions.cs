@@ -1,4 +1,4 @@
-namespace VoltManager.Bridge.Handlers;
+namespace VoltManager.Features.Monitoring;
 
 public sealed record MonitoringRpcActions(
     Func<object> GetSystemInfo,

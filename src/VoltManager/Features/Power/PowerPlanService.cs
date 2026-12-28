@@ -1,7 +1,10 @@
 using System.Text.RegularExpressions;
 using VoltManager.Models;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Wraps powercfg. Parses output by GUID only — names are localized (Italian Windows).

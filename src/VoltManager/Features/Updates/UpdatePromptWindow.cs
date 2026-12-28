@@ -3,7 +3,7 @@ using System.Windows.Controls;
 using VoltManager.Localization;
 using VoltManager.Models;
 
-namespace VoltManager;
+namespace VoltManager.Features.Updates;
 
 public enum UpdatePromptAction
 {

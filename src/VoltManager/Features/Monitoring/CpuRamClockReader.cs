@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 internal sealed class CpuRamClockReader : IDisposable
 {

@@ -1,4 +1,4 @@
-<Window x:Class="VoltManager.SchedulePowerActionWindow"
+<Window x:Class="VoltManager.Windows.SchedulePowerActionWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Tempo personalizzato" Height="320" Width="420"

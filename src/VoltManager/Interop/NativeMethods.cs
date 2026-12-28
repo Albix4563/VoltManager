@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.SystemTools;
 
 namespace VoltManager.Interop;
 

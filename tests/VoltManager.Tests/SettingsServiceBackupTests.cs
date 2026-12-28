@@ -1,7 +1,7 @@
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
 
 namespace VoltManager.Tests;
 

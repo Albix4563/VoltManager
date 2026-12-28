@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
-using VoltManager.Services;
+using VoltManager.Host;
 
 namespace VoltManager.Setup.Engine
 {

@@ -11,7 +11,14 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Widgets;
+using VoltManager.Host;
+using VoltManager.Shell;
+using VoltManager.WebView;
 
 namespace VoltManager.WindowsHarness;
 

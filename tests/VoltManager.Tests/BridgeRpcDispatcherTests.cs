@@ -1,5 +1,5 @@
 using System.Text.Json;
-using VoltManager.Bridge.Rpc;
+using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Tests;
 

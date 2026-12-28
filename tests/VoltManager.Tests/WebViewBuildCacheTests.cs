@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
-using VoltManager.Services;
+using VoltManager.Shell.Validation;
+using VoltManager.WebView;
 
 namespace VoltManager.Tests;
 

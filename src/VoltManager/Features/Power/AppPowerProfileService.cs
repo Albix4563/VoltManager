@@ -1,8 +1,11 @@
 using System.IO;
 using System.Text.Json.Serialization;
 using VoltManager.Models;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public record DetectedAppPowerProfile
 {

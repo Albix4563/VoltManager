@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.Features.Gaming;
 
 public enum GamingModeReminderDecision
 {

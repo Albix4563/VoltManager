@@ -1,7 +1,8 @@
 using System;
 using VoltManager.Models;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Calcola lo stato di salute (usura) della batteria confrontando la capacità

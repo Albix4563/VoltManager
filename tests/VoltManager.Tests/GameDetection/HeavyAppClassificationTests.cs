@@ -1,5 +1,5 @@
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
 
 namespace VoltManager.Tests.GameDetection;
 

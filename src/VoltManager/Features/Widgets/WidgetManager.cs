@@ -1,11 +1,13 @@
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Bridge;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Performance;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Widgets;
 
 public sealed record WidgetDisplayState(string Id, int Number, string Name, bool IsPrimary);
 

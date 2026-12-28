@@ -5,7 +5,10 @@ using System.Windows;
 using System.Windows.Controls;
 using H.NotifyIcon;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Host;
+using VoltManager.Shell;
+using VoltManager.WebView;
 
 namespace VoltManager.WindowsHarness;
 

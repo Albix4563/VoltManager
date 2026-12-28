@@ -1,6 +1,8 @@
 using System.Reflection;
 using VoltManager.Localization;
-using VoltManager.Services;
+using VoltManager;
+using VoltManager.Features.Settings;
+using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 

@@ -1,9 +1,9 @@
 using System.Windows;
 using VoltManager.Localization;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Power;
 
-namespace VoltManager;
+namespace VoltManager.Windows;
 
 internal enum ScheduleDelayError
 {

@@ -2,7 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Power;
+using VoltManager.Interop;
 
 namespace VoltManager.Tests;
 

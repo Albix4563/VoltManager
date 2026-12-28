@@ -8,16 +8,15 @@ using System.Windows.Interop;
 using Drawing = System.Drawing;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
-using VoltManager.Bridge;
 using VoltManager.Localization;
 using VoltManager.Models;
-using VoltManager.Services;
 using Media = System.Windows.Media;
 
 using VoltManager.Interop;
+using VoltManager.Features.Gaming;
 using static VoltManager.Interop.NativeMethods;
 
-namespace VoltManager;
+namespace VoltManager.Shell;
 
 public partial class MainWindow
 {

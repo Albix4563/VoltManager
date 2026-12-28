@@ -1,7 +1,7 @@
 using System.Text.Json;
-using VoltManager.Bridge;
-using VoltManager.Bridge.Handlers;
 using VoltManager.Models;
+using VoltManager.Features.Widgets;
+using VoltManager.WebView;
 
 namespace VoltManager.Tests;
 

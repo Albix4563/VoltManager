@@ -2,9 +2,10 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
-using VoltManager.Services;
+using VoltManager.Host;
+using VoltManager.WebView;
 
-namespace VoltManager;
+namespace VoltManager.Shell;
 
 public partial class MainWindow
 {
@@ -70,7 +71,7 @@ public partial class MainWindow
         try
         {
             bool openScheduler = open.TakeSchedulerRedirect() || _dashboardRoute.SchedulerPending;
-            core.PostWebMessageAsJson(Bridge.BridgeRpc.FormatEvent("dashboardPrepareReveal", new { token, route = open.Target, openScheduler }));
+            core.PostWebMessageAsJson(BridgeRpc.FormatEvent("dashboardPrepareReveal", new { token, route = open.Target, openScheduler }));
             if (openScheduler) _dashboardRoute.MarkSchedulerPosted();
         }
         catch (Exception ex) { Logger.Warn("Dashboard reveal request not delivered: " + ex.Message); }

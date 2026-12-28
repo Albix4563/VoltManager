@@ -6,12 +6,12 @@ using System.Windows.Media;
 using Drawing = System.Drawing;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
-using VoltManager.Bridge;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Host;
+using VoltManager.WebView;
 
-namespace VoltManager;
+namespace VoltManager.Features.Widgets;
 
 public partial class WidgetWindow
 {

@@ -3,7 +3,8 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using VoltManager.Services;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Host;
 
 namespace VoltManager.WindowsHarness;
 

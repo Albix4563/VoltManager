@@ -1,7 +1,8 @@
 using System.Windows;
 using VoltManager.Models;
+using VoltManager.Features.SystemTools;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Widgets;
 
 public readonly record struct PixelRect(double X, double Y, double Width, double Height)
 {

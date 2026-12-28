@@ -3,7 +3,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.SystemTools;
+using VoltManager.Host;
 
 namespace VoltManager.WindowsHarness;
 

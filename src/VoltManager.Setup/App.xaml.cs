@@ -7,9 +7,9 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Threading;
 using VoltManager.Models;
-using VoltManager.Services;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Windows;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Setup
 {

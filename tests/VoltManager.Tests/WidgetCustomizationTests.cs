@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Windows;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
+using VoltManager.Features.SystemTools;
+using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 

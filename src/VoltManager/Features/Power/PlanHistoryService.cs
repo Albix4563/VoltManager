@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public enum PlanHistoryCategory
 {

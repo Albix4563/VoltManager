@@ -1,10 +1,14 @@
 using Microsoft.Web.WebView2.Wpf;
-using VoltManager.Bridge.Rpc;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Power;
+using VoltManager.Features.Updates;
+using VoltManager.Host;
+using VoltManager.Shell;
+using VoltManager.WebView.Rpc;
 
-namespace VoltManager.Bridge;
+namespace VoltManager.WebView;
 
 internal sealed class DashboardStatePublisher
 {

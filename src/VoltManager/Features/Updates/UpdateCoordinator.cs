@@ -1,6 +1,8 @@
 using VoltManager.Models;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 public sealed class UpdateCoordinator : IDisposable
 {

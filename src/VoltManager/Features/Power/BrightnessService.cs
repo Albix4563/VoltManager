@@ -1,6 +1,8 @@
 using VoltManager.Models;
+using VoltManager.Host;
+using VoltManager.Interop;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 internal sealed class BrightnessService
 {

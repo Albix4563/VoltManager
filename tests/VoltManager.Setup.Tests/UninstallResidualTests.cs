@@ -4,8 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using VoltManager.Services;
 using VoltManager.Setup.Engine;
+using VoltManager.Host;
 
 namespace VoltManager.Setup.Tests
 {
@@ -422,7 +422,7 @@ namespace VoltManager.Setup.Tests
             Assert.Equal(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"),
                 observed!.FileName);
-            Assert.Equal("/query /tn \"" + VoltManager.Services.VoltManagerArtifacts.StartupTaskName + "\"", observed.Arguments);
+            Assert.Equal("/query /tn \"" + VoltManager.Host.VoltManagerArtifacts.StartupTaskName + "\"", observed.Arguments);
             Assert.False(observed.UseShellExecute);
             Assert.True(observed.CreateNoWindow);
         }

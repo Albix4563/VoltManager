@@ -2,8 +2,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using VoltManager.Models;
 using VoltManager.Reliability;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Settings;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 /// <summary>
 /// Holds a Windows power request while enabled, preventing automatic system sleep

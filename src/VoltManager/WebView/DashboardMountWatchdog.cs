@@ -1,4 +1,4 @@
-namespace VoltManager.Services;
+namespace VoltManager.WebView;
 
 /// <summary>Dispatcher-owned deadline for one dashboard document; it holds no controller or timer while dormant.</summary>
 internal sealed class DashboardMountWatchdog(Func<TimeSpan, CancellationToken, Task>? delay = null)

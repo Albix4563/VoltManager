@@ -1,4 +1,4 @@
-namespace VoltManager.Bridge.Rpc;
+namespace VoltManager.WebView.Rpc;
 
 public sealed class BridgeLifetime : IDisposable
 {

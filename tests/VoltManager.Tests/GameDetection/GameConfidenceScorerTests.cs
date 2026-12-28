@@ -1,4 +1,5 @@
-using VoltManager.Services.GameDetection;
+
+using VoltManager.Features.Gaming.GameDetection;
 
 namespace VoltManager.Tests.GameDetection;
 

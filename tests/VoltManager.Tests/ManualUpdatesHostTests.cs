@@ -1,5 +1,5 @@
-using VoltManager.Bridge.Handlers;
 using VoltManager.Localization;
+using VoltManager.Features.Updates;
 
 namespace VoltManager.Tests;
 

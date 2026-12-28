@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Shell;
 using VoltManager.Localization;
 
-namespace VoltManager.Services;
+namespace VoltManager.Host;
 
 internal static class JumpListService
 {

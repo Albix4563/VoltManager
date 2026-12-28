@@ -1,6 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 
-namespace VoltManager.Services;
+namespace VoltManager.WebView;
 
 internal enum WebViewProcessFailureAction
 {

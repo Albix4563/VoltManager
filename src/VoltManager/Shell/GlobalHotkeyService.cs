@@ -1,8 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Windows.Input;
 using VoltManager.Models;
+using VoltManager.Host;
 
-namespace VoltManager.Services;
+namespace VoltManager.Shell;
 
 internal sealed partial class GlobalHotkeyService : IDisposable
 {

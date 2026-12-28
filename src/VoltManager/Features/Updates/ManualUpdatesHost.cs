@@ -1,6 +1,5 @@
-using VoltManager.Bridge.Handlers;
 
-namespace VoltManager;
+namespace VoltManager.Features.Updates;
 
 internal sealed class ManualUpdatesHost(Func<CancellationToken, UpdateRpcHandler> createHandler) : IDisposable
 {

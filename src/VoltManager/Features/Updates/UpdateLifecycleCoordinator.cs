@@ -1,6 +1,8 @@
 using VoltManager.Models;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Settings;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 internal sealed class UpdateLifecycleCoordinator(
     SettingsService settings,

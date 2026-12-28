@@ -1,4 +1,5 @@
-using VoltManager.Bridge.Rpc;
+
+using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Tests;
 

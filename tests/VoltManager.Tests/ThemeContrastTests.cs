@@ -1,7 +1,7 @@
 using System.IO;
 using System.Windows.Media;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Settings;
 
 namespace VoltManager.Tests;
 

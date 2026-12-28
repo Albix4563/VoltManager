@@ -2,8 +2,12 @@ using System.IO;
 using System.Text.Json;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
-using VoltManager.Services.GameDetection;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Gaming.GameDetection;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
+using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 

@@ -1,7 +1,9 @@
 using System.Windows;
 using VoltManager.Models;
 using VoltManager.Performance;
-using VoltManager.Services;
+using VoltManager.Features.Gaming;
+using VoltManager.Features.Monitoring;
+using VoltManager.Host;
 
 namespace VoltManager;
 

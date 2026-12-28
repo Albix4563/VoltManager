@@ -1,5 +1,5 @@
 using Microsoft.Win32;
-using VoltManager.Services;
+using VoltManager.Host;
 
 namespace VoltManager.Tests;
 

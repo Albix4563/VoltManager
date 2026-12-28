@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using VoltManager.Models;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Settings;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public record PowerSourceSnapshot(bool? PluggedIn, int? BatteryPercent);
 

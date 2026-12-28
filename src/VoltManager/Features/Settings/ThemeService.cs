@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Settings;
 
 public sealed record ThemePalette(
     AppThemeColor ThemeColor,

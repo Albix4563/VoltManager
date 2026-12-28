@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
-using SystemCpuTimes = VoltManager.Services.MonitorService.SystemCpuTimes;
+using VoltManager.Host;
+using SystemCpuTimes = VoltManager.Features.Monitoring.MonitorService.SystemCpuTimes;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Monitoring;
 
 internal sealed partial class SystemCpuRamSampler
 {

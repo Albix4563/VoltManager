@@ -1,6 +1,6 @@
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Updates;
 
 /// <summary>
 /// Central scheduling rules for automatic update checks and user-requested pauses.

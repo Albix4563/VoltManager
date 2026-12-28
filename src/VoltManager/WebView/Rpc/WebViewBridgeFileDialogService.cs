@@ -2,7 +2,7 @@ using Microsoft.Win32;
 using Microsoft.Web.WebView2.Wpf;
 using System.Windows;
 
-namespace VoltManager.Bridge.Rpc;
+namespace VoltManager.WebView.Rpc;
 
 public sealed class WebViewBridgeFileDialogService(WebView2 webView) : IBridgeFileDialogService
 {

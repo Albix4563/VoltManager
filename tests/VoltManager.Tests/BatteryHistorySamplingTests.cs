@@ -1,6 +1,8 @@
 using System.IO;
 using VoltManager.Models;
-using VoltManager.Services;
+using VoltManager.Features.Monitoring;
+using VoltManager.Features.Power;
+using VoltManager.Host;
 
 namespace VoltManager.Tests;
 

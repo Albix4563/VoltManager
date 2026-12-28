@@ -4,7 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using VoltManager.Models;
 
-namespace VoltManager.Services;
+namespace VoltManager.Features.Power;
 
 public sealed partial class PowerActionExecutor : IPowerActionExecutor
 {
