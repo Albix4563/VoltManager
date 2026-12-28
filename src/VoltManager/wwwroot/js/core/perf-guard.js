@@ -8,12 +8,9 @@ import {
   recommendedLevel,
   classifyHardwareTier,
   resolveLevel,
-  levelRank,
-  exceedsHardwareLimit,
 } from './animation-level.js';
 import { Host } from './bridge.js';
 import { getResourceProfile, setResourceProfile } from './state.js';
-import { publish } from './host-globals.js';
 
 const ON = 85;  // enter RAM-pressure lite mode at/above this system RAM %
 const OFF = 75; // leave RAM-pressure lite mode at/below this %
@@ -77,7 +74,6 @@ export function initPerfGuard() {
     const next = Object.assign({}, state, { profile });
     document.documentElement.dataset.resourceProfile = profile;
     setResourceProfile(next);
-    publish('VoltResourceProfile', next);
 
     resourceLite = !!state.reducedEffects || profile === 'gaming' || profile === 'workload' || profile === 'critical';
     syncEffectiveLite();
@@ -122,17 +118,6 @@ export function initPerfGuard() {
 
   document.documentElement.dataset.resourceProfile =
     document.documentElement.dataset.resourceProfile || 'full';
-
-  publish('VoltAnimationLevel', {
-    recommendedLevel,
-    classifyHardwareTier,
-    resolveLevel,
-    levelRank,
-    exceedsHardwareLimit,
-    hardwareTier,
-    recommended,
-    effective,
-  });
 
   if (window.__voltSettings) animationLevel = currentAnimationSetting();
   if (window.VoltSystemInfo) applyTier(window.VoltSystemInfo);

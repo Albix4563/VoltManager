@@ -40,6 +40,7 @@ export function installBrowser({
   let nextTimer = 1;
   let messageHandler = null;
   const timers = new Map();
+  const realTimers = [];
   const sent = [];
   const windowListeners = new Map();
   const documentEvents = [];
@@ -71,9 +72,9 @@ export function installBrowser({
   for (const key of [
     'chrome', 'location', 'crypto', 'localStorage',
     'addEventListener', 'removeEventListener', 'dispatchEvent',
-    'Host', 'I18n', 'VoltUiReorg', 'VoltFont', 'VoltFx', 'VoltAnimationLevel',
-    'VoltViewLifecycle', 'VoltResourceProfile', 'VoltSystemInfo',
-    '__voltSettings', '__voltThemeCatalog', '__voltThemeState', 'VoltTheme',
+    'Host', 'I18n', 'VoltUiReorg', 'VoltSetup', 'VoltSystemInfo',
+    '__voltSettings', '__voltThemeCatalog', '__voltThemeState',
+    '__voltUiReorganizationLoaded', 'VoltTheme',
   ]) {
     savedWindowProps.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   }
@@ -119,6 +120,16 @@ export function installBrowser({
     define(globalThis, 'clearTimeout', clearTimeoutFn);
     define(globalThis, 'setInterval', setIntervalFn);
     define(globalThis, 'clearInterval', clearIntervalFn);
+  } else {
+    // Real timers, cancelled by restore(): an unanswered RPC would keep the process alive for its 120 s timeout.
+    for (const name of ['setTimeout', 'setInterval']) {
+      const start = globalThis[name];
+      define(globalThis, name, (...args) => {
+        const handle = start(...args);
+        realTimers.push(handle);
+        return handle;
+      });
+    }
   }
   define(globalThis, 'addEventListener', (name, handler) => {
     if (!windowListeners.has(name)) windowListeners.set(name, []);
@@ -137,9 +148,9 @@ export function installBrowser({
 
   // Reset per-test Volt globals so tests start clean.
   for (const key of [
-    'Host', 'I18n', 'VoltUiReorg', 'VoltFont', 'VoltFx', 'VoltAnimationLevel',
-    'VoltViewLifecycle', 'VoltResourceProfile', 'VoltSystemInfo',
-    '__voltSettings', '__voltThemeCatalog', '__voltThemeState', 'VoltTheme',
+    'Host', 'I18n', 'VoltUiReorg', 'VoltSetup', 'VoltSystemInfo',
+    '__voltSettings', '__voltThemeCatalog', '__voltThemeState',
+    '__voltUiReorganizationLoaded', 'VoltTheme',
   ]) {
     delete globalThis[key];
   }
@@ -167,6 +178,7 @@ export function installBrowser({
   }
 
   function restore() {
+    realTimers.forEach(clearTimeout); // clears intervals too
     for (const [key, desc] of savedWindowProps) {
       if (desc) Object.defineProperty(globalThis, key, desc);
       else delete globalThis[key];

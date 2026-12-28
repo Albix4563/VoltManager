@@ -2,13 +2,12 @@
  * Welcome / onboarding overlay.
  * Multi-step carousel shown only on first launch (settings.welcomeCompleted !== true).
  * Lets the user pick theme, language and local preferences up-front.
- * Re-openable from Settings via openWelcome() or transitional window.__welcome.open().
+ * Re-openable from Settings via openWelcome().
  */
 import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
 import { getSettingsStore, currentSettings } from '../state.js';
-import { publish } from '../host-globals.js';
 
 let step = 0;
 let wired = false;
@@ -257,6 +256,4 @@ export function initWelcome() {
     document.addEventListener('langchanged', () => {
         I18n.apply();
     });
-
-    publish('__welcome', { open: openWelcome, close: closeWelcome, isOpen: isWelcomeOpen });
 }

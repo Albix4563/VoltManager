@@ -64,14 +64,6 @@ internal sealed partial class WebViewSurface
             await NavigateAsync(origin, dismissScriptDialogs: true);
             await settingsRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Until("window.Host?.available && window.VoltUiReorg?.ready && !window.__voltSettings", "real application boot before settings");
-            // Same checked-in asset and post-navigation insertion as MainWindow.LoadUpdateSuspensionUi.
-            await ExecuteAsync("""
-                (()=>{const s=document.createElement('script'); s.type='module'; s.dataset.updateSuspension='true';
-                  s.onload=()=>s.dataset.smokeLoaded='true';
-                  s.src='js/update-suspension.js';
-                  document.head.appendChild(s);})()
-                """);
-            await Until("document.querySelector('script[data-update-suspension][data-smoke-loaded]') != null && !window.__voltSettings", "suspension script loaded before settings reply");
             holdSettings = false;
             foreach (string id in waiting) core.PostWebMessageAsJson(BridgeRpc.FormatSuccess(id, settingsReply));
             await Until("""

@@ -93,7 +93,7 @@ for (const [hardware, ram, cores] of [['low', 4, 2], ['mid', 8, 4], ['high', 32,
         }
         doc.dispatchEvent({ type: 'viewchange', detail: { view: 'monitoring', reorganized: true } });
         assert.equal(pct.textContent, '100%', 'returning to a route must not replay data from zero');
-        assert.equal(ctx.VoltAnimationLevel.effective(), saved === 'auto' ? (ram === 4 ? 'low' : 'medium') : saved,
+        assert.equal(effective(), saved === 'auto' ? (ram === 4 ? 'low' : 'medium') : saved,
           'the setting shared with widgets remains unchanged');
         assert.deepEqual(work, { frames: 0, layouts: 0, timers: 0, styleReads: 0 });
       });

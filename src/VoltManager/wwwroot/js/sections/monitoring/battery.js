@@ -1,13 +1,12 @@
 /**
  * Battery health, live power flow, and history polling/export.
- * Shares power source state with active-plan.js through window.__voltBatteryChannel (transitional).
+ * Shares power source state with active-plan.js via explicit ES module exports.
  */
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId, setText, show } from '../../core/dom.js';
 import { animateNumber, animateBar } from '../../core/effects.js';
 import { installLifecycle } from '../../core/lifecycle.js';
-import { publish } from '../../core/host-globals.js';
 import { createBatteryHistoryRequestCoordinator } from './battery-history-request.js';
 import { render as renderBatteryChart, reset as resetBatteryChart } from './battery-chart.js';
 
@@ -303,14 +302,6 @@ export function initBattery() {
     const onPresence = e => { if (typeof e?.detail?.hasBattery === 'boolean') applyBatteryPresence(e.detail.hasBattery); };
     document.addEventListener('systeminfoloaded', onPresence);
     document.addEventListener('voltbatteryavailabilitychanged', onPresence);
-
-    publish('__voltBatteryChannel', {
-        receivePlanSource,
-        reportBatteryReading,
-        getSourceReceipt,
-        getPowerSource,
-        hasBattery,
-    });
 
     installLifecycle().register('dashboard-battery', {
         matches: route => route.view === 'home' || (route.view === 'monitoring' && route.subviews.monitoring === 'battery'),

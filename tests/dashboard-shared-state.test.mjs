@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
 
@@ -41,7 +42,7 @@ async function createHarness(t, {
     const failures = [];
     let saves = 0;
 
-    window.__voltGamingMode = { isActive: () => gamingActive };
+    applyGamingModeState({ active: gamingActive });
     function publishSettings() {
         window.__voltSettings = { get: () => settings, save: () => saves++ };
     }

@@ -37,17 +37,18 @@ test('automatic update lifecycle starts before the minimized-tray branch', () =>
     assert.match(updateCoordinatorSource, /_createTimer\(FirstCheckDelay,\s*UpdateSchedulePolicy\.AutomaticCheckInterval,/);
 });
 
-test('the Windows smoke injects the same suspension module as the main WebView', () => {
-    assert.match(mainWindowSource, /LoadUpdateSuspensionUi\(core\)/);
-    assert.match(mainWindowSource, /s\.type='module'/);
-    const asset = /s\.src='(js\/update-suspension\.js)'/;
-    const mainAsset = mainWindowSource.match(asset)?.[1];
-    assert.equal(mainAsset, 'js/update-suspension.js', 'main WebView must inject plain js/update-suspension.js');
-    assert.doesNotMatch(mainWindowSource, /update-suspension\.js\?v=/, 'main WebView must not hardcode update-suspension.js version');
+test('update suspension is imported and initialized by main.js instead of script injection', () => {
+    const mainJs = fs.readFileSync(new URL('../src/VoltManager/wwwroot/js/main.js', import.meta.url), 'utf8');
+    assert.match(mainJs, /import\s+\{\s*initUpdateSuspension\s*\}\s+from\s+'\.\/update-suspension\.js';/);
+    const statusIdx = mainJs.indexOf('initOverviewStatus();');
+    const suspensionIdx = mainJs.indexOf('initUpdateSuspension();');
+    assert.ok(statusIdx >= 0 && suspensionIdx > statusIdx, 'initUpdateSuspension() must run after initOverviewStatus()');
+    const uiSource = fs.readFileSync(new URL('../src/VoltManager/wwwroot/js/update-suspension.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(uiSource, /document\.querySelector\('script\[data-update-suspension\]'\)/);
+    assert.doesNotMatch(mainWindowSource, /LoadUpdateSuspensionUi|update-suspension\.js/);
     const smoke = fs.readFileSync(new URL('./VoltManager.WindowsHarness/SettingsIndexSmoke.cs', import.meta.url), 'utf8');
-    assert.match(smoke, /s\.type='module'/);
-    assert.equal(smoke.match(asset)?.[1], mainAsset);
-    assert.doesNotMatch(smoke, /update-suspension\.js\?v=/, 'Windows smoke must not hardcode update-suspension.js version');
+    assert.doesNotMatch(smoke, /update-suspension\.js|data-update-suspension/);
+    assert.match(smoke, /window\.Host\?\.available && window\.VoltUiReorg\?\.ready && !window\.__voltSettings/);
 });
 
 test('update suspension mounts both before and after settingsloaded and calls snooze/resume RPCs', async (t) => {

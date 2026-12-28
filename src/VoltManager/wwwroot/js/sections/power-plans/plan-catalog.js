@@ -5,7 +5,6 @@
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
-import { publish } from '../../core/host-globals.js';
 
 const consumers = new Map(), activeConsumers = new Set();
 let powerPlans = [], activePlanGuid = null, catalogRead = 0;
@@ -152,9 +151,4 @@ export function dispose() {
     activeConsumers.clear();
     consumers.clear();
     catalogDirty = true;
-}
-
-export function initPlanCatalog() {
-    if (!Host.available) return;
-    publish('VoltAdvanced', { ...(window.VoltAdvanced || {}), reloadPowerPlans: refresh });
 }

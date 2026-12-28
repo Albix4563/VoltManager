@@ -1,5 +1,4 @@
 import { ui } from '../../core/ui.js';
-import { publish } from '../../core/host-globals.js';
 import { Host as bridgeHost } from '../../core/bridge.js';
 import { currentSettings, getResourceProfile } from '../../core/state.js';
 import { dashboardMetrics } from '../monitoring/metrics.js';
@@ -22,7 +21,6 @@ export function initOverviewStatus({
         clearInterval: (...args) => (win.clearInterval || clearInterval)(...args),
     },
 } = {}) {
-    if (win === globalThis.window) publish('VoltUiReorg', api);
     const $ = (id) => doc.getElementById(id);
 
     let frameId = null;

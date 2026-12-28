@@ -4,6 +4,7 @@
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
+import { installLifecycle } from '../../core/lifecycle.js';
 
 let active = false;
 let planHistoryWired = false;
@@ -410,6 +411,6 @@ export {
 };
 
 export function initPlanHistory() {
-    if (!Host.available || !window.VoltViewLifecycle) return;
-    window.VoltViewLifecycle.register('plan-history', descriptor);
+    if (!Host.available) return;
+    installLifecycle().register('plan-history', descriptor);
 }

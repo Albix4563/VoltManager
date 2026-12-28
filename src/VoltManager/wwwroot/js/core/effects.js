@@ -1,5 +1,4 @@
 /** Paint the latest sample directly; the host controls sampling cadence. */
-import { publish } from './host-globals.js';
 
 const circumference = 251.2; // The SVG rings have r=40 and stroke-dasharray="251.2".
 // CSSOM may normalize decimals or units; compare the drawn geometry, not its serialized style.
@@ -40,8 +39,4 @@ export function animateBar(bar, value) {
   if (previous === undefined) bar.style.width = '100%';
   bar.style.transform = 'scaleX(' + scale + ')';
   lastGeometry.set(bar, scale);
-}
-
-export function initEffects() {
-  return publish('VoltFx', { animateNumber, animateRing, animateBar });
 }

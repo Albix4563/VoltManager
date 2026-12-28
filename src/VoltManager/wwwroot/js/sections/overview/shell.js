@@ -8,13 +8,17 @@ import { byId } from '../../core/dom.js';
 import { installLifecycle } from '../../core/lifecycle.js';
 import { ui } from '../../core/ui.js';
 import { getSettingsStore } from '../../core/state.js';
-import { publish } from '../../core/host-globals.js';
+import { mount as mountScheduledTab } from '../automations/scheduled.js';
+import { openOverrideModal } from '../power-plans/active-plan.js';
 
 const deferredPowerModules = [
-    ['plan-catalog', () => import('../power-plans/plan-catalog.js'), 'initPlanCatalog'],
+    ['plan-catalog', () => import('../power-plans/plan-catalog.js')],
     ['timeouts', () => import('../power-plans/timeouts.js'), 'initTimeouts'],
     ['advanced-params', () => import('../power-plans/advanced-params.js'), 'initAdvancedParams'],
 ];
+
+let powerScriptsLoaded = false;
+let planCatalogModule = null;
 
 let navList = null;
 let navIndicator = null;
@@ -93,22 +97,31 @@ function activate(link) {
     positionIndicator(link);
 }
 
+export function isPowerScriptsLoaded() {
+    return powerScriptsLoaded;
+}
+
+export function reloadPowerPlans() {
+    return planCatalogModule?.refresh?.();
+}
+
 export function createPowerScriptLoader(steps = deferredPowerModules) {
     let pending = null;
     const done = new Set();
 
     return function ensure() {
         const isDefault = steps === deferredPowerModules;
-        if (isDefault && window.__voltPowerScriptsLoaded) return Promise.resolve();
+        if (isDefault && powerScriptsLoaded) return Promise.resolve();
         if (pending) return pending;
 
         pending = steps.reduce((chain, [key, load, initName]) => chain.then(async () => {
             if (done.has(key)) return;
             const mod = await load();
+            if (isDefault && key === 'plan-catalog') planCatalogModule = mod;
             done.add(key); // init runs once even if it throws: a retry must not wire listeners twice
             if (typeof mod?.[initName] === 'function') mod[initName]();
         }), Promise.resolve()).then(() => {
-            if (isDefault) publish('__voltPowerScriptsLoaded', true);
+            if (isDefault) powerScriptsLoaded = true;
         }).finally(() => {
             pending = null;
         });
@@ -116,7 +129,11 @@ export function createPowerScriptLoader(steps = deferredPowerModules) {
     };
 }
 
-export const ensurePowerScripts = createPowerScriptLoader();
+let defaultPowerScriptLoader = createPowerScriptLoader();
+
+export function ensurePowerScripts() {
+    return defaultPowerScriptLoader();
+}
 
 export function needsPowerScripts(name) {
     return name === 'power' || name === 'power-plans';
@@ -166,8 +183,7 @@ function activatePowerPanel(key) {
 }
 
 export function mountSystemTab() {
-    // integration: import from ../automations/scheduled.js
-    window.VoltScheduledTab?.mount?.();
+    mountScheduledTab();
     document.dispatchEvent(new CustomEvent('navmounted'));
 }
 
@@ -270,8 +286,7 @@ function wireShellControls() {
             const settings = store.get();
             const isPaused = !settings.masterAutomationEnabled || !!settings.override;
             if (!isPaused) {
-                // integration: import from ../power-plans/active-plan.js
-                if (window.openOverrideModal) window.openOverrideModal('balanced');
+                openOverrideModal('balanced');
                 return;
             }
             settings.masterAutomationEnabled = true;
@@ -302,13 +317,9 @@ export function initShell() {
     gamingModeActive = false;
     viewTransitionEpoch = 0;
     resizeIndicatorRaf = 0;
-
-    publish('__voltGamingMode', {
-        isActive: isGamingModeActive,
-        apply: applyGamingModeState,
-        setEnabled: setGamingMode,
-    });
-    publish('__voltEnsurePowerScripts', ensurePowerScripts);
+    powerScriptsLoaded = false;
+    planCatalogModule = null;
+    defaultPowerScriptLoader = createPowerScriptLoader();
 
     document.addEventListener('viewchange', e => {
         onLazyViewEvent(e);
@@ -328,5 +339,6 @@ export function initShell() {
     }
 
     wireShellControls();
-    mountSystemTab();
+    // initScheduled runs later and mounts its own tab: here only the navigation is ready.
+    document.dispatchEvent(new CustomEvent('navmounted'));
 }

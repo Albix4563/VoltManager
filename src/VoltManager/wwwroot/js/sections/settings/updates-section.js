@@ -14,7 +14,6 @@ import {
     normalizeUpdateInfo,
     formatVersion,
     showRiskConfirm,
-    publishSettingsCore,
 } from './core.js';
 import {
     setUpdateInfo,
@@ -267,5 +266,4 @@ export function initUpdatesSection() {
     Host.on('appUpdated', (data) => showUpdatedToast((data && data.version) ? data.version : ''));
 
     refreshLabels();
-    publishSettingsCore({ syncAutoUpdateToggles });
 }

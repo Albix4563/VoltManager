@@ -153,9 +153,14 @@ function renderVersionBadge(info) {
     setTextById('version-badge', I18n.t('set_updates_curr') + 'v' + info.appVersion);
 }
 
-function applySystemInfo(info) {
+export function setSystemInfo(info) {
     if (!info) return;
     publish('VoltSystemInfo', info);
+}
+
+function applySystemInfo(info) {
+    if (!info) return;
+    setSystemInfo(info);
     dispatch('systeminfoloaded', info);
     setTextById('cpu-name', info.cpuName);
     setTextById('gpu-name', info.gpuName);
@@ -217,18 +222,6 @@ export function initSettingsStore() {
     hostListenersWired = false;
     loadHooks.length = 0;
     afterSaveHooks.length = 0;
-
-    publish('VoltSettingsStore', {
-        loadSettings,
-        boot: bootSettingsStore,
-        get: getSettings,
-        save: saveSettings,
-        saveNow: saveSettingsNow,
-        isLoaded: isSettingsLoaded,
-        syncMonitoringFromHost,
-        registerLoadHook,
-        registerSaveHook,
-    });
 
     if (typeof document !== 'undefined') {
         document.addEventListener('langchanged', () => {

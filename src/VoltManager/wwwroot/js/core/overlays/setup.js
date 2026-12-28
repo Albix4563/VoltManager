@@ -16,7 +16,6 @@ export function getSetupReady() {
 export function initSetup() {
     if (!Host.available) {
         setupReady = Promise.resolve();
-        publish('VoltSetupReady', setupReady);
         return;
     }
 
@@ -38,7 +37,6 @@ export function initSetup() {
     let previousFocus = null;
     let resolveReady;
     setupReady = new Promise(resolve => { resolveReady = resolve; });
-    publish('VoltSetupReady', setupReady);
 
     function hasSelectedAssociations() {
         return !!associationList.querySelector('select[data-plan-id] option:checked:not([value=""])');

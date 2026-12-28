@@ -1,13 +1,14 @@
 /**
  * Active power plan segmented control, manual override modal, power-source toggle,
- * and home gaming-mode shortcut. Shares source state via window.__voltBatteryChannel.
+ * and home gaming-mode shortcut. Shares source state via battery.js exports.
  */
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
-import { publish } from '../../core/host-globals.js';
+import { receivePlanSource as receiveBatteryPlanSource, getSourceReceipt } from '../monitoring/battery.js';
+import { isGamingModeActive, setGamingMode } from '../overview/shell.js';
 
 const PLAN_ORDER = ['powerSaver', 'balanced', 'performance'];
 const PLAN_KEYS = { powerSaver: 'dash_plan_saver', balanced: 'dash_plan_balanced', performance: 'dash_plan_performance' };
@@ -34,20 +35,17 @@ let overrideOptions = [];
 
 let activeOverride = null, overrideTimer = null, switching = false;
 let pendingPlan = null, pendingForever = false, pendingHours = null, activePlanReasonState = null;
-let powerSourcePlanRevision = 0, powerSwitchRevision = 0, powerSourceReceipt = 0;
+let powerSourcePlanRevision = 0, powerSwitchRevision = 0;
 let lastPowerSourcePlanEvent = null, dashboardSettingsReady = false;
 
 const t = key => I18n.t(key);
 const planName = plan => (PLAN_KEYS[plan] ? t(PLAN_KEYS[plan]) : plan);
 
 export function receivePlanSource(state) {
-    // integration: import from ../monitoring/battery.js
-    if (typeof state?.powerSourceKnown === 'boolean') window.__voltBatteryChannel?.receivePlanSource?.(state);
+    if (typeof state?.powerSourceKnown === 'boolean') receiveBatteryPlanSource(state);
 }
 
-const currentSourceReceipt = () =>
-    // integration: import from ../monitoring/battery.js
-    window.__voltBatteryChannel?.getSourceReceipt?.() ?? powerSourceReceipt;
+const currentSourceReceipt = () => getSourceReceipt();
 
 export function reflectPlan(plan) {
     const index = PLAN_ORDER.indexOf(plan);
@@ -151,10 +149,7 @@ async function setGamingModeFromHome(enabled) {
     if (!Host.available) return;
     renderGamingModeState({ active: enabled });
     try {
-        // integration: import from ../overview/shell.js
-        const res = window.__voltGamingMode?.setEnabled
-            ? await window.__voltGamingMode.setEnabled(enabled)
-            : await Host.call('setGamingMode', { enabled });
+        const res = await setGamingMode(enabled);
         renderGamingModeState(res);
     } catch (err) {
         renderGamingModeState({ active: !enabled });
@@ -261,7 +256,6 @@ export function initActivePlan() {
     activePlanReasonState = null;
     powerSourcePlanRevision = 0;
     powerSwitchRevision = 0;
-    powerSourceReceipt = 0;
     lastPowerSourcePlanEvent = null;
     dashboardSettingsReady = false;
 
@@ -350,9 +344,7 @@ export function initActivePlan() {
         else if (!document.hidden) renderOverrideStatus(activeOverride);
     });
 
-    publish('openOverrideModal', openOverrideModal);
-    // integration: import from ../overview/shell.js
-    if (window.__voltGamingMode?.isActive) renderGamingModeState({ active: window.__voltGamingMode.isActive() });
+    renderGamingModeState({ active: isGamingModeActive() });
     applyDashboardSettings();
     if (Host.available) {
         Host.call('getActivePlan').then(p => { if (p?.planId) reflectPlan(p.planId); }).catch(() => {});

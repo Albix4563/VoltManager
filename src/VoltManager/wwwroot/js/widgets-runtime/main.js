@@ -36,6 +36,7 @@ export async function startWidgetRuntime({
     IntlObj = Intl,
     loadRenderer,
     installPlanOverride,
+    publishThemeCatalog = () => {},
 } = {}) {
     const params = new URLSearchParams(win.location.search);
     const type = WIDGET_TYPES.includes(params.get('w')) ? params.get('w') : 'actions';
@@ -107,7 +108,7 @@ export async function startWidgetRuntime({
         applyAnimationLevel(res.settings.animationLevel || 'auto');
         applyFont(res.settings.font || 'inter');
         state.locale = i18n?.getLocale ? i18n.getLocale() : state.locale;
-        if (win === globalThis.window) publish('__voltThemeCatalog', res.themeCatalog || {});
+        publishThemeCatalog(res.themeCatalog || {});
         if (res.theme && win.VoltTheme) {
             win.VoltTheme.apply(res.theme.themeColor || res.settings.themeColor, res.theme.palette);
         }
@@ -128,7 +129,7 @@ export async function startWidgetRuntime({
         if (!data || !data.themeColor || !data.palette || !win.VoltTheme) return;
         const catalog = win.__voltThemeCatalog || {};
         catalog[data.themeColor] = data.palette;
-        if (win === globalThis.window) publish('__voltThemeCatalog', catalog);
+        publishThemeCatalog(catalog);
         win.VoltTheme.apply(data.themeColor, data.palette);
     });
     Host.on('fontChanged', (data) => {
@@ -223,6 +224,9 @@ export async function startWidgetRuntime({
 if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.getElementById('widget-root')) {
     installBridge();
     const i18n = createI18n({ surface: 'widget' });
+    publish('I18n', i18n);
     await i18n.ready;
-    await startWidgetRuntime();
+    await startWidgetRuntime({
+        publishThemeCatalog: (catalog) => publish('__voltThemeCatalog', catalog),
+    });
 }

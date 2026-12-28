@@ -234,7 +234,3 @@ export function initUpdateSuspension() {
     else
         initializeWhenReady();
 }
-
-if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.querySelector('script[data-update-suspension]')) {
-    initUpdateSuspension();
-}

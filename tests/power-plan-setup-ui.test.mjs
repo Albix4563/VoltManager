@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { initSetup } from '../src/VoltManager/wwwroot/js/core/overlays/setup.js';
+import { initSetup, getSetupReady } from '../src/VoltManager/wwwroot/js/core/overlays/setup.js';
 
 const cleanupSource = readFileSync(new URL('../src/VoltManager/wwwroot/js/core/overlays/setup-extra-plans.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
@@ -153,7 +153,7 @@ async function settle() {
 
 test('setup readiness resolves immediately after a successful all-present check', async (t) => {
   const harness = createSetupHarness(t, [{ allPresent: true, missing: [], installed: [] }]);
-  await harness.window.VoltSetupReady;
+  await getSetupReady();
   assert.deepEqual(harness.calls.map(call => call.method), ['checkDefaultPlans']);
   assert.equal(harness.elements.get('setup-overlay').classList.contains('hidden'), true);
 });
@@ -171,7 +171,7 @@ test('setup read errors expose retry and never expose restore until a successful
   assert.equal(harness.document.activeElement.id, 'btn-setup-retry');
 
   harness.elements.get('btn-setup-retry').click();
-  await harness.window.VoltSetupReady;
+  await getSetupReady();
   assert.equal(harness.calls.filter(call => call.method === 'checkDefaultPlans').length, 3);
 });
 
@@ -187,7 +187,7 @@ test('setup is already hidden when association releases the next dialog', async 
   select.value = guid;
   select.dispatch('change');
   harness.elements.get('btn-setup-associate').click();
-  await harness.window.VoltSetupReady;
+  await getSetupReady();
   assert.equal(harness.elements.get('setup-overlay').classList.contains('hidden'), true);
 });
 
@@ -197,7 +197,7 @@ test('a later successful recheck also closes an already completed setup', async 
     { allPresent: false, missing: ['PowerSaver'], installed: [] },
     { allPresent: true, missing: [], installed: [] },
   ]);
-  await harness.window.VoltSetupReady;
+  await getSetupReady();
   await harness.window.VoltSetup.recheck();
   assert.equal(harness.elements.get('setup-overlay').classList.contains('hidden'), false);
   await harness.window.VoltSetup.recheck();
@@ -239,7 +239,7 @@ test('setup can associate an explicit installed plan and readiness resolves only
   select.value = copyGuid;
   select.dispatch('change');
   harness.elements.get('btn-setup-associate').click();
-  await harness.window.VoltSetupReady;
+  await getSetupReady();
 
   const associationCall = harness.calls.find(call => call.method === 'associateDefaultPlans');
   assert.deepEqual(JSON.parse(JSON.stringify(associationCall.payload)), {
@@ -256,7 +256,7 @@ test('restore success is followed by an authoritative default-plan recheck', asy
   await settle();
 
   harness.elements.get('btn-setup-install').click();
-  await harness.window.VoltSetupReady;
+  await getSetupReady();
 
   assert.deepEqual(harness.calls.map(call => call.method), [
     'checkDefaultPlans',

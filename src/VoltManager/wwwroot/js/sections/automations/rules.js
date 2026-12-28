@@ -1,11 +1,18 @@
 /**
  * Automations orchestrator: CPU rules editor, shared power-feature core,
- * and registration on VoltSettingsStore.
+ * and registration on settings-store.
  */
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId, setToggle } from '../../core/dom.js';
+import { installLifecycle } from '../../core/lifecycle.js';
 import { ui } from '../../core/ui.js';
+import {
+    saveSettings,
+    saveSettingsNow as persistSettingsNow,
+    registerLoadHook,
+    registerSaveHook,
+} from '../overview/settings-store.js';
 import { createKeepAwake } from '../power-plans/keep-awake.js';
 import { createAppProfiles } from './app-profiles.js';
 import { createDetection } from './detection.js';
@@ -108,7 +115,6 @@ export function runGamingEdit(work) {
 export function initRules() {
     if (!Host.available) return;
 
-    const settingsStore = window.VoltSettingsStore; // integration: import from ../overview/settings-store.js
     let settings = null;
     let rulesWired = false;
     gamingWrites = Promise.resolve();
@@ -141,11 +147,11 @@ export function initRules() {
     }
 
     function saveSettingsNow() {
-        return settingsStore.saveNow();
+        return persistSettingsNow();
     }
 
     function scheduleSave() {
-        settingsStore.save();
+        saveSettings();
     }
 
     function wireUi() {
@@ -185,7 +191,7 @@ export function initRules() {
     const powerFeatureCore = {
         runGamingEdit,
         planIds: PLAN_IDS,
-        lifecycle: window.VoltViewLifecycle,
+        lifecycle: installLifecycle(),
         tt,
         setToggle,
         optionHtml,
@@ -211,8 +217,8 @@ export function initRules() {
         }
     }
 
-    settingsStore.registerLoadHook(activateLoadedSettings);
-    settingsStore.registerSaveHook(() => Promise.all(
+    registerLoadHook(activateLoadedSettings);
+    registerSaveHook(() => Promise.all(
         powerFeatureModules.map(module => module.refreshAfterSave?.()).filter(Boolean)
     ));
 

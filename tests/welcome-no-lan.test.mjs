@@ -5,7 +5,7 @@ import { installBrowser } from './helpers/browser-env.mjs';
 import { event, FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { initWelcome } from '../src/VoltManager/wwwroot/js/core/overlays/welcome.js';
+import { initWelcome, isWelcomeOpen } from '../src/VoltManager/wwwroot/js/core/overlays/welcome.js';
 
 const root = new URL('../src/VoltManager/wwwroot/', import.meta.url);
 const read = file => readFileSync(new URL(file, root), 'utf8');
@@ -62,7 +62,7 @@ function openWelcome(t, welcomeCompleted = false) {
 
 test('first-run preferences are the last of four navigable steps and Start persists completion', (t) => {
   const h = openWelcome(t);
-  assert.equal(h.window.__welcome.isOpen(), true);
+  assert.equal(isWelcomeOpen(), true);
   assert.equal(h.steps.length, 4);
   assert.equal(h.dots.length, h.steps.length);
 
@@ -94,7 +94,7 @@ test('first-run preferences are the last of four navigable steps and Start persi
   h.click('welcome-btn-start');
   assert.equal(h.settings.welcomeCompleted, true);
   assert.equal(h.saves(), 2);
-  assert.equal(h.window.__welcome.isOpen(), false);
+  assert.equal(isWelcomeOpen(), false);
   h.completeTourHandoff();
   assert.deepEqual(h.notifications, ['welcomeclosed']);
 });
@@ -104,13 +104,13 @@ test('first-run, preview and Skip do not request LAN services', (t) => {
   h.click('welcome-btn-skip');
   assert.equal(h.settings.welcomeCompleted, true);
   assert.equal(h.saves(), 1);
-  assert.equal(h.window.__welcome.isOpen(), false);
+  assert.equal(isWelcomeOpen(), false);
   assert.deepEqual(h.hostCalls, []);
 
   const preview = openWelcome(t, true);
-  assert.equal(preview.window.__welcome.isOpen(), false);
+  assert.equal(isWelcomeOpen(), false);
   preview.click('btn-show-welcome');
-  assert.equal(preview.window.__welcome.isOpen(), true);
+  assert.equal(isWelcomeOpen(), true);
   assert.equal(preview.settings.welcomeCompleted, true);
   assert.deepEqual(preview.hostCalls, []);
 });

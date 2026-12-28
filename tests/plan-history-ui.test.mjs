@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { namespaces } from './i18n-catalogs.mjs';
+import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
 
 function source(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -162,13 +163,15 @@ async function historyHarness(t, language = 'en', withDisclosure = false) {
   await i18n.ready;
 
   let registered;
-  env.window.VoltViewLifecycle = {
-    register(_id, descriptor) {
-      registered = descriptor;
-      descriptor.init();
-      descriptor.activate({ view: 'power-plans', subviews: { 'power-plans': 'history' } });
-    },
+  const lifecycle = installLifecycle();
+  lifecycle.reset();
+  const origRegister = lifecycle.register.bind(lifecycle);
+  lifecycle.register = (_id, descriptor) => {
+    registered = descriptor;
+    descriptor.init();
+    descriptor.activate({ view: 'power-plans', subviews: { 'power-plans': 'history' } });
   };
+  t.after(() => { lifecycle.register = origRegister; lifecycle.reset(); });
   const caseId = `${language}-${withDisclosure}-${Math.random()}`;
   const mod = await import(`../src/VoltManager/wwwroot/js/sections/power-plans/history.js?case=${caseId}`);
   mod.initPlanHistory();

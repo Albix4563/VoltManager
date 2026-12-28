@@ -6,10 +6,23 @@ import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
 import { ui } from '../ui.js';
-import { publish } from '../host-globals.js';
 import { getSetupReady } from './setup.js';
+import { reloadPowerPlans } from '../../sections/overview/shell.js';
+
+let extraPlansChecked = false;
+let openManualFn = null;
+
+export function isExtraPlansChecked() {
+    return extraPlansChecked;
+}
+
+export function openExtraPlansCleanup() {
+    return openManualFn?.();
+}
 
 export function initSetupExtraPlans() {
+    extraPlansChecked = false;
+    openManualFn = null;
     if (!Host.available) return;
 
     const overlay = byId('extra-plans-overlay');
@@ -160,8 +173,8 @@ export function initSetupExtraPlans() {
 
     async function refreshAdvancedPlans() {
         try {
-            // Published by the lazy sections/power-plans/plan-catalog.js: absent until the power view is opened.
-            await window.VoltAdvanced?.reloadPowerPlans?.();
+            // Calls plan-catalog's refresh() only when the lazy module has already loaded.
+            await reloadPowerPlans();
         } catch (err) {
             console.error('advanced power plan refresh failed', err);
         }
@@ -276,11 +289,10 @@ export function initSetupExtraPlans() {
         renderReport(currentReport);
     });
 
-    let checked = false;
-    publish('ExtraPlansCleanup', { open: openManual, get checked() { return checked; } });
+    openManualFn = openManual;
     document.addEventListener('settingsloaded', () => {
         autoCheck().then(() => {
-            checked = true;
+            extraPlansChecked = true;
             ui.checkReveal?.();
         });
     }, { once: true });

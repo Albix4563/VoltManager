@@ -4,7 +4,7 @@ import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
+import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
 
 let caseId = 0;
 
@@ -77,19 +77,20 @@ async function createHarness(t, {
   };
 
   let registered = null;
-  const lifecycle = createLifecycle(window);
+  const lifecycle = installLifecycle();
+  lifecycle.reset();
   const originalRegister = lifecycle.register.bind(lifecycle);
   lifecycle.register = (id, descriptor) => {
     registered = { id, ...descriptor };
     return originalRegister(id, descriptor);
   };
-  window.VoltViewLifecycle = lifecycle;
+  t.after(() => { lifecycle.register = originalRegister; lifecycle.reset(); });
 
   const { initPreferencesTools } = await import(
     `../src/VoltManager/wwwroot/js/sections/settings/preferences-tools.js?case=${++caseId}`
   );
   initPreferencesTools();
-  assert.ok(registered, 'settings-preferences-tools must register with VoltViewLifecycle');
+  assert.ok(registered, 'settings-preferences-tools must register with the shared lifecycle');
   assert.equal(registered.id, 'settings-preferences-tools');
   assert.equal(registered.matches({ view: 'settings' }), true);
   assert.equal(registered.matches({ view: 'overview' }), false);

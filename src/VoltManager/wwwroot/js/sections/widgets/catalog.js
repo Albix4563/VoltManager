@@ -3,6 +3,7 @@
  */
 import { Host } from '../../core/bridge.js';
 import { esc, setText, setToggle } from '../../core/dom.js';
+import { installLifecycle } from '../../core/lifecycle.js';
 import { currentSettings, getResourceProfile } from '../../core/state.js';
 import { ui } from '../../core/ui.js';
 import { tr, lt, setStatus } from '../settings/core.js';
@@ -357,7 +358,7 @@ export function mountWidgetsUi() {
         const card = select.closest('[data-widget-row]'); if (!card) return;
         await applyPlacement(card.dataset.widgetType, select.value, card.querySelector('[data-widget-anchor][aria-checked="true"]')?.dataset.anchor || 'topRight');
     });
-    window.VoltViewLifecycle?.register('widget-catalog', {
+    installLifecycle().register('widget-catalog', {
         matches: route => route.view === 'widgets' && (route.subviews.widgets === 'widget' || (!route.subviews.widgets && !ui.ready)),
         activate() { widgetCatalogActive = true; document.addEventListener('visibilitychange', queueWidgetCatalog); document.addEventListener('resourceprofilechange', queueWidgetCatalog); queueWidgetCatalog(); },
         deactivate() { widgetCatalogActive = false; queueWidgetCatalog(); ++widgetCatalogVisit; widgetFocusAfterOverride = null; document.removeEventListener('visibilitychange', queueWidgetCatalog); document.removeEventListener('resourceprofilechange', queueWidgetCatalog); },

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
-import { initSettingsStore } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { initSettingsStore, loadSettings, saveSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 import { initRules } from '../src/VoltManager/wwwroot/js/sections/automations/rules.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
@@ -33,11 +33,11 @@ async function bootRealSettingsPath(t, { initialLang = 'en' } = {}) {
     installBridge();
     const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {}, power: {} }) });
     await i18n.ready;
-    installLifecycle();
+    installLifecycle().reset();
     initSettingsStore();
     initRules();
 
-    const loadPromise = window.VoltSettingsStore.loadSettings();
+    const loadPromise = loadSettings();
     const getSettingsReq = env.sent.find(m => m.method === 'getSettings');
     assert.ok(getSettingsReq, 'loadSettings must request getSettings from the host');
     return { env, document, window, nodes, errors, i18n, loadPromise, getSettingsReq };
@@ -113,9 +113,9 @@ test('settings save debounce persists the latest state once with current languag
     await loadPromise;
 
     settings.language = 'it';
-    window.VoltSettingsStore.save();
+    saveSettings();
     settings.marker = 2;
-    window.VoltSettingsStore.save();
+    saveSettings();
 
     const saveTimers = [...env.timers.values()].filter(timer => timer.delay === 400);
     assert.equal(saveTimers.length, 1);

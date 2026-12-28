@@ -5,8 +5,8 @@
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
+import { installLifecycle } from '../../core/lifecycle.js';
 import { getResourceProfile } from '../../core/state.js';
-import { publish } from '../../core/host-globals.js';
 
 const PRESETS = [['30', 'preset30'], ['45', 'preset45'], ['60', 'preset1h'], ['120', 'preset2h'], ['240', 'preset4h'], ['custom', 'custom']];
 const VALID_ACTIONS = ['shutdown', 'sleep', 'restart', 'hibernate'];
@@ -348,7 +348,7 @@ function wireUi() {
 export function mount() { if (!cleanDraft) cleanDraft = draftValues(); refreshLabels(); }
 
 export function initScheduled() {
-    window.VoltViewLifecycle?.register('schedule-countdown', {
+    installLifecycle().register('schedule-countdown', {
         matches: r => r.view === 'system' || (r.view === 'automations' && r.subviews.automations === 'scheduled'),
         init() {
             document.addEventListener('visibilitychange', updateScheduleCountdown);
@@ -363,7 +363,6 @@ export function initScheduled() {
         },
     });
 
-    publish('VoltScheduledTab', { mount, refreshLabels, renderSchedule, updateScheduleCountdown, readSchedule, parseScheduleState });
     mount();
     wireUi();
     if (Host.available) {

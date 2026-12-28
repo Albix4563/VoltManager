@@ -1,6 +1,8 @@
 /**
  * Motion feedback, scrollable tab alignment, and detail-list orientation helpers for the router.
  */
+import { getResourceProfile } from './state.js';
+
 export function createRouterFeedback({
     win, doc, $, state, detailRoutes, scrollableTabGroups, getComputedStyleFn, dispatchView,
 }) {
@@ -15,7 +17,7 @@ export function createRouterFeedback({
 
     function wantsFeedback(event) {
         return event?.isTrusted === true && !doc.hidden &&
-            win.VoltResourceProfile?.uiVisible !== false && !reducedMotion?.matches;
+            getResourceProfile()?.uiVisible !== false && !reducedMotion?.matches;
     }
 
     function playFeedback(node, frames, duration, pseudoElement) {

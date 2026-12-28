@@ -1,5 +1,3 @@
-import { publish } from './host-globals.js';
-
 const fonts = {
     'inter': 'Inter, system-ui, -apple-system, sans-serif',
     'segoe-ui': '"Segoe UI", system-ui, -apple-system, sans-serif',
@@ -33,8 +31,4 @@ export function apply(key) {
     }
     document.documentElement.style.fontFamily = stack;
     return norm;
-}
-
-export function initFont() {
-    return publish('VoltFont', { normalize, apply, stackFor });
 }

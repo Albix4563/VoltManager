@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
+import { createLifecycle, installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
-import { initPlanCatalog } from '../src/VoltManager/wwwroot/js/sections/power-plans/plan-catalog.js';
 import { initTimeouts } from '../src/VoltManager/wwwroot/js/sections/power-plans/timeouts.js';
 import { initAdvancedParams } from '../src/VoltManager/wwwroot/js/sections/power-plans/advanced-params.js';
 import { installBrowser } from './helpers/browser-env.mjs';
@@ -11,10 +10,13 @@ test('only the active owner and detail reach the actual parameter reader predica
     const env = installBrowser({ timers: false });
     t.after(env.restore);
     const owners = new Map();
-    const lifecycle = createLifecycle(null);
-    env.window.VoltViewLifecycle = { register: (name, module) => owners.set(name, module) };
+    const lifecycle = createLifecycle();
+    const sharedLifecycle = installLifecycle();
+    sharedLifecycle.reset();
+    const origRegister = sharedLifecycle.register.bind(sharedLifecycle);
+    sharedLifecycle.register = (name, module) => { owners.set(name, module); };
+    t.after(() => { sharedLifecycle.register = origRegister; sharedLifecycle.reset(); });
     installBridge();
-    initPlanCatalog();
     initTimeouts();
     initAdvancedParams();
     for (const [tab, key, advanced, timeouts] of [

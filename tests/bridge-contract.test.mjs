@@ -64,7 +64,6 @@ function createBridge(t, { profile, now = 1000 } = {}) {
     documentEvents: env.documentEvents,
     setProfile(value) {
       setResourceProfile(value || null);
-      env.window.VoltResourceProfile = value;
     },
     setNow: env.setNow,
     emit(name, data) { env.respond({ event: name, data }); },

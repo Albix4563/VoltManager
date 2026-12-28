@@ -4,7 +4,6 @@ import { installBridge, Host } from '../../src/VoltManager/wwwroot/js/core/bridg
 import { createI18n } from '../../src/VoltManager/wwwroot/js/i18n/index.js';
 import { ui } from '../../src/VoltManager/wwwroot/js/core/ui.js';
 import { setResourceProfile } from '../../src/VoltManager/wwwroot/js/core/state.js';
-import { initEffects } from '../../src/VoltManager/wwwroot/js/core/effects.js';
 import { installLifecycle } from '../../src/VoltManager/wwwroot/js/core/lifecycle.js';
 import { initBattery } from '../../src/VoltManager/wwwroot/js/sections/monitoring/battery.js';
 import { initMetrics, dashboardMetrics } from '../../src/VoltManager/wwwroot/js/sections/monitoring/metrics.js';
@@ -143,8 +142,7 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
     i18n.t = key => lang + ':' + key;
     i18n.ready.catch(() => {});
 
-    installLifecycle(context);
-    initEffects();
+    installLifecycle().reset();
     initBattery();
     initMetrics();
     initProcesses();
@@ -187,7 +185,6 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
         profile(visible, active) {
             const nextProfile = { uiVisible: visible, uiActive: active };
             setResourceProfile(nextProfile);
-            context.VoltResourceProfile = nextProfile;
             dispatch('resourceprofilechange', nextProfile);
         },
     };

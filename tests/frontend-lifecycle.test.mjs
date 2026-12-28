@@ -97,6 +97,7 @@ test('advanced lazy views are lifecycle-owned instead of route-event owned', asy
   const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {}, power: {} }) });
   await i18n.ready;
   const lifecycle = installLifecycle();
+  lifecycle.reset();
   t.after(() => lifecycle.dispose());
   const advMount = env.document.registerId(new FakeNode({ id: 'vm-power-advanced' }));
   let advHtml = '';
@@ -143,6 +144,7 @@ test('dashboard polling is route-owned and does not subscribe to parallel routin
   const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
   await i18n.ready;
   const lifecycle = installLifecycle();
+  lifecycle.reset();
   t.after(() => lifecycle.dispose());
 
   const { initProcesses } = await import('../src/VoltManager/wwwroot/js/sections/monitoring/processes.js?case=lc');
@@ -200,6 +202,7 @@ test('settings preferences and maintenance tools have one lifecycle owner with c
   t.after(env.restore);
   installBridge();
   const lifecycle = installLifecycle();
+  lifecycle.reset();
 
   const controls = [
     ['pref-autostart', 'setStartWithWindows'],
@@ -233,12 +236,6 @@ test('settings preferences and maintenance tools have one lifecycle owner with c
 
   assert.doesNotMatch(settings, /getElementById\('pref-autostart'\)\?\.addEventListener/);
   assert.doesNotMatch(settings, /getElementById\('btn-export-settings'\)\?\.addEventListener/);
-  const mainJs = readFileSync(
-    new URL('../src/VoltManager/wwwroot/js/main.js', import.meta.url),
-    'utf8'
-  );
-  assert.ok(mainJs.indexOf('initSettingsCore') >= 0);
-  assert.ok(mainJs.indexOf('initSettingsCore') < mainJs.indexOf('initPreferencesTools'));
 });
 
 test('power feature styles are owned by one stylesheet instead of runtime injection', () => {
@@ -258,6 +255,7 @@ test('extracted power features declare lifecycle ownership and release subscript
   const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {}, power: {} }) });
   await i18n.ready;
   const lifecycle = installLifecycle();
+  lifecycle.reset();
 
   let appSaves = 0;
   let detSaves = 0;

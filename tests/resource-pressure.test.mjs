@@ -55,7 +55,6 @@ test('frontend consumes one host resource profile signal', (t) => {
   assert.equal(env.document.documentElement.dataset.resourceProfile, 'gaming');
   assert.equal(env.document.documentElement.dataset.perf, 'lite');
   assert.deepEqual(getResourceProfile(), payload);
-  assert.deepEqual(env.window.VoltResourceProfile, payload);
   const events = env.documentEvents.filter(e => e.type === 'resourceprofilechange');
   assert.equal(events.length, 1);
   assert.deepEqual(events[0].detail, payload);

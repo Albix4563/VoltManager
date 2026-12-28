@@ -62,7 +62,7 @@ test('concurrent deferred power script loads share a single sequential chain', a
     }, initName];
 
     const ensure = createPowerScriptLoader([
-        makeStep('plan-catalog', 'initPlanCatalog'),
+        makeStep('plan-catalog'),
         makeStep('timeouts', 'initTimeouts'),
         makeStep('advanced-params', 'initAdvancedParams'),
     ]);
@@ -71,7 +71,7 @@ test('concurrent deferred power script loads share a single sequential chain', a
     const p2 = ensure();
     await tick();
     assert.deepEqual(calls, ['plan-catalog']);
-    loads.get('plan-catalog').resolve({ initPlanCatalog: () => inits.push('plan-catalog') });
+    loads.get('plan-catalog').resolve({});
     await tick();
     assert.deepEqual(calls, ['plan-catalog', 'timeouts']);
     loads.get('timeouts').resolve({ initTimeouts: () => inits.push('timeouts') });
@@ -79,5 +79,5 @@ test('concurrent deferred power script loads share a single sequential chain', a
     assert.deepEqual(calls, ['plan-catalog', 'timeouts', 'advanced-params']);
     loads.get('advanced-params').resolve({ initAdvancedParams: () => inits.push('advanced-params') });
     await Promise.all([p1, p2]);
-    assert.deepEqual(inits, ['plan-catalog', 'timeouts', 'advanced-params']);
+    assert.deepEqual(inits, ['timeouts', 'advanced-params']);
 });

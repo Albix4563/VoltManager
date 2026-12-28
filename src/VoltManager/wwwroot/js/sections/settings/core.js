@@ -1,11 +1,8 @@
 /**
  * Shared Settings helpers and modal confirmation primitive.
- * Publishes transitional window.VoltSettingsCore for core/reveal.js
- * (updates-section and appearance-settings attach syncAutoUpdateToggles and prepareReveal).
  */
 import { I18n } from '../../i18n/index.js';
 import { esc, setToggle } from '../../core/dom.js';
-import { publish } from '../../core/host-globals.js';
 
 export { esc, setToggle };
 
@@ -85,25 +82,5 @@ export function showRiskConfirm(copy) {
         overlay.classList.remove('hidden');
         overlay.classList.add('flex');
         btnConfirm.focus();
-    });
-}
-
-export function publishSettingsCore(extra = {}) {
-    const current = window.VoltSettingsCore || {};
-    return publish('VoltSettingsCore', Object.assign(current, extra));
-}
-
-export function initSettingsCore() {
-    return publishSettingsCore({
-        lang,
-        lt,
-        tr,
-        esc,
-        setStatus,
-        setToggle,
-        normalizeUpdateInfo,
-        formatVersion,
-        normalizeVersion,
-        showRiskConfirm,
     });
 }

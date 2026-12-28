@@ -1,6 +1,9 @@
 /**
  * Capability detection (battery), quick actions, and widget filter helpers for the router.
  */
+import { setSystemInfo } from '../sections/overview/settings-store.js';
+import { isGamingModeActive, setGamingMode } from '../sections/overview/shell.js';
+
 export function createRouterActions({
     win, doc, $, Host, state, reveal, hidden, click,
     dispatchEvent, syncLaptopOnly, setBatteryOnlyVisible,
@@ -60,7 +63,7 @@ export function createRouterActions({
         }
         if (state.hasBattery == null && Host?.available) {
             Host.call('getSystemInfo').then((info) => {
-                if (!win.VoltSystemInfo) win.VoltSystemInfo = info;
+                if (!win.VoltSystemInfo) setSystemInfo(info);
                 applySystemInfo(info);
             }).catch((error) => console.error('getSystemInfo failed while resolving battery capability', error));
         } else {
@@ -92,12 +95,7 @@ export function createRouterActions({
             return;
         }
         if (action === 'gaming') {
-            const active = !!(win.__voltGamingMode?.isActive?.());
-            if (win.__voltGamingMode?.setEnabled) {
-                win.__voltGamingMode.setEnabled(!active).catch((error) => console.error('setGamingMode failed', error));
-            } else {
-                click($('pref-gaming-mode-home'));
-            }
+            setGamingMode(!isGamingModeActive()).catch((error) => console.error('setGamingMode failed', error));
             return;
         }
         if (action === 'keep-awake') {

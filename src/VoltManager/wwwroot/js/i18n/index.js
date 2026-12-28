@@ -1,5 +1,4 @@
 import metadata from './metadata.js';
-import { publish } from '../core/host-globals.js';
 
 export let I18n = null;
 
@@ -194,6 +193,5 @@ export function createI18n({
         initFromSettings,
     };
     I18n = instance;
-    if (view === globalThis.window) publish('I18n', instance);
     return instance;
 }

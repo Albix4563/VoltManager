@@ -96,8 +96,8 @@ test('activateView positions sidebar indicator before toggling views, never bloc
     VoltUiReorg: {
       positionIndicator() { order.push('position-indicator'); },
     },
-    VoltViewLifecycle: { transition() { lifecycleCalls += 1; } },
-    __voltEnsurePowerScripts() {
+    lifecycle: { transition() { lifecycleCalls += 1; } },
+    ensurePower() {
       powerLoadCalls += 1;
       return new Promise(resolve => { resolvePowerLoad = resolve; });
     },
@@ -116,6 +116,9 @@ test('activateView positions sidebar indicator before toggling views, never bloc
     doc,
     api: win.VoltUiReorg,
     Host: null,
+    lifecycle: win.lifecycle,
+    ensurePower: win.ensurePower,
+    isPowerLoaded: () => false,
     timers: {
       setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
       requestAnimationFrame: () => 1,
@@ -257,7 +260,7 @@ test('shell only pulls deferred power modules for power/system views and marks l
   const { needsPowerScripts, createPowerScriptLoader } = await import('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
   const loads = [];
   const ensure = createPowerScriptLoader([
-    ['plan-catalog', async () => { loads.push('plan-catalog'); }, 'initPlanCatalog'],
+    ['plan-catalog', async () => { loads.push('plan-catalog'); }],
     ['timeouts', async () => { loads.push('timeouts'); }, 'initTimeouts'],
     ['advanced-params', async () => { loads.push('advanced-params'); }, 'initAdvancedParams'],
   ]);

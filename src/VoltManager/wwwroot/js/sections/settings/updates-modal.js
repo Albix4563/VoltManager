@@ -2,6 +2,7 @@
  * Update modal UI, download/install handoff, snooze/skip actions, and welcome-queued handoff.
  */
 import { Host } from '../../core/bridge.js';
+import { isWelcomeOpen } from '../../core/overlays/welcome.js';
 import { lt, tr, esc, setStatus, normalizeUpdateInfo, formatVersion, normalizeVersion } from './core.js';
 
 const UPDATE_DOWNLOAD_RPC_TIMEOUT_MS = 30 * 60 * 1000;
@@ -168,14 +169,6 @@ export function openUpdateModal(info) {
 
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
-}
-
-function isWelcomeOpen() {
-    // integration: import from ../core/overlays/welcome.js
-    if (window.__welcome && typeof window.__welcome.isOpen === 'function')
-        return window.__welcome.isOpen();
-    const overlay = document.getElementById('welcome-overlay');
-    return !!overlay && !overlay.classList.contains('hidden');
 }
 
 export function openUpdateModalAfterWelcome(info) {

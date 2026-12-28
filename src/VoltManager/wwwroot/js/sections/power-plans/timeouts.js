@@ -6,6 +6,7 @@ import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId, esc } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
+import { installLifecycle } from '../../core/lifecycle.js';
 import * as catalog from './plan-catalog.js';
 
 const CONSUMER_ID = 'power-timeouts';
@@ -239,25 +240,23 @@ export function initTimeouts() {
 
     document.addEventListener('langchanged', () => { if (timeoutMounted) refreshTimeoutLabels(); });
 
-    if (window.VoltViewLifecycle) {
-        window.VoltViewLifecycle.register(CONSUMER_ID, {
-            matches: route => route.view === 'power-plans' && route.subviews['power-plans'] === 'source' && route.detail !== 'battery',
-            init() { mountTimeoutUi(); wireTimeoutUi(); },
-            activate() {
-                timeoutActive = true;
-                catalog.setConsumerActive(CONSUMER_ID, true);
-                mountTimeoutUi();
-                wireTimeoutUi();
-                void catalog.refreshIfDirty();
-            },
-            deactivate() { timeoutActive = false; catalog.setConsumerActive(CONSUMER_ID, false); ++timeoutRead; },
-            dispose() {
-                timeoutActive = false;
-                catalog.unregisterConsumer(CONSUMER_ID);
-                ++timeoutRead;
-                clearTimeout(timeoutSaveTimer);
-                timeoutSaveTimer = null;
-            },
-        });
-    }
+    installLifecycle().register(CONSUMER_ID, {
+        matches: route => route.view === 'power-plans' && route.subviews['power-plans'] === 'source' && route.detail !== 'battery',
+        init() { mountTimeoutUi(); wireTimeoutUi(); },
+        activate() {
+            timeoutActive = true;
+            catalog.setConsumerActive(CONSUMER_ID, true);
+            mountTimeoutUi();
+            wireTimeoutUi();
+            void catalog.refreshIfDirty();
+        },
+        deactivate() { timeoutActive = false; catalog.setConsumerActive(CONSUMER_ID, false); ++timeoutRead; },
+        dispose() {
+            timeoutActive = false;
+            catalog.unregisterConsumer(CONSUMER_ID);
+            ++timeoutRead;
+            clearTimeout(timeoutSaveTimer);
+            timeoutSaveTimer = null;
+        },
+    });
 }

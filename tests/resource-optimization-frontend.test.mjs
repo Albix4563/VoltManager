@@ -117,12 +117,17 @@ test('one visible deadline wake updates remaining minutes; hidden routes and hos
   const { installBridge } = await import('../src/VoltManager/wwwroot/js/core/bridge.js');
   const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
   const { setResourceProfile } = await import('../src/VoltManager/wwwroot/js/core/state.js');
+  const { installLifecycle } = await import('../src/VoltManager/wwwroot/js/core/lifecycle.js');
   const env = installBrowser({ now: 0 });
   t.after(env.restore);
   const el = new FakeNode({ id: 'schedule-active-countdown' });
   env.document.registerId(el);
   let lifecycle;
-  env.window.VoltViewLifecycle = { register: (_, module) => { lifecycle = module; } };
+  const sharedLifecycle = installLifecycle();
+  sharedLifecycle.reset();
+  const origRegister = sharedLifecycle.register.bind(sharedLifecycle);
+  sharedLifecycle.register = (_, module) => { lifecycle = module; };
+  t.after(() => { sharedLifecycle.register = origRegister; sharedLifecycle.reset(); });
   setResourceProfile({ uiVisible: true });
   installBridge();
   const i18n = createI18n({

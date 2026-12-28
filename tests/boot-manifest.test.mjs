@@ -164,7 +164,7 @@ test('the widget page loads only widget-safe modules', () => {
   }
   const entry = read('src/VoltManager/wwwroot/js/widgets-runtime/main.js');
   assert.match(entry, /createI18n\(\{ surface: 'widget' \}\)/);
-  assert.match(entry, /await i18n\.ready;[\s\S]*?await startWidgetRuntime\(\)/);
+  assert.match(entry, /await i18n\.ready;[\s\S]*?await startWidgetRuntime\(/);
 });
 
 test('DOM ids stay unique within each page', () => {

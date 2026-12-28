@@ -1,5 +1,6 @@
 /** Settings preferences and maintenance tools owned by the Settings route. */
 import { Host } from '../../core/bridge.js';
+import { installLifecycle } from '../../core/lifecycle.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
 import { lt, tr, setStatus, setToggle } from './core.js';
 
@@ -157,8 +158,8 @@ function dispose() {
 }
 
 export function initPreferencesTools() {
-    if (!Host.available || !window.VoltViewLifecycle) return;
-    window.VoltViewLifecycle.register('settings-preferences-tools', {
+    if (!Host.available) return;
+    installLifecycle().register('settings-preferences-tools', {
         matches: route => route.view === 'settings',
         init,
         activate: syncPreferences,

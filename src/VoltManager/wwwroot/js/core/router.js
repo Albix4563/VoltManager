@@ -5,12 +5,12 @@ import { createRevealCoordinator } from './reveal.js';
 import {
     DETAIL_ROUTES, ROUTES, ALIASES, LEGACY_VIEWS, SCROLLABLE_TAB_GROUPS, resolveRoute,
 } from './router-routes.js';
-import { ensureSection } from './router-lazy.js';
 import { createRouterFeedback } from './router-feedback.js';
 import { createRouterActions } from './router-actions.js';
 import { wireRouterInteractions } from './router-events.js';
+import { installLifecycle } from './lifecycle.js';
+import { ensurePowerScripts, isPowerScriptsLoaded } from '../sections/overview/shell.js';
 import { ui } from './ui.js';
-import { publish } from './host-globals.js';
 
 export { DETAIL_ROUTES, ROUTES, ALIASES, LEGACY_VIEWS, resolveRoute };
 
@@ -19,13 +19,16 @@ export function createRouter({
     doc = document,
     api = ui,
     Host = win?.Host,
+    lifecycle = installLifecycle(),
+    ensurePower = ensurePowerScripts,
+    isPowerLoaded = isPowerScriptsLoaded,
+    onBoot,
     timers = {
         setTimeout: (...args) => (win.setTimeout || setTimeout)(...args),
         requestAnimationFrame: (cb) => win.requestAnimationFrame?.(cb),
     },
     getComputedStyleFn = (node) => (win.getComputedStyle || getComputedStyle)(node),
 } = {}) {
-    if (win === globalThis.window) publish('VoltUiReorg', api);
     const $ = (id) => doc.getElementById(id);
 
     const state = api.state = {
@@ -179,7 +182,7 @@ export function createRouter({
     });
 
     function syncLifecycle() {
-        win.VoltViewLifecycle?.transition({
+        lifecycle?.transition({
             view: state.view,
             subviews: state.subviews,
             detail: reveal.selectedDetail(state.view, state.subviews[state.view]),
@@ -273,13 +276,9 @@ export function createRouter({
         dispatchEvent('voltuiviewchanged', { view: name });
         reveal.queueCheckpoint(false, explicit);
 
-        void ensureSection(name).then((loaded) => {
-            if (loaded && state.view === name) syncLifecycle();
-        }).catch(() => {});
-
         const needPower = name === 'power-plans' || name === 'automations';
-        if (needPower && !win.__voltPowerScriptsLoaded && typeof win.__voltEnsurePowerScripts === 'function') {
-            win.__voltEnsurePowerScripts().then(() => { if (state.view === name) syncLifecycle(); }).catch(() => {});
+        if (needPower && !isPowerLoaded()) {
+            ensurePower().then(() => { if (state.view === name) syncLifecycle(); }).catch(() => {});
         }
     };
 
@@ -368,7 +367,7 @@ export function createRouter({
             if (['changelog', 'settings/changelog', 'settings/info'].includes(hash)) api.activateView(hash, false);
         });
 
-        win.__voltUiReorganizationLoaded = true;
+        onBoot?.();
         dispatchEvent('voltuiready');
         reveal.markShellMounted(renderedView !== null);
         reveal.queueCheckpoint();

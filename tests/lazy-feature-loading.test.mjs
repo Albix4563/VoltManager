@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPowerScriptLoader } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
+import {
+  createPowerScriptLoader,
+  ensurePowerScripts,
+  isPowerScriptsLoaded,
+  initShell,
+  reloadPowerPlans,
+} from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 
 function text(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -15,23 +26,59 @@ test('shared settings bootstrap loads at startup before its consumers, while adv
   const entries = [...startupBlock.matchAll(/\binit\w+\b/g)].map(match => match[0]);
   assert.equal(htmlScripts.includes('sections/power-plans/advanced-params.js'), false);
   assert.equal(entries.filter(name => name === 'initRules').length, 1);
-  for (const consumer of ['initSettingsCore', 'initMetrics', 'initWelcome']) {
+  for (const consumer of ['initMetrics', 'initWelcome']) {
     assert.ok(entries.indexOf(consumer) >= 0 && entries.indexOf(consumer) < entries.indexOf('initRules'));
   }
   assert.doesNotMatch(mainJs, /power-plans\/(?:plan-catalog|timeouts|advanced-params)\.js/);
 });
 
-test('existing loaders see late section registrations and cache imports independently', async () => {
-  const { createSectionLoader, registerSectionModules } = await import('../src/VoltManager/wwwroot/js/core/router-lazy.js');
-  const calls = [];
-  const importer = async href => { calls.push(href); return { href }; };
-  const first = createSectionLoader({ importer });
-  const second = createSectionLoader({ importer });
-  registerSectionModules('late-view', 'js/sections/example.js');
-  assert.equal(await first.ensureSection('late-view'), true);
-  assert.equal(await first.ensureSection('late-view'), false);
-  assert.equal(await second.ensureSection('late-view'), true);
-  assert.deepEqual(calls, ['../sections/example.js', '../sections/example.js']);
+test('after default ensurePowerScripts succeeds, a second call and router navigation do not reload', async (t) => {
+  const env = installBrowser();
+  t.after(env.restore);
+  installBridge();
+
+  assert.equal(isPowerScriptsLoaded(), false);
+  // Before lazy plan-catalog loads, reloadPowerPlans is a safe no-op.
+  assert.equal(reloadPowerPlans(), undefined);
+
+  await ensurePowerScripts();
+  assert.equal(isPowerScriptsLoaded(), true);
+
+  // Calling default ensurePowerScripts again resolves immediately without reloading.
+  await ensurePowerScripts();
+  assert.equal(isPowerScriptsLoaded(), true);
+
+  // Router navigation to power-plans/automations does not invoke the loader again once loaded.
+  const views = new Map();
+  for (const name of ['overview', 'power-plans', 'automations']) {
+    const viewEl = new FakeNode({ dataset: { vmView: name } });
+    viewEl.classList.add('vm-reorg-view');
+    views.set(name, viewEl);
+  }
+  const origQuerySelector = env.document.querySelector.bind(env.document);
+  env.document.querySelector = (selector) => {
+    const match = selector.match(/^\.vm-reorg-view\[data-vm-view="([^"]+)"\]$/);
+    if (match) return views.get(match[1]) || null;
+    return origQuerySelector(selector);
+  };
+  let loaderCalls = 0;
+  const { api } = createRouter({
+    win: env.window,
+    doc: env.document,
+    Host: null,
+    lifecycle: { transition() {} },
+    ensurePower: () => { loaderCalls += 1; return Promise.resolve(); },
+    timers: { setTimeout: () => 1, requestAnimationFrame: () => 1 },
+    getComputedStyleFn: () => ({ display: 'block' }),
+  });
+
+  api.activateView('power-plans', false);
+  api.activateView('automations', false);
+  assert.equal(loaderCalls, 0);
+
+  // Reset module state via initShell so subsequent tests start clean.
+  initShell();
+  assert.equal(isPowerScriptsLoaded(), false);
 });
 
 test('concurrent lazy loads share completion and a failed module can be retried', async () => {
@@ -42,7 +89,7 @@ test('concurrent lazy loads share completion and a failed module can be retried'
     return new Promise((resolve, reject) => deferred.set(key + '#' + calls.length, { resolve, reject }));
   }, initName];
 
-  const ensure = createPowerScriptLoader([makeStep('plan-catalog', 'initPlanCatalog')]);
+  const ensure = createPowerScriptLoader([makeStep('plan-catalog')]);
   const first = ensure();
   const concurrent = ensure();
   let completed = false;
@@ -71,4 +118,27 @@ test('concurrent lazy loads share completion and a failed module can be retried'
   assert.equal(retryCalls.length, 2);
   retryDeferred[1].resolve({});
   await retry;
+});
+
+test('initShell emits navmounted without mounting or translating the schedule panel prematurely', async (t) => {
+  const env = installBrowser();
+  t.after(env.restore);
+  installBridge();
+  const i18n = createI18n({
+    surface: 'dashboard',
+    load: async () => ({ core: {}, system: { title: 'Translated System Title' } }),
+  });
+  await i18n.ready;
+
+  const titleEl = new FakeNode({ tagName: 'H2' });
+  titleEl.textContent = 'untouched';
+  const origQSA = env.document.querySelectorAll.bind(env.document);
+  env.document.querySelectorAll = (selector) => (selector === '.system-title' ? [titleEl] : origQSA(selector));
+
+  initShell();
+  assert.equal(env.documentEvents.some(e => e.type === 'navmounted'), true);
+  assert.equal(titleEl.textContent, 'untouched', 'initShell must not call scheduled.mount() before initScheduled runs');
+
+  env.document.dispatchEvent(new env.CustomEvent('viewchange', { detail: { view: 'system' } }));
+  assert.equal(titleEl.textContent, 'Translated System Title');
 });

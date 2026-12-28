@@ -161,14 +161,14 @@ function loadRouterHarness(setup) {
     emitted.push({ type: evt.type, detail: evt.detail });
     return originalDispatch(evt);
   };
-  const lifecycle = createLifecycle(window);
-  window.VoltViewLifecycle = lifecycle;
+  const lifecycle = createLifecycle();
   setup?.(document);
   const { api, boot } = createRouter({
     win: window,
     doc: document,
     api: window.VoltUiReorg,
     Host: null,
+    lifecycle,
     timers: { setTimeout: handler => { handler(); return 1; }, requestAnimationFrame: () => 1 },
     getComputedStyleFn: () => ({ display: 'block' }),
   });

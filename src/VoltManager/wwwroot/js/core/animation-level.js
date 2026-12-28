@@ -1,5 +1,3 @@
-import { publish } from './host-globals.js';
-
 export function recommendedLevel(tier) {
   return tier === 'lite' ? 'low' : 'medium';
 }
@@ -30,14 +28,4 @@ export function exceedsHardwareLimit(level, tier) {
   // Auto favors lower rendering cost; full-tier hardware can still opt into High.
   const ceiling = tier === 'full' ? 'high' : recommendedLevel(tier);
   return levelRank(level) > levelRank(ceiling);
-}
-
-export function initAnimationLevel() {
-  return publish('VoltAnimationLevel', {
-    recommendedLevel,
-    classifyHardwareTier,
-    resolveLevel,
-    levelRank,
-    exceedsHardwareLimit,
-  });
 }

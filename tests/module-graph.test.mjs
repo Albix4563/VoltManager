@@ -70,33 +70,46 @@ test('lazy power-plans modules are not reachable through static imports from mai
   }
 });
 
-test('only host-globals.js, theme.js and unconverted files assign globals', () => {
+test('only host-globals.js and theme.js assign globals', () => {
   const allowedAlways = new Set(['core/host-globals.js', 'theme.js']);
-  // Shrinking allowlist of files not yet converted to ESM imports/exports.
-  const unconvertedAllowlist = new Set([
-    'core/router-actions.js',
-    'core/router-lazy.js',
-    'core/router.js',
-  ]);
-
-  const pattern = /\bwindow\.[A-Za-z0-9_$]+\s*=(?!=)|\b(?:globalThis|win)\.(?:Volt[A-Za-z0-9_$]*|__volt[A-Za-z0-9_$]*|Host|I18n)\s*=(?!=)|\bObject\.assign\(\s*(?:window|globalThis|win)\b/;
+  const pattern = /\bwindow\.[A-Za-z0-9_$]+\s*=(?!=)|\b(?:globalThis|win)\.(?:Volt[A-Za-z0-9_$]*|__volt[A-Za-z0-9_$]*|__welcome|ExtraPlansCleanup|openOverrideModal|Host|I18n)\s*=(?!=)|\bObject\.assign\(\s*(?:window|globalThis|win)\b/;
   const allJs = listFiles(jsRoot, file => file.endsWith('.js'));
   const offenders = [];
-  const stale = new Set(unconvertedAllowlist);
 
   for (const file of allJs) {
     const rel = toRel(file);
     const clean = stripComments(readFileSync(file, 'utf8'));
-    if (pattern.test(clean)) {
-      if (allowedAlways.has(rel)) continue;
-      if (unconvertedAllowlist.has(rel)) {
-        stale.delete(rel);
-        continue;
-      }
+    if (pattern.test(clean) && !allowedAlways.has(rel)) {
       offenders.push(rel);
     }
   }
 
   assert.deepEqual(offenders, [], 'unexpected direct global assignment');
-  assert.deepEqual([...stale], [], 'remove converted files from unconvertedAllowlist');
+});
+
+test('publish rejects globals not listed in core/host-globals.js', async () => {
+  const { publish, PERMANENT } = await import('../src/VoltManager/wwwroot/js/core/host-globals.js');
+  assert.equal(PERMANENT.has('__voltUiReorganizationLoaded'), true);
+  assert.throws(
+    () => publish('VoltNotAllowed', true),
+    /is not listed in core\/host-globals\.js/
+  );
+  assert.throws(
+    () => publish('VoltViewLifecycle', {}),
+    /is not listed in core\/host-globals\.js/
+  );
+});
+
+test('every JS module except entry points and classic theme.js imports in Node without a DOM', async () => {
+  const { pathToFileURL } = await import('node:url');
+  const skip = new Set(['theme.js', 'main.js', 'widgets-runtime/main.js']);
+  const allJs = listFiles(jsRoot, file => file.endsWith('.js'));
+  assert.equal(globalThis.window, undefined);
+  assert.equal(globalThis.document, undefined);
+
+  for (const file of allJs) {
+    const rel = toRel(file);
+    if (skip.has(rel)) continue;
+    await import(pathToFileURL(file).href);
+  }
 });

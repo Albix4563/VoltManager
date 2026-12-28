@@ -6,6 +6,8 @@ import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
+import { installLifecycle } from '../../core/lifecycle.js';
+import { openExtraPlansCleanup } from '../../core/overlays/setup-extra-plans.js';
 import * as catalog from './plan-catalog.js';
 
 const CONSUMER_ID = 'advanced-parameters';
@@ -342,31 +344,28 @@ export function initAdvancedParams() {
 
     document.addEventListener('langchanged', () => { if (advMounted) refreshAdvLabels(); });
 
-    if (window.VoltViewLifecycle) {
-        const legacyAdvanced = route => route.view === 'power' && route.subviews.power === 'advanced';
-        // integration: import from ../../core/overlays/setup-extra-plans.js
-        const openCleanup = () => window.ExtraPlansCleanup?.open();
-        window.VoltViewLifecycle.register('advanced-cleanup', {
-            matches: route => legacyAdvanced(route) ||
-                (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced' && route.detail === 'cleanup'),
-            init() { const btn = byId('btn-clean-extra-plans'); if (btn) { btn.addEventListener('click', openCleanup); btn.disabled = false; } },
-            dispose() { byId('btn-clean-extra-plans')?.removeEventListener('click', openCleanup); },
-        });
-        window.VoltViewLifecycle.register(CONSUMER_ID, {
-            matches: route => legacyAdvanced(route) ||
-                (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced' && route.detail !== 'cleanup'),
-            init() { mountAdvancedUi(); wireAdvancedUi(); },
-            activate() { advActive = true; catalog.setConsumerActive(CONSUMER_ID, true); mountAdvancedUi(); wireAdvancedUi(); void catalog.refreshIfDirty(); },
-            deactivate() { advActive = false; catalog.setConsumerActive(CONSUMER_ID, false); ++advRead; advRefreshFocus = null; },
-            dispose() {
-                advActive = false;
-                catalog.unregisterConsumer(CONSUMER_ID);
-                ++advRead;
-                cancelPendingSliders();
-                advRefreshFocus = null;
-                clearTimeout(advSaveTimer);
-                advSaveTimer = null;
-            },
-        });
-    }
+    const lifecycle = installLifecycle();
+    const legacyAdvanced = route => route.view === 'power' && route.subviews.power === 'advanced';
+    lifecycle.register('advanced-cleanup', {
+        matches: route => legacyAdvanced(route) ||
+            (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced' && route.detail === 'cleanup'),
+        init() { const btn = byId('btn-clean-extra-plans'); if (btn) { btn.addEventListener('click', openExtraPlansCleanup); btn.disabled = false; } },
+        dispose() { byId('btn-clean-extra-plans')?.removeEventListener('click', openExtraPlansCleanup); },
+    });
+    lifecycle.register(CONSUMER_ID, {
+        matches: route => legacyAdvanced(route) ||
+            (route.view === 'power-plans' && route.subviews['power-plans'] === 'advanced' && route.detail !== 'cleanup'),
+        init() { mountAdvancedUi(); wireAdvancedUi(); },
+        activate() { advActive = true; catalog.setConsumerActive(CONSUMER_ID, true); mountAdvancedUi(); wireAdvancedUi(); void catalog.refreshIfDirty(); },
+        deactivate() { advActive = false; catalog.setConsumerActive(CONSUMER_ID, false); ++advRead; advRefreshFocus = null; },
+        dispose() {
+            advActive = false;
+            catalog.unregisterConsumer(CONSUMER_ID);
+            ++advRead;
+            cancelPendingSliders();
+            advRefreshFocus = null;
+            clearTimeout(advSaveTimer);
+            advSaveTimer = null;
+        },
+    });
 }

@@ -262,7 +262,6 @@ public partial class MainWindow
             }
             StartupValidationProbe.Mark("navigation_completed");
             _ = StartStartupProbeAsync(core);
-            LoadUpdateSuspensionUi(core);
             _initialDashboardNavigation.TrySetResult();
         }
 
@@ -305,15 +304,6 @@ public partial class MainWindow
         ShowDashboardErrorState();
         // The failed document may still post a late mount. Drop it rather than reuse it for Retry.
         ReleaseDashboardControl();
-    }
-
-    private static void LoadUpdateSuspensionUi(CoreWebView2 core)
-    {
-        _ = core.ExecuteScriptAsync(
-            "(()=>{if(document.querySelector('script[data-update-suspension]'))return;" +
-            "const s=document.createElement('script');s.type='module';s.dataset.updateSuspension='true';" +
-            "s.src='js/update-suspension.js';" +
-            "document.head.appendChild(s);})();");
     }
 
     private void OnWebViewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)

@@ -1,6 +1,10 @@
 /**
  * Host route checkpointing and WPF window-reveal synchronization.
  */
+import { prepareReveal as prepareSettingsReveal } from '../sections/settings/appearance-settings.js';
+import { isWelcomeOpen } from './overlays/welcome.js';
+import { isExtraPlansChecked } from './overlays/setup-extra-plans.js';
+
 export function encodedDetail(tab, key, detailRoutes) {
     // Settings updates/maintenance always encode their detail key; other indexes
     // retain their two-part route as canonical default.
@@ -88,7 +92,7 @@ export function createRevealCoordinator({
         case 'power-plans/keep-awake':
             return ['ready', 'unavailable'].includes($('keep-awake-status')?.dataset.lookup);
         case 'widgets/widget':
-            return win.VoltSettingsCore?.prepareReveal?.(id) === true;
+            return prepareSettingsReveal() === true;
         default:
             return true;
         }
@@ -97,10 +101,10 @@ export function createRevealCoordinator({
     function usableSurface(request) {
         if (!didReportMount) return null;
         const open = (id) => $(id)?.classList.contains('hidden') === false;
-        if (win.__voltSettings && win.__welcome?.isOpen()) return 'welcome';
+        if (win.__voltSettings && isWelcomeOpen()) return 'welcome';
         if (!win.VoltSetup?.checked) return null;
         if (open('setup-overlay')) return $('setup-overlay').getAttribute('aria-busy') !== 'true' ? 'setup' : null;
-        if (!win.__voltSettings || !win.ExtraPlansCleanup?.checked) return null;
+        if (!win.__voltSettings || !isExtraPlansChecked()) return null;
         if (open('extra-plans-overlay')) return 'extra-plans';
 
         const current = activeCheckpoint();

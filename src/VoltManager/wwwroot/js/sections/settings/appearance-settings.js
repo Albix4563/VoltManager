@@ -8,7 +8,7 @@ import { getSettingsStore, currentSettings } from '../../core/state.js';
 import { apply as applyFont, stackFor as fontStackFor } from '../../core/font.js';
 import { exceedsHardwareLimit, resolveLevel } from '../../core/animation-level.js';
 import { hardwareTier as perfHardwareTier, recommended as perfRecommended } from '../../core/perf-guard.js';
-import { tr, showRiskConfirm, publishSettingsCore } from './core.js';
+import { tr, showRiskConfirm } from './core.js';
 import { mountGlobalHotkeysUi, refreshLabels as refreshHotkeyLabels } from './hotkeys.js';
 import { refreshLabels as refreshUpdatesModalLabels } from './updates-modal.js';
 import {
@@ -224,6 +224,4 @@ export function initAppearanceSettings() {
         if (!state || !settings) return;
         normalizePowerSourcePlan(settings).enabled = !!state.enabled;
     });
-
-    publishSettingsCore({ prepareReveal });
 }
