@@ -330,6 +330,8 @@ dotnet run --project tests/VoltManager.WindowsHarness -c Release --no-build -- -
 dotnet run --project tests/VoltManager.WindowsHarness -c Release --no-build -- --mode deterministic --output TestResults/resource-validation
 ```
 
+Dopo modifiche al C# lancia anche `.\build.ps1 -SkipInstaller`: i pacchetti si compilano senza la costante `VOLTMANAGER_VALIDATION_HOOKS`, e un errore in quella variante non compare con `dotnet build`.
+
 Gli scenari `--mode tray-lifecycle` richiedono un desktop usa e getta e girano solo in CI (`.github/workflows/ci.yml`).
 Ogni push su `Dev` (oltre a `Preview` e `main`) avvia CI e pubblica una release GitHub tramite `.github/workflows/release.yml` (prerelease `-alpha` su `Dev`, salvo commit con prefisso `[diagnostics-only] `).
 

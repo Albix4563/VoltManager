@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
+using VoltManager.Host;
 #if VOLTMANAGER_VALIDATION_HOOKS
 using System.Text.Json;
-using VoltManager.Host;
 using VoltManager.Shell.Validation;
 #endif
 

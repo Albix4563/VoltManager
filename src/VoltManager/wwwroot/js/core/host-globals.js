@@ -3,7 +3,7 @@
  * Only names read from outside the ES module graph (C# host, WindowsHarness, classic theme.js).
  */
 const PERMANENT = new Set([
-    // src/VoltManager/Features/Updates/UpdateReadyNotifier.cs, Shell/Validation/DashboardValidationAdapter.cs,
+    // src/VoltManager/Features/Updates/UpdateReadyNotifier.cs, Shell/DashboardValidationAdapter.cs,
     // tests/VoltManager.WindowsHarness/Program.cs, SettingsIndexSmoke.cs, TrayLifecycleSmoke.cs, TrayReadiness.js
     'Host',
     // tests/VoltManager.WindowsHarness/Program.cs (window.I18n?.ready, I18n.setLang)
@@ -12,9 +12,9 @@ const PERMANENT = new Set([
     'VoltUiReorg',
     // tests/VoltManager.WindowsHarness/TrayLifecycleSmoke.cs (window.VoltSetup?.ready), TrayReadiness.js
     'VoltSetup',
-    // src/VoltManager/Features/Updates/UpdateReadyNotifier.cs, Shell/Validation/DashboardValidationAdapter.cs
+    // src/VoltManager/Features/Updates/UpdateReadyNotifier.cs, Shell/DashboardValidationAdapter.cs
     'VoltSystemInfo',
-    // src/VoltManager/Features/Updates/UpdateReadyNotifier.cs, Shell/Validation/DashboardValidationAdapter.cs,
+    // src/VoltManager/Features/Updates/UpdateReadyNotifier.cs, Shell/DashboardValidationAdapter.cs,
     // tests/VoltManager.WindowsHarness/SettingsIndexSmoke.cs, TrayLifecycleSmoke.cs, TrayReadiness.js
     '__voltSettings',
     // src/VoltManager/wwwroot/js/theme.js (fallback palette lookup)
