@@ -54,27 +54,36 @@
 }
 
 :root {
-  /* Semantic palette tokens */
-  --vm-bg: #0b1120;
-  --vm-bg-deep: #0b1120;
-  --vm-surface: #111827;
-  --vm-surface-low: #111827;
-  --vm-surface-high: #1e293b;
-  --vm-panel: #111827;
-  --vm-card: #1e293b;
-  --vm-border: #2f578b;
-  --vm-border-strong: #60a5fa;
-  --vm-text: #f8fafc;
-  --vm-muted: #cbd5e1;
-  --vm-muted-soft: #cbd5e1;
+  /* Semantic palette tokens (neutral anthracite defaults; overridden by theme.js) */
+  --vm-bg: #1c1d20;
+  --vm-bg-deep: #18191c;
+  --vm-surface: #23252a;
+  --vm-surface-low: #23252a;
+  --vm-surface-high: #2a2d33;
+  --vm-panel: #23252a;
+  --vm-card: #23252a;
+  --vm-border: #2e3138;
+  --vm-border-strong: #3e424b;
+  --vm-text: #f2f3f5;
+  --vm-muted: #b4b9c4;
+  --vm-muted-soft: #8e95a3;
   --vm-nav-section-color: var(--vm-muted);
-  --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 18%, transparent);
-  --vm-accent: #3b82f6;
-  --vm-accent-dim: #60a5fa;
-  --vm-accent-hover: #2563eb;
+  --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 14%, transparent);
+  --vm-accent: #2e8cff;
+  --vm-accent-dim: #72b4ff;
+  --vm-accent-hover: #1b69d1;
   --vm-accent-text: #0f172a;
   --vm-on-accent: #0f172a;
-  --vm-accent-rgb: 59 130 246;
+  --vm-accent-rgb: 46 140 255;
+
+  /* Derived neutral anthracite surfaces & hairlines harmonized subtly with active theme */
+  --vm-bg-neutral: color-mix(in srgb, var(--vm-bg) 18%, #1c1d20 82%);
+  --vm-chrome-neutral: color-mix(in srgb, var(--vm-surface) 14%, #18191c 86%);
+  --vm-track-neutral: color-mix(in srgb, var(--vm-bg) 16%, #151619 84%);
+  --vm-surface-neutral: color-mix(in srgb, var(--vm-surface) 16%, #23252a 84%);
+  --vm-surface-raised: color-mix(in srgb, var(--vm-surface-high) 18%, #2a2d33 82%);
+  --vm-line-neutral: color-mix(in srgb, var(--vm-border) 18%, #2e3138 82%);
+  --vm-line-strong: color-mix(in srgb, var(--vm-border-strong) 22%, #3e424b 78%);
   --vm-control-shell-bg: color-mix(in srgb, var(--vm-surface) 76%, transparent);
   --vm-control-shell-border: color-mix(in srgb, var(--vm-border) 78%, transparent);
   --vm-control-text-muted: var(--vm-muted);
@@ -102,23 +111,25 @@
   --md-sys-color-secondary-container: var(--vm-accent);
   --md-sys-color-on-secondary-container: var(--vm-on-accent);
 
-  /* Radii & spacing scale */
-  --vm-radius-panel: 16px;
-  --vm-radius-card: 12px;
-  --vm-radius-control: 10px;
+  /* Radii & spacing scale (Fluent Compact) */
+  --vm-radius-panel: 6px;
+  --vm-radius-card: 6px;
+  --vm-radius-control: 4px;
   --vm-radius-pill: 999px;
   --vm-space-1: 4px;
   --vm-space-2: 8px;
   --vm-space-3: 12px;
-  --vm-space-4: 16px;
-  --vm-space-5: 24px;
-  --vm-space-6: 32px;
-  --vm-section-gap: 24px;
-  --vm-panel-padding: 24px;
+  --vm-space-4: 14px;
+  --vm-space-5: 18px;
+  --vm-space-6: 24px;
+  --vm-section-gap: 12px;
+  --vm-panel-padding: 16px;
 
-  /* Sidebar geometry */
-  --side-nav-w: 280px;
-  --side-nav-w-collapsed: 64px;
+  /* Topbar geometry (legacy sidebar var names preserved for token continuity) */
+  --side-nav-w: 100%;
+  --side-nav-w-collapsed: 100%;
+  --vm-topbar-h: 44px;
+  --vm-topbar-h-compact: 40px;
 
   /* Interaction motion budget */
   --vm-motion-fast: 120ms;

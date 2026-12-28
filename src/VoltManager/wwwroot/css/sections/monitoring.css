@@ -1,4 +1,4 @@
-/* Section: Monitoring (hardware readouts, linear progress scale, top processes table, battery & power flow). */
+/* Section: Monitoring — Fluent Compact hardware readouts, linear progress scale, flat process rows, preserved battery charts. */
 
 #cpu-pct, #gpu-pct, #ram-pct, #disk-pct,
 #ov-metric-cpu, #ov-metric-gpu, #ov-metric-ram, #ov-metric-disk,
@@ -10,8 +10,8 @@
   font-feature-settings: "tnum" 1;
 }
 
-#power-flow-watts, #vm-top-plan { color: var(--vm-accent); }
-#cpu-pct, #gpu-pct, #ram-pct, #disk-pct { color: color-mix(in srgb, var(--vm-accent) 76%, #8aa8ff 24%); }
+#power-flow-watts, #vm-top-plan { color: var(--vm-accent-dim); }
+#cpu-pct, #gpu-pct, #ram-pct, #disk-pct { color: var(--vm-text); }
 #ram-bar, #disk-bar, #battery-health-bar { transform-origin: left center; }
 
 #vm-monitoring-hardware #dash-taskmanager,
@@ -19,85 +19,148 @@
 #vm-monitoring-battery > section { margin-top: 0; }
 #vm-monitoring-hardware #dash-taskmanager > h3,
 #vm-monitoring-processes #processes-section > h3,
-#vm-monitoring-battery > section > h3 { margin-bottom: var(--vm-space-4); }
+#vm-monitoring-battery > section > h3 {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Compact hardware cards so all 4 fit cleanly at 884x560 */
+#dash-taskmanager > .grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+#dash-taskmanager .glass-card {
+  padding: 12px 14px;
+  border-radius: var(--vm-radius-card);
+}
+#dash-taskmanager .w-32.h-32 {
+  width: 88px;
+  height: 88px;
+  margin-top: 22px;
+}
+#dash-taskmanager .text-headline-md {
+  font-size: 20px;
+  line-height: 1.2;
+}
+#dash-taskmanager .top-4.left-4 {
+  top: 10px;
+  left: 12px;
+}
+#dash-taskmanager .mt-4 { margin-top: 8px; }
+#dash-taskmanager .mb-6 { margin-bottom: 12px; }
+#dash-taskmanager .h-3 { height: 6px; }
+
+@media (max-width: 720px) {
+  #dash-taskmanager > .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 /* Battery & Power flow */
-#vm-monitoring-battery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--vm-space-5); }
+#vm-monitoring-battery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 #vm-monitoring-battery > * { min-width: 0; max-width: 100%; }
 #vm-monitoring-battery > #battery-history-section { grid-column: 1 / -1; }
 #vm-monitoring-battery > .vm-read-status { grid-column: 1 / -1; }
+#vm-monitoring-battery .glass-card { padding: 14px; }
 
 #battery-history-section .battery-history-range-btn {
-  min-width: 64px; min-height: 40px; padding: 8px 16px; display: inline-flex;
-  align-items: center; justify-content: center; font-size: 13px; line-height: 20px;
+  min-width: 48px;
+  min-height: 30px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  line-height: 18px;
 }
-.battery-source-seg { flex: 1; background: rgba(255,255,255,.16); }
+.battery-source-seg { flex: 1; background: color-mix(in srgb, var(--vm-border) 60%, transparent); }
 .battery-source-seg.is-ac { background: var(--vm-accent); }
 
-/* Top processes: compositor-stable live table */
+/* Top processes: flat hairline table, compositor-stable */
 .vm-subview[data-vm-panel-group="monitoring"][data-vm-panel="processes"].active { animation: none; transform: none; }
 .vm-subview[data-vm-panel-group="monitoring"][data-vm-panel="processes"].active > * { animation: none; transform: none; }
 
-.processes-card { position: relative; overflow: hidden; padding: 20px; }
+.processes-card { position: relative; overflow: hidden; padding: 12px; }
 .processes-card:hover { transform: none; }
-.processes-card:before {
-  content: ""; position: absolute; right: -110px; top: -150px; width: 340px; height: 340px;
-  border-radius: 999px; pointer-events: none;
-}
-.processes-card:after {
-  content: ""; position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(255,255,255,.04), transparent 38%); pointer-events: none;
-}
 
 #processes-list { position: relative; z-index: 1; }
-#processes-status:not(.hidden) + #processes-list:has(.process-row:not(.hidden)) { margin-top: var(--vm-space-3); }
+#processes-status:not(.hidden) + #processes-list:has(.process-row:not(.hidden)) { margin-top: 8px; }
 
-#vm-monitoring-processes .processes-card { padding: var(--vm-space-4) !important; }
+#vm-monitoring-processes .processes-card { padding: 12px !important; }
 #vm-monitoring-processes .process-table { container: vm-processes / inline-size; }
-.process-table { display: flex; flex-direction: column; gap: 8px; }
-.process-head, .process-row { display: grid; grid-template-columns: minmax(260px,1fr) minmax(160px,220px) minmax(160px,220px); align-items: center; gap: 18px; }
-#vm-monitoring-processes :is(.process-head, .process-row) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--vm-space-3); }
-.process-head { padding: 0 14px 6px; color: rgba(211,222,239,.62); font-size: 11px; font-weight: 800; letter-spacing: .12em; line-height: 1; text-transform: uppercase; }
+.process-table { display: flex; flex-direction: column; gap: 0; }
+.process-head, .process-row { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(130px, 180px) minmax(130px, 180px); align-items: center; gap: 14px; }
+#vm-monitoring-processes :is(.process-head, .process-row) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.process-head {
+  padding: 0 8px 6px;
+  border-bottom: 1px solid var(--vm-border-strong);
+  color: var(--vm-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
 .process-head-metric { text-align: right; }
 
 .process-row {
-  contain: layout style; position: relative; min-height: 58px; padding: 10px 14px;
-  border: 1px solid rgba(255,255,255,.075); border-radius: 16px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.04); transition: border-color .18s ease, background .18s ease;
+  contain: layout style;
+  position: relative;
+  min-height: 44px;
+  padding: 8px 8px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--vm-border) 65%, transparent);
+  border-radius: 0;
+  box-shadow: none;
 }
+.process-row:last-child { border-bottom: 0; }
 #vm-monitoring-processes .process-row { transition: none; }
 #vm-monitoring-processes .process-row:hover { transform: none; }
-.process-row:before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 999px 999px 0; }
+.process-row:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+}
 #vm-monitoring-processes :is(.process-row.hidden, .process-table.hidden) { display: none !important; }
 
-.process-name-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.process-name-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .process-rank {
-  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 36px;
-  border: 1px solid rgba(0,241,254,.2); border-radius: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px; font-weight: 800; letter-spacing: -.04em;
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: 0 0 28px;
+  border: 1px solid rgb(var(--vm-accent-rgb) / .28); border-radius: var(--vm-radius-control);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px; font-weight: 700;
 }
-.process-name-block { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.process-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vm-text); font-size: 14px; font-weight: 800; line-height: 18px; }
-.process-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vm-muted-soft); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 14px; }
+.process-name-block { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.process-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vm-text); font-size: 13px; font-weight: 600; line-height: 17px; }
+.process-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vm-muted-soft); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; line-height: 14px; }
 #vm-monitoring-processes :is(.process-name, .process-meta) { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 
 .process-metric { min-width: 0; }
 #vm-monitoring-processes .process-metric { display: block; }
 #vm-monitoring-processes .process-metric::before { content: none; }
-.process-value { display: block; color: var(--vm-text); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 14px; font-weight: 900; line-height: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+.process-value { display: block; color: var(--vm-text); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; font-weight: 600; line-height: 17px; text-align: right; font-variant-numeric: tabular-nums; }
 #vm-monitoring-processes .process-value { text-align: right; }
-.process-ram .process-value { color: rgba(211,222,239,.86); }
-.process-meter { height: 7px; margin-top: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,.07); border-radius: 999px; }
-#vm-monitoring-processes .process-meter { margin-top: var(--vm-space-2); }
+.process-ram .process-value { color: var(--vm-muted); }
+.process-meter { height: 4px; margin-top: 5px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--vm-border) 50%, transparent); border-radius: 999px; }
+#vm-monitoring-processes .process-meter { margin-top: 5px; }
 .process-meter-fill { height: 100%; border-radius: 999px; transform: scaleX(0); transform-origin: left center; }
 #vm-monitoring-processes .process-meter-fill { transition: none; will-change: auto; }
 
 @media (max-width: 900px) {
+  #vm-monitoring-battery { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
   .process-head { display: none; }
-  .process-row { grid-template-columns: 1fr; gap: 10px; padding: 12px; }
-  .process-metric { display: grid; grid-template-columns: 72px 80px minmax(0, 1fr); align-items: center; gap: 12px; }
-  .process-cpu:before { content: "CPU"; color: var(--vm-muted-soft); font-size: 11px; font-weight: 800; letter-spacing: .1em; }
-  .process-ram:before { content: "RAM"; color: var(--vm-muted-soft); font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+  .process-row { grid-template-columns: 1fr; gap: 6px; padding: 8px 4px; }
+  .process-metric { display: grid; grid-template-columns: 44px 70px minmax(0, 1fr); align-items: center; gap: 8px; }
+  .process-cpu:before { content: "CPU"; color: var(--vm-muted-soft); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
+  .process-ram:before { content: "RAM"; color: var(--vm-muted-soft); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
   .process-value { text-align: left; }
   .process-meter { margin-top: 0; }
 }

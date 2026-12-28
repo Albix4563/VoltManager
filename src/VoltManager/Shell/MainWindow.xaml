@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:tb="clr-namespace:H.NotifyIcon;assembly=H.NotifyIcon.Wpf"
-        Title="VoltManager" Height="840" Width="1200"
-        MinHeight="820" MinWidth="1200"
+        Title="VoltManager" Height="600" Width="900"
+        MinHeight="460" MinWidth="680"
         WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/Assets/voltmanager.ico"
         Background="{DynamicResource ThemeBackgroundBrush}">

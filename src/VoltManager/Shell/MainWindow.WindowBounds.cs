@@ -20,8 +20,8 @@ namespace VoltManager.Shell;
 
 public partial class MainWindow
 {
-    private const double DesiredMinWidth = 1200;
-    private const double DesiredMinHeight = 820;
+    private const double DesiredMinWidth = 680;
+    private const double DesiredMinHeight = 460;
     private const int WmExitSizeMove = 0x0232;
     private const int MdtEffectiveDpi = 0;
     private const uint MonitorDefaultToNearest = 2;

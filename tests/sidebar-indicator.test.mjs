@@ -14,9 +14,10 @@ const sidebarCss = readFileSync(
 const reorgCss = sidebarCss;
 
 const rule = (css, selector) => {
-    const start = css.indexOf(`${selector}{`);
-    assert.notEqual(start, -1, `Regola mancante: ${selector}`);
-    return css.slice(start, css.indexOf('}', start) + 1);
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const match = css.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`));
+    assert.ok(match, `Regola mancante: ${selector}`);
+    return match[0];
 };
 
 function mountWireSidebarCollapse(t, { savedValue = null, isNarrow = false, throwStorage = false } = {}) {
@@ -48,7 +49,7 @@ function mountWireSidebarCollapse(t, { savedValue = null, isNarrow = false, thro
 
     let narrow = isNarrow;
     let repositionCalls = 0;
-    window.matchMedia = (query) => ({ matches: query === '(max-width: 900px)' ? narrow : false });
+    window.matchMedia = (query) => ({ matches: query === '(max-width: 560px)' ? narrow : false });
 
     wireSidebarCollapse(() => { repositionCalls += 1; });
 
@@ -63,70 +64,54 @@ function mountWireSidebarCollapse(t, { savedValue = null, isNarrow = false, thro
     };
 }
 
-test('la barra ridotta lascia più spazio senza bordo, ombra o pannello sfocato', () => {
-    assert.match(rule(sidebarCss, ':root'), /--side-nav-w:\s*280px;/);
-    assert.match(rule(sidebarCss, ':root'), /--side-nav-w-collapsed:\s*64px;/);
-    const collapsed = rule(sidebarCss, 'body.sidebar-collapsed .side-nav');
-    assert.match(collapsed, /width:\s*var\(--side-nav-w-collapsed\);/);
-    assert.doesNotMatch(collapsed, /align-items:\s*center;/);
-    assert.match(rule(sidebarCss, 'body.sidebar-collapsed .app-main'),
-        /margin-left:\s*var\(--side-nav-w-collapsed\);/);
-    for (const declaration of ['border-right: 0;', 'box-shadow: none;',
-        'background: transparent;', 'backdrop-filter: none;', '-webkit-backdrop-filter: none;']) {
-        assert.ok(collapsed.includes(declaration), declaration);
-        assert.ok(rule(sidebarCss.slice(sidebarCss.indexOf('@media (max-width: 900px)')),
-            'body .side-nav').includes(declaration), `Responsive: ${declaration}`);
-    }
-    assert.match(sidebarCss, /@media \(max-width: 900px\)\{\s*:root\{ --side-nav-w: var\(--side-nav-w-collapsed\); \}/);
+test('la topbar orizzontale comprime etichette senza spazio laterale o pannelli sfocati', () => {
+    const tokensCss = readFileSync(
+        new URL('../src/VoltManager/wwwroot/css/tokens.css', import.meta.url), 'utf8');
+    assert.match(tokensCss, /--vm-topbar-h:\s*44px;/);
+    assert.match(tokensCss, /--vm-topbar-h-compact:\s*40px;/);
+    assert.match(tokensCss, /--vm-bg-neutral:\s*color-mix\(/);
+    const bar = rule(sidebarCss, '.side-nav');
+    assert.match(bar, /width:\s*100%;/);
+    assert.match(bar, /flex-direction:\s*row;/);
+    assert.match(bar, /height:\s*var\(--vm-topbar-h\);/);
+    assert.match(rule(sidebarCss, '.app-main'), /margin-left:\s*0;/);
+    const collapsedLabel = rule(sidebarCss, 'body.sidebar-collapsed .side-nav .nav-item .nav-item__label');
+    assert.match(collapsedLabel, /position:\s*absolute;/);
+    assert.match(collapsedLabel, /overflow:\s*hidden;/);
+    assert.doesNotMatch(sidebarCss, /backdrop-filter:\s*blur\(/);
+    assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*height:\s*var\(--vm-topbar-h-compact\);/);
+    assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*\.side-nav \.nav-item:not\(\[data-view="settings"\]\) \.material-symbols-outlined\s*\{\s*display:\s*none;\s*\}/);
+    assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*\.vm-dense-shell \.vm-subnav\s*\{[^}]*flex-wrap:\s*wrap;/);
 });
 
-test('header, toggle 52x48 a x=6 e colonna icone restano geometricamente stabili', () => {
+test('header topbar, azioni tray/collapse e voci compatte restano raggiungibili', () => {
     const headerHtml = indexHtml.match(/<div class="side-nav__header[^"]*">[\s\S]*?<\/div>\s*<!-- Navigation Links -->/)?.[0] || '';
     assert.ok(headerHtml, '.side-nav__header mancante in index.html');
-    assert.match(headerHtml, /^<div class="side-nav__header[^"]*">\s*<button[^>]*id="btn-sidebar-toggle"/);
+    assert.match(indexHtml, /id="btn-sidebar-toggle"/);
+    assert.match(indexHtml, /id="btn-minimize-tray"/);
+    assert.match(indexHtml, /id="btn-monitoring-toggle"/);
     assert.doesNotMatch(indexHtml, /id="btn-sidebar-expand"/);
 
-    for (const selector of ['.side-nav__header', '.side-nav #nav-list', '.side-nav .mt-auto']) {
-        const block = rule(sidebarCss, selector);
-        assert.match(block, /padding-left:\s*6px;/);
-        assert.match(block, /padding-right:\s*6px;/);
-    }
+    const navItem = rule(sidebarCss, '.nav-item');
+    assert.match(navItem, /display:\s*inline-flex;/);
+    assert.match(navItem, /white-space:\s*nowrap;/);
 
-    const toggle = rule(sidebarCss, '.side-nav__toggle');
-    assert.match(toggle, /width:\s*52px;/);
-    assert.match(toggle, /height:\s*48px;/);
-    assert.match(toggle, /flex:\s*0 0 52px;/);
+    const toggle = rule(sidebarCss, '.side-nav__toggle,\n.side-nav__tray');
+    assert.match(toggle, /width:\s*30px;/);
+    assert.match(toggle, /height:\s*30px;/);
 
-    const navItemExpanded = rule(sidebarCss, '.side-nav .nav-item');
-    assert.match(navItemExpanded, /justify-content:\s*flex-start;/);
-    assert.match(navItemExpanded, /padding-left:\s*13px;/);
-    assert.match(navItemExpanded, /padding-right:\s*13px;/);
-    assert.match(navItemExpanded, /min-height:\s*48px;/);
-
-    const navItemCollapsed = rule(sidebarCss, 'body.sidebar-collapsed .side-nav .nav-item');
-    assert.match(navItemCollapsed, /width:\s*52px;/);
-    assert.match(navItemCollapsed, /min-height:\s*48px;/);
-    assert.match(navItemCollapsed, /gap:\s*0;/);
-    assert.doesNotMatch(navItemCollapsed, /justify-content:\s*center/);
-
-    const sectionCollapsed = rule(sidebarCss, 'body.sidebar-collapsed .side-nav .nav-section-label');
-    assert.match(sectionCollapsed, /color:\s*transparent;/);
-    assert.doesNotMatch(sectionCollapsed, /max-height:\s*0|padding:\s*0/);
-
-    const responsive = sidebarCss.slice(sidebarCss.indexOf('@media (max-width: 900px)'));
-    const responsiveNavItem = rule(responsive, '.side-nav .nav-item');
-    assert.match(responsiveNavItem, /width:\s*52px;/);
-    assert.match(responsiveNavItem, /min-height:\s*48px;/);
-    assert.doesNotMatch(responsiveNavItem, /justify-content:\s*center/);
+    const activeUnderline = rule(sidebarCss, '.side-nav .nav-item.text-secondary-container::after');
+    assert.match(activeUnderline, /height:\s*2px;/);
+    assert.match(activeUnderline, /background:\s*var\(--vm-accent\);/);
 
     assert.doesNotMatch(reorgCss, /#side-nav\[data-collapsed="true"\] #nav-list\s*\{[^}]*padding/);
     assert.doesNotMatch(reorgCss, /#side-nav\[data-collapsed="true"\] #nav-list \.nav-item\s*\{[^}]*justify-content:\s*center/);
 });
 
-test('il marchio usa una dimensione compatta e si nasconde nella barra ridotta', () => {
+test('il marchio usa una dimensione compatta e si nasconde su finestre strette', () => {
     assert.match(indexHtml, /class="side-nav__title [^"]*" data-i18n="app_title">VOLT MANAGER<\/h1>/);
-    assert.match(rule(sidebarCss, '.side-nav__title'), /font-size:\s*1rem;/);
-    assert.match(rule(sidebarCss, 'body.sidebar-collapsed .side-nav__brand'), /max-width:\s*0;/);
+    assert.match(rule(sidebarCss, '.side-nav__title'), /font-size:\s*13px;/);
+    assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*\.side-nav__brand\s*\{\s*display:\s*none;\s*\}/);
 });
 
 test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su click rapidi senza transitionend', (t) => {
@@ -134,8 +119,8 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
     assert.equal(restored.document.body.classList.contains('sidebar-collapsed'), true);
     assert.equal(restored.nav.dataset.collapsed, 'true');
     assert.equal(restored.toggleBtn.getAttribute('aria-expanded'), 'false');
-    assert.equal(restored.toggleBtn.title, 'Espandi barra laterale');
-    assert.equal(restored.toggleBtn.getAttribute('aria-label'), 'Espandi barra laterale');
+    assert.equal(restored.toggleBtn.title, 'Espandi etichette navigazione');
+    assert.equal(restored.toggleBtn.getAttribute('aria-label'), 'Espandi etichette navigazione');
     assert.equal(restored.getSetCalls(), 0, 'boot non deve riscrivere localStorage');
     assert.equal(restored.getRepositionCalls(), 1);
     assert.equal(restored.nav.listenerCount('transitionend'), 0);
@@ -144,8 +129,8 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
     assert.equal(fresh.document.body.classList.contains('sidebar-collapsed'), false);
     assert.equal(fresh.nav.dataset.collapsed, 'false');
     assert.equal(fresh.toggleBtn.getAttribute('aria-expanded'), 'true');
-    assert.equal(fresh.toggleBtn.title, 'Comprimi barra laterale');
-    assert.equal(fresh.toggleBtn.getAttribute('aria-label'), 'Comprimi barra laterale');
+    assert.equal(fresh.toggleBtn.title, 'Comprimi etichette navigazione');
+    assert.equal(fresh.toggleBtn.getAttribute('aria-label'), 'Comprimi etichette navigazione');
     assert.equal(fresh.nav.listenerCount('transitionend'), 0);
 
     // Rapid consecutive clicks with zero transitionend events must reverse immediately.
@@ -158,15 +143,15 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
         assert.equal(fresh.document.body.classList.contains('sidebar-collapsing'), false);
         assert.equal(fresh.nav.dataset.collapsed, expected ? 'true' : 'false');
         assert.equal(fresh.toggleBtn.getAttribute('aria-expanded'), expected ? 'false' : 'true');
-        assert.equal(fresh.toggleBtn.title, expected ? 'Espandi barra laterale' : 'Comprimi barra laterale');
-        assert.equal(fresh.toggleBtn.getAttribute('aria-label'), expected ? 'Espandi barra laterale' : 'Comprimi barra laterale');
+        assert.equal(fresh.toggleBtn.title, expected ? 'Espandi etichette navigazione' : 'Comprimi etichette navigazione');
+        assert.equal(fresh.toggleBtn.getAttribute('aria-label'), expected ? 'Espandi etichette navigazione' : 'Comprimi etichette navigazione');
         assert.equal(fresh.store.get('volt.sidebarCollapsed'), expected ? '1' : '0');
     }
     assert.equal(fresh.getSetCalls(), expectedStates.length);
     assert.equal(fresh.getRepositionCalls(), 1 + expectedStates.length);
 });
 
-test('wireSidebarCollapse preserva la preferenza salvata sotto <=900px e tollera errori localStorage', (t) => {
+test('wireSidebarCollapse preserva la preferenza salvata sotto <=560px e tollera errori localStorage', (t) => {
     const narrow = mountWireSidebarCollapse(t, { savedValue: '0', isNarrow: true });
     assert.equal(narrow.document.body.classList.contains('sidebar-collapsed'), false);
     assert.equal(narrow.store.get('volt.sidebarCollapsed'), '0');
@@ -188,13 +173,11 @@ test('wireSidebarCollapse preserva la preferenza salvata sotto <=900px e tollera
     assert.equal(noStorage.document.body.classList.contains('sidebar-collapsed'), true);
 });
 
-test('settings footer and rail dividers retain their layout and indicator position', () => {
+test('settings separator and indicator position retain their layout contract', () => {
     const footer = rule(sidebarCss, '.side-nav .vm-nav-footer-item');
-    assert.match(footer, /margin-top:\s*auto;/);
-    assert.match(footer, /border-top:\s*1px solid var\(--vm-nav-group-divider\);/);
-    assert.match(rule(sidebarCss, '.side-nav .nav-section-label:not(.is-first)'),
-        /background:\s*linear-gradient\(var\(--vm-nav-group-divider\),\s*var\(--vm-nav-group-divider\)\) top \/ 100% 1px no-repeat;/);
-    assert.match(rule(sidebarCss, ':root'), /--side-nav-w-collapsed:\s*64px;/);
+    assert.match(footer, /margin-left:\s*2px;/);
+    assert.match(footer, /border-left:\s*1px solid/);
+    assert.match(sidebarCss, /#app-main:has\(#view-overview:not\(\.hidden\)\) \.vm-topbar\s*\{\s*display:\s*none;\s*\}/);
 
     const parent = { getBoundingClientRect: () => ({ top: 100 }) };
     const indicator = { offsetParent: parent, style: {} };
@@ -247,4 +230,20 @@ test('positions the sidebar indicator relative to its offset parent', () => {
 
     assert.equal(indicator.style.top, '88px');
     assert.equal(indicator.style.height, '48px');
+});
+
+test('layout compatto 664x420/680x460 fa wrapping subnav e mantiene motivo piano in Panoramica', () => {
+    const overviewCss = readFileSync(
+        new URL('../src/VoltManager/wwwroot/css/sections/overview.css', import.meta.url), 'utf8');
+    const statusJs = readFileSync(
+        new URL('../src/VoltManager/wwwroot/js/sections/overview/status.js', import.meta.url), 'utf8');
+    const compact = sidebarCss.slice(sidebarCss.indexOf('@media (max-width: 720px)'));
+    assert.match(compact, /\.vm-dense-shell \.vm-subnav\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow-x:\s*visible;/s);
+    assert.match(compact, /\.vm-dense-shell \.vm-subnav__item\s*\{[^}]*min-width:\s*0;[^}]*white-space:\s*normal;/s);
+    assert.match(overviewCss, /@container vm-overview \(max-width:\s*660px\)/);
+    assert.match(indexHtml, /<button[^>]*id="btn-monitoring-toggle"/);
+    assert.match(indexHtml, /id="ov-plan-reason"/);
+    assert.match(statusJs, /set\('ov-plan-reason'/);
+    assert.equal([...indexHtml.matchAll(/data-theme-choice="([^"]+)"/g)].length, 7);
+    assert.match(readFileSync(new URL('../src/VoltManager/wwwroot/js/core/router.js', import.meta.url), 'utf8'), /setAttribute\('aria-current',\s*'page'\)/);
 });

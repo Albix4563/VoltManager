@@ -298,8 +298,8 @@ internal sealed partial class TrayLifecycleSmoke
             "Could not measure the actual dashboard monitor's work area.");
         var dpi = VisualTreeHelper.GetDpi(window);
         double workW = (info.Work.Right - info.Work.Left) / dpi.DpiScaleX, workH = (info.Work.Bottom - info.Work.Top) / dpi.DpiScaleY;
-        double w = Math.Min(1200, workW), h = Math.Min(820, workH);
-        string axes = $"width {(workW >= 1200 ? "uncapped" : "capped")}, height {(workH >= 820 ? "uncapped" : "capped")}";
+        double w = Math.Min(680, workW), h = Math.Min(460, workH);
+        string axes = $"width {(workW >= 680 ? "uncapped" : "capped")}, height {(workH >= 460 ? "uncapped" : "capped")}";
         Require(Math.Abs(window.MinWidth - w) < 0.01 && Math.Abs(window.MinHeight - h) < 0.01,
             $"Expected minimum {w:F2}×{h:F2} DIP from the work area ({axes}), got {window.MinWidth:F2}×{window.MinHeight:F2}.");
         var original = (window.Width, window.Height, window.Left, window.Top);

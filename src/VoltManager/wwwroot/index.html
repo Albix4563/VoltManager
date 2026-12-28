@@ -17,69 +17,68 @@
 <link href="css/theme.css" rel="stylesheet"/>
 <script src="js/theme.js"></script>
 </head>
-<body class="bg-primary-container text-on-surface h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
+<body class="bg-primary-container text-on-surface h-screen flex flex-col overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
-<!-- SideNavBar -->
-<nav id="side-nav" class="side-nav fixed left-0 top-0 h-full w-[280px] border-r border-white/10 bg-surface-container shadow-xl z-50 flex flex-col py-lg gap-md" data-collapsed="false">
-  <!-- Header -->
+<!-- Top Horizontal Navigation Bar -->
+<nav id="side-nav" class="side-nav w-full border-b bg-surface-container z-50 flex flex-row items-stretch" data-collapsed="false" aria-label="Navigazione principale">
+  <!-- Header / Brand + Label-collapse toggle -->
   <div class="side-nav__header flex items-center">
-    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle rounded-xl text-on-surface-variant hover:text-secondary-container hover:bg-white/5 flex-shrink-0" title="Comprimi barra laterale" aria-label="Comprimi barra laterale" aria-expanded="true" aria-controls="side-nav">
-      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--collapse text-[20px]" aria-hidden="true">left_panel_close</span>
-      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--expand text-[20px]" aria-hidden="true">left_panel_open</span>
-    </button>
-    <div class="side-nav__logo w-10 h-10 rounded-full overflow-hidden border border-secondary-container/30 theme-accent-hover-shadow flex-shrink-0">
+    <div class="side-nav__logo overflow-hidden border border-secondary-container/30 flex-shrink-0">
       <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-full h-full object-cover" />
     </div>
     <div class="side-nav__brand min-w-0">
       <h1 class="side-nav__title font-bold text-secondary-container" data-i18n="app_title">VOLT MANAGER</h1>
-      <p class="text-label-md text-on-surface-variant" data-i18n="app_subtitle">BY ALBIX4563</p>
+      <p class="text-label-md text-on-surface-variant side-nav__subtitle" data-i18n="app_subtitle">BY ALBIX4563</p>
     </div>
   </div>
   <!-- Navigation Links -->
-  <div class="relative w-full vm-nav-wrap">
+  <div class="relative vm-nav-wrap">
     <div class="nav-indicator" id="nav-indicator"></div>
-    <ul class="flex flex-col gap-1 px-4 w-full relative z-20" id="nav-list">
+    <ul class="flex flex-row items-stretch relative z-20" id="nav-list">
       <li class="nav-section-label is-first" aria-hidden="true" data-vm-i18n="nav_main"></li>
-      <li><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]" data-view="overview" href="#overview"><span class="material-symbols-outlined" aria-hidden="true">dashboard</span><span class="text-body-md" data-vm-i18n="nav_overview"></span></a></li>
-      <li><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]" data-view="monitoring" href="#monitoring"><span class="material-symbols-outlined" aria-hidden="true">monitoring</span><span class="text-body-md" data-vm-i18n="nav_monitoring"></span></a></li>
+      <li><a class="nav-item flex items-center gap-2 text-on-surface-variant font-medium opacity-80" data-view="overview" href="#overview"><span class="material-symbols-outlined" aria-hidden="true">dashboard</span><span class="text-body-md nav-item__label" data-vm-i18n="nav_overview"></span></a></li>
+      <li><a class="nav-item flex items-center gap-2 text-on-surface-variant font-medium opacity-80" data-view="monitoring" href="#monitoring"><span class="material-symbols-outlined" aria-hidden="true">monitoring</span><span class="text-body-md nav-item__label" data-vm-i18n="nav_monitoring"></span></a></li>
       <li class="nav-section-label" aria-hidden="true" data-vm-i18n="nav_energy"></li>
-      <li><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]" data-view="power-plans" href="#power-plans"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="text-body-md" data-vm-i18n="nav_power_plans"></span></a></li>
-      <li><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]" data-view="automations" href="#automations"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="text-body-md" data-vm-i18n="nav_automations"></span></a></li>
-      <li class="vm-nav-footer-item"><a class="nav-item flex items-center gap-3 text-on-surface-variant font-medium px-4 py-3 opacity-80 hover:bg-white/5 hover:text-secondary-fixed rounded-lg active:scale-[0.98]" data-view="settings" href="#settings"><span class="material-symbols-outlined" aria-hidden="true">settings</span><span class="text-body-md" data-vm-i18n="nav_settings"></span></a></li>
+      <li><a class="nav-item flex items-center gap-2 text-on-surface-variant font-medium opacity-80" data-view="power-plans" href="#power-plans"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="text-body-md nav-item__label" data-vm-i18n="nav_power_plans"></span></a></li>
+      <li><a class="nav-item flex items-center gap-2 text-on-surface-variant font-medium opacity-80" data-view="automations" href="#automations"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="text-body-md nav-item__label" data-vm-i18n="nav_automations"></span></a></li>
+      <li class="vm-nav-footer-item"><a class="nav-item flex items-center gap-2 text-on-surface-variant font-medium opacity-80" data-view="settings" href="#settings"><span class="material-symbols-outlined" aria-hidden="true">settings</span><span class="text-body-md nav-item__label" data-vm-i18n="nav_settings"></span></a></li>
       <li class="hidden" aria-hidden="true"><a data-view="home" href="#home" tabindex="-1"></a></li>
       <li class="hidden" aria-hidden="true"><a data-view="power" href="#power" tabindex="-1"></a></li>
       <li class="hidden" aria-hidden="true"><a data-view="system" href="#system" tabindex="-1"></a></li>
       <li class="hidden" aria-hidden="true"><a data-view="changelog" href="#changelog" tabindex="-1"></a></li>
     </ul>
   </div>
-  <div class="mt-auto px-lg pb-lg">
-    <div id="btn-monitoring-toggle" class="glass-card rounded-lg p-4 flex items-center gap-3 transition-all duration-300 hover:bg-white/10 cursor-pointer active:scale-[0.98]">
+  <!-- Footer / Tray / Collapse actions -->
+  <div class="side-nav__actions flex items-center">
+    <button type="button" id="btn-monitoring-toggle" class="side-nav__status flex items-center gap-2 cursor-pointer">
       <div id="monitoring-dot" class="theme-pulse-dot w-2 h-2 rounded-full bg-secondary-container monitoring-live"></div>
       <span id="monitoring-label" class="text-label-md text-on-surface" data-i18n="nav_monitoring">Monitoring Active</span>
-    </div>
-    <p class="text-label-sm text-on-surface-variant opacity-60 mt-3 px-1" id="sidebar-version">VOLT MANAGER v1.0.0</p>
-    <div class="mt-sm px-1 flex items-center gap-2 opacity-70 hover:opacity-100 transition-opacity duration-300">
+    </button>
+    <p class="side-nav__version text-label-sm text-on-surface-variant opacity-60" id="sidebar-version">VOLT MANAGER v1.0.0</p>
+    <div class="side-nav__sponsor flex items-center opacity-70">
       <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded sponsor-logo" />
     </div>
+    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle text-on-surface-variant hover:text-secondary-container flex-shrink-0" title="Comprimi etichette navigazione" aria-label="Comprimi etichette navigazione" aria-expanded="true" aria-controls="side-nav">
+      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--collapse text-[18px]" aria-hidden="true">left_panel_close</span>
+      <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--expand text-[18px]" aria-hidden="true">left_panel_open</span>
+    </button>
+    <button type="button" class="side-nav__tray flex items-center justify-center text-on-surface-variant hover:text-secondary-container flex-shrink-0" id="btn-minimize-tray" title="Riduci nell'area di notifica" aria-label="Riduci nell'area di notifica">
+      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">minimize</span>
+    </button>
   </div>
 </nav>
 
 <!-- Main Content Area -->
-<main id="app-main" class="app-main flex-1 ml-[280px] h-full flex flex-col relative bg-[#0A1128]">
+<main id="app-main" class="app-main flex-1 min-h-0 flex flex-col relative bg-[#0A1128]">
 
-  <!-- TopNavBar -->
-  <header class="flex items-center justify-between h-16 px-lg w-full z-40 bg-transparent shrink-0 vm-topbar">
+  <!-- Contextual Subpage Status Strip (hidden on Overview where Hero shows live state) -->
+  <header class="flex items-center justify-between w-full z-40 shrink-0 vm-topbar">
     <div id="vm-top-status" class="vm-top-status">
       <div class="vm-status-rail">
         <div class="vm-status-item vm-status-item--plan"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="vm-status-item__label" data-vm-i18n="top_plan"></span><strong id="vm-top-plan">--</strong></div>
         <div class="vm-status-item vm-status-item--battery hidden" id="vm-top-battery-chip"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span class="vm-status-item__label" data-vm-i18n="top_battery"></span><strong id="vm-top-battery">--</strong></div>
         <div class="vm-status-item vm-status-item--automation"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-item__label" data-vm-i18n="top_automation"></span><strong id="vm-top-automation">--</strong></div>
       </div>
-    </div>
-    <div class="flex items-center gap-4 ml-auto">
-      <button class="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-secondary-container transition-all duration-300 hover:bg-white/5 hover:scale-110 active:opacity-80 theme-accent-hover-shadow" id="btn-minimize-tray" title="Riduci nell'area di notifica">
-        <span class="material-symbols-outlined">minimize</span>
-      </button>
     </div>
   </header>
 
@@ -97,11 +96,12 @@
           <div class="vm-overview-status">
             <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="overview_current_state"></span></h3>
             <div class="vm-status-grid">
-              <div class="vm-status-card"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">electric_bolt</span><span class="vm-status-card__label" data-vm-i18n="status_plan"></span></div><strong id="ov-status-plan">--</strong></div>
-              <div class="vm-status-card" data-vm-laptop-only><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">power</span><span class="vm-status-card__label" data-vm-i18n="status_power"></span></div><strong id="ov-status-power">--</strong></div>
-              <div class="vm-status-card"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">monitor_heart</span><span class="vm-status-card__label" data-vm-i18n="status_monitoring"></span></div><strong id="ov-status-monitoring">--</strong></div>
-              <div class="vm-status-card"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">lock_clock</span><span class="vm-status-card__label" data-vm-i18n="status_override"></span></div><strong id="ov-status-override">--</strong></div>
-              <div class="vm-status-card"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-card__label" data-vm-i18n="status_automation"></span></div><strong id="ov-status-automation">--</strong></div>
+              <div class="vm-status-card vm-status-card--plan"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">electric_bolt</span><span class="vm-status-card__label" data-vm-i18n="status_plan"></span></div><strong id="ov-status-plan">--</strong></div>
+              <div class="vm-status-card vm-status-card--power" data-vm-laptop-only><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">power</span><span class="vm-status-card__label" data-vm-i18n="status_power"></span></div><strong id="ov-status-power">--</strong></div>
+              <div class="vm-status-card vm-status-card--monitoring"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">monitor_heart</span><span class="vm-status-card__label" data-vm-i18n="status_monitoring"></span></div><strong id="ov-status-monitoring">--</strong></div>
+              <div class="vm-status-card vm-status-card--override"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">lock_clock</span><span class="vm-status-card__label" data-vm-i18n="status_override"></span></div><strong id="ov-status-override">--</strong></div>
+              <div class="vm-status-card vm-status-card--automation"><div class="vm-status-card__header"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-card__label" data-vm-i18n="status_automation"></span></div><strong id="ov-status-automation">--</strong></div>
+              <p class="vm-hero-reason" id="ov-plan-reason" aria-live="polite"></p>
             </div>
           </div>
           <div class="vm-overview-actions">

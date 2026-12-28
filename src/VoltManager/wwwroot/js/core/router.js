@@ -60,6 +60,10 @@ export function createRouter({
         doc.querySelectorAll('[data-vm-i18n]').forEach((node) => {
             node.textContent = api.t(node.dataset.vmI18n);
         });
+        doc.querySelectorAll('#nav-list .nav-item[data-view]').forEach((link) => {
+            const label = link.querySelector('.nav-item__label')?.textContent.trim();
+            if (label) link.title = label;
+        });
     };
 
     if (!api.positionIndicator) {
@@ -244,6 +248,8 @@ export function createRouter({
             link.classList.toggle('font-medium', !active);
             link.classList.toggle('opacity-80', !active);
             link.querySelector('.material-symbols-outlined')?.classList.toggle('icon-fill', active);
+            if (active) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute?.('aria-current');
             if (active) activeLink = link;
         });
 

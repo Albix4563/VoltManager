@@ -195,6 +195,8 @@ export function renderMonitoringState() {
         monitoringDot.className = 'w-2 h-2 rounded-full bg-secondary-container monitoring-live shadow-[0_0_8px_var(--vm-accent)]';
         monitoringLabel.dataset.i18n = 'nav_gaming_mode';
         monitoringLabel.textContent = I18n.t('nav_gaming_mode');
+        btnMonitoring.title = monitoringLabel.textContent;
+        btnMonitoring.setAttribute('aria-label', monitoringLabel.textContent);
         return;
     }
     const isPaused = !settings.masterAutomationEnabled || !!settings.override;
@@ -207,6 +209,8 @@ export function renderMonitoringState() {
         monitoringLabel.dataset.i18n = 'nav_monitoring_paused';
         monitoringLabel.textContent = I18n.t('nav_monitoring_paused');
     }
+    btnMonitoring.title = monitoringLabel.textContent;
+    btnMonitoring.setAttribute('aria-label', monitoringLabel.textContent);
 }
 
 export function wireSidebarCollapse(onReposition = sidebarReposition) {
@@ -222,7 +226,7 @@ export function wireSidebarCollapse(onReposition = sidebarReposition) {
         document.body.classList.toggle('sidebar-collapsed', collapsed);
         nav.dataset.collapsed = collapsed ? 'true' : 'false';
         toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        const label = collapsed ? 'Espandi barra laterale' : 'Comprimi barra laterale';
+        const label = collapsed ? 'Espandi etichette navigazione' : 'Comprimi etichette navigazione';
         toggleBtn.title = label;
         toggleBtn.setAttribute('aria-label', label);
         if (shouldPersist) {
@@ -235,7 +239,7 @@ export function wireSidebarCollapse(onReposition = sidebarReposition) {
     apply(collapsed, false);
 
     toggleBtn.addEventListener('click', event => {
-        if (window.matchMedia?.('(max-width: 900px)')?.matches) return;
+        if (window.matchMedia?.('(max-width: 560px)')?.matches) return;
         apply(!collapsed, true);
         ui.feedbackSidebarToggle?.(toggleBtn, collapsed, event);
     });

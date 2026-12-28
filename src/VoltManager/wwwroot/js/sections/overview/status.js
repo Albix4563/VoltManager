@@ -206,6 +206,7 @@ export function initOverviewStatus({
         set('ov-status-monitoring', monitoring());
         set('ov-status-override', override);
         set('ov-status-automation', automation);
+        set('ov-plan-reason', $('active-plan-reason-text')?.textContent.trim() || '');
         set('ov-auto-profile', appProfileStatus?.active ? api.t('profile_detected') : api.t('no_profile'));
         set('ov-auto-gaming', isGamingModeActive() ? api.t('state_active') : api.t('state_inactive'));
         set('ov-auto-scheduled', $('schedule-active') && !hidden($('schedule-active'))
@@ -258,7 +259,7 @@ export function initOverviewStatus({
     function observe() {
         wireBridgeState();
         const ids = [
-            'plan-control', 'manual-override-chip', 'monitoring-label',
+            'plan-control', 'manual-override-chip', 'monitoring-label', 'active-plan-reason',
             'power-flow-percent', 'power-flow-status', 'power-flow-status-icon', 'master-toggle',
         ];
         const ObserverCtor = win.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
