@@ -40,7 +40,7 @@ internal static partial class SoakRunner
             string appLogPath = Path.Combine(validationRoot, "VoltManager", "logs", "voltmanager.log");
             crashLogProbe = new AppCrashLogProbe(appLogPath);
 
-            var launchOptions = options with { Scenario = "tray-widget" };
+            var launchOptions = options with { Scenario = "dashboard-active" };
             Environment.SetEnvironmentVariable(ValidationEnvironment.RootVariable, validationRoot);
             Environment.SetEnvironmentVariable(ValidationEnvironment.SuppressPowerVariable, "1");
             Environment.SetEnvironmentVariable(ValidationEnvironment.RendererVariable, launchOptions.Renderer);
@@ -72,8 +72,6 @@ internal static partial class SoakRunner
 
             var stopwatch = Stopwatch.StartNew();
             int nextSampleIndex = 0;
-            IntPtr widgetWindow = IntPtr.Zero;
-            bool widgetUnavailableLogged = false;
 
             while (true)
             {
@@ -83,13 +81,8 @@ internal static partial class SoakRunner
 
                 if (nextSampleIndex > 0)
                 {
-                    int phase = nextSampleIndex % 4;
-                    DriveScenario(
-                        phase,
-                        app,
-                        ref mainWindow,
-                        ref widgetWindow,
-                        ref widgetUnavailableLogged);
+                    int phase = nextSampleIndex % 2;
+                    DriveScenario(phase, app, ref mainWindow);
                     WaitUntil(stopwatch, TimeSpan.FromSeconds(targetSeconds));
                 }
 
@@ -146,41 +139,21 @@ internal static partial class SoakRunner
         }
     }
 
-    private static void DriveScenario(
-        int phase,
-        Process app,
-        ref IntPtr mainWindow,
-        ref IntPtr widgetWindow,
-        ref bool widgetUnavailableLogged)
+    private static void DriveScenario(int phase, Process app, ref IntPtr mainWindow)
     {
         switch (phase)
         {
+            case 1:
+                _ = PostMessage(mainWindow, WmClose, IntPtr.Zero, IntPtr.Zero);
+                WaitForWindowVisibility(mainWindow, visible: false, TimeSpan.FromSeconds(3));
+                Console.WriteLine("soak cycle: dashboard hidden to tray");
+                break;
+
             case 0:
                 AppBenchmarkRunner.SignalShowWindow();
                 mainWindow = AppBenchmarkRunner.WaitForMainWindow(app, TimeSpan.FromSeconds(5));
                 AppBenchmarkRunner.WaitForResponsive(mainWindow, TimeSpan.FromSeconds(5));
-                TrySetWidgetVisibility(app.Id, mainWindow, ref widgetWindow, visible: true, ref widgetUnavailableLogged);
-                Console.WriteLine("soak cycle: dashboard visible, widget visible");
-                break;
-
-            case 1:
-                TrySetWidgetVisibility(app.Id, mainWindow, ref widgetWindow, visible: false, ref widgetUnavailableLogged);
-                Console.WriteLine("soak cycle: dashboard visible, widget hidden");
-                break;
-
-            case 2:
-                _ = PostMessage(mainWindow, WmClose, IntPtr.Zero, IntPtr.Zero);
-                WaitForWindowVisibility(mainWindow, visible: false, TimeSpan.FromSeconds(3));
-                TrySetWidgetVisibility(app.Id, mainWindow, ref widgetWindow, visible: true, ref widgetUnavailableLogged);
-                Console.WriteLine("soak cycle: dashboard hidden to tray, widget visible");
-                break;
-
-            default:
-                AppBenchmarkRunner.SignalShowWindow();
-                mainWindow = AppBenchmarkRunner.WaitForMainWindow(app, TimeSpan.FromSeconds(5));
-                AppBenchmarkRunner.WaitForResponsive(mainWindow, TimeSpan.FromSeconds(5));
-                TrySetWidgetVisibility(app.Id, mainWindow, ref widgetWindow, visible: true, ref widgetUnavailableLogged);
-                Console.WriteLine("soak cycle: dashboard restored from tray, widget visible");
+                Console.WriteLine("soak cycle: dashboard visible");
                 break;
         }
     }
@@ -262,64 +235,6 @@ internal static partial class SoakRunner
             rootAlive,
             hostAlive,
             childCrash);
-    }
-
-    private static void TrySetWidgetVisibility(
-        int hostPid,
-        IntPtr mainWindow,
-        ref IntPtr widgetWindow,
-        bool visible,
-        ref bool unavailableLogged)
-    {
-        if (widgetWindow == IntPtr.Zero || !IsWindow(widgetWindow))
-            widgetWindow = FindWidgetWindow(hostPid, mainWindow, TimeSpan.FromSeconds(2));
-
-        if (widgetWindow == IntPtr.Zero)
-        {
-            if (!unavailableLogged)
-            {
-                Console.WriteLine("soak cycle: widget window unavailable; widget toggle skipped");
-                unavailableLogged = true;
-            }
-            return;
-        }
-
-        _ = ShowWindow(widgetWindow, visible ? SwShowNoActivate : SwHide);
-    }
-
-    private static IntPtr FindWidgetWindow(int hostPid, IntPtr mainWindow, TimeSpan timeout)
-    {
-        var stopwatch = Stopwatch.StartNew();
-        while (stopwatch.Elapsed < timeout)
-        {
-            IntPtr candidate = IntPtr.Zero;
-            _ = EnumWindows((hwnd, lParam) =>
-            {
-                if (hwnd == mainWindow || !IsWindowVisible(hwnd))
-                    return true;
-
-                uint threadId = GetWindowThreadProcessId(hwnd, out uint pid);
-                if (threadId == 0 || pid != hostPid)
-                    return true;
-
-                int exStyle = GetWindowLong(hwnd, GwlExStyle);
-                if ((exStyle & WsExToolWindow) == 0)
-                    return true;
-
-                if (!GetWindowRect(hwnd, out Rect rect)
-                    || rect.Right - rect.Left < 20
-                    || rect.Bottom - rect.Top < 20)
-                    return true;
-
-                candidate = hwnd;
-                return false;
-            }, IntPtr.Zero);
-
-            if (candidate != IntPtr.Zero)
-                return candidate;
-            Thread.Sleep(100);
-        }
-        return IntPtr.Zero;
     }
 
     private static bool ProbeResponsive(IntPtr hwnd, TimeSpan timeout)

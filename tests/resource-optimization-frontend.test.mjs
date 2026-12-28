@@ -172,21 +172,7 @@ test('one visible deadline wake updates remaining minutes; hidden routes and hos
   assert.equal(env.timers.size, 0);
 });
 
-test('i18n loads only core catalogs in widget mode without loading dashboard sections', async () => {
-  const widgetCatalogs = await loadSurfaceCatalogs('en', 'widget');
-  assert.deepEqual(Object.keys(widgetCatalogs), ['core']);
-
-  const widgetApi = createI18n({
-    surface: 'widget',
-    load: loadSurfaceCatalogs,
-    view: { addEventListener() {} },
-    doc: { documentElement: { lang: '' }, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {} },
-    storage: { getItem: () => 'en', setItem() {} },
-    Event: class {},
-  });
-  await widgetApi.ready;
-  assert.ok(widgetApi.t('widget_usage') && widgetApi.t('widget_usage') !== 'widget_usage');
-
+test('i18n loads dashboard section catalogs in dashboard mode', async () => {
   const appCatalogs = await loadSurfaceCatalogs('en', 'dashboard');
   assert.ok(Object.keys(appCatalogs).length > 1);
   assert.ok(Object.hasOwn(appCatalogs, 'power'));

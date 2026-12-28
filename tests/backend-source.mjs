@@ -13,8 +13,3 @@ export function readMainWindow() {
   return readParts(['Shell/', 'WebView/'],
     file => file.startsWith('MainWindow.') && file.endsWith('.cs'));
 }
-
-export function readWidgetWindow() {
-  return readParts(['Features/Widgets/'],
-    file => file.startsWith('WidgetWindow') && file.endsWith('.cs') || file === 'WidgetNativeBackdrop.cs');
-}

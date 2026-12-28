@@ -7,7 +7,6 @@ using VoltManager.Features.Gaming.GameDetection;
 using VoltManager.Features.Monitoring;
 using VoltManager.Features.Power;
 using VoltManager.Features.Settings;
-using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 
@@ -102,18 +101,6 @@ public sealed class ResourceOptimizationTests
         object? published = null;
         publisher.QueueLatest(2, action => action(), value => published = value);
         Assert.Equal(2, published);
-    }
-
-    [Fact]
-    public void Widget_payloads_only_contain_the_metrics_the_widget_renders()
-    {
-        var metrics = new MetricsSnapshot { Cpu = 50, GpuAvailable = false };
-        foreach (string type in new[] { "power", "plans", "actions", "brightness", "clock", "calendar", "processes", "temps", "cpuTemp" })
-            Assert.Null(WidgetWindow.MetricsPayload(type, metrics));
-        using var usage = JsonDocument.Parse(JsonSerializer.Serialize(WidgetWindow.MetricsPayload("usage", metrics)));
-        Assert.Equal(5, usage.RootElement.EnumerateObject().Count());
-        Assert.Equal(50, usage.RootElement.GetProperty("cpu").GetDouble());
-        Assert.False(usage.RootElement.GetProperty("gpuAvailable").GetBoolean());
     }
 
     private static ProcessSample Process(int pid, string name, int cpuSeconds) =>

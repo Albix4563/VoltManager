@@ -22,8 +22,6 @@ internal readonly record struct ColdStartSchedule(
     TimeSpan HeavyAppsDelay,
     TimeSpan AppProfilesDelay,
     TimeSpan BatteryHistoryDelay,
-    TimeSpan WidgetInitialDelay,
-    TimeSpan WidgetStaggerDelay,
     TimeSpan PostStartupTrimDelay);
 
 public partial class App : Application

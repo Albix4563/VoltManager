@@ -36,7 +36,6 @@ internal sealed partial class WebViewSurface
             object? result = method.GetString() switch {
                 "getSettings" => settingsReply,
                 "getSystemInfo" => new { hasBattery = false, appVersion = "1.0.521", ramTotalGb = 32 },
-                "getWidgetsState" => settings.Widgets,
                 "getLaunchers" or "getTopProcesses" or "listPowerPlans" => Array.Empty<object>(),
                 "checkDefaultPlans" => new { allPresent = true, missing = Array.Empty<object>() },
                 "findExtraPlans" => new { shouldPrompt = false, extras = Array.Empty<object>() },

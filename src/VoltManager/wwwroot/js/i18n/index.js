@@ -15,7 +15,6 @@ export function normalizeLang(code) {
 export async function loadSurfaceCatalogs(language, surface) {
     if (!Object.hasOwn(metadata, language)) throw new RangeError('Unsupported language: ' + language);
     const core = import(`./core/${language}.js`).then(module => module.default);
-    if (surface === 'widget') return { core: await core };
 
     const [shared, ...pages] = await Promise.all([
         core,

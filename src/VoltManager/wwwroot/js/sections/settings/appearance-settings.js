@@ -18,13 +18,6 @@ import {
     setChannelUi,
 } from './updates-section.js';
 import {
-    mountWidgetsUi,
-    ensureBootstrapped as ensureWidgetsBootstrapped,
-    refreshForLang as refreshWidgetsForLang,
-    prepareReveal as prepareWidgetsReveal,
-} from '../widgets/catalog.js';
-import { mountWidgetAppearanceUi } from '../widgets/appearance.js';
-import {
     normalizeThemeColor,
     wireThemeChooser,
     refreshForLang as refreshThemeForLang,
@@ -66,7 +59,7 @@ function refreshAnimationLevelUi() {
     const exceeds = !!hwTier && exceedsHardwareLimit(setting, hwTier);
     note.style.color = exceeds ? '#ffc857' : '';
     note.textContent = exceeds ? animText('set_animation_over')
-        : animText('nav_widgets') + ' · ' + animationLevelText(resolveLevel(setting, hwTier));
+        : animationLevelText(resolveLevel(setting, hwTier));
 }
 
 function wireAnimationLevelUi() {
@@ -147,7 +140,7 @@ function setFontUi(font) {
 }
 
 export function prepareReveal() {
-    return prepareWidgetsReveal() === true;
+    return true;
 }
 
 export function initAppearanceSettings() {
@@ -162,10 +155,6 @@ export function initAppearanceSettings() {
         refreshAnimationLevelUi();
 
         syncUpdatesFromSettings(settings);
-
-        mountWidgetsUi();
-        mountWidgetAppearanceUi();
-        ensureWidgetsBootstrapped(settings);
 
         const langSelect = document.getElementById('lang-select');
         if (langSelect) {
@@ -208,7 +197,6 @@ export function initAppearanceSettings() {
         refreshHotkeyLabels();
         const settings = currentSettings();
         if (settings) {
-            refreshWidgetsForLang();
             const channel = normalizeAutoUpdates(settings).updateChannel;
             if (channel) setChannelUi(channel);
             refreshThemeForLang(settings);

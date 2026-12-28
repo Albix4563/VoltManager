@@ -91,8 +91,6 @@ export function createRevealCoordinator({
             return enabled('btn-clean-extra-plans');
         case 'power-plans/keep-awake':
             return ['ready', 'unavailable'].includes($('keep-awake-status')?.dataset.lookup);
-        case 'widgets/widget':
-            return prepareSettingsReveal() === true;
         default:
             return true;
         }

@@ -242,17 +242,10 @@ public partial class MainWindow
             @override = settings.Override
         });
         bridge.PushEvent(BridgeEventNames.ManualOverrideChanged, new { @override = settings.Override });
-        bridge.PushEvent(BridgeEventNames.CpuAutomationStateChanged, _app.PowerRequests.CpuAutomationState);
         bridge.PushEvent(BridgeEventNames.GamingModeChanged, _gamingMode.GetState());
         bridge.PushEvent(BridgeEventNames.KeepAwakeChanged, _app.Awake.GetState());
         bridge.PushEvent(BridgeEventNames.PowerSourcePlanChanged, _app.PowerSourcePlans.Current);
         bridge.PushEvent(BridgeEventNames.ScheduledPowerActionChanged, _app.ScheduledPowerActions.GetState());
-        // A new document already asks for its own rich snapshot. Mark its thin echo, even
-        // when this WebView is reloaded in a host which has already survived several hides.
-        var widgets = _app.Widgets.GetSettings();
-        bridge.PushEvent(BridgeEventNames.WidgetsStateChanged, navigationEpoch.HasValue
-            ? new { widgets.Enabled, widgets.Appearance, widgets.Items, navigationEpoch }
-            : widgets);
         bridge.PushEvent(BridgeEventNames.AppPowerProfileActivityChanged, _app.AppProfiles.Current);
         bridge.PushEvent(BridgeEventNames.HeavyAppActivityChanged, _app.HeavyApps.Current);
         bridge.PushEvent(BridgeEventNames.ThemeChanged, _app.Theme.GetWebTheme());

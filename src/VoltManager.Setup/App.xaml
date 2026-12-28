@@ -539,7 +539,6 @@
         <Geometry x:Key="Icon.Monitor">M3 4 H21 V16 H3 Z M8 20 H16 M12 16 V20</Geometry>
         <Geometry x:Key="Icon.Power">M12 3 V12 M18.36 6.64 A9 9 0 1 1 5.64 6.64</Geometry>
         <Geometry x:Key="Icon.Play">M6 4 L20 12 L6 20 Z</Geometry>
-        <Geometry x:Key="Icon.Widgets">M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H20 V20 H14 Z</Geometry>
         <Geometry x:Key="Icon.Sparkles">M12 2 L14 8 L20 8 L15 12 L17 18 L12 14 L7 18 L9 12 L4 8 L10 8 Z</Geometry>
 
         <Style x:Key="Icon" TargetType="Path">

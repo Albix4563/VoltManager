@@ -14,24 +14,19 @@ import {
   listFiles,
 } from './helpers/module-graph.mjs';
 
-test('import graphs from index.html and widgets.html use valid relative specifiers without queries', () => {
+test('import graph from index.html uses valid relative specifiers without queries', () => {
   const indexEntries = pageModuleEntries('index.html');
-  const widgetEntries = pageModuleEntries('widgets.html');
   assert.ok(indexEntries.length > 0);
-  assert.ok(widgetEntries.length > 0);
 
   const indexGraph = walkGraph(indexEntries, { includeDynamic: true });
-  const widgetGraph = walkGraph(widgetEntries, { includeDynamic: true });
 
   assert.ok(indexGraph.visited.has('main.js'));
   assert.ok(indexGraph.visited.has('core/bridge.js'));
   assert.ok(indexGraph.visited.has('core/perf-guard.js'));
-  assert.ok(widgetGraph.visited.has('widgets-runtime/main.js'));
-  assert.ok(widgetGraph.visited.has('core/bridge.js'));
 });
 
 test('no page or C# file adds ?v= to a js or css asset', () => {
-  const pages = ['index.html', 'widgets.html'].map(name => ({
+  const pages = ['index.html'].map(name => ({
     name,
     source: readFileSync(path.join(wwwroot, name), 'utf8'),
   }));
@@ -102,7 +97,7 @@ test('publish rejects globals not listed in core/host-globals.js', async () => {
 
 test('every JS module except entry points and classic theme.js imports in Node without a DOM', async () => {
   const { pathToFileURL } = await import('node:url');
-  const skip = new Set(['theme.js', 'main.js', 'widgets-runtime/main.js']);
+  const skip = new Set(['theme.js', 'main.js']);
   const allJs = listFiles(jsRoot, file => file.endsWith('.js'));
   assert.equal(globalThis.window, undefined);
   assert.equal(globalThis.document, undefined);

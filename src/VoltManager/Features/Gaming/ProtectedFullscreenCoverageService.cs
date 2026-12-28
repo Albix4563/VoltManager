@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using VoltManager.Features.Gaming.GameDetection;
 using VoltManager.Features.SystemTools;
-using VoltManager.Features.Widgets;
 using VoltManager.Host;
 using VoltManager.Interop;
 

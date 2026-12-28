@@ -214,9 +214,6 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         settings.CpuAutomation ??= new CpuAutomationSettings();
         current.AutoShutdown ??= new AutoShutdownSettings();
         current.AutoUpdates ??= new AutoUpdateSettings();
-        current.Widgets ??= new WidgetSettings();
-        current.Widgets.Normalize();
-        settings.Widgets = current.Widgets;
         settings.AutoShutdown = current.AutoShutdown;
         settings.AutoUpdates.SnoozedUntilUtc = current.AutoUpdates.SnoozedUntilUtc;
         settings.AutoUpdates.SkippedVersion = current.AutoUpdates.SkippedVersion;

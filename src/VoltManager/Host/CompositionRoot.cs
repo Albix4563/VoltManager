@@ -16,7 +16,6 @@ using VoltManager.Features.Power;
 using VoltManager.Features.Settings;
 using VoltManager.Features.SystemTools;
 using VoltManager.Features.Updates;
-using VoltManager.Features.Widgets;
 using VoltManager.Host;
 using VoltManager.Shell;
 using VoltManager.Shell.Validation;
@@ -44,13 +43,10 @@ public partial class App
     public BatteryHistoryService BatteryHistory { get; private set; } = null!;
     public ThemeService Theme { get; private set; } = null!;
     public LocalizationService Loc { get; private set; } = null!;
-    public WidgetManager Widgets { get; private set; } = null!;
     public ScheduledPowerActionService ScheduledPowerActions { get; private set; } = null!;
 
     public event Action<object>? GamingModeStateChanged;
 
-    // Gaming mode lives in MainWindow; widgets reach it through these so they work
-    // even though their bridges are not wired to the main window.
     internal object GetGamingModeState()
         => Dispatcher.Invoke(() => _mainWindow?.GamingMode.GetState() ?? new { active = false });
 
@@ -143,31 +139,6 @@ public partial class App
             () => _adaptiveResourcesInitialized ? ResourcePressure.Current : null);
         UpdateCoordinator = new UpdateCoordinator(Updates, Settings, PowerRequests.IsProtectedWorkloadActive);
         BatteryHistory = new BatteryHistoryService();
-        var widgetRuntime = new WidgetRuntimeContext(
-            Hardware,
-            Power,
-            Settings,
-            Updates,
-            AutoStart,
-            Monitor,
-            Theme,
-            Loc,
-            Awake,
-            FullscreenCoverage,
-            PowerRequests,
-            () => _adaptiveResourcesInitialized ? ResourcePressure.Current : new Performance.ResourcePressureState(),
-            requestFresh => RefreshHardwareSamplingDemand(requestFresh),
-            PrepareWebViewCacheAsync,
-            (webView, subscribeGlobalEvents, widgetType) => new HostBridge(
-                webView, Hardware, Power, Settings, Updates, AutoStart, Monitor, this, subscribeGlobalEvents, widgetType));
-        Widgets = new WidgetManager(
-            Settings,
-            Theme,
-            Loc,
-            () => WebViewEnvironment,
-            requestFresh => RefreshHardwareSamplingDemand(requestFresh),
-            (manager, item, environment, size, placement) =>
-                new WidgetWindow(widgetRuntime, manager, item, environment, size, placement));
         ScheduledPowerActions = new ScheduledPowerActionService(Settings, new PowerActionExecutor(), new SystemClock());
         _remoteCommands = new RemoteCommandService();
         _sessionStateCoordinator = new SessionStateCoordinator(
@@ -178,22 +149,12 @@ public partial class App
         _applicationLifecycle.Start();
         Mark("ApplicationLifecycle.Start");
 
-        // Don't force env creation here: MainWindow/Widgets pull it lazily.
+        // Don't force env creation here: MainWindow pulls it lazily.
         _mainWindow = new MainWindow(this, startMinimized, justUpdated);
         Mark("MainWindow");
         if (!startMinimized) _mainWindow.Show();
         Mark("Show");
         StartupValidationProbe.Mark("tray_ready");
-        // Widgets are best-effort: a broken widget must not abort startup.
-        try
-        {
-            if (Settings.ReadSnapshot.Widgets.Enabled)
-                Widgets.ShowEnabledStaggered(
-                    _startupSchedule.WidgetInitialDelay,
-                    _startupSchedule.WidgetStaggerDelay,
-                    dashboardReady: startMinimized ? null : _mainWindow.InitialDashboardNavigation);
-        }
-        catch (Exception ex) { Logger.Error("Widget startup failed", ex); }
 
         if (startupCommand != null)
             _ = Task.Run(() => ApplyRemoteCommand(startupCommand));

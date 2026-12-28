@@ -46,7 +46,7 @@ export function createRouterFeedback({
                 { transform: 'translateY(0)' },
             ], long ? 145 : 165);
         }
-        if (state.view === 'widgets' || (state.view === 'settings' && state.subviews.settings === 'updates')) return;
+        if (state.view === 'settings' && state.subviews.settings === 'updates') return;
         playFeedback(target.querySelector('.vm-view-heading > .vm-ui-group'), [
             { transform: 'translateY(5px)', opacity: 0.92 },
             { transform: 'translateY(0)', opacity: 1 },

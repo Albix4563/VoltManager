@@ -10,7 +10,7 @@ const read = file => readFileSync(new URL('../src/VoltManager/wwwroot/' + file, 
 test('gaming manual, detection and idle each get a separate mount before their settings', () => {
     const html = read('index.html');
     const start = html.indexOf('id="view-automations"');
-    const end = html.indexOf('id="view-widgets"', start);
+    const end = html.indexOf('id="view-settings"', start);
     assert.ok(start !== -1 && end > start, 'view-automations section must exist');
     const automationsHtml = html.slice(start, end);
     const slots = ['vm-automation-gaming', 'vm-automation-detection',

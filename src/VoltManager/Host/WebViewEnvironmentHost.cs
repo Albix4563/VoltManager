@@ -12,7 +12,7 @@ internal sealed class WebViewEnvironmentHost
     internal Task PrepareWebViewCacheAsync(Microsoft.Web.WebView2.Wpf.WebView2 view)
         => _diskCache.Value.BeforeNavigationAsync(view);
 
-    // Lazy: tray-only sessions never spin up Chromium until the UI or a widget needs it.
+    // Lazy: tray-only sessions never spin up Chromium until the UI needs it.
     internal Task<CoreWebView2Environment> Environment
         => _webViewEnvironmentProvider.GetCurrent();
 
@@ -26,12 +26,6 @@ internal sealed class WebViewEnvironmentHost
         // Keep WebView2 on its normal hardware renderer in production; validation runs
         // may pin SwiftShader for deterministic benchmarks.
         // --disable-gpu / --in-process-gpu either crashed or grew the renderer.
-        // Do NOT set --renderer-process-limit: widgets are separate WebView hosts.
-        //
-        // --process-per-site is what makes those hosts affordable: the dashboard and
-        // every widget are pages of the same site (https://app.local), so Chromium puts
-        // them all in ONE renderer instead of spawning a full renderer per widget
-        // window. Nothing about the pages changes — only how many processes host them.
         // The remaining switches turn off browser subsystems this app never uses
         // (component updater, phishing model, telemetry pings): all of them are pure
         // resident cost here because the WebView only ever loads local content.

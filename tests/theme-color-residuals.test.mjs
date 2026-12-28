@@ -15,13 +15,6 @@ const baseCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/base.css', import.meta.url),
   'utf8'
 );
-const widgetsRuntimeCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/widgets-runtime.css', import.meta.url),
-  'utf8'
-);
-const widgetOverrideCss = widgetsRuntimeCss.slice(
-  widgetsRuntimeCss.indexOf('.widget-override-overlay')
-);
 const themeScript = readFileSync(
   new URL('../src/VoltManager/wwwroot/js/theme.js', import.meta.url),
   'utf8'
@@ -56,12 +49,6 @@ test('successful update state uses the selected accent instead of prototype cyan
 test('shared modal glow and changelog scrollbar follow the selected accent', () => {
   assert.match(polishCss, /\.glass-modal\s*\{[^}]*--vm-accent-rgb/s);
   assert.match(baseCss, /\.changelog-scroll::\-webkit-scrollbar-thumb\s*\{[^}]*--vm-border/s);
-});
-
-test('widget power-plan override uses the live palette instead of the prototype navy shell', () => {
-  assert.match(widgetOverrideCss, /\.widget-override-overlay\s*\{[^}]*--vm-bg/s);
-  assert.match(widgetOverrideCss, /\.widget-override-dialog\s*\{[^}]*--vm-surface-high[^}]*--vm-surface/s);
-  assert.doesNotMatch(widgetOverrideCss, /rgba\(34,\s*50,\s*86|rgba\(14,\s*26,\s*46|rgba\(5,\s*12,\s*24/);
 });
 
 test('applying a theme updates the document state and live CSS variables', () => {

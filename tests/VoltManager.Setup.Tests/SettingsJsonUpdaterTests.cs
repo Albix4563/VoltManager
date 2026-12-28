@@ -7,36 +7,23 @@ namespace VoltManager.Setup.Tests
 {
     public sealed class SettingsJsonUpdaterTests
     {
-        private static readonly string[] EnabledWidgets = { "usage", "power" };
         private static readonly string[] MixedManifestCandidates = { "VoltManager.exe", "wwwroot", "..", "sub\file.dll" };
         private static readonly string[] ExpectedSafeManifestEntries = { "VoltManager.exe", "wwwroot" };
         [Fact]
-        public void Widgets_operation_preserves_unknown_top_level_keys_and_replaces_widget_state()
+        public void Update_channel_operation_preserves_unknown_top_level_and_legacy_widgets_keys()
         {
             var root = SettingsJsonUpdater.ParseRootOrEmpty(
                 "{\"unknown\":{\"keep\":42},\"widgets\":{\"legacy\":true}}",
                 out bool malformed);
 
-            SettingsJsonUpdater.SetWidgetsState(
-                root,
-                masterEnabled: true,
-                new HashSet<string>(EnabledWidgets, StringComparer.OrdinalIgnoreCase));
+            SettingsJsonUpdater.SetUpdateChannelState(root, "preview");
             root = Reparse(root);
 
             Assert.False(malformed);
             var unknown = Assert.IsType<Dictionary<string, object?>>(root["unknown"]);
             Assert.Equal(42, unknown["keep"]);
             var widgets = Assert.IsType<Dictionary<string, object?>>(root["widgets"]);
-            Assert.Equal(true, widgets["enabled"]);
-            var items = Assert.IsType<object?[]>(widgets["items"]);
-            var allowed = items.Select(item => Assert.IsType<Dictionary<string, object?>>(item))
-                .ToDictionary(item => (string)item["type"]!, item => (bool)item["enabled"]!);
-            Assert.Equal(3, allowed.Count);
-            Assert.True(allowed["usage"]);
-            Assert.False(allowed["plans"]);
-            Assert.True(allowed["power"]);
-            Assert.False(allowed.ContainsKey("temps"));
-            Assert.False(widgets.ContainsKey("legacy"));
+            Assert.Equal(true, widgets["legacy"]);
         }
 
         [Fact]
@@ -97,12 +84,11 @@ namespace VoltManager.Setup.Tests
             Assert.True(malformed);
             Assert.Empty(root);
 
-            SettingsJsonUpdater.SetWidgetsState(root, true, new HashSet<string> { "usage" });
             SettingsJsonUpdater.SetUpdateChannelState(root, "preview");
             string serialized = SettingsJsonUpdater.Serialize(root);
 
-            Assert.Contains("\"widgets\"", serialized);
             Assert.Contains("\"autoUpdates\"", serialized);
+            Assert.DoesNotContain("\"widgets\"", serialized);
         }
 
         [Fact]

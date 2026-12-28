@@ -1,5 +1,5 @@
 /**
- * Capability detection (battery), quick actions, and widget filter helpers for the router.
+ * Capability detection (battery) and quick actions for the router.
  */
 import { setSystemInfo } from '../sections/overview/settings-store.js';
 import { isGamingModeActive, setGamingMode } from '../sections/overview/shell.js';
@@ -112,30 +112,10 @@ export function createRouterActions({
         }
     }
 
-    function filterWidgets(filter) {
-        state.widgetFilter = filter;
-        doc.querySelectorAll('.vm-widget-filters [data-widget-filter]').forEach((button) => {
-            const active = button.dataset.widgetFilter === filter;
-            button.classList.toggle('active', active);
-            button.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        const sections = Array.from(doc.querySelectorAll('#widgets-groups > section'));
-        sections.forEach((section) => {
-            section.classList.toggle('hidden', filter !== 'all' && section.dataset.widgetState !== filter);
-        });
-        const empty = $('vm-widget-filter-empty');
-        if (empty) {
-            const hasVisible = sections.length === 0 || sections.some((section) => !section.classList.contains('hidden'));
-            empty.classList.toggle('hidden', hasVisible);
-            empty.setAttribute('aria-hidden', hasVisible ? 'true' : 'false');
-        }
-    }
-
     return {
         syncBatteryCapabilityUi,
         installBatteryCapabilityDetection,
         quickAction,
-        filterWidgets,
         viewShortcut: () => activateView,
     };
 }

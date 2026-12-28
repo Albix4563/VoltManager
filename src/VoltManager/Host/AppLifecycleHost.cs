@@ -42,8 +42,6 @@ public partial class App
                 HeavyAppsDelay: TimeSpan.FromSeconds(12),
                 AppProfilesDelay: TimeSpan.FromSeconds(15),
                 BatteryHistoryDelay: TimeSpan.FromSeconds(45),
-                WidgetInitialDelay: TimeSpan.FromSeconds(isColdBoot ? 8 : 5),
-                WidgetStaggerDelay: TimeSpan.FromMilliseconds(350),
                 PostStartupTrimDelay: TimeSpan.FromSeconds(25));
         }
 
@@ -55,8 +53,6 @@ public partial class App
                 HeavyAppsDelay: TimeSpan.FromSeconds(10),
                 AppProfilesDelay: TimeSpan.FromSeconds(13),
                 BatteryHistoryDelay: TimeSpan.FromSeconds(40),
-                WidgetInitialDelay: TimeSpan.FromMilliseconds(2500),
-                WidgetStaggerDelay: TimeSpan.FromMilliseconds(350),
                 PostStartupTrimDelay: TimeSpan.FromSeconds(22));
         }
 
@@ -66,8 +62,6 @@ public partial class App
             HeavyAppsDelay: TimeSpan.FromSeconds(4),
             AppProfilesDelay: TimeSpan.FromSeconds(5),
             BatteryHistoryDelay: TimeSpan.FromSeconds(30),
-            WidgetInitialDelay: TimeSpan.FromMilliseconds(1500),
-            WidgetStaggerDelay: TimeSpan.FromMilliseconds(300),
             PostStartupTrimDelay: TimeSpan.FromSeconds(18));
     }
 
@@ -314,7 +308,6 @@ public partial class App
         if (Interlocked.Exchange(ref _exitStarted, 1) != 0) return;
         StartExitWatchdog();
         SafeCleanup("main window runtime", () => _mainWindow?.StopRuntime());
-        SafeCleanup("widgets", Widgets.Dispose);
         SafeCleanup("application lifecycle", () => _applicationLifecycle?.Dispose());
         SafeCleanup("application services", DisposeApplicationServices);
         SafeCleanup("show wait", _singleInstance.UnregisterShowWait);

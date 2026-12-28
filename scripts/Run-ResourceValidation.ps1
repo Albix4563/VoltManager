@@ -45,7 +45,7 @@ $CandidateSupervisor = Resolve-SupervisorPath $CandidateSupervisor $Supervisor $
 $Output = [IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
 
-$scenarios = @('dashboard-active', 'dashboard-inactive', 'tray-no-widgets', 'tray-widget', 'protected-cpu', 'restore')
+$scenarios = @('dashboard-active', 'dashboard-inactive', 'tray-no-widgets', 'protected-cpu', 'restore')
 if ($DashboardScenarios) { $scenarios += @('dashboard-navigation', 'tray-warm-memory') }
 $runs = [System.Collections.Generic.List[object]]::new()
 

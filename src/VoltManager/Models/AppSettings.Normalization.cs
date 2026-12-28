@@ -21,7 +21,6 @@ public partial class AppSettings
         settings.PowerSourcePlan ??= new PowerSourcePlanSettings();
         settings.GlobalHotkeys ??= new GlobalHotkeySettings();
         settings.CpuAutomation ??= new CpuAutomationSettings();
-        settings.Widgets ??= new WidgetSettings();
         settings.PlanGuidMap ??= new Dictionary<string, string>();
         settings.DismissedExtraPlanGuids = (settings.DismissedExtraPlanGuids ?? new List<string>())
             .Where(guid => !string.IsNullOrWhiteSpace(guid))
@@ -37,7 +36,6 @@ public partial class AppSettings
         NormalizePowerSourcePlanSettings(settings.PowerSourcePlan);
         NormalizeGlobalHotkeySettings(settings.GlobalHotkeys);
         NormalizeCpuAutomationSettings(settings.CpuAutomation);
-        NormalizeWidgetSettings(settings.Widgets);
         NormalizeThemeColor(settings);
         NormalizeLanguage(settings);
         NormalizeFont(settings);
@@ -286,8 +284,6 @@ public partial class AppSettings
 
 
     private static void NormalizeCpuAutomationSettings(CpuAutomationSettings settings) => settings.Normalize();
-
-    private static void NormalizeWidgetSettings(WidgetSettings settings) => settings.Normalize();
 
     private static bool IsOldDefaultRules(List<AutomationRule>? rules)
     {

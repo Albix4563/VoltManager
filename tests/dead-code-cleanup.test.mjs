@@ -24,26 +24,6 @@ const bridge = source('src/VoltManager/WebView/HostBridge.cs');
 const router = source('src/VoltManager/wwwroot/js/core/router.js');
 const indexHtml = source('src/VoltManager/wwwroot/index.html');
 
-test('dynamically generated widget size keys remain translated in every language', async () => {
-    const expected = { en: ['Mini', 'Medium', 'Large'], it: ['Mini', 'Medio', 'Grande'],
-        es: ['Mini', 'Mediano', 'Grande'], zh: ['迷你', '中等', '大型'] };
-    for (const [lang, labels] of Object.entries(expected)) {
-        const doc = { documentElement: { lang: '' }, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {} };
-        const view = { addEventListener() {} };
-        const api = createI18n({
-            surface: 'widget',
-            load: loadSurfaceCatalogs,
-            view,
-            doc,
-            storage: { getItem: () => lang, setItem() {} },
-            Event: class {},
-        });
-        await api.ready;
-        ['mini', 'medium', 'large'].forEach((size, index) =>
-            assert.equal(api.t('widget_size_' + size), labels[index]));
-    }
-});
-
 test('legacy Settings auto-shutdown UI stays removed while current scheduling remains wired', () => {
     assert.doesNotMatch(settings, /auto-shutdown-panel|normalizeAutoShutdownSettings|mountAutoShutdownUi|wireAutoShutdownUi/);
     assert.doesNotMatch(app, /removeLegacyAutoShutdownPanel/);
@@ -165,7 +145,6 @@ test('removed host members stay removed', () => {
     assert.doesNotMatch(source('src/VoltManager/Features/Updates/UpdateCoordinator.cs'), /PromptRequested|TakeDeferredInstall|HasDeferredInstall/);
     assert.doesNotMatch(source('src/VoltManager/App.xaml.cs'), /TakeDeferredUpdateUrl|HasDeferredUpdate/);
     assert.doesNotMatch(source('src/VoltManager/Features/Power/PowerSourcePlanService.cs'), /\bClearSession\s*\(/, 'PowerSourcePlanService.cs');
-    assert.doesNotMatch(source('src/VoltManager/Features/Widgets/WidgetManager.cs'), /HasOpenWindows/);
     assert.doesNotMatch(bridge, /_attachedCore/);
     assert.doesNotMatch(source('src/VoltManager.Supervisor/SupervisorContracts.cs'), /class\s+ProcessChild\b/);
     assert.doesNotMatch(source('src/VoltManager.Setup/Engine/I18n.cs'), /uninst_progress/);

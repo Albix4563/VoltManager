@@ -89,16 +89,12 @@ public class UiReorganizationContractTests
     public void Embedded_legacy_panels_render_accent_glow_on_the_rounded_parent_card()
     {
         string advancedStyles = LocateWebAsset("js", "sections", "power-plans", "advanced-params.js");
-        string appStyles = LocateWebAsset("css", "sections", "widgets-catalog.css");
-        string themeStyles = LocateWebAsset("css", "theme.css");
         string reorganizationStyles = LocateWebAsset("css", "layout.css");
         string markup = LocateWebAsset("index.html");
 
         Assert.DoesNotContain("blur-2xl", markup);
         Assert.DoesNotContain(".adv-panel:before", advancedStyles);
-        Assert.DoesNotContain(".widgets-category-card:before", appStyles);
-        Assert.DoesNotContain(".widgets-category-card::before", themeStyles);
-        Assert.Contains(".vm-ui-panel:has(#adv-panel, #widgets-card)", reorganizationStyles);
+        Assert.Contains(".vm-ui-panel:has(#adv-panel)", reorganizationStyles);
         Assert.Contains("radial-gradient(360px circle at 0 0, rgb(var(--vm-accent-rgb) / .10), transparent 70%)", reorganizationStyles);
     }
 

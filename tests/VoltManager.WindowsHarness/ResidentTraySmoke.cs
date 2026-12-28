@@ -23,7 +23,7 @@ internal sealed partial class TrayLifecycleSmoke
         public int Navigations { get; set; }
         public int QuietDashboardRpcs { get; set; }
         public long? QuietMonitorTicks { get; set; }
-        public long? QuietUiMetricPublications { get; set; } // All live surfaces, not dashboard-only with a widget.
+        public long? QuietUiMetricPublications { get; set; }
         public long HiddenMs { get; set; }
         public bool SchedulerAcknowledged { get; set; }
         public bool Verified { get; set; }
@@ -43,7 +43,7 @@ internal sealed partial class TrayLifecycleSmoke
     }
 
     private async Task ResidentCycleAsync(App app, MainWindow window, string route, string entry,
-        Func<bool> widgetsUnchanged, bool longDwell = false, WidgetSurface? widget = null,
+        bool longDwell = false,
         Func<Action, Task>? visualChallenge = null)
     {
         var row = new ResidentInterval(route, entry);
@@ -86,8 +86,8 @@ internal sealed partial class TrayLifecycleSmoke
             Require(OwnedHandle(window) == hwnd && window.RootGrid.Children.Contains(view) &&
                 ReferenceEquals(window.WebView, view) && ReferenceEquals(view.CoreWebView2, core) &&
                 !binding.Lifetime!.Value.IsCancellationRequested && Mounted(window, core) == binding &&
-                _dashboardControls == count && widgetsUnchanged() && row.HardOpenSignals == 0 && row.Navigations == 0,
-                "Warm transition replaced the owner, control, document or widget, or entered cold-open/navigation.");
+                _dashboardControls == count && row.HardOpenSignals == 0 && row.Navigations == 0,
+                "Warm transition replaced the owner, control or document, or entered cold-open/navigation.");
             Require(!loader && !window.DashboardStatusPanel.IsVisible && !window.DashboardTrayWait.IsVisible,
                 "A wait, loading or error panel appeared on ordinary warm reopen.");
         }
@@ -126,13 +126,6 @@ internal sealed partial class TrayLifecycleSmoke
                 observingQuiet = true;
                 quietFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var before = ValidationMetrics.Snapshot();
-                if (widget != null)
-                {
-                    Require(await EvaluateBoolAsync(widget.Core,
-                        $"__voltTrayEvidence.widgetFrame({JsonSerializer.Serialize(widget.DocumentToken)})"),
-                        "The same active widget did not render a post-hide native sample.");
-                    _passed.Add("same widget window, control, core and in-memory token rendered fresh metrics while the dashboard was parked");
-                }
                 while (dwell.Elapsed < TimeSpan.FromSeconds(30)) { await Task.Delay(200); CheckHidden(); }
                 var after = ValidationMetrics.Snapshot();
                 row.QuietMonitorTicks = after["MonitorTicks"] - before["MonitorTicks"];
@@ -142,8 +135,8 @@ internal sealed partial class TrayLifecycleSmoke
                 // this quiet interval must not be delivered, even as a backlog when the document wakes.
                 latestBeforeOpen = new DateTimeOffset(app.Monitor.Latest.TimestampUtc).ToUnixTimeMilliseconds();
                 Require(latestBeforeOpen > quietFrom && row.QuietDashboardRpcs == 0 && row.QuietMonitorTicks > 0 &&
-                    (widget == null ? row.QuietUiMetricPublications == 0 : row.QuietUiMetricPublications > 0),
-                    "Expected silent dashboard RPCs, live native monitoring and metrics only for a visible widget.");
+                    row.QuietUiMetricPublications == 0,
+                    "Expected silent dashboard RPCs, live native monitoring and zero hidden metric publications.");
             }
             row.HiddenMs = dwell.ElapsedMilliseconds;
             var openedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -198,7 +191,7 @@ internal sealed partial class TrayLifecycleSmoke
         Require(openScheduler.Set(), "Private Open Scheduler event was not delivered.");
     }
 
-    private async Task PrepareParkedExitAsync(App app, MainWindow window, WidgetSurface? widget)
+    private async Task PrepareParkedExitAsync(App app, MainWindow window)
     {
         var view = window.WebView!;
         var core = view.CoreWebView2!;
@@ -211,11 +204,11 @@ internal sealed partial class TrayLifecycleSmoke
         // synchronously in the OUTERMOST harness callback, after every async exercise has unwound.
         _quitAndCheckParked = () =>
         {
-            Require(!window.IsVisible && ReferenceEquals(window.WebView, view) && Mounted(window, core) == binding &&
-                (widget == null || widget.IsSameLiveSurface(app)), "Explicit quit did not start from a live parked dashboard.");
+            Require(!window.IsVisible && ReferenceEquals(window.WebView, view) && Mounted(window, core) == binding,
+                "Explicit quit did not start from a live parked dashboard.");
             window.TrayExitItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Require(window.WebView == null && !window.RootGrid.Children.Contains(view) && binding.Lifetime!.Value.IsCancellationRequested &&
-                (widget == null || !widget.Window.IsVisible), "Explicit quit did not retire the parked dashboard and widgets.");
+            Require(window.WebView == null && !window.RootGrid.Children.Contains(view) && binding.Lifetime!.Value.IsCancellationRequested,
+                "Explicit quit did not retire the parked dashboard.");
             _parkedExitReleased = true;
         };
     }

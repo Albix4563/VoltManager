@@ -22,7 +22,6 @@ public partial class ContentSecurityPolicyTests
 
     [Theory]
     [InlineData("index.html")]
-    [InlineData("widgets.html")]
     public void Web_pages_enforce_script_safe_content_security_policy(string page)
     {
         string html = LocateWebAsset(page);

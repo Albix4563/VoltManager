@@ -18,7 +18,6 @@ const css = [
   '../src/VoltManager/wwwroot/css/sections/monitoring.css',
   '../src/VoltManager/wwwroot/css/sections/power-plans.css',
   '../src/VoltManager/wwwroot/css/sections/automations.css',
-  '../src/VoltManager/wwwroot/css/sections/widgets-catalog.css',
   '../src/VoltManager/wwwroot/css/sections/settings.css',
 ].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 const indexHtml = readFileSync(
@@ -40,10 +39,10 @@ test('dense views keep compact navigation horizontal at every viewport width', (
 test('sidebar has three groups and settings footer; views have at most four tabs', () => {
   const sidebarStart = indexHtml.indexOf('id="nav-list"');
   const sidebar = indexHtml.slice(sidebarStart, indexHtml.indexOf('</ul>', sidebarStart));
-  assert.deepEqual([...sidebar.matchAll(/data-vm-i18n="(nav_main|nav_energy|nav_tools)"/g)].map(m => m[1]), ['nav_main', 'nav_energy', 'nav_tools']);
+  assert.deepEqual([...sidebar.matchAll(/data-vm-i18n="(nav_main|nav_energy)"/g)].map(m => m[1]), ['nav_main', 'nav_energy']);
   assert.match(sidebar, /class="vm-nav-footer-item"[\s\S]*data-view="settings"/);
   let total = 0;
-  for (const view of ['monitoring', 'power-plans', 'automations', 'widgets', 'settings']) {
+  for (const view of ['monitoring', 'power-plans', 'automations', 'settings']) {
     const count = ROUTES[view].length;
     assert.ok(count <= 4, view);
     for (const id of ROUTES[view]) {
@@ -51,7 +50,7 @@ test('sidebar has three groups and settings footer; views have at most four tabs
     }
     total += count;
   }
-  assert.equal(total, 17);
+  assert.equal(total, 15);
 });
 
 test('tutte le viste condividono la stessa larghezza fluida e centrata', () => {
@@ -235,7 +234,6 @@ test('legacy subview aliases resolve and open their disclosures', () => {
     ['power', 'idle', 'automations', 'gaming'],
     ['automations', 'protections', 'automations', 'gaming'],
     ['system-tools', 'scheduled', 'automations', 'scheduled'],
-    ['widgets', 'launcher', 'widgets', 'widget'],
     ['settings', 'info', 'settings', 'updates'],
     ['settings', 'changelog', 'settings', 'updates'],
   ]) {
@@ -330,34 +328,6 @@ test('reorganized routing drives one lifecycle activation per effective subview 
   assert.equal(main.scrollTop, 0);
   assert.deepEqual(calls, ['init', 'activate', 'deactivate']);
 });
-test('widgets are split into Widget and Appearance subviews', () => {
-  assert.match(indexHtml, /data-vm-dense="widgets"/);
-  for (const id of ['widget', 'appearance']) {
-    assert.match(indexHtml, new RegExp(`id="vm-tab-widgets-${id}"`));
-  }
-  assert.doesNotMatch(indexHtml, /id="vm-tab-widgets-launcher"/);
-  assert.match(indexHtml, /id="vm-panel-widgets-widget"[\s\S]*id="vm-widgets-content"/);
-  assert.match(indexHtml, /id="vm-panel-widgets-appearance"[\s\S]*id="vm-widgets-appearance"/);
-  assert.doesNotMatch(indexHtml, /id="vm-panel-widgets-launcher"/);
-  const h = loadRouterHarness();
-  assert.equal(h.api.state.subviews.widgets, 'widget');
-  const empty = h.document.registerId(new FakeNode({ id: 'vm-widget-filter-empty', classes: ['hidden'] }));
-  const activeSection = new FakeNode({ dataset: { widgetState: 'active' } });
-  h.document.registerSelector('#widgets-groups > section', [activeSection]);
-  const actions = createRouterActions({
-    win: {}, doc: h.document, $: id => h.document.getElementById(id),
-    Host: null, state: h.api.state, reveal: {}, hidden: () => false, click() {},
-    dispatchEvent() {}, syncLaptopOnly() {}, setBatteryOnlyVisible() {},
-    activateView() {}, activateSubview() {}, activateDetail() {},
-  });
-  actions.filterWidgets('paused');
-  assert.equal(empty.classList.contains('hidden'), false);
-  assert.equal(empty.getAttribute('aria-hidden'), 'false');
-  actions.filterWidgets('all');
-  assert.equal(empty.classList.contains('hidden'), true);
-  assert.equal(empty.getAttribute('aria-hidden'), 'true');
-});
-
 test('overview keeps every live reading and action, with real metrics inside the suggestions mount', () => {
   const startView = indexHtml.indexOf('id="view-overview"');
   const html = indexHtml.slice(startView, indexHtml.indexOf('id="view-monitoring"', startView));
@@ -416,8 +386,6 @@ test('updates and info prioritize the primary action and compact history', () =>
 test('new empty and compact states are localized in every supported locale', () => {
   const namespace = namespaces.uiReorganization;
   const keys = [
-    'tab_widgets_catalog', 'tab_widgets_appearance',
-    'widget_filter_empty', 'widget_filter_show_all',
     'advanced_cleanup_title', 'advanced_cleanup_hint', 'power_source_behavior_title',
     'rules_sampling_details',
     'tab_scheduled', 'settings_window_group', 'settings_controls_group',

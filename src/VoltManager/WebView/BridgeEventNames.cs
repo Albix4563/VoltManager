@@ -6,9 +6,7 @@ public static class BridgeEventNames
     public const string ActivePlanReasonChanged = "activePlanReasonChanged";
     public const string AppPowerProfileActivityChanged = "appPowerProfileActivityChanged";
     public const string AppUpdated = "appUpdated";
-    public const string AnimationLevelChanged = "animationLevelChanged";
     public const string AutomationStateChanged = "automationStateChanged";
-    public const string CpuAutomationStateChanged = "cpuAutomationStateChanged";
     public const string FontChanged = "fontChanged";
     public const string GamingModeChanged = "gamingModeChanged";
     public const string GlobalHotkeysChanged = "globalHotkeysChanged";
@@ -25,18 +23,15 @@ public static class BridgeEventNames
     public const string ThemeChanged = "themeChanged";
     public const string UpdateAvailable = "updateAvailable";
     public const string UpdateDownloadProgress = "updateDownloadProgress";
-    public const string WidgetsStateChanged = "widgetsStateChanged";
-    public const string WidgetAppearanceChanged = "widgetAppearanceChanged";
-    public const string WidgetTopmostChanged = "widgetTopmostChanged";
 
     public static IReadOnlyCollection<string> All { get; } = Array.AsReadOnly(new[]
     {
-        ActivePlanChanged, ActivePlanReasonChanged, AppPowerProfileActivityChanged, AppUpdated, AnimationLevelChanged,
-        AutomationStateChanged, CpuAutomationStateChanged, FontChanged, GamingModeChanged,
+        ActivePlanChanged, ActivePlanReasonChanged, AppPowerProfileActivityChanged, AppUpdated,
+        AutomationStateChanged, FontChanged, GamingModeChanged,
         GlobalHotkeysChanged, HeavyAppActivityChanged, KeepAwakeChanged,
         LanguageChanged, ManualOverrideChanged, Metrics, PlanHistoryChanged,
         PowerPlanConflictDetected, PowerSourcePlanChanged, ResourceProfileChanged,
         ScheduledPowerActionChanged, ThemeChanged,
-        UpdateAvailable, UpdateDownloadProgress, WidgetsStateChanged, WidgetAppearanceChanged, WidgetTopmostChanged,
+        UpdateAvailable, UpdateDownloadProgress,
     });
 }

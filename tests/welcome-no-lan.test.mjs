@@ -80,7 +80,7 @@ test('first-run preferences are the last of four navigable steps and Start persi
   assert.equal(hidden('welcome-btn-start'), false);
   assert.equal(hidden('welcome-btn-next'), true);
 
-  for (const id of ['welcome-lang-select', 'welcome-master-toggle', 'welcome-silent-update-toggle', 'welcome-widgets-toggle'])
+  for (const id of ['welcome-lang-select', 'welcome-master-toggle', 'welcome-silent-update-toggle'])
     assert.ok(h.get(id), id);
   const automation = h.get('welcome-master-toggle');
   automation.checked = false;

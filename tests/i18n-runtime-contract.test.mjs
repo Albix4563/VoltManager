@@ -296,7 +296,7 @@ test('catalog blocks contain no duplicate keys in any language', () => {
     assert.ok(keys.size > 0, `${block}: empty catalog block`);
   }
   const total = [...blocks.values()].reduce((count, keys) => count + keys.size, 0);
-  assert.ok(total > 3000, `expected full catalogs, got ${total} keys`);
+  assert.ok(total > 2500, `expected full catalogs, got ${total} keys`);
 });
 
 test('literal I18n.t lookups resolve in the English core catalog', () => {

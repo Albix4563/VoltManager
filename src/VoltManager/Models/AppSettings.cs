@@ -16,7 +16,6 @@ public partial class AppSettings
         copy.PowerSourcePlan = PowerSourcePlan?.DeepClone()!;
         copy.CpuAutomation = CpuAutomation?.DeepClone()!;
         copy.GlobalHotkeys = GlobalHotkeys?.DeepClone()!;
-        copy.Widgets = Widgets?.DeepClone()!;
         copy.PlanGuidMap = PlanGuidMap == null ? null! : new(PlanGuidMap);
         copy.DismissedExtraPlanGuids = DismissedExtraPlanGuids == null ? null! : new(DismissedExtraPlanGuids);
         copy.Override = Override?.DeepClone();
@@ -46,7 +45,6 @@ public partial class AppSettings
     [JsonPropertyName("powerSourcePlan")] public PowerSourcePlanSettings PowerSourcePlan { get; set; } = new();
     [JsonPropertyName("cpuAutomation")] public CpuAutomationSettings CpuAutomation { get; set; } = new();
     [JsonPropertyName("globalHotkeys")] public GlobalHotkeySettings GlobalHotkeys { get; set; } = new();
-    [JsonPropertyName("widgets")] public WidgetSettings Widgets { get; set; } = new();
     // duplicatescheme assigns new GUIDs; map canonical plan -> actual GUID on this machine.
     [JsonPropertyName("planGuidMap")] public Dictionary<string, string> PlanGuidMap { get; set; } = new();
     [JsonPropertyName("dismissedExtraPlanGuids")] public List<string> DismissedExtraPlanGuids { get; set; } = new();

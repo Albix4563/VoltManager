@@ -9,10 +9,6 @@ namespace VoltManager.Setup.Engine
         public string InstallDir { get; set; } = GetDefaultInstallDir();
         public bool CreateDesktopShortcut { get; set; } = true;
         public bool StartWithWindows { get; set; } = false;
-        public bool EnableWidgets { get; set; } = false;
-        // Empty until the user picks in OptionsPage — do not auto-start all widgets.
-        public HashSet<string> EnabledWidgetTypes { get; set; } =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public bool LaunchAfterInstall { get; set; } = true;
 
         /// <summary>

@@ -17,10 +17,9 @@ const polish = [
   read('../src/VoltManager/wwwroot/css/components.css'),
 ].join('\n');
 const indexHtml = read('../src/VoltManager/wwwroot/index.html');
-const widgetsHtml = read('../src/VoltManager/wwwroot/widgets.html');
 
-test('shared motion tokens are loaded by the app and widget surfaces', () => {
-  for (const html of [indexHtml, widgetsHtml]) {
+test('shared motion tokens are loaded by the app surface', () => {
+  for (const html of [indexHtml]) {
     assert.match(html, /css\/tokens\.css/);
   }
 
@@ -94,7 +93,7 @@ for (const [hardware, ram, cores] of [['low', 4, 2], ['mid', 8, 4], ['high', 32,
         doc.dispatchEvent({ type: 'viewchange', detail: { view: 'monitoring', reorganized: true } });
         assert.equal(pct.textContent, '100%', 'returning to a route must not replay data from zero');
         assert.equal(effective(), saved === 'auto' ? (ram === 4 ? 'low' : 'medium') : saved,
-          'the setting shared with widgets remains unchanged');
+          'the saved animation level remains unchanged');
         assert.deepEqual(work, { frames: 0, layouts: 0, timers: 0, styleReads: 0 });
       });
     }

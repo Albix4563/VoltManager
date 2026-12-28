@@ -53,13 +53,13 @@ jobs:
       - name: Run WebView2 UI smoke
         run: dotnet run --project tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj -c Release --no-build -- --mode ui-smoke --output TestResults/ui-smoke
 
-      - name: Verify the native dashboard and widgets across tray transitions
+      - name: Verify the native dashboard across tray transitions
         timeout-minutes: 7
         shell: pwsh
         run: |
           $harness = 'tests/VoltManager.WindowsHarness/VoltManager.WindowsHarness.csproj'
           $failedCases = @()
-          foreach ($case in 'visual-empty','visual-widget','cold-empty','warm-empty','warm-widget') {
+          foreach ($case in 'visual-empty','cold-empty','warm-empty') {
             try {
               $output = "TestResults/tray/$case"
               $report = Join-Path $output "tray-lifecycle.json"
@@ -101,8 +101,7 @@ jobs:
                 $long = $resident[1]
                 if ($resident[0].Entry -ne 'mapped' -or $resident[0].Route -ne 'monitoring/hardware' -or $long.HiddenMs -lt 30000 -or
                     $long.QuietMonitorTicks -le 0 -or $r.parkedExitReleased -ne $true -or
-                    ($case -eq 'warm-empty' -and ($long.Entry -ne 'mappedThenScheduler' -or $long.SchedulerAcknowledged -ne $true -or $long.QuietUiMetricPublications -ne 0)) -or
-                    ($case -eq 'warm-widget' -and ($long.Entry -ne 'mapped' -or $long.QuietUiMetricPublications -le 0))) { throw "Missing sustained tray/explicit quit evidence: $case" }
+                    ($case -eq 'warm-empty' -and ($long.Entry -ne 'mappedThenScheduler' -or $long.SchedulerAcknowledged -ne $true -or $long.QuietUiMetricPublications -ne 0))) { throw "Missing sustained tray/explicit quit evidence: $case" }
               }
             } catch {
               # Try the other independent fresh processes once; never retry a red case or release on partial evidence.

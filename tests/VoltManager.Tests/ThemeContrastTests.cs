@@ -147,7 +147,6 @@ public class ThemeContrastTests
             ".segmented-control-bg {",
             ".toggle-label-large {",
             ".mini-toggle {",
-            ".desktop-widget {",
             ".startup-summary-card {",
             ".startup-card {",
             ".app-profile-panel {",
@@ -187,19 +186,6 @@ public class ThemeContrastTests
         Assert.Matches(@"\.vm-subnav\s*\{[^}]*background:\s*var\(--vm-control-shell-bg\)", reorganization);
         Assert.Matches(@"\.pm-subnav\s*\{[^}]*background:\s*var\(--vm-pm-subnav-bg\)", powerPlans);
         Assert.Matches(@"\.pm-seg\.active\s*\{[^}]*background:\s*var\(--vm-control-active-bg\)", powerPlans);
-    }
-
-    [Fact]
-    public void Widget_power_plan_override_does_not_use_prototype_navy_surfaces()
-    {
-        string css = LocateWebAsset("css", "widgets-runtime.css");
-
-        Assert.Contains("var(--vm-bg)", css);
-        Assert.Contains("var(--vm-surface-high)", css);
-        Assert.Contains("var(--vm-surface)", css);
-        Assert.DoesNotContain("rgba(34, 50, 86", css);
-        Assert.DoesNotContain("rgba(14, 26, 46", css);
-        Assert.DoesNotContain("rgba(5, 12, 24", css);
     }
 
     private static void AssertContrast(

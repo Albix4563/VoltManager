@@ -4,7 +4,6 @@ import { ui } from './core/ui.js';
 import { createI18n } from './i18n/index.js';
 import { installLifecycle } from './core/lifecycle.js';
 import { initPerfGuard } from './core/perf-guard.js';
-import { initWidgetsCatalog } from './sections/widgets/catalog.js';
 import { initUpdatesModal } from './sections/settings/updates-modal.js';
 import { initUpdatesSection } from './sections/settings/updates-section.js';
 import { initThemeChooser } from './sections/settings/theme-chooser.js';
@@ -48,7 +47,6 @@ const startup = [
     initActivePlan,
     initPlanHistory,
     initScheduled,
-    initWidgetsCatalog,
     initUpdatesModal,
     initUpdatesSection,
     initThemeChooser,

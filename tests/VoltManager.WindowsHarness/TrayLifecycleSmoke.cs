@@ -15,7 +15,6 @@ using VoltManager;
 using VoltManager.Features.Gaming.GameDetection;
 using VoltManager.Features.Settings;
 using VoltManager.Features.SystemTools;
-using VoltManager.Features.Widgets;
 using VoltManager.Host;
 using VoltManager.Shell;
 using VoltManager.WebView;
@@ -91,7 +90,7 @@ internal sealed partial class TrayLifecycleSmoke
             // Report only recognized switch names, never an argument value or an unknown token.
             string observed = string.Join(", ", switches.Select(s => AllowedSwitch(s) ? s : "<unrecognized>"));
             Require(switches.All(AllowedSwitch) && args.Contains("--supervised", StringComparer.Ordinal) &&
-                    (visual || options.Scenario is "cold-empty" or "warm-empty" or "warm-widget") &&
+                    (visual || options.Scenario is "cold-empty" or "warm-empty") &&
                     args.Contains("--minimized", StringComparer.Ordinal) == cold,
                 $"Unexpected app arguments. Expected --supervised {(cold ? "with" : "without")} --minimized; received {args.Length} arguments, switches [{observed}].");
             string runnerTemp = Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException("Missing private runner temp.");
@@ -109,7 +108,7 @@ internal sealed partial class TrayLifecycleSmoke
             Require(File.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html")) &&
                     !File.Exists(Path.Combine(AppContext.BaseDirectory, "VoltManagerPlanSwitch.exe")), "Expected harness assets without jump-list helper.");
             AppBenchmarkRunner.WriteBenchmarkSettings(profile,
-                options with { Scenario = options.Scenario is "warm-widget" or "visual-widget" ? "tray-widget" : "dashboard-active" }, Environment.ProcessPath!);
+                options with { Scenario = "dashboard-active" }, Environment.ProcessPath!);
             var cfg = new SettingsService().Current;
             Require(cfg.CloseToTray && cfg.WelcomeCompleted && cfg.TourCompleted && !cfg.MasterAutomationEnabled && !cfg.AutoUpdates.Enabled &&
                     !cfg.StartWithWindows && !StartupService.NeedsMigration(cfg.AutostartTaskSchemaVersion) && !cfg.KeepAwake.Enabled &&
@@ -128,7 +127,7 @@ internal sealed partial class TrayLifecycleSmoke
                 try
                 {
                     await probe.ExerciseAsync(app, options.Scenario);
-                    if (options.Scenario is "warm-empty" or "warm-widget")
+                    if (options.Scenario == "warm-empty")
                         (probe._quitAndCheckParked ?? throw new InvalidDataException("Parked quit not armed."))();
                     finished = true;
                 }
@@ -212,7 +211,7 @@ internal sealed partial class TrayLifecycleSmoke
             await ObserveColdTrayAsync(app, window);
             Require(_dashboardControls == 0 && !Directory.Exists(WebViewDiskCacheMaintenance.UserDataFolder),
                 "Cold minimized startup constructed a dashboard or WebView profile before a deliberate open.");
-            _passed.Add("cold / no widget: no controller, profile or visible window");
+            _passed.Add("cold: no controller, profile or visible window");
 
             // Interrupt an actual controller attachment before its document is ready. Don't wait for ready then hide.
             bool completedBeforeClose = false;
@@ -254,8 +253,7 @@ internal sealed partial class TrayLifecycleSmoke
             _passed.Add("close during attachment: stale work did not recreate a hidden dashboard");
             var dashboard = await OpenColdDashboardAsync(window);
             await ClickRouteAsync(dashboard, "monitoring");
-            await ResidentCycleAsync(app, window, DashboardRouteSession.Scheduler, "openScheduler",
-                () => !app.Windows.OfType<WidgetWindow>().Any());
+            await ResidentCycleAsync(app, window, DashboardRouteSession.Scheduler, "openScheduler");
             _passed.Add("private Open Scheduler shortcut took priority over Monitoring without scheduling a power action");
             return;
         }
@@ -275,29 +273,18 @@ internal sealed partial class TrayLifecycleSmoke
                 "Taskbar restore created a different document.");
             _passed.Add("ordinary taskbar minimize/restore kept the live dashboard document");
         }
-        WidgetSurface? widget = null;
-        if (scenario == "warm-widget")
-        {
-            await UntilAsync(() => app.Windows.OfType<WidgetWindow>().SingleOrDefault()?.WebView.CoreWebView2?.Source
-                .StartsWith("https://app.local/widgets.html?", StringComparison.Ordinal) == true, "real startup widget");
-            var liveWidget = app.Windows.OfType<WidgetWindow>().Single();
-            widget = new(liveWidget, liveWidget.WebView, liveWidget.WebView.CoreWebView2, Guid.NewGuid().ToString("N"));
-            await UntilAsync(async () => await widget.Core.ExecuteScriptAsync("Boolean(document.querySelector('[data-widget-type=usage] #usage-cpu') && window.Host?.available)") == "true", "usage widget mounted");
-            await InstallProbeAsync(widget.Core, "widgets.html");
-            await widget.Core.ExecuteScriptAsync($"window.__voltTrayDocument='{widget.DocumentToken}'");
-        }
         await ClickRouteAsync(first, "monitoring");
         for (int i = 0; i < 2; i++)
         {
             bool lateScheduler = scenario == "warm-empty" && i == 1;
             await ResidentCycleAsync(app, window, lateScheduler ? DashboardRouteSession.Scheduler : "monitoring/hardware",
-                lateScheduler ? "mappedThenScheduler" : "mapped", () => widget?.IsSameLiveSurface(app) ?? !app.Windows.OfType<WidgetWindow>().Any(),
-                longDwell: i == 1, widget: widget);
+                lateScheduler ? "mappedThenScheduler" : "mapped",
+                longDwell: i == 1);
             await ClickRouteAsync(first, "overview");
             await ClickRouteAsync(first, "monitoring/hardware");
             _passed.Add($"cycle {i + 1}: same control, core, document and fresh data; {(lateScheduler ? "later Scheduler intent acknowledged" : "previous Hardware route restored")}");
         }
-        await PrepareParkedExitAsync(app, window, widget);
+        await PrepareParkedExitAsync(app, window);
     }
 
     private async Task CheckWindowFloorAsync(MainWindow window)
@@ -511,19 +498,13 @@ internal sealed partial class TrayLifecycleSmoke
         void Check()
         {
             Require(!window.IsVisible && View(window) == null && _dashboardControls == before, "Dashboard WebView attached or appeared while trayed.");
-            Require(!app.Windows.Cast<Window>().Any(w => w.IsVisible) && !app.Windows.OfType<WidgetWindow>().Any(),
-                "Unexpected widget or visible window at cold startup.");
+            Require(!app.Windows.Cast<Window>().Any(w => w.IsVisible),
+                "Unexpected visible window at cold startup.");
         }
         Check();
         // Observe through the queued native recovery/retry window. Count every newly loaded dashboard, even between samples.
         var dwell = Stopwatch.StartNew();
         do { await Task.Delay(50); Check(); } while (dwell.Elapsed < TimeSpan.FromSeconds(2));
-    }
-
-    private sealed record WidgetSurface(WidgetWindow Window, WebView2 View, CoreWebView2 Core, string DocumentToken)
-    {
-        internal bool IsSameLiveSurface(App app) => Window.IsVisible && app.Windows.OfType<WidgetWindow>().SingleOrDefault() == Window &&
-            ReferenceEquals(Window.WebView, View) && ReferenceEquals(View.CoreWebView2, Core);
     }
 
     private static async Task AssertClosedCoreAsync(CoreWebView2 old)

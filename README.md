@@ -72,7 +72,6 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 **Monitoraggio e desktop**
 
 - **Dashboard hardware** — CPU, GPU, RAM, disco, frequenze e processi principali (quando i driver espongono i dati necessari).
-- **Widget desktop** — utilizzo, alimentazione, piani energetici, azioni rapide e luminosità.
 - **Interfaccia multilingua** — italiano, inglese, spagnolo e cinese semplificato.
 
 **Automazioni e strumenti**
@@ -125,7 +124,7 @@ L’installer include tutto il necessario e, se manca, può preparare anche il r
 VoltManager gestisce piani energetici, alcune operazioni di sistema e strumenti Windows che richiedono privilegi elevati.
 
 **PC meno potenti**  
-L’interfaccia si adatta da sola: su macchine con poca RAM o pochi core riduce effetti e frequenza di aggiornamento, ma automazioni, monitoraggio e widget restano disponibili.
+L’interfaccia si adatta da sola: su macchine con poca RAM o pochi core riduce effetti e frequenza di aggiornamento, ma automazioni e monitoraggio restano disponibili.
 
 ---
 
@@ -135,7 +134,7 @@ L’interfaccia si adatta da sola: su macchine con poca RAM o pochi core riduce 
 2. Controlla i **piani energetici** rilevati (se ne manca qualcuno, VoltManager può provarne a ripristinare i predefiniti di Windows).
 3. Imposta cosa fare **con alimentatore** e **a batteria**.
 4. Lascia attiva la **modalità automatica**, oppure scegli un piano a mano.
-5. Attiva solo ciò che ti serve: widget, avvio con Windows, regole e automazioni.
+5. Attiva solo ciò che ti serve: avvio con Windows, regole e automazioni.
 
 Suggerimento: inizia con le impostazioni base. Le automazioni avanzate si possono aggiungere dopo, quando hai chiaro cosa ti serve.
 
@@ -150,7 +149,7 @@ Di default, chiudere la finestra **non chiude** VoltManager: l’app resta nell�
 Mentre è ridotta a icona:
 
 - la dashboard smette di aggiornare i grafici (meno consumo);
-- regole, profili app, cambio piano, widget e azioni pianificate **continuano a funzionare**.
+- regole, profili app, cambio piano e azioni pianificate **continuano a funzionare**.
 
 Per uscire del tutto: clic destro sull’icona → **Esci**.  
 Le azioni pianificate funzionano solo se VoltManager è in esecuzione (anche solo in background).
@@ -235,13 +234,13 @@ Dettagli tecnici per orientarsi nella codebase, estendere funzioni e compilare d
 | `Shell/` | Finestra principale, area di notifica, hotkey globali, limiti finestra, risorse adattive |
 | `WebView/` (`Rpc/`) | HostBridge, factory handler, cache/policy WebView2; in `Rpc/` interfaccia e dispatcher JSON-RPC |
 | `Interop/` | P/Invoke Win32, struct native, query WMI e runner processi esterni |
-| `Features/` | Moduli di dominio: `Gaming`, `Monitoring`, `Power`, `Settings`, `SystemTools`, `Updates`, `Widgets` |
+| `Features/` | Moduli di dominio: `Gaming`, `Monitoring`, `Power`, `Settings`, `SystemTools`, `Updates` |
 | `Models/` | Modelli impostazioni e dati condivisi |
 | `Performance/` | Campionamento metriche, pressione risorse, trim memoria, controllo risorse WebView2 |
 | `Reliability/` | Primitive resilienza, single-flight, monitor interno, policy eccezioni non gestite |
 | `Localization/` | `LocalizationService`, `LanguageResolver` e risorse `.resx` native |
 | `Windows/` | Finestra nativa `SchedulePowerActionWindow` |
-| `wwwroot/` | UI web: `js/core`, `js/sections`, `js/widgets-runtime`, `js/i18n`, `css`; `js/main.js` è il punto di ingresso della dashboard |
+| `wwwroot/` | UI web: `js/core`, `js/sections`, `js/i18n`, `css`; `js/main.js` è il punto di ingresso della dashboard |
 
 Altri progetti e progetti di test:
 - `src/VoltManager.Supervisor`: processo esterno che riavvia l'app con backoff e protezione anti crash-loop.
@@ -286,15 +285,6 @@ Esempio di riferimento: `CloseToTray` (`closeToTray`).
 4. Esponi o estendi la RPC in `*RpcHandler.cs` (es. `setCloseToTray` in `SettingsRpcHandler.cs` con `_settings.Update(...)`).
 5. Aggiungi il controllo in `src/VoltManager/wwwroot/index.html` (es. `#toggle-tray`) e la logica in `src/VoltManager/wwwroot/js/sections/settings/` (es. `preferences-tools.js`).
 6. Aggiungi le chiavi tradotte nelle 4 lingue (vedi [Traduzioni](#traduzioni)) e aggiorna i test (`SettingsRpcHandlerTests.cs` e `BridgeContractInventoryTests.cs` se nuova RPC).
-
-### Aggiungere un widget
-
-Esempio di riferimento: `brightness`.
-1. Aggiungi l'id in `WidgetSettings.Types` in `src/VoltManager/Models/WidgetModels.cs` (`IsKnownType`, `DefaultItems`, `Normalize`, `WidgetManager.Configuration.cs` e `WidgetLayoutCoordinator.cs` si appoggiano a quell'elenco).
-2. Aggiungi le dimensioni (`mini`, `medium`, `large`) in `src/VoltManager/Features/Widgets/WidgetSizeCatalog.cs`.
-3. Crea il renderer in `src/VoltManager/wwwroot/js/widgets-runtime/renderers/<id>.js` e registralo in `RENDERER_LOADERS` dentro `src/VoltManager/wwwroot/js/widgets-runtime/main.js`.
-4. Registra id, icona e chiave titolo in `WIDGET_TYPES`/`WIDGET_LABELS` (`src/VoltManager/wwwroot/js/widgets-runtime/chrome.js`) e in `WIDGET_TYPES`/`WIDGET_ICONS`/`WIDGET_TITLE_KEYS` (`src/VoltManager/wwwroot/js/sections/widgets/appearance.js`). `catalog.js` costruisce le card da quei metadati (logiche specifiche per tipo, come il gating di `brightness`, stanno in `catalog.js`).
-5. Aggiungi le chiavi i18n (es. `widget_brightness`) in `src/VoltManager/wwwroot/js/i18n/core/{it,en,es,zh}.js` e verifica i test `tests/VoltManager.Tests/WidgetCustomizationTests.cs`, `tests/VoltManager.Tests/WidgetSamplingDemandTests.cs` e `tests/widget-*.test.mjs`.
 
 ### Traduzioni
 

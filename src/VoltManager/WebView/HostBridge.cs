@@ -31,9 +31,6 @@ public class HostBridge : IDisposable
     public event Func<bool, Task<object?>>? GamingModeRequested;
     public event Func<object?>? GamingModeStateRequested;
     internal event Action<object?, string, string>? DashboardRouteCheckpoint;
-    public event Action? WidgetDragRequested;
-    public event Action<bool>? WidgetTopmostRequested;
-    public event Action? WidgetCloseRequested;
     public event Action? FreshStateRequested;
 
     public HostBridge(
@@ -45,14 +42,12 @@ public class HostBridge : IDisposable
         StartupService startup,
         MonitorService monitor,
         App app,
-        bool subscribeGlobalEvents = true,
-        string? widgetType = null,
         UpdateRpcHandler? dashboardUpdates = null)
     {
         _webView = webView;
         _app = app;
         _loc = app.Loc;
-        _publisher = new DashboardStatePublisher(webView, updates, power, app, subscribeGlobalEvents, _lifetime, () => IsStopped);
+        _publisher = new DashboardStatePublisher(webView, updates, power, app, _lifetime, () => IsStopped);
 
         var dialogs = new WebViewBridgeFileDialogService(webView);
         _dispatcher = new BridgeRpcDispatcher(
@@ -70,9 +65,6 @@ public class HostBridge : IDisposable
                 HandleGamingModeRequestedAsync,
                 () => ExitRequested?.Invoke(),
                 () => MinimizeToTrayRequested?.Invoke(),
-                () => WidgetDragRequested?.Invoke(),
-                topmost => WidgetTopmostRequested?.Invoke(topmost),
-                () => WidgetCloseRequested?.Invoke(),
                 () => FreshStateRequested?.Invoke(),
                 dashboardUpdates),
             method => _loc.T("Error_UnknownMethod", method));
@@ -189,7 +181,6 @@ public class HostBridge : IDisposable
     private async Task<object?> HandleGamingModeRequestedAsync(bool enabled)
     {
         Func<bool, Task<object?>>? handler = GamingModeRequested;
-        // Widget bridges have no window-level handler: route through the app instead.
         if (handler == null)
             return await _app.SetGamingModeAsync(enabled);
         return await handler(enabled);

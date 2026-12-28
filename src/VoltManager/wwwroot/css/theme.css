@@ -1,5 +1,5 @@
 /* VoltManager Theme Ownership & Chooser Styles.
-   Loaded last on index.html (before widgets-runtime.css on widgets.html) so semantic
+   Loaded last on index.html so semantic
    theme tokens cleanly win the cascade without cross-file !important wars. */
 
 body,
@@ -117,8 +117,7 @@ nav {
 input,
 select,
 textarea,
-.adv-select,
-.widget-monitor-select {
+.adv-select {
   background-color: var(--vm-surface-high);
   border-color: var(--vm-border);
   color: var(--vm-text);
@@ -214,22 +213,6 @@ option {
 
 #update-status.ok { color: var(--vm-accent); }
 #update-status.err { color: #ffb4ab; }
-
-/* Desktop widget card borders */
-.desktop-widget {
-  border-color: color-mix(in srgb, var(--vm-border) 78%, transparent);
-}
-
-.widget-action { color: var(--vm-muted); }
-.widget-action:hover,
-.widget-action[data-on=true] { color: var(--vm-accent); }
-
-.widget-muted,
-.widget-stat label,
-.plan-option { color: var(--vm-muted); }
-
-.plan-option:hover { color: var(--vm-text); }
-.plan-option.is-active { color: var(--vm-accent); }
 
 /* Theme-owned feature fills */
 .startup-summary-card {
@@ -360,23 +343,6 @@ option {
 .adv-slider {
   background: linear-gradient(90deg, var(--vm-accent-hover), var(--vm-accent));
 }
-
-.widget-size-option:hover,
-.widget-anchor-option:hover,
-.plan-option:hover,
-.plan-option.is-active {
-  border-color: var(--vm-accent);
-  background: rgb(var(--vm-accent-rgb) / .12);
-}
-
-.widget-size-option[aria-pressed=true],
-.widget-anchor-option[aria-checked=true] {
-  background: var(--vm-accent);
-  border-color: var(--vm-accent);
-  color: var(--vm-on-accent);
-}
-
-.widget-anchor-option[aria-checked=true]::before { background: var(--vm-on-accent); }
 
 /* Resource-pressure & metric-load states */
 .fx-metric[data-load="mid"] {

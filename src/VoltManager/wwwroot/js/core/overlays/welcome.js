@@ -129,13 +129,6 @@ function syncControlsFromSettings() {
     // Silent auto updates
     const silentUpdates = byId('welcome-silent-update-toggle');
     if (silentUpdates && settings) silentUpdates.checked = normalizeAutoUpdates(settings).silentInstallEnabled !== false;
-
-    // Desktop widgets
-    const widgetsToggle = byId('welcome-widgets-toggle');
-    if (widgetsToggle && settings) {
-        const ws = settings.widgets;
-        widgetsToggle.checked = !!(ws && ws.enabled);
-    }
 }
 
 export function openWelcome() {
@@ -212,18 +205,6 @@ function wireControls() {
         }
         const settingsToggle = byId('toggle-silent-auto-updates');
         if (settingsToggle) settingsToggle.dataset.on = e.target.checked ? 'true' : 'false';
-    });
-
-    // Desktop widgets
-    const widgetsToggle = byId('welcome-widgets-toggle');
-    widgetsToggle?.addEventListener('change', async (e) => {
-        const enabled = e.target.checked;
-        try {
-            await Host.call('setWidgetsMaster', { enabled });
-        } catch { /* best-effort */ }
-        // Keep the Settings page mini-toggle in sync if mounted.
-        const settingsToggle = byId('toggle-widgets-master');
-        if (settingsToggle) settingsToggle.dataset.on = enabled ? 'true' : 'false';
     });
 }
 

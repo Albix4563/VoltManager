@@ -1,8 +1,7 @@
 /**
  * Perf guard: (1) hardware tier at boot from RAM+cores → data-perf-tier;
  * (2) RAM-pressure lite at runtime; (3) host resource profile → one semantic
- * data-resource-profile signal. data-perf=lite is independent of the
- * saved level used by desktop widgets.
+ * data-resource-profile signal.
  */
 import {
   recommendedLevel,

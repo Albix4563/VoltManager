@@ -112,7 +112,6 @@ public class SettingsRpcHandlerTests
             s.DismissedExtraPlanGuids.Add("dismissed-guid");
             s.AutostartTaskSchemaVersion = 7;
             s.Language = "it";
-            s.Widgets.Enabled = false;
             s.AutoUpdates.SnoozedUntilUtc = new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc);
         });
         int profiles = 0, heavy = 0;
@@ -132,7 +131,6 @@ public class SettingsRpcHandlerTests
         Assert.Equal(ExpectedDismissedExtraPlanGuids, settings.Current.DismissedExtraPlanGuids);
         Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
         Assert.Equal("it", settings.Current.Language);
-        Assert.False(settings.Current.Widgets.Enabled);
         Assert.Equal(new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc),
             settings.Current.AutoUpdates.SnoozedUntilUtc);
         Assert.Equal(1, profiles);

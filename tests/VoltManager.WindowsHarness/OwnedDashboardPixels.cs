@@ -74,7 +74,7 @@ internal sealed partial class TrayLifecycleSmoke
         bool Unobstructed()
         {
             // Look at z-order and rectangles, not titles, processes or desktop content. Treat any potentially
-            // intersecting visible top-level window as ineligible, including our own separate widget.
+            // intersecting visible top-level window as ineligible.
             int count = 0;
             for (nint above = GetWindow(hwnd, 3 /* GW_HWNDPREV */); above != 0; above = GetWindow(above, 3))
             {

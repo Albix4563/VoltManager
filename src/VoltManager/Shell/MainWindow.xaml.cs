@@ -131,7 +131,6 @@ public partial class MainWindow : Window
         _app.Loc.LanguageChanged += (code, culture) => Dispatcher.BeginInvoke(() =>
         {
             LocalizeTrayMenu();
-            _app.Widgets.PushLanguage();
             _bridge?.PushEvent(BridgeEventNames.LanguageChanged, new { language = code, locale = culture.Name });
         });
         LocalizeTrayMenu();

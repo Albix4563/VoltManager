@@ -10,7 +10,7 @@ const wwwroot = path.join(root, 'src/VoltManager/wwwroot');
 const read = relative => readFileSync(path.join(root, relative), 'utf8');
 
 const pageSources = Object.fromEntries(
-  ['index.html', 'widgets.html'].map(file => [file, readFileSync(path.join(wwwroot, file), 'utf8')])
+  ['index.html'].map(file => [file, readFileSync(path.join(wwwroot, file), 'utf8')])
 );
 
 function references(html, tag, attribute) {
@@ -147,24 +147,6 @@ test('deferred power modules referenced by the shell exist on disk', () => {
   const shellDir = path.join(wwwroot, 'js/sections/overview');
   const missing = modules.filter(module => !existsSync(path.resolve(shellDir, module)));
   assert.deepEqual(missing, []);
-});
-
-test('the widget page loads only widget-safe modules', () => {
-  const modules = scriptsOf(pageSources['widgets.html']).map(assetPath);
-  assert.deepEqual(modules, [
-    'js/theme.js',
-    'js/widgets-runtime/main.js',
-  ]);
-  assert.match(pageSources['widgets.html'], /<script type="module" src="js\/widgets-runtime\/main\.js"/);
-  const { visited } = walkGraph(pageModuleEntries('widgets.html'), { includeDynamic: true });
-  for (const mod of visited) {
-    assert.ok(!mod.startsWith('sections/'), `widget graph must not reach dashboard section: ${mod}`);
-    assert.notEqual(mod, 'core/router.js', 'widget graph must not reach dashboard router');
-    assert.notEqual(mod, 'main.js', 'widget graph must not reach main.js');
-  }
-  const entry = read('src/VoltManager/wwwroot/js/widgets-runtime/main.js');
-  assert.match(entry, /createI18n\(\{ surface: 'widget' \}\)/);
-  assert.match(entry, /await i18n\.ready;[\s\S]*?await startWidgetRuntime\(/);
 });
 
 test('DOM ids stay unique within each page', () => {

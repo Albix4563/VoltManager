@@ -65,9 +65,8 @@ test('perf-guard applies animation level after systeminfoloaded and settingsload
   assert.match(indexHtml, /id=["']animation-level-select["']/);
 });
 
-test('motion caption identifies the widgets without changing the saved animation-level contract', () => {
+test('motion caption uses the animation label without changing the saved animation-level contract', () => {
   const caption = indexHtml.match(/<label[^>]*for="animation-level-select"[^>]*>([\s\S]*?)<\/label>/)?.[1];
   assert.ok(caption);
-  assert.match(caption, /data-i18n="nav_widgets"/);
-  assert.match(caption, /data-i18n="set_animation_label"/);
+  assert.match(indexHtml, /<label[^>]*for="animation-level-select"[^>]*data-i18n="set_animation_label"/);
 });

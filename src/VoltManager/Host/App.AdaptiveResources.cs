@@ -48,9 +48,8 @@ public partial class App
         }
 
         bool mainVisible = _mainWindow?.HasVisibleResourceSurface == true;
-        bool metricsWidgetVisible = Widgets?.HasVisibleHardwareMetricsConsumers == true;
         bool sessionActive = _sessionStateCoordinator?.IsInactive != true;
-        bool visualDetails = sessionActive && (mainVisible || metricsWidgetVisible);
+        bool visualDetails = sessionActive && mainVisible;
         bool gpuProcessDetection = sessionActive && Settings.ReadSnapshot.HeavyAppDetection.Enabled && !_deferBackgroundGpuSampling;
 
         FullscreenCoverage?.SetPaused(!sessionActive);
@@ -91,7 +90,6 @@ public partial class App
 
     private void OnResourcePressureStateChanged(ResourcePressureState state)
     {
-        Widgets.PushResourceProfile(state);
         // Logging only on operational transitions (the coordinator suppresses per-sample noise).
         Logger.Info($"Resource profile: {state.Profile} ({state.Reason}), " +
                     $"game={state.GameActive}, workload={state.WorkloadActive}, ui={state.UiVisible}");

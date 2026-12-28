@@ -32,17 +32,16 @@ public sealed class SettingsServiceContractTests
             Assert.Equal(legacy, File.ReadAllText(path));
             Assert.Equal("es", settings.Current.Language);
             Assert.False(settings.Current.CloseToTray);
-            Assert.False(settings.Current.Widgets.Enabled);
             Assert.Equal("machine-guid", settings.Current.PlanGuidMap["Balanced"]);
 
             settings.Update(state => state.StartMaximized = true);
             using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(path));
             Assert.False(saved.RootElement.TryGetProperty("standbyAutoCleaner", out _));
+            Assert.False(saved.RootElement.TryGetProperty("widgets", out _));
             var reloaded = new SettingsService(path).Current;
             Assert.True(reloaded.StartMaximized);
             Assert.Equal("es", reloaded.Language);
             Assert.False(reloaded.CloseToTray);
-            Assert.False(reloaded.Widgets.Enabled);
             Assert.Equal("machine-guid", reloaded.PlanGuidMap["Balanced"]);
         }
         finally
@@ -111,13 +110,11 @@ public sealed class SettingsServiceContractTests
         settings.SnapshotChanged += observed.Add;
         settings.SnapshotChanged += observed.Add;
         AppSettings? retainedDraft = null;
-        var appearance = new WidgetAppearance { Intensity = 75 };
 
         settings.Update(draft =>
         {
             retainedDraft = draft;
             draft.Language = "it";
-            draft.Widgets.Items[0].Appearance = appearance;
             draft.HeavyAppDetection.AlwaysGamePaths.Add(@"D:\Games\Example");
             draft.Rules[0].ThresholdPct = 25;
         });
@@ -126,10 +123,8 @@ public sealed class SettingsServiceContractTests
         Assert.NotSame(before, after);
         Assert.Same(after, settings.ReadSnapshot);
         Assert.Collection(observed, first => Assert.Same(after, first), second => Assert.Same(after, second));
-        appearance.Intensity = 5;
         retainedDraft!.HeavyAppDetection.AlwaysGamePaths.Clear();
         retainedDraft.Rules[0].ThresholdPct = 99;
-        Assert.Equal(75, after.Widgets.Items[0].Appearance!.Intensity);
         Assert.Single(after.HeavyAppDetection.AlwaysGamePaths);
         Assert.Equal(25, after.Rules[0].ThresholdPct);
         Assert.Empty(before.HeavyAppDetection.AlwaysGamePaths);

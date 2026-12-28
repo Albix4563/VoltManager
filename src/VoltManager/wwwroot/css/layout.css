@@ -356,7 +356,7 @@ body.sidebar-collapsed .side-nav .mt-sm{ opacity: 0; pointer-events: none; }
   background: color-mix(in srgb, var(--md-sys-color-surface-container-low, #10192c) 78%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vm-accent) 8%, transparent);
 }
-.vm-ui-panel:has(#adv-panel, #widgets-card) {
+.vm-ui-panel:has(#adv-panel) {
   background: radial-gradient(360px circle at 0 0, rgb(var(--vm-accent-rgb) / .10), transparent 70%),
     color-mix(in srgb, var(--md-sys-color-surface-container-low, #10192c) 78%, transparent);
 }
@@ -405,13 +405,11 @@ body.sidebar-collapsed .side-nav .mt-sm{ opacity: 0; pointer-events: none; }
 .vm-reorg-view textarea { border-radius: var(--vm-radius-control) !important; }
 
 .vm-reorg-view .vm-subnav__item,
-.vm-reorg-view .schedule-mode-tab,
-.vm-reorg-view .vm-widget-filter { border-radius: var(--vm-radius-card) !important; }
+.vm-reorg-view .schedule-mode-tab { border-radius: var(--vm-radius-card) !important; }
 
 .vm-reorg-view :is(.vm-ui-panel, .vm-ui-section, .vm-ui-group, .vm-subview, .vm-subview-stack) > * { min-width: 0; max-width: 100%; }
 
-.vm-reorg-view .vm-legacy-embedded.glass-panel,
-.vm-reorg-view .vm-legacy-embedded.widgets-category-card {
+.vm-reorg-view .vm-legacy-embedded.glass-panel {
   width: 100%; max-width: 100%; margin: 0 !important; padding: 0 !important; border: 0 !important;
   border-radius: 0 !important; background: transparent !important; box-shadow: none !important;
 }
@@ -571,13 +569,11 @@ body.sidebar-collapsed .side-nav .mt-sm{ opacity: 0; pointer-events: none; }
 @media (max-width: 1050px) {
   #vm-monitoring-battery { grid-template-columns: 1fr; }
   #vm-monitoring-battery > #battery-history-section { grid-column: auto; }
-  #widgets-groups.vm-widget-groups { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 900px) {
   .vm-reorg-view { gap: var(--vm-section-gap); }
-  #vm-monitoring-battery,
-  #widgets-groups.vm-widget-groups { grid-template-columns: 1fr; }
+  #vm-monitoring-battery { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 780px) {

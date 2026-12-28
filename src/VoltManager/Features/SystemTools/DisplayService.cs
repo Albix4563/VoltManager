@@ -5,11 +5,12 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using VoltManager.Features.Gaming;
 using VoltManager.Features.Monitoring;
-using VoltManager.Features.Widgets;
 using VoltManager.Host;
 using VoltManager.Interop;
 
 namespace VoltManager.Features.SystemTools;
+
+public readonly record struct PixelRect(double X, double Y, double Width, double Height);
 
 public sealed record DisplayInfo(
     string Id,

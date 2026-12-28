@@ -8,7 +8,7 @@ const repoRoot = resolve(import.meta.dirname, '..');
 const releaseSetup = resolve(repoRoot, 'src/VoltManager.Setup/bin/Release/net48/VoltManagerSetup.exe');
 const debugSetup = resolve(repoRoot, 'src/VoltManager.Setup/bin/Debug/net48/VoltManagerSetup.exe');
 
-test('setup options page supports vertical gesture panning when widget choices overflow', { skip: process.platform !== 'win32' }, () => {
+test('setup options page keeps vertical gesture panning enabled', { skip: process.platform !== 'win32' }, () => {
   const setupAssembly = existsSync(releaseSetup) ? releaseSetup : debugSetup;
   assert.ok(existsSync(setupAssembly), 'VoltManager.Setup must be built before this test runs');
 
@@ -27,10 +27,8 @@ $size = New-Object System.Windows.Size(486, 472)
 $rect = New-Object System.Windows.Rect(0, 0, 486, 472)
 $page.Measure($size)
 $page.Arrange($rect)
-$page.FindName('ChkWidgets').IsChecked = $true
 $page.UpdateLayout()
 $viewer = [System.Windows.Controls.ScrollViewer]$page.Content
-Write-Output ('scrollable=' + ($viewer.ScrollableHeight -gt 0).ToString().ToLowerInvariant())
 Write-Output ('panning=' + $viewer.PanningMode.ToString())
 $app.Shutdown()
 `;
@@ -45,6 +43,5 @@ $app.Shutdown()
   const state = Object.fromEntries(
     result.stdout.trim().split(/\r?\n/).map(line => line.split('=')),
   );
-  assert.equal(state.scrollable, 'true', 'expanded widget picker must overflow the available setup viewport');
-  assert.equal(state.panning, 'VerticalOnly', 'overflowing setup options must accept vertical touch/gesture panning');
+  assert.equal(state.panning, 'VerticalOnly', 'setup options must accept vertical touch/gesture panning');
 });

@@ -1639,7 +1639,6 @@ namespace VoltManager.Setup.Engine
             if (malformed && File.Exists(settingsPath))
                 BackupMalformedSettingsSafely(settingsPath);
 
-            SettingsJsonUpdater.SetWidgetsState(root, opts.EnableWidgets, opts.EnabledWidgetTypes);
             SettingsJsonUpdater.SetUpdateChannelState(root, IsPreviewChannel(opts) ? "preview" : "stable");
             json = SettingsJsonUpdater.Serialize(root);
 

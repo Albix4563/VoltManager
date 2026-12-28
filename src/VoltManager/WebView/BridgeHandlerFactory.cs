@@ -7,7 +7,6 @@ using VoltManager.Features.Power;
 using VoltManager.Features.Settings;
 using VoltManager.Features.SystemTools;
 using VoltManager.Features.Updates;
-using VoltManager.Features.Widgets;
 using VoltManager.Host;
 using VoltManager.WebView.Rpc;
 
@@ -29,9 +28,6 @@ internal static partial class BridgeHandlerFactory
         Func<bool, Task<object?>> setGamingMode,
         Action requestExit,
         Action requestMinimize,
-        Action beginWidgetDrag,
-        Action<bool> setWidgetTopmost,
-        Action closeWidget,
         Action requestFreshState,
         UpdateRpcHandler? dashboardUpdates = null)
     {
@@ -49,20 +45,6 @@ internal static partial class BridgeHandlerFactory
                 () => DateTime.UtcNow),
             dialogs);
 
-        var widgetHandler = new WidgetRpcHandler(new WidgetRpcActions(
-            () => app.Widgets.GetSnapshot(),
-            app.Widgets.SetEnabled,
-            app.Widgets.SetMasterEnabled,
-            app.Widgets.SetPinned,
-            app.Widgets.SetSize,
-            app.Widgets.SetPlacement,
-            app.Widgets.SetAppearance,
-            app.Widgets.SetAppearanceOverride,
-            app.Widgets.ResetPosition,
-            beginWidgetDrag,
-            setWidgetTopmost,
-            closeWidget));
-
         var applicationHandler = new ApplicationRpcHandler(
             loc,
             new ApplicationRpcActions(
@@ -78,7 +60,6 @@ internal static partial class BridgeHandlerFactory
         [
             new BridgeHealthRpcHandler(requestFreshState),
             settingsHandler,
-            widgetHandler,
             .. CreateEnergyHandlers(power, settings, app, loc, dialogs),
             CreateMonitoringHandler(hardware, power, settings, monitor, app, loc, dialogs),
             dashboardUpdates ?? CreateUpdateHandler(app, updates, loc, requestExit),

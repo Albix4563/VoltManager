@@ -210,9 +210,6 @@ internal static partial class AppBenchmarkRunner
         settings.HeavyAppDetection.PriorityApplicationPaths = options.Scenario.Equals("protected-cpu", StringComparison.OrdinalIgnoreCase)
             ? new List<string> { Path.GetFullPath(harnessExe) }
             : new List<string>();
-        settings.Widgets.Enabled = options.Scenario.Equals("tray-widget", StringComparison.OrdinalIgnoreCase);
-        foreach (WidgetItem item in settings.Widgets.Items)
-            item.Enabled = settings.Widgets.Enabled && item.Type == "usage";
 
         string directory = Path.Combine(validationRoot, "VoltManager");
         Directory.CreateDirectory(directory);

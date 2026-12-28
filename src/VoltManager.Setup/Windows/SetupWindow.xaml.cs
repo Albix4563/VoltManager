@@ -281,11 +281,6 @@ namespace VoltManager.Setup.Windows
                     _opts.InstallDir = InstallOptions.NormalizeInstallDir(_options?.GetInstallDir() ?? _opts.InstallDir);
                     _opts.CreateDesktopShortcut = _options?.DesktopShortcut ?? true;
                     _opts.StartWithWindows = _options?.StartWithWindows ?? false;
-                    _opts.EnableWidgets = _options?.EnableWidgets ?? false;
-                    _opts.EnabledWidgetTypes = _options?.GetEnabledWidgetTypes()
-                        ?? new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    if (_opts.EnableWidgets && _opts.EnabledWidgetTypes.Count == 0)
-                        _opts.EnableWidgets = false;
                     _opts.LaunchAfterInstall = _options?.LaunchAfterInstall ?? true;
                     _opts.UpdateChannel = _options?.SelectedChannel ?? _opts.UpdateChannel;
                     await _engine.InstallAsync(_opts, App.GetVersion());

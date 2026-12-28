@@ -1,6 +1,6 @@
 
 using VoltManager.Features.Gaming;
-using VoltManager.Features.Widgets;
+using VoltManager.Features.SystemTools;
 
 namespace VoltManager.Tests;
 

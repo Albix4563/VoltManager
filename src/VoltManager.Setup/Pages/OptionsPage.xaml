@@ -112,30 +112,6 @@
 
                         <Grid Margin="0,10">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Widgets}" Stroke="{StaticResource TextMutedBrush}"
-                                  Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                <CheckBox x:Name="ChkWidgets" Style="{StaticResource OptionSwitch}"
-                                          Checked="ChkWidgets_Changed" Unchecked="ChkWidgets_Changed"/>
-                                <TextBlock x:Name="DescWidgets" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,1,48,0"/>
-                                <Border x:Name="WidgetPicker" Visibility="Collapsed" Margin="0,9,0,1" Padding="12,10"
-                                        Background="{StaticResource InsetBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8">
-                                    <StackPanel>
-                                        <TextBlock x:Name="LblWidgetPick" FontSize="11" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                                        <WrapPanel>
-                                            <CheckBox x:Name="ChkWUsage" Margin="0,0,14,8"/>
-                                            <CheckBox x:Name="ChkWPower" Margin="0,0,14,8"/>
-                                            <CheckBox x:Name="ChkWPlans" Margin="0,0,0,8"/>
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Grid>
-                        <Border Height="1" Background="{StaticResource BorderBrush}"/>
-
-                        <Grid Margin="0,10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Play}" Stroke="{StaticResource TextMutedBrush}"
                                   Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
                             <StackPanel Grid.Column="1" Margin="8,0,0,0">

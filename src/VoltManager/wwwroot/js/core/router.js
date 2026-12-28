@@ -38,10 +38,8 @@ export function createRouter({
             'power-plans': 'active',
             automations: 'rules',
             settings: 'general',
-            widgets: 'widget',
         },
         details: Object.fromEntries(Object.entries(DETAIL_ROUTES).map(([group, values]) => [group, values[1]])),
-        widgetFilter: 'all',
         hasBattery: null,
     };
     state.settingsDetails = state.details;
@@ -327,7 +325,6 @@ export function createRouter({
     function boot() {
         if (api.ready) return;
         api.ready = true;
-        actions.filterWidgets('all');
         wireRouterInteractions({
             win, doc, $, api, state, reveal, feedback, actions,
             scrollableTabGroups: SCROLLABLE_TAB_GROUPS, hidden,

@@ -1,5 +1,5 @@
 /**
- * DOM event listener wiring (tabs, keyboard navigation, quick actions, widget filters) for the router.
+ * DOM event listener wiring (tabs, keyboard navigation, quick actions) for the router.
  */
 export function wireRouterInteractions({
     win, doc, $, api, state, reveal, feedback, actions, scrollableTabGroups, hidden,
@@ -78,8 +78,6 @@ export function wireRouterInteractions({
             void actions.quickAction(action.dataset.vmAction);
             return;
         }
-        const filter = event.target.closest?.('[data-widget-filter]');
-        if (filter) { event.preventDefault(); actions.filterWidgets(filter.dataset.widgetFilter); }
     });
 
     doc.addEventListener('keydown', (event) => {

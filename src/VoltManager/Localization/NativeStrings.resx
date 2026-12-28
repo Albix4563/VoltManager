@@ -76,7 +76,6 @@
   <data name="Error_InvalidSettings" xml:space="preserve"><value>Invalid settings</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Gaming mode control unavailable</value></data>
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Missing update version</value></data>
-  <data name="Error_UnknownWidget" xml:space="preserve"><value>Unknown widget: {0}</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>Missing planGuid</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>Missing settingKey</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Invalid backup file</value></data>

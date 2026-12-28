@@ -102,9 +102,8 @@ public partial class App
             FatalShutdownTimeout,
             Timeout.InfiniteTimeSpan);
 
-        // Widget windows and the application mutex are dispatcher/thread-affine.
-        // Run them on the owning UI thread; the timer above remains the hard limit.
-        TryInlineCleanup("widgets", () => Widgets?.Dispose());
+        // The application mutex is dispatcher/thread-affine.
+        // Run it on the owning UI thread; the timer above remains the hard limit.
         TryInlineCleanup("application lifecycle", () => _applicationLifecycle?.Dispose());
         TryInlineCleanup("mutex", _singleInstance.ReleaseMutex);
 

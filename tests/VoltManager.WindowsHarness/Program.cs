@@ -295,9 +295,9 @@ internal static partial class Program
 
         var cspViolations = new List<string>();
         var cspMetaMissing = new List<string>();
-        foreach (string page in new[] { "index.html", "widgets.html" })
+        foreach (string page in new[] { "index.html" })
         {
-            await surface.NavigateAsync("https://app.local/" + page, dismissScriptDialogs: page == "index.html");
+            await surface.NavigateAsync("https://app.local/" + page, dismissScriptDialogs: true);
             await Task.Delay(TimeSpan.FromSeconds(2));
             const string cspProbeScript = """
                 (() => ({
@@ -311,25 +311,13 @@ internal static partial class Program
                 cspMetaMissing.Add(page);
             if (cspProbe is not null)
                 cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
-            if (page == "index.html")
+            try
             {
-                try
-                {
-                    await CheckSidebarResizeAsync(surface, report);
-                    try { report.Checks.Add(await surface.CheckScheduledActionsAsync()); }
-                    catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_scheduled_actions", "failed", ex.ToString())); }
-                }
-                finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+                await CheckSidebarResizeAsync(surface, report);
+                try { report.Checks.Add(await surface.CheckScheduledActionsAsync()); }
+                catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_scheduled_actions", "failed", ex.ToString())); }
             }
-            else
-            {
-                string moduleReady = await surface.ExecuteAsync("""
-                    Boolean(window.I18n?.ready && window.Host &&
-                        document.querySelector('#widget-root [data-widget-type="actions"]'))
-                    """).WaitAsync(TimeSpan.FromSeconds(10));
-                report.Checks.Add(new HarnessCheck("ui_smoke_widget_esm", moduleReady == "true" ? "passed" : "failed",
-                    "The widget entry imported its language catalog and rendered the default widget under the production CSP."));
-            }
+            finally { await surface.ClearViewportAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
         }
 
         // A separate surface has its inert native reply handler in place before the real document boots.
@@ -371,7 +359,7 @@ internal static partial class Program
             })()
             """;
         // The compact rail hides headings but must keep all navigation destinations.
-        string[] expectedViews = ["overview", "monitoring", "power-plans", "automations", "widgets", "settings"];
+        string[] expectedViews = ["overview", "monitoring", "power-plans", "automations", "settings"];
         foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
         {
             await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
@@ -452,7 +440,7 @@ internal static partial class Program
             new CoreWebView2EnvironmentOptions(WebViewRuntimeOptions.BrowserArguments(variant)));
 
         using var first = new WebViewSurface(env, "dashboard");
-        using var second = new WebViewSurface(env, "widget");
+        using var second = new WebViewSurface(env, "secondary");
         await first.OpenAsync();
         await second.OpenAsync();
 
@@ -474,7 +462,7 @@ internal static partial class Program
         {
             await first.SuspendAsync().WaitAsync(TimeSpan.FromSeconds(5));
             string live = await second.ExecuteAsync("String(++window.__ticks)").WaitAsync(TimeSpan.FromSeconds(5));
-            if (string.IsNullOrWhiteSpace(live)) throw new InvalidOperationException("visible widget stopped responding");
+            if (string.IsNullOrWhiteSpace(live)) throw new InvalidOperationException("visible secondary surface stopped responding");
 
             var sw = Stopwatch.StartNew();
             await first.ResumeAsync();
@@ -690,7 +678,7 @@ internal static partial class Program
         };
         start.ArgumentList.Add(appDll);
         start.ArgumentList.Add("--supervised");
-        if (options.Scenario is "tray-no-widgets" or "tray-widget" or "protected-cpu")
+        if (options.Scenario is "tray-no-widgets" or "protected-cpu")
             start.ArgumentList.Add("--minimized");
 
         using Process process = Process.Start(start)

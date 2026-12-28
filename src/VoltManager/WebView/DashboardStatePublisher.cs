@@ -16,7 +16,6 @@ internal sealed class DashboardStatePublisher
     private readonly UpdateService _updates;
     private readonly PowerPlanService _power;
     private readonly App _app;
-    private readonly bool _subscribeGlobalEvents;
     private readonly BridgeLifetime _lifetime;
     private readonly Func<bool> _isStopped;
     private readonly UiMetricsPublisher _metricsPublisher = new();
@@ -24,13 +23,12 @@ internal sealed class DashboardStatePublisher
     private int _surfaceVisible = 1;
 
     internal DashboardStatePublisher(WebView2 webView, UpdateService updates, PowerPlanService power,
-        App app, bool subscribeGlobalEvents, BridgeLifetime lifetime, Func<bool> isStopped)
+        App app, BridgeLifetime lifetime, Func<bool> isStopped)
     {
         _webView = webView;
         _updates = updates;
         _power = power;
         _app = app;
-        _subscribeGlobalEvents = subscribeGlobalEvents;
         _lifetime = lifetime;
         _isStopped = isStopped;
     }
@@ -39,16 +37,6 @@ internal sealed class DashboardStatePublisher
 
     internal void Attach()
     {
-        if (!_subscribeGlobalEvents)
-        {
-            // The main window pushes gaming mode on its own bridge; widgets get the app-level broadcast.
-            _app.GamingModeStateChanged += OnGamingModeStateChanged;
-            _lifetime.RegisterDetach(() => _app.GamingModeStateChanged -= OnGamingModeStateChanged);
-            _app.ScheduledPowerActions.StateChanged += OnScheduledPowerActionChanged;
-            _lifetime.RegisterDetach(() => _app.ScheduledPowerActions.StateChanged -= OnScheduledPowerActionChanged);
-            return;
-        }
-
         _updates.DownloadProgress += OnDownloadProgress;
         _lifetime.RegisterDetach(() => _updates.DownloadProgress -= OnDownloadProgress);
 
@@ -74,8 +62,6 @@ internal sealed class DashboardStatePublisher
     private void OnPlanReasonChanged(ActivePlanReasonState state) => PushEvent(BridgeEventNames.ActivePlanReasonChanged, state);
     private void OnPlanConflict(PowerPlanConflictNotification notice) => PushEvent(BridgeEventNames.PowerPlanConflictDetected, notice);
     private void OnPlanHistoryChanged(long revision) => PushEvent(BridgeEventNames.PlanHistoryChanged, new { revision });
-    private void OnGamingModeStateChanged(object state) => PushEvent(BridgeEventNames.GamingModeChanged, state);
-    private void OnScheduledPowerActionChanged(ScheduledPowerActionState state) => PushEvent(BridgeEventNames.ScheduledPowerActionChanged, state);
 
     public void SetSurfaceVisible(bool visible)
     {

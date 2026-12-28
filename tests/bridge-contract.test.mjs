@@ -79,7 +79,7 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.equal(methods.length, 79, '77 feature methods plus 2 bridge probes');
+  assert.equal(methods.length, 67, '65 feature methods plus 2 bridge probes');
   for (const retired of ['openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings',
     'getIdlePowerGuardState', 'setIdlePowerGuardEnabled', 'setIdlePowerGuardSettings']) {
     assert.ok(!methods.includes(retired), `retired method still registered: ${retired}`);
@@ -115,7 +115,7 @@ test('every published host event is consumed by the frontend', () => {
 
 test('event constants and the All inventory expose the same unique camelCase contract', () => {
   const { constants, allNames } = eventInventory();
-  assert.equal(constants.length, 26);
+  assert.equal(constants.length, 21);
   assert.equal(new Set(constants.map(entry => entry.value)).size, constants.length, 'duplicate event value');
   assert.equal(new Set(constants.map(entry => entry.name)).size, constants.length, 'duplicate constant name');
   assert.deepEqual(

@@ -10,7 +10,7 @@ const wwwroot = path.join(root, 'src', 'VoltManager', 'wwwroot');
 const read = (...parts) => fs.readFileSync(path.join(wwwroot, ...parts), 'utf8');
 
 test('HTML and JS assets enforce style-src self without inline styles or style tags', () => {
-  for (const page of ['index.html', 'widgets.html']) {
+  for (const page of ['index.html']) {
     const html = read(page);
     const cspMatch = html.match(/<meta\b[^>]*http-equiv="Content-Security-Policy"[^>]*\bcontent="([^"]*)"/i);
     assert.ok(cspMatch, `${page} must declare a CSP meta tag`);

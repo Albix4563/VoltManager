@@ -142,26 +142,5 @@ window.__voltTrayEvidence ??= (() => {
             !resident.samples.some(t => t > quietFrom && t < latestBeforeOpen);
     }
 
-    async function widgetFrame(token) {
-        if (!owned('/widgets.html') || window.__voltTrayDocument !== token) return false;
-        const cpu = document.querySelector('[data-widget-type=usage] #usage-cpu');
-        const ram = document.querySelector('[data-widget-type=usage] #usage-ram');
-        if (!point(cpu) || !point(ram)) return false;
-        // These are the disposable widget's own labels. An identical cached percentage cannot satisfy the probe.
-        cpu.textContent = ram.textContent = '[?]';
-        const pct = n => Number.isFinite(n) ? Math.round(Math.max(0, Math.min(100,n))) + '%' : null;
-        let off, expectedCpu, expectedRam;
-        const matches = () => cpu.textContent === expectedCpu && ram.textContent === expectedRam;
-        try {
-            const fresh = await new Promise(resolve => { off = Host.on('metrics', m => {
-                expectedCpu = pct(m.cpu); expectedRam = pct(m.ramPct);
-                resolve(matches());
-            }); });
-            if (!fresh) return false;
-            await frames();
-            return owned('/widgets.html') && window.__voltTrayDocument === token && cpu.isConnected && ram.isConnected &&
-                !!point(cpu) && !!point(ram) && matches();
-        } finally { off?.(); }
-    }
-    return {prepare, firstHit, routeReady, landmarks, arm, armKeyboard:route=>!!arm(route,true), finish, committed, widgetFrame, armResident, residentReady};
+    return {prepare, firstHit, routeReady, landmarks, arm, armKeyboard:route=>!!arm(route,true), finish, committed, armResident, residentReady};
 })();

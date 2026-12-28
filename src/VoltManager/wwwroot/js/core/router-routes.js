@@ -1,5 +1,5 @@
 /**
- * Route inventory and legacy alias resolution for the 6-section VoltManager shell.
+ * Route inventory and legacy alias resolution for the 5-section VoltManager shell.
  */
 export const DETAIL_ROUTES = {
     advanced: ['power-plans', 'cpu', 'devices', 'cleanup'],
@@ -15,7 +15,6 @@ export const ROUTES = {
     monitoring: ['hardware', 'processes', 'battery'],
     'power-plans': ['active', 'source', 'keep-awake', 'advanced'],
     automations: ['rules', 'profiles', 'gaming', 'scheduled'],
-    widgets: ['widget', 'appearance'],
     settings: ['general', 'appearance', 'maintenance', 'updates'],
 };
 
@@ -34,7 +33,6 @@ export const ALIASES = {
     'system-tools/startup': ['monitoring', 'hardware'],
     'system-tools/memory': ['monitoring', 'hardware'],
     'system-tools/scheduled': ['automations', 'scheduled'],
-    'widgets/launcher': ['widgets', 'widget'],
     'settings/info': ['settings', 'updates', null, 'info'],
     'settings/changelog': ['settings', 'updates', 'vm-changelog-disclosure', 'history'],
 };
@@ -44,7 +42,6 @@ export const LEGACY_VIEWS = {
     monitoring: 'home',
     'power-plans': 'power',
     automations: 'power',
-    widgets: 'widgets',
     settings: 'settings',
 };
 

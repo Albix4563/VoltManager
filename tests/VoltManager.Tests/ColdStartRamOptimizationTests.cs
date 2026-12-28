@@ -9,7 +9,6 @@ using VoltManager.Features.Monitoring;
 using VoltManager.Features.Power;
 using VoltManager.Features.Settings;
 using VoltManager.Features.SystemTools;
-using VoltManager.Features.Widgets;
 
 namespace VoltManager.Tests;
 
@@ -128,133 +127,6 @@ public sealed class ColdStartRamOptimizationTests
     }
 
     [Fact]
-    public async Task WidgetManager_ShowEnabledStaggered_opens_in_order_and_cancels_on_HideAll_or_Dispose()
-    {
-        var settings = TestSettings.Create();
-        settings.Update(state =>
-        {
-            state.Widgets.Enabled = true;
-            foreach (WidgetItem item in state.Widgets.Items)
-                item.Enabled = item.Type is "plans" or "usage" or "power";
-        });
-
-        var theme = new ThemeService();
-        var loc = new LocalizationService();
-        loc.Initialize(settings.Current);
-
-        var delays = new List<TimeSpan>();
-        var opened = new List<string>();
-        using var manager = new WidgetManager(
-            settings,
-            theme,
-            loc,
-            environmentFactory: () => throw new InvalidOperationException("unused"),
-            refreshSamplingDemand: _ => { },
-            windowFactory: (_, _, _, _, _) => throw new InvalidOperationException("unused"),
-            displayFactory: () => new DisplayService(),
-            delayAsync: (delay, token) =>
-            {
-                token.ThrowIfCancellationRequested();
-                delays.Add(delay);
-                return Task.CompletedTask;
-            },
-            dispatchToUi: action => action(),
-            showWidgetOverride: (item, _) => opened.Add(item.Type));
-
-        var dashboard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task opening = manager.ShowEnabledStaggeredAsync(
-            TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(350), dashboardReady: dashboard.Task);
-
-        Assert.Empty(delays);
-        Assert.Empty(opened);
-        dashboard.SetResult();
-        await opening.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Equal(3, opened.Count);
-        Assert.Equal(
-        [
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromMilliseconds(350),
-            TimeSpan.FromMilliseconds(350),
-        ], delays);
-
-        // Cancel mid-stagger via HideAll().
-        var openedBeforeHide = new List<string>();
-        using var cancelGate = new ManualResetEventSlim(false);
-        var waitSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int delayStep = 0;
-        using var hideManager = new WidgetManager(
-            settings,
-            theme,
-            loc,
-            environmentFactory: () => throw new InvalidOperationException("unused"),
-            refreshSamplingDemand: _ => { },
-            windowFactory: (_, _, _, _, _) => throw new InvalidOperationException("unused"),
-            displayFactory: () => new DisplayService(),
-            delayAsync: async (_, token) =>
-            {
-                int step = Interlocked.Increment(ref delayStep);
-                if (step == 2)
-                {
-                    cancelGate.Set();
-                    await waitSecond.Task.WaitAsync(token);
-                }
-            },
-            dispatchToUi: action => action(),
-            showWidgetOverride: (item, _) => openedBeforeHide.Add(item.Type));
-
-        Task staggeredTask = hideManager.ShowEnabledStaggeredAsync(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(50));
-        Assert.True(cancelGate.Wait(TimeSpan.FromSeconds(5)));
-        hideManager.HideAll();
-        await staggeredTask.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Single(openedBeforeHide);
-
-        // Hiding widgets while the dashboard is still loading cancels the startup.
-        var nextDashboard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task waiting = hideManager.ShowEnabledStaggeredAsync(
-            TimeSpan.Zero, TimeSpan.Zero, dashboardReady: nextDashboard.Task);
-        hideManager.HideAll();
-        await waiting.WaitAsync(TimeSpan.FromSeconds(5));
-        nextDashboard.SetResult();
-        Assert.Single(openedBeforeHide);
-
-        // Zero-op when no widgets are enabled.
-        var disabledSettings = TestSettings.Create();
-        disabledSettings.Update(state => state.Widgets.Enabled = false);
-        int delayCalls = 0;
-        int displayCalls = 0;
-        using var disabledManager = new WidgetManager(
-            disabledSettings,
-            theme,
-            loc,
-            environmentFactory: () => throw new InvalidOperationException("unused"),
-            refreshSamplingDemand: _ => { },
-            windowFactory: (_, _, _, _, _) => throw new InvalidOperationException("unused"),
-            displayFactory: () =>
-            {
-                displayCalls++;
-                return new DisplayService();
-            },
-            delayAsync: (_, _) =>
-            {
-                delayCalls++;
-                return Task.CompletedTask;
-            },
-            dispatchToUi: action => action(),
-            showWidgetOverride: (_, _) => { });
-
-        await disabledManager.ShowEnabledStaggeredAsync(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(300));
-        Assert.Equal(0, delayCalls);
-        Assert.Equal(0, displayCalls);
-
-        // Dispose cancels staggered open cleanly and prevents further openings.
-        disabledManager.Dispose();
-        await disabledManager.ShowEnabledStaggeredAsync(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(300));
-        Assert.Equal(0, delayCalls);
-    }
-
-    [Fact]
     public void ProcessMemoryTrimmer_rate_limits_forwards_compact_flag_and_swallows_errors()
     {
         DateTime now = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
@@ -313,8 +185,6 @@ public sealed class ColdStartRamOptimizationTests
         Assert.Equal(TimeSpan.FromSeconds(4), warmVisible.HeavyAppsDelay);
         Assert.Equal(TimeSpan.FromSeconds(5), warmVisible.AppProfilesDelay);
         Assert.Equal(TimeSpan.FromSeconds(30), warmVisible.BatteryHistoryDelay);
-        Assert.Equal(TimeSpan.FromMilliseconds(1500), warmVisible.WidgetInitialDelay);
-        Assert.Equal(TimeSpan.FromMilliseconds(300), warmVisible.WidgetStaggerDelay);
         Assert.Equal(TimeSpan.FromSeconds(18), warmVisible.PostStartupTrimDelay);
 
         ColdStartSchedule minimizedColdBoot = App.ComputeStartupDelays(startMinimized: true, tickCount64Ms: 30_000);
@@ -323,17 +193,13 @@ public sealed class ColdStartRamOptimizationTests
         Assert.Equal(TimeSpan.FromSeconds(12), minimizedColdBoot.HeavyAppsDelay);
         Assert.Equal(TimeSpan.FromSeconds(15), minimizedColdBoot.AppProfilesDelay);
         Assert.Equal(TimeSpan.FromSeconds(45), minimizedColdBoot.BatteryHistoryDelay);
-        Assert.Equal(TimeSpan.FromSeconds(8), minimizedColdBoot.WidgetInitialDelay);
-        Assert.Equal(TimeSpan.FromMilliseconds(350), minimizedColdBoot.WidgetStaggerDelay);
         Assert.Equal(TimeSpan.FromSeconds(25), minimizedColdBoot.PostStartupTrimDelay);
 
         ColdStartSchedule minimizedWarmOs = App.ComputeStartupDelays(startMinimized: true, tickCount64Ms: 600_000);
         Assert.True(minimizedWarmOs.IsColdStart);
-        Assert.Equal(TimeSpan.FromSeconds(5), minimizedWarmOs.WidgetInitialDelay);
 
         ColdStartSchedule visibleColdBoot = App.ComputeStartupDelays(startMinimized: false, tickCount64Ms: 45_000);
         Assert.True(visibleColdBoot.IsColdStart);
         Assert.Equal(TimeSpan.FromSeconds(10), visibleColdBoot.HeavyAppsDelay);
-        Assert.Equal(TimeSpan.FromMilliseconds(2500), visibleColdBoot.WidgetInitialDelay);
     }
 }

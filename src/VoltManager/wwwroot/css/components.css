@@ -37,8 +37,7 @@ button .material-symbols-outlined,
 [role="button"] .material-symbols-outlined,
 .nav-item .material-symbols-outlined,
 .pm-seg .material-symbols-outlined,
-.vm-acc-header .material-symbols-outlined,
-.widget-action .material-symbols-outlined { flex: 0 0 auto; }
+.vm-acc-header .material-symbols-outlined { flex: 0 0 auto; }
 
 .btn-primary, .btn-glow, .btn-ghost, .pm-seg, #plan-control > button { white-space: normal; }
 .btn-primary > span:not(.material-symbols-outlined),
@@ -61,8 +60,7 @@ button .material-symbols-outlined,
 /* Narrow desktop dashboard chrome transitions to avoid unnecessary compositor layers */
 #app-main :is(.transition, .transition-all, .transition-colors, .transition-opacity,
               .transition-transform, .btn-primary, .btn-glow, .btn-ghost, .mini-toggle,
-              .toggle-label, .toggle-label-large):not(:where(.vm-update-layout *,
-              #view-widgets *, [data-vm-view="widgets"] *)),
+              .toggle-label, .toggle-label-large):not(:where(.vm-update-layout *)),
 #side-nav :is(.transition-all, .transition-opacity),
 #theme-chooser-open,
 #theme-chooser-overlay,
@@ -73,7 +71,7 @@ button .material-symbols-outlined,
     .toggle-label, .toggle-label-large) {
   transition: none;
 }
-#app-main :is(.btn-primary, .btn-glow, [class*="hover:scale-"], [class*="active:scale-"]):is(:hover,:active):not(:where(.vm-update-layout *, #view-widgets *, [data-vm-view="widgets"] *)),
+#app-main :is(.btn-primary, .btn-glow, [class*="hover:scale-"], [class*="active:scale-"]):is(:hover,:active):not(:where(.vm-update-layout *)),
 #side-nav :is(.nav-item, #btn-monitoring-toggle):active,
 #theme-chooser-open:hover,
 #theme-chooser-overlay :is(.theme-chooser-dialog, .theme-choice:hover),
@@ -100,14 +98,14 @@ button .material-symbols-outlined,
 .mini-toggle-knob { border-radius: 9999px; box-shadow: 0 1px 3px rgba(0,0,0,.3); height: 16px; left: 3px; position: absolute; top: 3px; width: 16px; }
 .mini-toggle[data-on=true] .mini-toggle-knob { transform: translateX(20px); }
 
-#app-main .toggle-label:not(:where(#view-widgets *, [data-vm-view="widgets"] *))::after,
-#app-main .toggle-label-large:not(:where(#view-widgets *, [data-vm-view="widgets"] *))::after,
+#app-main .toggle-label::after,
+#app-main .toggle-label-large::after,
 #welcome-overlay .toggle-label-large::after {
   transition: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #app-main .mini-toggle-knob:not(:where(#view-widgets *, [data-vm-view="widgets"] *)) {
+  #app-main .mini-toggle-knob {
     transition: transform 100ms var(--vm-ease-standard);
   }
   .startup-switch__knob { transition: transform 100ms var(--vm-ease-standard); }
@@ -153,7 +151,7 @@ button .material-symbols-outlined,
   background: transparent; font-size: 12px; text-decoration: underline; text-underline-offset: 3px;
 }
 
-/* ---------- Shared Startup / Widget Card Inventory Grammar ---------- */
+/* ---------- Startup Card Inventory Grammar ---------- */
 .startup-summary-card {
   position: relative; overflow: hidden; border: 1px solid rgba(255,255,255,.1); border-radius: 16px;
   padding: 14px 16px; display: flex; align-items: center; gap: 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05);

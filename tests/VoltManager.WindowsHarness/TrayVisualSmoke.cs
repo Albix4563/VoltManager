@@ -6,7 +6,6 @@ using H.NotifyIcon;
 using Microsoft.Web.WebView2.Core;
 using VoltManager;
 using VoltManager.Features.Power;
-using VoltManager.Features.Widgets;
 using VoltManager.Shell;
 using VoltManager.WebView;
 
@@ -125,34 +124,20 @@ internal sealed partial class TrayLifecycleSmoke
 
     private async Task ExerciseVisualAsync(App app, MainWindow window, string scenario)
     {
-        bool withWidget = scenario == "visual-widget";
         var evidence = _visual = new VisualEvidence(scenario) { SyntheticControlsPassed = DashboardPixelControls.Pass() };
         using var isolation = evidence.Isolation;
         Require(evidence.SyntheticControlsPassed, "Visual oracle self-test failed; cannot use screen evidence.");
         await UntilAsync(() => window.IsVisible && window.WebView?.IsVisible == true &&
             DashboardRouteSession.IsDashboardDocument(window.WebView?.CoreWebView2?.Source),
             "first launch reached a visible dashboard in a fresh profile");
-        WidgetWindow? widget = null;
-        if (withWidget)
-        {
-            await UntilAsync(() => app.Windows.OfType<WidgetWindow>().SingleOrDefault() is { IsVisible: true } w &&
-                w.WebView.CoreWebView2?.Source.StartsWith("https://app.local/widgets.html?", StringComparison.Ordinal) == true, "startup widget");
-            widget = app.Windows.OfType<WidgetWindow>().Single();
-        }
-        var widgetCore = widget?.WebView.CoreWebView2;
-        bool WidgetUnchanged() => withWidget
-            ? ReferenceEquals(app.Windows.OfType<WidgetWindow>().SingleOrDefault(), widget) && widget!.IsVisible &&
-                ReferenceEquals(widget.WebView.CoreWebView2, widgetCore)
-            : !app.Windows.OfType<WidgetWindow>().Any();
-        Require(WidgetUnchanged(), "Unexpected startup widget configuration.");
 
         evidence.Stage = "first-launch composed client";
         nint hwnd = OwnedHandle(window);
         var startup = await StablePixelsAsync(window, evidence.Startup, p => p.OverviewSlot, evidence.Stage, firstLaunch: true);
-        if (scenario is "visual-empty" or "visual-widget")
+        if (scenario == "visual-empty")
         {
             evidence.Stage = "resident close and single mapped entry";
-            await ResidentCycleAsync(app, window, "overview", "mapped", WidgetUnchanged, visualChallenge: async checkOwner =>
+            await ResidentCycleAsync(app, window, "overview", "mapped", visualChallenge: async checkOwner =>
             {
                 void EligibleOwner()
                 {
@@ -186,7 +171,7 @@ internal sealed partial class TrayLifecycleSmoke
             "actual WM_CLOSE released the dashboard and hid its HWND");
         isolation.Hidden();
         await Task.Delay(350);
-        Require(window.WebView == null && !IsWindowVisible(hwnd) && WidgetUnchanged(), "Did not remain at a hard tray boundary.");
+        Require(window.WebView == null && !IsWindowVisible(hwnd), "Did not remain at a hard tray boundary.");
         await isolation.BeforeEntryAsync(app, window);
         var order = new SingleTrayEntry(first);
         string? observerError = null;
@@ -226,9 +211,9 @@ internal sealed partial class TrayLifecycleSmoke
             var view = window.WebView;
             if (OwnedHandle(window) != hwnd || !window.IsVisible || !IsWindowVisible(hwnd) ||
                 view?.IsVisible != true || !ReferenceEquals(Window.GetWindow(view), window) || !window.RootGrid.Children.Contains(view) ||
-                !order.Owns(view, view.CoreWebView2) || !WidgetUnchanged() || _dashboardControls != before + 1 ||
+                !order.Owns(view, view.CoreWebView2) || _dashboardControls != before + 1 ||
                 window.DashboardStatusPanel.IsVisible || window.DashboardTrayWait.IsVisible)
-                throw new VisualMismatch("Lost the original owner, replacement core, ordinary dashboard or widget state.");
+                throw new VisualMismatch("Lost the original owner, replacement core or ordinary dashboard state.");
         }
         void EligibleOwner()
         {

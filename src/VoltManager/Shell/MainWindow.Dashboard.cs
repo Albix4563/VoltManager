@@ -80,9 +80,7 @@ public partial class MainWindow
         if (!IsCurrentDashboard(control, epoch) || _controllerLifetime is not { } owned) return;
         CancellationToken lifetime = owned.Token;
         StartupValidationProbe.Mark("webview_environment_requested");
-        // On an ordinary reopen query the provider again: widgets may have replaced a
-        // crashed browser while no dashboard existed. Never replace a healthy shared
-        // environment merely because this window closed or reopened.
+        // Never replace a healthy shared environment merely because this window closed or reopened.
         var environmentTask = _webViewEnvironment ??= _failedDashboardEnvironment is { } failed
             ? _app.RecoverWebViewEnvironment(failed) : _app.WebViewEnvironment;
         try
@@ -166,7 +164,6 @@ public partial class MainWindow
         _app.Monitor.MetricsUpdated += OnMetricsUpdated;
         _app.PowerRequests.ActivePlanChanged += p => _bridge?.PushEvent(BridgeEventNames.ActivePlanChanged, new { plan = p?.PlanId, guid = p?.Guid, name = p?.Name });
         _app.Settings.SnapshotChanged += s => _bridge?.PushEvent(BridgeEventNames.AutomationStateChanged, new { masterEnabled = s.MasterAutomationEnabled, @override = s.Override });
-        _app.PowerRequests.CpuAutomationStateChanged += s => { if (_webViewVisible) _bridge?.PushEvent(BridgeEventNames.CpuAutomationStateChanged, s); };
         _app.PowerRequests.ManualOverrideChanged += o =>
         {
             _bridge?.PushEvent(BridgeEventNames.ManualOverrideChanged, new { @override = o });
@@ -176,7 +173,6 @@ public partial class MainWindow
         };
         _app.Awake.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.KeepAwakeChanged, s);
         _app.PowerSourcePlans.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.PowerSourcePlanChanged, s);
-        _app.Widgets.StateChanged += s => _bridge?.PushEvent(BridgeEventNames.WidgetsStateChanged, s);
         _app.ScheduledPowerActions.StateChanged += state =>
         {
             _bridge?.PushEvent(BridgeEventNames.ScheduledPowerActionChanged, state);
