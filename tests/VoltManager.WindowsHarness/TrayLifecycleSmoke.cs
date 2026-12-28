@@ -257,21 +257,16 @@ internal sealed partial class TrayLifecycleSmoke
         if (scenario == "warm-empty")
         {
             await CheckWindowFloorAsync(window); // Restore the original geometry before any tray interval.
-            await first.ExecuteScriptAsync("window.__voltTaskbarDocument=true; window.__voltLauncherNotices=0; Host.on('launchersChanged',()=>++window.__voltLauncherNotices)");
+            await first.ExecuteScriptAsync("window.__voltTaskbarDocument=true;");
             WindowState original = window.WindowState;
             window.WindowState = WindowState.Minimized; // Ordinary taskbar minimize is not a close-to-tray request.
             await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Require(window.IsVisible && ReferenceEquals(View(window)?.CoreWebView2, first), "Taskbar minimize discarded the dashboard.");
-            // The same service signal a widget raises after changing its list; no files, settings or scans.
-            app.Launchers.NotifyChanged();
-            app.Launchers.NotifyChanged();
             window.WindowState = original;
             var restored = await UsableDashboardAsync(window, "overview");
             Require(ReferenceEquals(restored, first) && await restored.ExecuteScriptAsync("window.__voltTaskbarDocument === true") == "true",
                 "Taskbar restore created a different document.");
-            Require(await restored.ExecuteScriptAsync("window.__voltLauncherNotices") == "1",
-                "A hidden dashboard must receive exactly one launcher invalidation when presented again.");
-            _passed.Add("ordinary taskbar minimize/restore kept the live dashboard document and coalesced launcher changes");
+            _passed.Add("ordinary taskbar minimize/restore kept the live dashboard document");
         }
         WidgetSurface? widget = null;
         if (scenario == "warm-widget")

@@ -31,7 +31,6 @@ public partial class MainWindow
         // Not fired for fragment or same-document history changes.
         if (!_webViewLifecycleBinding.IsCurrent(sender) || !_dashboardMount.IsCurrentNavigation(args.NavigationId)) return;
         _dashboardRoute.ResetDocument();
-        _bridge?.ResetDashboardLauncherDocument();
         if (!args.IsErrorPage) _dashboardMount.ContentLoading(args.NavigationId);
     }
 

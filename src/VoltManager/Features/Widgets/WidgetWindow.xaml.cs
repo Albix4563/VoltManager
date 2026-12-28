@@ -19,7 +19,6 @@ public partial class WidgetWindow : Window
     private readonly WidgetManager _manager;
     private readonly string _type;
     private string _size;
-    private string _orientation;
     private volatile bool _closed;
     private volatile bool _visible;
     private bool _fullscreenCovered;
@@ -36,9 +35,6 @@ public partial class WidgetWindow : Window
         _envTask = envTask;
         _type = item.Type;
         _size = WidgetSettings.NormalizeSize(item.Type, item.Size);
-        _orientation = WidgetSettings.IsLauncherType(item.Type)
-            ? WidgetSettings.NormalizeOrientation(item.Orientation)
-            : "horizontal";
 
         _webViewLifecycleBinding = new(AttachWidgetCore, DetachWidgetCore);
         InitializeComponent();
@@ -49,7 +45,6 @@ public partial class WidgetWindow : Window
         Left = placement.FinalBounds.X;
         Top = placement.FinalBounds.Y;
         Topmost = item.Pinned;
-        ConfigureResizeBounds(placement.EffectiveDisplay);
 
         Loaded += async (_, _) => await InitWebViewAsync();
         IsVisibleChanged += (_, _) =>
@@ -64,16 +59,11 @@ public partial class WidgetWindow : Window
         {
             ApplyToolWindowStyle();
             HookWndProc();
-            ApplyPlacement(placement, item.Size, item.Orientation);
+            ApplyPlacement(placement, item.Size);
             ApplyRoundedRegion();
             ApplyNativeAppearanceSafe();
             _coverageHwnd = new WindowInteropHelper(this).Handle;
             _context.FullscreenCoverage.RegisterSurface(_coverageHwnd);
-        };
-        // Keep the rounded clip in sync while the user drags the resize grip.
-        SizeChanged += (_, _) =>
-        {
-            if (_nativeResizeInProgress) ApplyRoundedRegion();
         };
         DpiChanged += (_, _) =>
         {

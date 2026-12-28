@@ -8,17 +8,9 @@ import { namespaces } from './i18n-catalogs.mjs';
 const source =
   readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/overview/suggestions-rules.js', import.meta.url), 'utf8') + '\n' +
   readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/overview/energy-suggestions.js', import.meta.url), 'utf8');
-const tipsFeature = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/core/overlays/tips.feature.js', import.meta.url), 'utf8');
-const suggestionsCss = readFileSync(
-  new URL('../src/VoltManager/wwwroot/css/sections/overview.css', import.meta.url), 'utf8');
-
-test('hidden badge overrides its inline-flex display', () => {
-  assert.match(suggestionsCss, /\.vm-tips-badge\.hidden\s*\{\s*display:\s*none\s*;/);
-});
 
 const CATALOG_KEYS = [
-  'card_title', 'card_subtitle', 'view_all', 'badge_title',
+  'card_title', 'card_subtitle',
   'priority_now', 'priority_recommended', 'priority_general',
   'lowBattery_title', 'lowBattery_body', 'lowBattery_cta',
   'performance_title', 'performance_body', 'performance_cta',
@@ -28,7 +20,7 @@ const CATALOG_KEYS = [
   'brightness_title', 'brightness_body', 'brightness_cta',
   'autoBoost_title', 'autoBoost_body', 'autoBoost_cta',
   'automation_title', 'automation_body', 'automation_cta',
-  'general_title', 'general_body', 'general_cta',
+  'general_title', 'general_body',
 ];
 
 function flush() {
@@ -50,8 +42,6 @@ function bootModule(options = {}) {
       ? ['text-secondary-container'] : [] }));
   document.registerSelector('#plan-control [data-plan]', planButtons);
 
-  const button = document.registerId(new FakeNode({ id: 'btn-energy-tips' }));
-  const badge = document.registerId(new FakeNode({ id: 'vm-tips-badge', classes: ['hidden'] }));
   document.registerId(new FakeNode({ id: 'manual-override-chip', classes: ['hidden'] }));
   const brightness = document.registerId(new FakeNode({ id: 'vm-brightness-value' }));
   brightness.textContent = options.brightness == null ? '--%' : options.brightness + '%';
@@ -122,7 +112,7 @@ function bootModule(options = {}) {
 
   return {
     api: window.__energySuggestions,
-    document, window, Host, view, grid, planButtons, badge, button, handlers, calls,
+    document, window, Host, view, grid, planButtons, handlers, calls,
   };
 }
 
@@ -159,7 +149,6 @@ test('low battery proposes the saver plan and the saver tip', () => {
   assert.equal(suggestions[0].id, 'low-battery');
   assert.deepEqual({ ...suggestions[0].action }, { kind: 'switch-plan', plan: 'powerSaver' });
   assert.equal(suggestions[0].tipId, 'tip1');
-  assert.equal(api.getPreferredTipIds({ ...baseState, batteryPercent: 12, plan: 'balanced' })[0], 'tip1');
 });
 
 test('desktop systems only receive the general advice', () => {
@@ -169,7 +158,6 @@ test('desktop systems only receive the general advice', () => {
     brightness: 90, keepAwake: true, gaming: true,
   }).map(item => item.id);
   assert.deepEqual([...ids], ['general-tip']);
-  assert.deepEqual([...api.getPreferredTipIds()], []);
 });
 
 test('battery-specific rules stay active and ordered by urgency', () => {
@@ -202,7 +190,7 @@ test('automation advice exists even on AC and suppresses plan nagging', () => {
   })[0].action }, { kind: 'open-automations' });
 });
 
-test('Home projects the live suggestion, updates the badge and mounts once', async () => {
+test('Home projects the live suggestion and mounts once', async () => {
   const h = bootModule();
   await flush();
   await flush();
@@ -210,13 +198,10 @@ test('Home projects the live suggestion, updates the badge and mounts once', asy
   assert.equal(h.api.isMounted(), true);
   assert.equal(h.grid.children.filter(node => node.id === 'vm-energy-suggestions').length, 1);
   assert.equal(h.api.getRenderedSuggestions()[0].id, 'low-battery');
-  assert.equal(h.badge.textContent, '1');
-  assert.equal(h.badge.classList.contains('hidden'), false);
-  assert.equal(h.button.getAttribute('title'), 'badge_title');
   assert.ok(h.calls.includes('getPowerSourcePlanState'));
 });
 
-test('a healthy state hides the badge but keeps the general tip card', async () => {
+test('a healthy state keeps the general tip card', async () => {
   const h = bootModule({
     powerState: {
       enabled: true, powerSourceKnown: true, pluggedIn: true, batteryPercent: 100,
@@ -226,9 +211,6 @@ test('a healthy state hides the badge but keeps the general tip card', async () 
   await flush();
 
   assert.equal(h.api.getRenderedSuggestions()[0].id, 'general-tip');
-  assert.equal(h.badge.textContent, '0');
-  assert.equal(h.badge.classList.contains('hidden'), true);
-  assert.equal(h.button.getAttribute('title'), 'tips_btn_title');
 });
 
 test('host power events refresh the projection without remounting', async () => {
@@ -243,63 +225,4 @@ test('host power events refresh the projection without remounting', async () => 
   });
   assert.equal(h.api.getRenderedSuggestions()[0].id, 'low-battery');
   assert.equal(h.grid.children.filter(node => node.id === 'vm-energy-suggestions').length, 1);
-});
-
-test('the carousel leads with the tip that matches the current state', () => {
-  const document = createDocumentHarness();
-  for (const id of ['energy-tips-overlay', 'energy-tips-modal', 'energy-tip-icon', 'energy-tip-title',
-    'energy-tip-body', 'energy-tip-counter', 'energy-tip-dots', 'energy-tip-prev', 'energy-tip-next',
-    'energy-tips-close', 'btn-energy-tips']) document.registerId(new FakeNode({ id }));
-  document.documentElement.dataset.vmHasBattery = 'true';
-  const window = {
-    document,
-    addEventListener() {},
-    removeEventListener() {},
-    I18n: { t: key => key, getLang: () => 'en' },
-    __energySuggestions: { getPreferredTipIds: () => ['tip3'] },
-  };
-  const context = vm.createContext({
-    window,
-    document,
-    I18n: window.I18n,
-    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
-    Math,
-    console,
-  });
-  vm.runInContext(tipsFeature, context);
-  document.dispatchEvent(event('DOMContentLoaded'));
-  window.__tips.open();
-
-  assert.equal(document.getElementById('energy-tip-title').textContent, 'tip3_title');
-  assert.equal(document.getElementById('energy-tip-dots').children.length, 7);
-  assert.match(document.getElementById('energy-tip-counter').textContent, /^1 \/ 7$/);
-});
-
-test('a laptop-only preferred tip is skipped on desktops', () => {
-  const document = createDocumentHarness();
-  for (const id of ['energy-tips-overlay', 'energy-tips-modal', 'energy-tip-icon', 'energy-tip-title',
-    'energy-tip-body', 'energy-tip-counter', 'energy-tip-dots', 'energy-tip-prev', 'energy-tip-next',
-    'energy-tips-close', 'btn-energy-tips']) document.registerId(new FakeNode({ id }));
-  document.documentElement.dataset.vmHasBattery = 'false';
-  const window = {
-    document,
-    addEventListener() {},
-    removeEventListener() {},
-    I18n: { t: key => key, getLang: () => 'en' },
-    __energySuggestions: { getPreferredTipIds: () => ['tip1', 'tip4'] },
-  };
-  const context = vm.createContext({
-    window,
-    document,
-    I18n: window.I18n,
-    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
-    Math,
-    console,
-  });
-  vm.runInContext(tipsFeature, context);
-  document.dispatchEvent(event('DOMContentLoaded'));
-  window.__tips.open();
-
-  assert.equal(document.getElementById('energy-tip-title').textContent, 'tip4_title');
-  assert.equal(document.getElementById('energy-tip-dots').children.length, 3);
 });

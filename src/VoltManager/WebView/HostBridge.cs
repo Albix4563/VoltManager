@@ -19,7 +19,6 @@ public class HostBridge : IDisposable
     private readonly BridgeLifetime _lifetime = new();
     private readonly BridgeRpcDispatcher _dispatcher;
     private readonly DashboardStatePublisher _publisher;
-    private readonly LauncherDropHandler? _launcherDrop;
     private volatile bool _disposed;
 
     public event Action? ExitRequested;
@@ -28,7 +27,6 @@ public class HostBridge : IDisposable
     public event Func<object?>? GamingModeStateRequested;
     internal event Action<object?, string, string>? DashboardRouteCheckpoint;
     public event Action? WidgetDragRequested;
-    public event Action? WidgetResizeRequested;
     public event Action<bool>? WidgetTopmostRequested;
     public event Action? WidgetCloseRequested;
     public event Action? FreshStateRequested;
@@ -50,8 +48,6 @@ public class HostBridge : IDisposable
         _app = app;
         _loc = app.Loc;
         _publisher = new DashboardStatePublisher(webView, updates, power, app, subscribeGlobalEvents, _lifetime, () => IsStopped);
-        if (WidgetSettings.IsLauncherType(widgetType))
-            _launcherDrop = new LauncherDropHandler(app, widgetType!, _publisher.PushEvent);
 
         var dialogs = new WebViewBridgeFileDialogService(webView);
         _dispatcher = new BridgeRpcDispatcher(
@@ -65,16 +61,11 @@ public class HostBridge : IDisposable
                 app,
                 _loc,
                 dialogs,
-                (message, cancellationToken) => dialogs.ConfirmAsync(
-                    message,
-                    _loc.T("Dialog_VoltManagerTitle"),
-                    cancellationToken),
                 () => GamingModeStateRequested?.Invoke() ?? _app.GetGamingModeState(),
                 HandleGamingModeRequestedAsync,
                 () => ExitRequested?.Invoke(),
                 () => MinimizeToTrayRequested?.Invoke(),
                 () => WidgetDragRequested?.Invoke(),
-                () => WidgetResizeRequested?.Invoke(),
                 topmost => WidgetTopmostRequested?.Invoke(topmost),
                 () => WidgetCloseRequested?.Invoke(),
                 () => FreshStateRequested?.Invoke(),
@@ -102,8 +93,6 @@ public class HostBridge : IDisposable
     internal static bool ShouldDispatchEvent(string eventName, bool surfaceVisible)
         => DashboardStatePublisher.ShouldDispatchEvent(eventName, surfaceVisible);
     public void PushEvent(string name, object data) => _publisher.PushEvent(name, data);
-    internal void ResetDashboardLauncherDocument() => _publisher.ResetDashboardLauncherDocument();
-    internal void PresentDashboardLauncherChanges() => _publisher.PresentDashboardLauncherChanges();
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -136,9 +125,6 @@ public class HostBridge : IDisposable
 
         // The private startup probe uses WebMessageReceived, but is never an RPC.
         if (DashboardValidationAdapter.IsStartupProbeMessage(json))
-            return;
-
-        if (_launcherDrop?.TryHandle(json, e) == true)
             return;
 
         await HandleMessageAsync(json);

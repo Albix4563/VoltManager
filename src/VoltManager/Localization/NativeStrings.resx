@@ -63,15 +63,8 @@
   <data name="FilePicker_ImportTitle" xml:space="preserve"><value>Import VoltManager settings</value></data>
   <data name="FilePicker_AppProfileTitle" xml:space="preserve"><value>Select application for power profile</value></data>
   <data name="FilePicker_AppProfileFilter" xml:space="preserve"><value>Applications (*.exe)|*.exe</value></data>
-  <data name="FilePicker_LauncherTitle" xml:space="preserve"><value>Select app to add to the launcher</value></data>
-  <data name="FilePicker_LauncherFilter" xml:space="preserve"><value>Applications (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url</value></data>
-  <data name="FilePicker_StartupAppTitle" xml:space="preserve"><value>Select application to start with Windows</value></data>
-  <data name="FilePicker_StartupAppFilter" xml:space="preserve"><value>Applications (*.exe)|*.exe|Shortcuts (*.lnk)|*.lnk|Executable scripts (*.bat;*.cmd)|*.bat;*.cmd|All files (*.*)|*.*</value></data>
   <data name="FilePicker_BatteryHistoryTitle" xml:space="preserve"><value>Export battery history</value></data>
   <data name="FilePicker_CsvFilter" xml:space="preserve"><value>CSV (*.csv)|*.csv|All files (*.*)|*.*</value></data>
-  <data name="Launcher_Error_NotFound" xml:space="preserve"><value>The file no longer exists.</value></data>
-  <data name="Launcher_Error_Unsupported" xml:space="preserve"><value>Only local programs and shortcuts (.exe, .lnk, .url) can be added.</value></data>
-  <data name="Launcher_Error_Limit" xml:space="preserve"><value>You can add up to {0} apps.</value></data>
   <data name="FilePicker_JsonFilter" xml:space="preserve"><value>JSON (*.json)|*.json</value></data>
   <data name="Plan_Saver" xml:space="preserve"><value>Power saver</value></data>
   <data name="Plan_Balanced" xml:space="preserve"><value>Balanced</value></data>
@@ -82,10 +75,8 @@
   <data name="Error_UnknownPlan" xml:space="preserve"><value>Unknown power plan: {0}</value></data>
   <data name="Error_InvalidSettings" xml:space="preserve"><value>Invalid settings</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Gaming mode control unavailable</value></data>
-  <data name="Error_MissingPath" xml:space="preserve"><value>Missing path</value></data>
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Missing update version</value></data>
   <data name="Error_UnknownWidget" xml:space="preserve"><value>Unknown widget: {0}</value></data>
-  <data name="Error_MissingId" xml:space="preserve"><value>Missing ID</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>Missing planGuid</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>Missing settingKey</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Invalid backup file</value></data>

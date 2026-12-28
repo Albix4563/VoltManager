@@ -1,14 +1,13 @@
 /**
  * Global widget appearance controls, preview CSSOM sync, and shared widget constants/helpers.
- * Publishes window.VoltWidgetsShared for sections/widgets/catalog.js and launcher.js.
+ * Publishes window.VoltWidgetsShared for sections/widgets/catalog.js.
  */
 (function () {
     if (!window.VoltSettingsCore) return;
 
     const { tr, esc } = window.VoltSettingsCore;
-    const WIDGET_TYPES = ['clock', 'calendar', 'usage', 'power', 'plans', 'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory'];
+    const WIDGET_TYPES = ['usage', 'power', 'plans', 'actions', 'brightness'];
     const WIDGET_PRESETS = ['mini', 'medium', 'large'];
-    const WIDGET_ORIENTATIONS = ['horizontal', 'vertical'];
     const WIDGET_MATERIALS = ['solid', 'acrylic', 'transparent'];
     const WIDGET_TINTS = ['theme', 'midnight', 'graphite', 'aurora', 'ember', 'neutral'];
     const WIDGET_GRADIENTS = ['vertical', 'diagonal', 'radial', 'flat'];
@@ -18,14 +17,14 @@
         'bottomLeft', 'bottomCenter', 'bottomRight',
     ];
     const WIDGET_ICONS = {
-        clock: 'schedule', calendar: 'calendar_month', usage: 'monitor_heart', power: 'bolt',
-        plans: 'tune', launcher: 'apps', apps: 'grid_view', actions: 'bolt',
-        brightness: 'brightness_6', processes: 'list_alt', memory: 'memory',
+        usage: 'monitor_heart', power: 'bolt',
+        plans: 'tune', actions: 'bolt',
+        brightness: 'brightness_6',
     };
     const WIDGET_TITLE_KEYS = {
-        clock: 'widget_clock', calendar: 'widget_calendar', usage: 'widget_usage', power: 'widget_power',
-        plans: 'widget_plans', launcher: 'widget_launcher', apps: 'widget_apps', actions: 'widget_actions',
-        brightness: 'widget_brightness', processes: 'widget_processes', memory: 'widget_memory',
+        usage: 'widget_usage', power: 'widget_power',
+        plans: 'widget_plans', actions: 'widget_actions',
+        brightness: 'widget_brightness',
     };
     const WIDGET_ANCHOR_KEYS = {
         topLeft: 'widget_position_top_left', topCenter: 'widget_position_top_center', topRight: 'widget_position_top_right',
@@ -44,7 +43,6 @@
     const shared = window.VoltWidgetsShared = Object.assign(window.VoltWidgetsShared || {}, {
         WIDGET_TYPES,
         WIDGET_PRESETS,
-        WIDGET_ORIENTATIONS,
         WIDGET_MATERIALS,
         WIDGET_TINTS,
         WIDGET_GRADIENTS,
@@ -55,10 +53,8 @@
         normalizeWidgetAppearance,
         formatWidgetText,
         widgetMaterialLabel,
-        isLauncherWidgetType,
         widgetPresets,
         normalizeWidgetSize,
-        normalizeWidgetOrientation,
         widgetEmptyState,
         widgetSizeLabel,
         widgetAnchorLabel,
@@ -145,8 +141,7 @@
     }
 
     function sizeReadoutHtml(item) {
-        return (item.customSize ? '<span data-i18n="widget_size_custom">' + esc(tr('widget_size_custom', 'Custom')) + '</span> · ' : '') +
-            Math.round(item.width || 0) + '\u00d7' + Math.round(item.height || 0);
+        return Math.round(item.width || 0) + '\u00d7' + Math.round(item.height || 0);
     }
 
     function renderAnchorGrid(item) {
@@ -190,21 +185,12 @@
         return tr(key, fallbacks[material] || material);
     }
 
-    function isLauncherWidgetType(type) {
-        return type === 'launcher' || type === 'apps';
-    }
-
     function widgetPresets() {
         return WIDGET_PRESETS;
     }
 
     function normalizeWidgetSize(type, size) {
         return widgetPresets(type).includes(size) ? size : 'medium';
-    }
-
-    function normalizeWidgetOrientation(type, orientation) {
-        if (!isLauncherWidgetType(type)) return 'horizontal';
-        return WIDGET_ORIENTATIONS.includes(orientation) ? orientation : 'horizontal';
     }
 
     function widgetEmptyState(icon, key, fallback) {

@@ -27,7 +27,7 @@ public class MonitoringRpcHandlerTests
         [
             "getSystemInfo", "getHeavyAppStatus", "refreshHeavyAppDetection",
             "getAppPowerProfileStatus", "pickAppPowerProfileExecutable",
-            "getTopProcesses", "getMemoryStatus",
+            "getTopProcesses",
             "openLogFolder", "exportDiagnostics",
         ];
         Assert.Equal(expected.OrderBy(x => x), handler.Methods.OrderBy(x => x));
@@ -45,18 +45,6 @@ public class MonitoringRpcHandlerTests
 
         await handler.HandleAsync("getTopProcesses", default, CancellationToken.None);
         Assert.Equal(8, received);
-    }
-
-    [Fact]
-    public async Task GetMemoryStatus_returns_the_current_read_only_snapshot()
-    {
-        int reads = 0;
-        var handler = Create(memory: () => new { freeGb = 9 + reads++ });
-        object? first = await handler.HandleAsync("getMemoryStatus", default, CancellationToken.None);
-        object? second = await handler.HandleAsync("getMemoryStatus", default, CancellationToken.None);
-
-        Assert.Equal(9, Payload(first!).GetProperty("freeGb").GetInt32());
-        Assert.Equal(10, Payload(second!).GetProperty("freeGb").GetInt32());
     }
 
     [Fact]
@@ -78,7 +66,6 @@ public class MonitoringRpcHandlerTests
 
     private static MonitoringRpcHandler Create(
         Func<int, object>? getTopProcesses = null,
-        Func<object>? memory = null,
         Func<string>? buildDiagnostics = null,
         FakeDialogs? dialogs = null)
         => new(
@@ -89,7 +76,6 @@ public class MonitoringRpcHandlerTests
                 GetAppPowerProfileStatus: () => new { active = false },
                 PickAppPowerProfileExecutable: _ => Task.FromResult<string?>(null),
                 GetTopProcesses: getTopProcesses ?? (count => new[] { count }),
-                GetMemoryStatus: memory ?? (() => new { freeGb = 4 }),
                 OpenLogFolder: () => (true, "C:\\logs", (string?)null),
                 BuildDiagnosticsReport: buildDiagnostics ?? (() => "report"),
                 LocalNow: () => new DateTime(2026, 9, 20, 12, 0, 0)),

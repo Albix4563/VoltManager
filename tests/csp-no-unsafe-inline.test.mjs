@@ -36,27 +36,6 @@ test('HTML and JS assets enforce style-src self without inline styles or style t
   }
 });
 
-test('widgets renderProcesses applies bar width via CSSOM without inline style attributes', async () => {
-  const { renderProcesses } = await import('../src/VoltManager/wwwroot/js/widgets-runtime/renderers/processes.js');
-  const bars = [{ style: {} }, { style: {} }];
-  const host = {
-    innerHTML: '',
-    querySelectorAll: selector => (selector === '.proc-bar > span' ? bars : []),
-  };
-  renderProcesses([
-    { name: 'Code', instances: 2, ramMb: 512, cpuPercent: 42.3 },
-    { name: 'Render', instances: 1, ramMb: 256, cpuPercent: 140 },
-  ], {
-    doc: { getElementById: id => (id === 'proc-list' ? host : null) },
-    win: null,
-    size: 'medium',
-  });
-
-  assert.doesNotMatch(host.innerHTML, /\sstyle\s*=/i);
-  assert.equal(bars[0].style.width, '42.3%');
-  assert.equal(bars[1].style.width, '100%');
-});
-
 test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS classes', () => {
   const advSrc = read('js', 'sections', 'power-plans', 'advanced-params.js');
   const buildFnStart = advSrc.indexOf('    const PARAM_KEYS =');

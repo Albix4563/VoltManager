@@ -104,13 +104,6 @@ internal sealed partial class WebViewSurface
                 await ExecuteAsync($"location.hash='{hash}'");
                 await Until($"document.getElementById('vm-detail-panel-updates-{panel}').checkVisibility()", $"deep link #{hash}");
             }
-            foreach (var (query, entry, focus) in new[] { ("Information", "info", "vm-info-heading"), ("Changelog", "changelog", "vm-changelog-summary") }) {
-                await PressKeyAsync("k", "KeyK", 75, 2);
-                await Until("document.activeElement?.id==='vm-global-search-input'", "global search has keyboard focus");
-                await core.CallDevToolsProtocolMethodAsync("Input.insertText", JsonSerializer.Serialize(new { text = query }));
-                await Click("#vm-search-option-settings-" + entry);
-                await Until($"document.activeElement.id==='{focus}' && document.activeElement.checkVisibility()", $"search {query} focused real visible content");
-            }
             await Until("document.getElementById('vm-changelog-disclosure').open && document.getElementById('changelog-list').innerText.includes('Local history fixture')", "expanded native history loaded the fixture");
             await Click("#vm-detail-tab-updates-current");
             foreach (string channel in new[] { "dev", "preview" }) {

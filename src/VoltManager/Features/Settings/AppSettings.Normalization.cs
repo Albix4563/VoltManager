@@ -22,7 +22,6 @@ public partial class AppSettings
         settings.IdlePowerGuard ??= new IdlePowerGuardSettings();
         settings.CpuAutomation ??= new CpuAutomationSettings();
         settings.Widgets ??= new WidgetSettings();
-        settings.Launcher ??= new LauncherSettings();
         settings.PlanGuidMap ??= new Dictionary<string, string>();
         settings.DismissedExtraPlanGuids = (settings.DismissedExtraPlanGuids ?? new List<string>())
             .Where(guid => !string.IsNullOrWhiteSpace(guid))
@@ -40,7 +39,6 @@ public partial class AppSettings
         NormalizeIdlePowerGuardSettings(settings.IdlePowerGuard);
         NormalizeCpuAutomationSettings(settings.CpuAutomation);
         NormalizeWidgetSettings(settings.Widgets);
-        settings.Launcher.Normalize();
         NormalizeThemeColor(settings);
         NormalizeLanguage(settings);
         NormalizeFont(settings);

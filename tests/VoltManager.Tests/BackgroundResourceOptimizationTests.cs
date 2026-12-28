@@ -94,11 +94,11 @@ public sealed class BackgroundResourceOptimizationTests
                     refreshSamplingDemand: _ => { },
                     windowFactory: (_, _, _, _, _) => throw new InvalidOperationException());
 
-                var item = new WidgetItem { Type = "clock", Size = "medium", Enabled = true };
+                var item = new WidgetItem { Type = "power", Size = "medium", Enabled = true };
                 var display = new DisplayInfo("test", 1, @"\\.\DISPLAY1", new PixelRect(0, 0, 1920, 1040), 1.0, 1.0, true);
                 var rect = new PixelRect(40, 40, 260, 160);
                 var placement = new WidgetPlacement(
-                    "clock",
+                    "power",
                     display,
                     display,
                     "top-left",

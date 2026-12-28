@@ -1,6 +1,5 @@
 export const WIDGET_TYPES = [
-    'clock', 'calendar', 'usage', 'power', 'plans',
-    'launcher', 'apps', 'actions', 'brightness', 'processes', 'memory',
+    'usage', 'power', 'plans', 'actions', 'brightness',
 ];
 export const SIZES = ['mini', 'medium', 'large'];
 export const APPEARANCE_MATERIALS = ['solid', 'acrylic', 'transparent'];
@@ -8,17 +7,11 @@ export const APPEARANCE_TINTS = ['theme', 'midnight', 'graphite', 'aurora', 'emb
 export const APPEARANCE_GRADIENTS = ['vertical', 'diagonal', 'radial', 'flat'];
 
 export const WIDGET_LABELS = {
-    clock: ['schedule', 'widget_clock'],
-    calendar: ['calendar_month', 'widget_calendar'],
     usage: ['monitor_heart', 'widget_usage'],
     power: ['bolt', 'widget_power'],
     plans: ['tune', 'widget_plans'],
-    launcher: ['apps', 'widget_launcher'],
-    apps: ['grid_view', 'widget_apps'],
     actions: ['bolt', 'widget_actions'],
     brightness: ['brightness_6', 'widget_brightness'],
-    processes: ['list_alt', 'widget_processes'],
-    memory: ['memory', 'widget_memory'],
 };
 
 export function translate(win, key, fallback) {
@@ -115,28 +108,18 @@ export function mountShell({
     root,
     type,
     size,
-    orientation,
     bodyHtml,
     state,
-    onDropFiles,
-    onDragOverlayChange,
 }) {
-    const isLauncherWidget = type === 'launcher' || type === 'apps';
-    const meta = WIDGET_LABELS[type] || WIDGET_LABELS.clock;
+    const meta = WIDGET_LABELS[type] || WIDGET_LABELS.actions;
     const t = (key, fallback) => translate(win, key, fallback);
 
     const keepAwakeBtn = type === 'plans'
         ? '    <button class="widget-action" id="widget-keep-awake" type="button" title="' + t('power_group_keepawake', 'Keep PC awake') + '" aria-label="' + t('power_group_keepawake', 'Keep PC awake') + '" aria-pressed="false"><span class="material-symbols-outlined">bedtime_off</span></button>'
         : '';
-    const launcherChrome = isLauncherWidget
-        ? '  <div class="launcher-drop-overlay" id="launcher-drop-overlay" aria-hidden="true"><span id="launcher-drop-text"></span></div>' +
-          '  <div class="launcher-toast hidden" id="launcher-toast" role="status"></div>' +
-          '  <button class="widget-resize-cap" id="widget-resize" type="button" title="' + esc(t('widget_resize', 'Resize')) + '" aria-label="' + esc(t('widget_resize', 'Resize')) + '"></button>'
-        : '';
 
     root.innerHTML =
-        '<article class="desktop-widget" data-size="' + size + '" data-widget-type="' + type + '"' +
-        (isLauncherWidget ? ' data-layout="' + orientation + '"' : '') + '>' +
+        '<article class="desktop-widget" data-size="' + size + '" data-widget-type="' + type + '">' +
         '  <header class="widget-header" id="widget-drag">' +
         '    <div class="widget-title"><span class="material-symbols-outlined">' + meta[0] + '</span><span data-i18n="' + meta[1] + '">' + t(meta[1], type) + '</span></div>' +
         '    <button class="widget-action" id="widget-pin" type="button" title="' + t('widget_pin', 'Pin') + '" aria-label="' + t('widget_pin', 'Pin') + '"><span class="material-symbols-outlined">push_pin</span></button>' +
@@ -144,7 +127,6 @@ export function mountShell({
         '    <button class="widget-action" id="widget-close" type="button" title="' + t('widget_close', 'Close') + '" aria-label="' + t('widget_close', 'Close') + '"><span class="material-symbols-outlined">close</span></button>' +
         '  </header>' +
         '  <section class="widget-body">' + bodyHtml + '</section>' +
-        launcherChrome +
         '</article>';
 
     if (win?.I18n?.apply) win.I18n.apply();
@@ -152,11 +134,6 @@ export function mountShell({
     doc.getElementById('widget-drag')?.addEventListener('pointerdown', (e) => {
         if (e.target.closest('button')) return;
         Host.call('beginWidgetDrag').catch(() => {});
-    });
-    doc.getElementById('widget-resize')?.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        Host.call('beginWidgetResize').catch(() => {});
     });
     doc.getElementById('widget-pin')?.addEventListener('click', () => {
         state.pinned = !state.pinned;
@@ -197,41 +174,5 @@ export function mountShell({
         Host.call('closeWidget').catch(() => {});
     });
 
-    wireDropSafety({ root, isLauncherWidget, onDropFiles, onDragOverlayChange });
     state.widgetAppearance = applyWidgetAppearance(doc, root, state.widgetAppearance);
-}
-
-function wireDropSafety({ root, isLauncherWidget, onDropFiles, onDragOverlayChange }) {
-    const widget = root?.querySelector ? root.querySelector('.desktop-widget') : null;
-    if (!widget) return;
-    let dragDepth = 0;
-    const hasFiles = (dataTransfer) => {
-        if (!dataTransfer) return false;
-        if (dataTransfer.files && dataTransfer.files.length) return true;
-        return Array.from(dataTransfer.types || []).includes('Files');
-    };
-    widget.addEventListener('dragenter', (e) => {
-        if (!hasFiles(e.dataTransfer) || !isLauncherWidget) return;
-        e.preventDefault();
-        dragDepth++;
-        onDragOverlayChange?.(true);
-    });
-    widget.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        if (isLauncherWidget && hasFiles(e.dataTransfer)) onDragOverlayChange?.(true);
-    });
-    widget.addEventListener('dragleave', (e) => {
-        if (!isLauncherWidget || !hasFiles(e.dataTransfer)) return;
-        dragDepth = Math.max(0, dragDepth - 1);
-        if (dragDepth === 0) onDragOverlayChange?.(false);
-    });
-    widget.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dragDepth = 0;
-        onDragOverlayChange?.(false);
-        if (!isLauncherWidget) return;
-        const files = e.dataTransfer?.files;
-        if (!files || !files.length) return;
-        onDropFiles?.(files);
-    });
 }

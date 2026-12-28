@@ -26,7 +26,7 @@ PROBE = """() => {
 }"""
 ACTIVE = "() => document.getAnimations().filter(a => a.constructor === Animation).length"
 FINISH = "() => document.getAnimations().filter(a => a.constructor === Animation).forEach(a => a.finish())"
-ROUTES = ('overview', 'monitoring', 'power-plans', 'automations', 'system-tools', 'widgets', 'settings')
+ROUTES = ('overview', 'monitoring', 'power-plans', 'automations', 'widgets', 'settings')
 
 
 def nav(page, name, keyboard=False):

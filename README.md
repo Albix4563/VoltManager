@@ -72,7 +72,7 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 **Monitoraggio e desktop**
 
 - **Dashboard hardware** — CPU, GPU, RAM, disco, frequenze e processi principali (quando i driver espongono i dati necessari).
-- **Widget desktop** — orologio, calendario, utilizzo, alimentazione e piani energetici.
+- **Widget desktop** — utilizzo, alimentazione, piani energetici, azioni rapide e luminosità.
 - **Interfaccia multilingua** — italiano, inglese, spagnolo e cinese semplificato.
 
 **Automazioni e strumenti**
@@ -80,9 +80,7 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 - **Profili per app** — associa un programma a un piano energetico e ripristina quello precedente alla chiusura.
 - **Regole CPU** — cambia piano quando il processore resta sotto o sopra certe soglie (con cooldown anti-rimbalzo).
 - **Rilevamento app pesanti** — riconosce carichi impegnativi e può applicare il profilo adatto.
-- **Stato memoria e archiviazione** — mostra RAM in uso, in standby e libera; riporta lo spazio su disco con analisi delle cartelle su richiesta.
 - **Azioni pianificate** — spegnimento, riavvio o sospensione dopo un intervallo o ogni giorno a un orario.
-- **App di avvio** — consulta, abilita o disabilita le voci di avvio di Windows.
 - **Parametri avanzati** — stato minimo/massimo CPU, boost e gestione energetica PCI Express (per chi li conosce).
 - **Aggiornamenti integrati** — canali stable, preview e dev, con installazione silenziosa opzionale.
 
@@ -257,5 +255,4 @@ La compilazione C# e il type checking passano da `dotnet build` (nessun linter C
 - Supervisor con backoff, jitter, budget temporale e protezione anti crash-loop.
 - Jump list tramite `VoltManagerPlanSwitch.exe` senza secondo UAC se l’app è già aperta.
 - Avvio con Windows: attività pianificata `VoltManagerAutostart` con privilegi elevati.
-- Voci di avvio personalizzate solo in `HKCU\...\Run` create da VoltManager; stato allineato a `StartupApproved` come in Gestione attività.
 - I piani energetici sono gestiti tramite GUID (`powercfg`), non tramite nomi localizzati.

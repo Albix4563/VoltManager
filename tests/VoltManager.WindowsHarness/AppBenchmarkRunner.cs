@@ -127,7 +127,7 @@ internal static partial class AppBenchmarkRunner
                 {
                     if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Dashboard lost foreground during measurement.");
                     if (!navigation) return;
-                    DashboardReplay.SelectTab(hwnd, navigationCount % 2 == 0 ? "startup" : "memory");
+                    DashboardReplay.SelectTab(hwnd, navigationCount % 2 == 0 ? "hardware" : "processes");
                     navigationCount++;
                 },
                 "tray-warm-memory" => () =>

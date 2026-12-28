@@ -138,7 +138,6 @@ public partial class MainWindow
 
         public void PublishFreshState(bool newDocument = false) => Run(() =>
         {
-            _owner.PresentDashboardLauncherChangesIfReady();
             if (newDocument && _owner._adaptiveNavigationStart is { Id: > 0 } navigation)
             {
                 _owner._publishedTrayNavigation = (_owner._dashboardRevision, navigation.Id);

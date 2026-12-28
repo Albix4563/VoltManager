@@ -54,8 +54,8 @@ test('widget appearance keyboard helper supports arrows, Home and End', () => {
 test('reset all clears overridden widgets sequentially and refetches after a failure', async () => {
   const api = helpers();
   const items = [
-    { type: 'clock', appearance: { material: 'solid' } },
-    { type: 'calendar', appearance: null },
+    { type: 'power', appearance: { material: 'solid' } },
+    { type: 'plans', appearance: null },
     { type: 'usage', appearance: { material: 'acrylic' } },
   ];
   const calls = [];
@@ -70,7 +70,7 @@ test('reset all clears overridden widgets sequentially and refetches after a fai
       return { refetched: true };
     },
   );
-  assert.deepEqual(calls, ['clock', 'usage']);
+  assert.deepEqual(calls, ['power', 'usage']);
   assert.deepEqual(final, { type: 'usage' });
 
   const failedCalls = [];
@@ -86,7 +86,7 @@ test('reset all clears overridden widgets sequentially and refetches after a fai
       return { refetched: true };
     },
   );
-  assert.deepEqual(failedCalls, ['clock', 'usage', 'refetch']);
+  assert.deepEqual(failedCalls, ['power', 'usage', 'refetch']);
   assert.deepEqual(recovered, { refetched: true });
 });
 
@@ -98,8 +98,7 @@ test('every card of the widgets view renders natively in its dedicated subview p
   const end = html.indexOf('id="view-settings"', start);
   const widgetsView = html.slice(start, end > 0 ? end : undefined);
   const cardIds = Array.from(widgetsView.matchAll(/<div class="glass-panel[^"]*" id="([^"]+)"/g), m => m[1]);
-  assert.deepEqual(cardIds.sort(), ['launcher-apps-card', 'widget-appearance-card', 'widgets-card']);
+  assert.deepEqual(cardIds.sort(), ['widget-appearance-card', 'widgets-card']);
   assert.match(widgetsView, /id="vm-widgets-content"[\s\S]*id="widgets-card"/);
   assert.match(widgetsView, /id="vm-widgets-appearance"[\s\S]*id="widget-appearance-card"/);
-  assert.match(widgetsView, /id="vm-widgets-launcher"[\s\S]*id="launcher-apps-card"/);
 });

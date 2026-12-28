@@ -10,17 +10,11 @@ import {
 } from './chrome.js';
 
 const RENDERER_LOADERS = {
-    clock: () => import('./renderers/clock.js').then((m) => m.createClockWidget),
-    calendar: () => import('./renderers/calendar.js').then((m) => m.createCalendarWidget),
     usage: () => import('./renderers/usage.js').then((m) => m.createUsageWidget),
     power: () => import('./renderers/power.js').then((m) => m.createPowerWidget),
     plans: () => import('./renderers/plans.js').then((m) => m.createPlansWidget),
-    launcher: () => import('./renderers/launcher.js').then((m) => m.createLauncherWidget),
-    apps: () => import('./renderers/launcher.js').then((m) => m.createLauncherWidget),
     actions: () => import('./renderers/actions.js').then((m) => m.createActionsWidget),
     brightness: () => import('./renderers/brightness.js').then((m) => m.createBrightnessWidget),
-    processes: () => import('./renderers/processes.js').then((m) => m.createProcessesWidget),
-    memory: () => import('./renderers/memory.js').then((m) => m.createMemoryWidget),
 };
 
 export async function startWidgetRuntime({
@@ -39,16 +33,11 @@ export async function startWidgetRuntime({
     installPlanOverride,
 } = {}) {
     const params = new URLSearchParams(win.location.search);
-    const type = WIDGET_TYPES.includes(params.get('w')) ? params.get('w') : 'clock';
-    const isLauncherWidget = type === 'launcher' || type === 'apps';
+    const type = WIDGET_TYPES.includes(params.get('w')) ? params.get('w') : 'actions';
     const size = SIZES.includes(params.get('s')) ? params.get('s') : 'medium';
-    const orientation = isLauncherWidget && ['horizontal', 'vertical'].includes(params.get('o'))
-        ? params.get('o')
-        : 'horizontal';
     const root = doc.getElementById('widget-root');
 
     doc.documentElement.dataset.size = size;
-    if (isLauncherWidget) doc.documentElement.dataset.layout = orientation;
 
     const state = {
         pinned: false,
@@ -188,13 +177,12 @@ export async function startWidgetRuntime({
         root,
         type,
         size,
-        orientation,
         state,
         timers,
         polling,
         Date: DateCtor,
         Intl: IntlObj,
-        mount(bodyHtml, shellCallbacks = {}) {
+        mount(bodyHtml) {
             mountShell({
                 doc,
                 win,
@@ -202,10 +190,8 @@ export async function startWidgetRuntime({
                 root,
                 type,
                 size,
-                orientation,
                 bodyHtml,
                 state,
-                ...shellCallbacks,
             });
         },
     });

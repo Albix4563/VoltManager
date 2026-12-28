@@ -18,7 +18,6 @@ internal sealed class DashboardStatePublisher
     private readonly UiMetricsPublisher _metricsPublisher = new();
     private bool _pushEventFaulted;
     private int _surfaceVisible = 1;
-    private DashboardLauncherNotice? _dashboardLauncherNotice;
 
     internal DashboardStatePublisher(WebView2 webView, UpdateService updates, PowerPlanService power,
         App app, bool subscribeGlobalEvents, BridgeLifetime lifetime, Func<bool> isStopped)
@@ -36,9 +35,6 @@ internal sealed class DashboardStatePublisher
 
     internal void Attach()
     {
-        _app.Launchers.Changed += OnLaunchersChanged;
-        _lifetime.RegisterDetach(() => _app.Launchers.Changed -= OnLaunchersChanged);
-
         if (!_subscribeGlobalEvents)
         {
             // The main window pushes gaming mode on its own bridge; widgets get the app-level broadcast.
@@ -74,37 +70,12 @@ internal sealed class DashboardStatePublisher
     private void OnPlanReasonChanged(ActivePlanReasonState state) => PushEvent(BridgeEventNames.ActivePlanReasonChanged, state);
     private void OnPlanConflict(PowerPlanConflictNotification notice) => PushEvent(BridgeEventNames.PowerPlanConflictDetected, notice);
     private void OnPlanHistoryChanged(long revision) => PushEvent(BridgeEventNames.PlanHistoryChanged, new { revision });
-    private void PushLaunchersChanged() => PushEvent(BridgeEventNames.LaunchersChanged, new { changed = true });
-
-    private void OnLaunchersChanged()
-    {
-        if (IsStopped) return;
-        if (!_subscribeGlobalEvents) { PushLaunchersChanged(); return; } // Desktop widget transport is unchanged.
-        var document = Volatile.Read(ref _dashboardLauncherNotice);
-        if (document == null || document.DeferIfHidden()) return;
-        void Publish()
-        {
-            // A queued service event may outlive its document or meet a newly hidden window.
-            if (!IsStopped && ReferenceEquals(document, _dashboardLauncherNotice) && !document.DeferIfHidden())
-                PushLaunchersChanged();
-        }
-        try { HostBridge.DispatchReply(_webView.Dispatcher.CheckAccess(), Publish, action => _webView.Dispatcher.BeginInvoke(action)); }
-        catch (Exception ex) { _pushEventFaulted = Logger.WarnOnce(_pushEventFaulted, "Launcher notification dispatch failed", ex); }
-    }
-
-    internal void ResetDashboardLauncherDocument() => Volatile.Write(ref _dashboardLauncherNotice, new());
-
-    internal void PresentDashboardLauncherChanges()
-    {
-        if (!IsStopped && IsSurfaceVisible && _dashboardLauncherNotice?.Present() == true) PushLaunchersChanged();
-    }
     private void OnGamingModeStateChanged(object state) => PushEvent(BridgeEventNames.GamingModeChanged, state);
     private void OnScheduledPowerActionChanged(ScheduledPowerActionState state) => PushEvent(BridgeEventNames.ScheduledPowerActionChanged, state);
 
     public void SetSurfaceVisible(bool visible)
     {
         Volatile.Write(ref _surfaceVisible, visible ? 1 : 0);
-        if (!visible) _dashboardLauncherNotice?.Hide();
     }
 
     internal bool IsSurfaceVisible

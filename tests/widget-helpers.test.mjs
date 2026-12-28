@@ -54,7 +54,7 @@ test('counts separates global defaults from per-widget overrides', () => {
   assert.deepEqual(plain(helpers.counts(null)), { globalCount: 0, overrideCount: 0 });
   assert.deepEqual(
     plain(helpers.counts([
-      { type: 'clock', appearance: null },
+      { type: 'power', appearance: null },
       { type: 'usage', appearance: { material: 'solid' } },
       { type: 'plans' },
       null,
@@ -89,7 +89,7 @@ test('statusText uses singular and plural copy for the applied and custom counts
 test('resetAll clears only overridden typed widgets and returns the final state', async () => {
   const helpers = loadAppearanceHelpers();
   const items = [
-    { type: 'clock', appearance: { material: 'solid' } },
+    { type: 'power', appearance: { material: 'solid' } },
     { type: 'usage' },
     { type: 'plans', appearance: { material: 'acrylic' } },
     null,
@@ -103,7 +103,7 @@ test('resetAll clears only overridden typed widgets and returns the final state'
     throw new Error('refetch must not run');
   });
 
-  assert.deepEqual(cleared, ['clock', 'plans']);
+  assert.deepEqual(cleared, ['power', 'plans']);
   assert.equal(result, 'state:plans');
 });
 
@@ -112,7 +112,7 @@ test('resetAll refetches authoritative state when a clear request fails', async 
   let refetches = 0;
 
   const result = await helpers.resetAll(
-    [{ type: 'clock', appearance: {} }, { type: 'plans', appearance: {} }],
+    [{ type: 'power', appearance: {} }, { type: 'plans', appearance: {} }],
     async type => {
       if (type === 'plans') throw new Error('host offline');
       return { type };
@@ -131,7 +131,7 @@ test('resetAll without overrides stays a no-op', async () => {
   const helpers = loadAppearanceHelpers();
   let calls = 0;
 
-  const result = await helpers.resetAll([{ type: 'clock' }, null], async () => {
+  const result = await helpers.resetAll([{ type: 'power' }, null], async () => {
     calls += 1;
   }, async () => {
     calls += 1;

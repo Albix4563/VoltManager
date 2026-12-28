@@ -341,7 +341,6 @@ public partial class App
 
     private void DisposeApplicationServices()
     {
-        SafeCleanup("launcher icon dispatcher", LauncherIconStaDispatcher.Shutdown);
         if (Interlocked.Exchange(ref _serviceDisposalStarted, 1) != 0) return;
         SafeCleanup("power requests", PowerRequests.Dispose);
         SafeCleanup("update coordinator", UpdateCoordinator.Dispose);
@@ -353,7 +352,6 @@ public partial class App
         SafeCleanup("fullscreen coverage", FullscreenCoverage.Dispose);
         SafeCleanup("monitor", Monitor.Dispose);
         SafeCleanup("keep awake", Awake.Dispose);
-        SafeCleanup("memory status counters", MemoryStatusService.DisposeStandbyCounters);
     }
 
     private static void SafeCleanup(string what, Action action)

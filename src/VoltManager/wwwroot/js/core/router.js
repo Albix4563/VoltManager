@@ -31,7 +31,6 @@ export function createRouter({
             monitoring: 'hardware',
             'power-plans': 'active',
             automations: 'rules',
-            'system-tools': 'storage',
             settings: 'general',
             widgets: 'widget',
         },
@@ -275,7 +274,7 @@ export function createRouter({
             if (loaded && state.view === name) syncLifecycle();
         }).catch(() => {});
 
-        const needPower = name === 'power-plans' || name === 'system-tools' || name === 'automations';
+        const needPower = name === 'power-plans' || name === 'automations';
         if (needPower && !win.__voltPowerScriptsLoaded && typeof win.__voltEnsurePowerScripts === 'function') {
             win.__voltEnsurePowerScripts().then(() => { if (state.view === name) syncLifecycle(); }).catch(() => {});
         }
@@ -296,7 +295,6 @@ export function createRouter({
             feedback.updateDetailOrientation(name);
             if (group === 'settings') feedback.syncHistoryVisibility();
         }
-        if (group === 'system-tools' && name === 'startup') dispatchView('system');
         syncLifecycle();
         dispatchEvent('voltuisubviewchanged', { group, view: name });
         reveal.queueCheckpoint(false, group === state.view && explicit);

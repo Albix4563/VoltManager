@@ -89,7 +89,6 @@ public class UiReorganizationContractTests
     public void Embedded_legacy_panels_render_accent_glow_on_the_rounded_parent_card()
     {
         string advancedStyles = LocateWebAsset("js", "sections", "power-plans", "advanced-params.js");
-        string memoryStyles = LocateWebAsset("js", "sections", "system-tools", "memory.js");
         string appStyles = LocateWebAsset("css", "sections", "widgets-catalog.css");
         string themeStyles = LocateWebAsset("css", "theme.css");
         string reorganizationStyles = LocateWebAsset("css", "layout.css");
@@ -97,10 +96,9 @@ public class UiReorganizationContractTests
 
         Assert.DoesNotContain("blur-2xl", markup);
         Assert.DoesNotContain(".adv-panel:before", advancedStyles);
-        Assert.DoesNotContain(".ram-panel:before", memoryStyles);
         Assert.DoesNotContain(".widgets-category-card:before", appStyles);
         Assert.DoesNotContain(".widgets-category-card::before", themeStyles);
-        Assert.Contains(".vm-ui-panel:has(#adv-panel, #ram-panel, #widgets-card)", reorganizationStyles);
+        Assert.Contains(".vm-ui-panel:has(#adv-panel, #widgets-card)", reorganizationStyles);
         Assert.Contains("radial-gradient(360px circle at 0 0, rgb(var(--vm-accent-rgb) / .10), transparent 70%)", reorganizationStyles);
     }
 
@@ -129,31 +127,6 @@ public class UiReorganizationContractTests
             Assert.DoesNotContain(label.AncestorsAndSelf(), e => e.Attribute("hidden") != null
                 || (string?)e.Attribute("aria-hidden") == "true" || ClassTokens(e).Contains("hidden"));
         }
-    }
-
-    [Fact]
-    public void Startup_refresh_remains_an_icon_only_button_with_a_localized_hover_and_focus_tooltip()
-    {
-        string app = LocateWebAsset("js", "sections", "system-tools", "startup.js");
-        string html = LocateWebAsset("index.html");
-        string polish = LocateWebAsset("css", "components.css");
-
-        var refresh = ReadTemplateElement(html, "button", "btn-refresh-startup-apps");
-        foreach (var token in new[] { "system-icon-action", "system-icon-action--neutral", "system-icon-action--edge", "system-startup-refresh" })
-            Assert.Contains(token, ClassTokens(refresh));
-        Assert.Equal("button", (string?)refresh.Attribute("type"));
-        var icon = Assert.Single(refresh.Elements());
-        Assert.Contains("material-symbols-outlined", ClassTokens(icon));
-        Assert.Equal("true", (string?)icon.Attribute("aria-hidden"));
-        Assert.Equal("refresh", icon.Value.Trim());
-        Assert.Equal("refresh", refresh.Value.Trim());
-        Assert.Contains("'.system-startup-refresh'", app);
-        Assert.Contains("t('refresh')", app);
-        Assert.Contains("setAttribute('data-tooltip', label)", app);
-        Assert.Contains("setAttribute('aria-label', label)", app);
-        Assert.Contains(".system-icon-action::after", polish);
-        Assert.Contains(".system-icon-action:hover::after", polish);
-        Assert.Contains(".system-icon-action:focus-visible::after", polish);
     }
 
     private static string[] ClassTokens(XElement element) =>

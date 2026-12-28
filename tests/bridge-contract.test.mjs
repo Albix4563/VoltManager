@@ -136,11 +136,11 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.equal(methods.length, 99, '97 feature methods plus 2 bridge probes');
+  assert.equal(methods.length, 82, '80 feature methods plus 2 bridge probes');
   for (const retired of ['openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings']) {
     assert.ok(!methods.includes(retired), `retired method still registered: ${retired}`);
   }
-  for (const retained of ['getStorageDrives', 'getStorageAnalysis', 'getIdlePowerGuardState', 'getBatteryHistory']) {
+  for (const retained of ['getIdlePowerGuardState', 'getBatteryHistory']) {
     assert.ok(methods.includes(retained), `retained method missing: ${retained}`);
   }
   assert.equal(new Set(methods).size, methods.length, 'duplicate RPC registration would break dispatcher construction');
@@ -171,7 +171,7 @@ test('every published host event is consumed by the frontend', () => {
 
 test('event constants and the All inventory expose the same unique camelCase contract', () => {
   const { constants, allNames } = eventInventory();
-  assert.equal(constants.length, 29);
+  assert.equal(constants.length, 27);
   assert.equal(new Set(constants.map(entry => entry.value)).size, constants.length, 'duplicate event value');
   assert.equal(new Set(constants.map(entry => entry.name)).size, constants.length, 'duplicate constant name');
   assert.deepEqual(
@@ -264,7 +264,7 @@ test('the bridge rejects OS cleanup and disk optimization commands while retaini
   for (const method of ['cleanStorageTemp', 'purgeStandbyList', 'getStandbyAutoCleanSettings', 'setStandbyAutoCleanSettings', 'openStorageTool']) {
     assert.equal(methods.has(method), false, method + ' must not be callable');
   }
-  for (const method of ['getStorageDrives', 'getStorageAnalysis', 'getMemoryStatus', 'exportDiagnostics']) {
+  for (const method of ['exportDiagnostics']) {
     assert.ok(methods.has(method), method + ' must remain available');
   }
   assert.equal(eventInventory().constants.some(event => event.value === 'standbyAutoCleaned'), false);

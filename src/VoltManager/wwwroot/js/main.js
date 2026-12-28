@@ -26,12 +26,10 @@ const modules = [
     'js/sections/power-plans/keep-awake.js',
     'js/sections/power-plans/history.js',
     'js/sections/automations/scheduled.js',
-    'js/sections/system-tools/startup.js',
     'js/sections/settings/core.js',
     'js/sections/widgets/appearance-helpers.js',
     'js/sections/widgets/appearance.js',
     'js/sections/widgets/catalog.js',
-    'js/sections/widgets/launcher.js',
     'js/sections/settings/updates-modal.js',
     'js/sections/settings/updates-section.js',
     'js/sections/settings/theme-chooser.js',
@@ -39,8 +37,6 @@ const modules = [
     'js/sections/settings/appearance-settings.js',
     'js/sections/settings/preferences-tools.js',
     'js/core/overlays/welcome.js',
-    'js/core/overlays/tour.js',
-    'js/core/overlays/tips.js',
     'js/core/overlays/changelog.js',
     'js/core/overlays/setup.js',
     'js/core/overlays/setup-extra-plans.js',
@@ -58,9 +54,6 @@ for (const path of modules) {
 
 const { bootRouter } = await import('./core/router.js');
 bootRouter();
-await import(new URL(window.VM_ASSET_URL('js/sections/system-tools/storage.js'), document.baseURI).href);
 const { initOverviewStatus } = await import('./sections/overview/status.js');
 initOverviewStatus();
 void window.VoltSettingsStore?.loadSettings?.();
-await import(new URL(window.VM_ASSET_URL('js/core/global-search-catalog.js'), document.baseURI).href);
-await import(new URL(window.VM_ASSET_URL('js/core/global-search.js'), document.baseURI).href);

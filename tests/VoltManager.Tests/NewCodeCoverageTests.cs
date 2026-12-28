@@ -67,38 +67,6 @@ public sealed class NewCodeCoverageTests
         Assert.Equal(string.Empty, missingPath);
     }
 
-    [Fact]
-    public void LauncherDiscoveryService_AddCustom_rejects_empty_path()
-    {
-        SettingsService settings = TestSettings.Create(out string settingsPath);
-        string root = Path.GetDirectoryName(settingsPath)!;
-        try
-        {
-            var service = new LauncherDiscoveryService(
-                settings,
-                new NullLauncherEnvironment(),
-                _ => null,
-                (_, _) => { },
-                LauncherDiscoveryService.DefaultCatalog);
-
-            Assert.Throws<ArgumentException>(() => service.AddCustom("   ", null));
-        }
-        finally
-        {
-            DeleteDirectoryBestEffort(root);
-        }
-    }
-
-    [Fact]
-    public void ShellIconLoader_TryGetPngDataUrl_returns_null_for_missing_file()
-    {
-        string missingExe = Path.Combine(Path.GetTempPath(), $"voltmanager-missing-{Guid.NewGuid():N}.exe");
-
-        string? dataUrl = ShellIconLoader.TryGetPngDataUrl(missingExe);
-
-        Assert.Null(dataUrl);
-    }
-
     [Theory]
     [InlineData("1.2.3-alpha.1", "1.2.3")]
     [InlineData("1.2.3+build.42", "1.2.3")]
@@ -212,16 +180,6 @@ public sealed class NewCodeCoverageTests
         {
             // Best-effort cleanup of per-test temp directory.
         }
-    }
-
-    private sealed class NullLauncherEnvironment : ILauncherEnvironment
-    {
-        public string? ReadRegistryString(RegistryHive hive, string keyPath, string valueName) => null;
-        public IEnumerable<UninstallEntry> GetUninstallEntries() => [];
-        public bool FileExists(string path) => false;
-        public string? ReadAllText(string path) => null;
-        public string GetFolderPath(Environment.SpecialFolder folder) => string.Empty;
-        public IEnumerable<string> FindFiles(string directory, string fileName, bool recursive) => [];
     }
 
     private sealed class NullBridgeDialogs : IBridgeFileDialogService

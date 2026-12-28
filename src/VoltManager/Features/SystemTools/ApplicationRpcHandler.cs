@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text.Json;
 using VoltManager.Bridge.Rpc;
 using VoltManager.Localization;
@@ -9,15 +8,12 @@ public sealed class ApplicationRpcHandler : IBridgeRpcHandler
 {
     private static readonly string[] RegisteredMethods =
     [
-        "getGamingMode", "setGamingMode", "getStartupApps", "pickStartupExecutable",
-        "addStartupApp", "setStartupAppEnabled", "removeStartupApp", "logError",
+        "getGamingMode", "setGamingMode", "logError",
         "openExternal", "exitApp", "minimizeToTray", "showMainWindow",
     ];
 
     private readonly LocalizationService _loc;
     private readonly ApplicationRpcActions _actions;
-    private readonly object _startupPickGate = new();
-    private string? _pendingStartupExecutable;
 
     public ApplicationRpcHandler(LocalizationService loc, ApplicationRpcActions actions)
     {
@@ -40,64 +36,6 @@ public sealed class ApplicationRpcHandler : IBridgeRpcHandler
                 if (_actions.SetGamingMode == null)
                     throw new InvalidOperationException(_loc.T("Error_GamingControlUnavailable"));
                 return await _actions.SetGamingMode(enabled);
-            }
-            case "getStartupApps":
-                return await Task.Run(_actions.GetStartupApps, cancellationToken);
-            case "pickStartupExecutable":
-            {
-                string? selected = await _actions.PickStartupExecutable(cancellationToken);
-                if (string.IsNullOrWhiteSpace(selected))
-                {
-                    lock (_startupPickGate)
-                        _pendingStartupExecutable = null;
-                    return new { path = (string?)null };
-                }
-
-                string fullPath = Path.GetFullPath(selected);
-                lock (_startupPickGate)
-                    _pendingStartupExecutable = fullPath;
-                return new { path = fullPath };
-            }
-            case "addStartupApp":
-            {
-                string path = BridgePayload.RequiredString(payload, "path", _loc.T("Error_MissingPath"));
-                string fullPath;
-                try
-                {
-                    fullPath = Path.GetFullPath(path);
-                }
-                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-                {
-                    throw new InvalidOperationException("Startup application path was not selected by the host.");
-                }
-
-                lock (_startupPickGate)
-                {
-                    if (_pendingStartupExecutable == null ||
-                        !string.Equals(_pendingStartupExecutable, fullPath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidOperationException("Startup application path was not selected by the host.");
-                    }
-
-                    _pendingStartupExecutable = null;
-                }
-
-                object entry = await Task.Run(() => _actions.AddStartupApp(fullPath), cancellationToken);
-                return new { success = true, entry };
-            }
-            case "setStartupAppEnabled":
-            {
-                string id = BridgePayload.RequiredString(payload, "id", _loc.T("Error_MissingId"));
-                bool enabled = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
-                bool changed = await Task.Run(
-                    () => _actions.SetStartupAppEnabled(id, enabled), cancellationToken);
-                return new { success = changed };
-            }
-            case "removeStartupApp":
-            {
-                string id = BridgePayload.RequiredString(payload, "id", _loc.T("Error_MissingId"));
-                bool removed = await Task.Run(() => _actions.RemoveStartupApp(id), cancellationToken);
-                return new { success = removed };
             }
             case "logError":
             {

@@ -78,8 +78,7 @@ internal sealed class DashboardRouteSession
         "automations/gaming/rules" or "automations/gaming/idle" or
         "settings/general/interface" or "settings/general/shortcuts" or
         "automations/rules" or "automations/profiles" or "automations/gaming" or Scheduler or
-        "system-tools/storage" or "system-tools/startup" or "system-tools/memory" or
-        "widgets/widget" or "widgets/appearance" or "widgets/launcher" or
+        "widgets/widget" or "widgets/appearance" or
         "settings/general" or "settings/appearance" or
         "settings/maintenance/backup" or "settings/maintenance/auto" or "settings/maintenance/diagnostics" or
         "settings/updates/current" or "settings/updates/history" or "settings/updates/info";

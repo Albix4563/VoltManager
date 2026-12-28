@@ -92,7 +92,7 @@ test('first-run preferences are the last of four navigable steps and Start persi
   assert.equal(h.saves(), 2);
   assert.equal(h.window.__welcome.isOpen(), false);
   h.completeTourHandoff();
-  assert.deepEqual(h.notifications, ['welcomeclosed', 'welcomecompleted']);
+  assert.deepEqual(h.notifications, ['welcomeclosed']);
 });
 
 test('first-run, preview and Skip do not request LAN services', () => {

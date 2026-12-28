@@ -11,10 +11,9 @@ public sealed class BridgeContractInventoryTests
         string[] expected =
         [
             "getSystemInfo", "getBatteryHealth", "getBatteryPower", "getBatteryHistory",
-            "getStorageDrives", "getStorageAnalysis",
             "getDisplayBrightness", "setDisplayBrightness",
-            "beginWidgetDrag", "beginWidgetResize", "setWidgetTopmost", "closeWidget", "getWidgetsState",
-            "setWidgetEnabled", "setWidgetsMaster", "setWidgetPinned", "setWidgetSize", "setWidgetOrientation",
+            "beginWidgetDrag", "setWidgetTopmost", "closeWidget", "getWidgetsState",
+            "setWidgetEnabled", "setWidgetsMaster", "setWidgetPinned", "setWidgetSize",
             "setWidgetPlacement", "setWidgetAppearance", "setWidgetAppearanceOverride", "resetWidgetPosition", "checkDefaultPlans", "associateDefaultPlans", "restoreDefaultPlans",
             "findExtraPlans", "deleteExtraPlans", "dismissExtraPlans",
             "getActivePlan", "getActivePlanReason", "getPlanHistory", "clearPlanHistory",
@@ -27,16 +26,13 @@ public sealed class BridgeContractInventoryTests
             "setPowerSourcePlanSwitch",
             "getIdlePowerGuardState", "setIdlePowerGuardEnabled",
             "setIdlePowerGuardSettings", "pickAppPowerProfileExecutable", "getTopProcesses",
-            "getStartupApps", "pickStartupExecutable", "addStartupApp", "setStartupAppEnabled",
-            "removeStartupApp", "checkForUpdates", "getReleaseHistory", "downloadUpdate",
+            "checkForUpdates", "getReleaseHistory", "downloadUpdate",
             "logError", "openExternal", "exitApp", "minimizeToTray", "getScheduledPowerAction",
             "executePowerAction", "schedulePowerAction", "cancelScheduledPowerAction",
-            "getPlanTimeouts", "getPlanParameters", "setPlanParameter", "getMemoryStatus",
+            "getPlanTimeouts", "getPlanParameters", "setPlanParameter",
             "exportSettings", "exportBatteryHistory", "openLogFolder", "exportDiagnostics",
             "importSettings",
             "showMainWindow",
-            "getLaunchers", "refreshLaunchers", "launchApp",
-            "addCustomLauncher", "removeCustomLauncher", "setLauncherHidden", "confirmLauncherRemoval",
         ];
 
         string[] actual =
@@ -45,13 +41,11 @@ public sealed class BridgeContractInventoryTests
             .. WidgetRpcHandler.MethodNames,
             .. EnergyRpcHandler.MethodNames,
             .. MonitoringRpcHandler.MethodNames,
-            .. StorageRpcHandler.MethodNames,
             .. UpdateRpcHandler.MethodNames,
             .. ApplicationRpcHandler.MethodNames,
-            .. LauncherRpcHandler.MethodNames,
         ];
 
-        Assert.Equal(97, actual.Length);
+        Assert.Equal(80, actual.Length);
         Assert.Equal(actual.Length, actual.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
     }
@@ -64,14 +58,14 @@ public sealed class BridgeContractInventoryTests
             "activePlanChanged", "activePlanReasonChanged", "appPowerProfileActivityChanged",
             "appUpdated", "animationLevelChanged", "automationStateChanged", "cpuAutomationStateChanged", "fontChanged",
             "gamingModeChanged", "globalHotkeysChanged", "heavyAppActivityChanged",
-            "idlePowerGuardChanged", "keepAwakeChanged", "languageChanged", "launcherDropResult", "launchersChanged", "manualOverrideChanged",
+            "idlePowerGuardChanged", "keepAwakeChanged", "languageChanged", "manualOverrideChanged",
             "metrics", "planHistoryChanged", "powerPlanConflictDetected", "powerSourcePlanChanged",
             "resourceProfileChanged", "scheduledPowerActionChanged",
             "themeChanged", "updateAvailable", "updateDownloadProgress",
             "widgetsStateChanged", "widgetAppearanceChanged", "widgetTopmostChanged",
         ];
 
-        Assert.Equal(29, BridgeEventNames.All.Count);
+        Assert.Equal(27, BridgeEventNames.All.Count);
         Assert.Equal(expected.Order(StringComparer.Ordinal), BridgeEventNames.All.Order(StringComparer.Ordinal));
     }
 }

@@ -149,8 +149,6 @@ test('removed frontend helpers, globals and aliases stay removed', () => {
     for (const file of ['sections/automations/app-profiles.js', 'sections/automations/detection.js']) {
         assert.doesNotMatch(source('src/VoltManager/wwwroot/js/' + file), /function\s+saveSettingsNow\b/);
     }
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/tips.js'), /__loadEnergyTipsFeature/);
-    assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/tour.js'), /__loadTourFeature/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/theme.js'), /\bcolors:/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/font.js'), /\b(fonts|keys):/);
     assert.doesNotMatch(source('src/VoltManager/wwwroot/js/core/overlays/welcome.js'), /welcomeopened/);
@@ -166,13 +164,11 @@ test('unused power panel selectors stay removed from stylesheets', () => {
 });
 
 test('removed host members stay removed', () => {
-    assert.doesNotMatch(source('src/VoltManager/Features/Monitoring/MemoryStatusService.cs'), /TrimParkedWorkingSets|EmptyWorkingSet/);
     assert.doesNotMatch(source('src/VoltManager/Features/Updates/UpdateCoordinator.cs'), /PromptRequested|TakeDeferredInstall|HasDeferredInstall/);
     assert.doesNotMatch(source('src/VoltManager/App.xaml.cs'), /TakeDeferredUpdateUrl|HasDeferredUpdate/);
     for (const file of ['IdlePowerGuardService.cs', 'PowerSourcePlanService.cs']) {
         assert.doesNotMatch(source('src/VoltManager/Features/Power/' + file), /\bClearSession\s*\(/, file);
     }
-    assert.doesNotMatch(source('src/VoltManager/Features/SystemTools/StartupAppsService.cs'), /PickExecutablePath/);
     assert.doesNotMatch(source('src/VoltManager/Features/Widgets/WidgetManager.cs'), /HasOpenWindows/);
     assert.doesNotMatch(bridge, /_attachedCore/);
     assert.doesNotMatch(source('src/VoltManager.Supervisor/SupervisorContracts.cs'), /class\s+ProcessChild\b/);

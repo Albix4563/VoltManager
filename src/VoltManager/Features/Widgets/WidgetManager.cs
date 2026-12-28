@@ -14,10 +14,8 @@ public sealed record WidgetItemState(
     bool Enabled,
     bool Pinned,
     string Size,
-    string Orientation,
     double Width,
     double Height,
-    bool CustomSize,
     string? MonitorId,
     string? MonitorName,
     int? MonitorNumber,
@@ -120,9 +118,6 @@ public sealed partial class WidgetManager : IDisposable
     public static Size GetWidgetSize(string type, string size = "medium") => WidgetSizeCatalog.GetWidgetSize(type, size);
 
     public static Size GetWidgetSize(WidgetItem item) => WidgetSizeCatalog.GetWidgetSize(item);
-
-    internal static (double Min, double Max) GetLauncherLengthRange(string size, string orientation, DisplayInfo? display = null)
-        => WidgetSizeCatalog.GetLauncherLengthRange(size, orientation, display);
 
     private void EnsureDisplayService()
     {

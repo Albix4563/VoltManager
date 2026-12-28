@@ -90,17 +90,7 @@
 }
 
 /* Energy suggestions */
-#btn-energy-tips { position: relative; flex: 0 0 2.5rem; aspect-ratio: 1; }
 #btn-minimize-tray { flex: 0 0 2.5rem; aspect-ratio: 1; }
-#energy-tips-title { white-space: normal; overflow: visible; text-overflow: clip; }
-
-.vm-tips-badge {
-  position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px;
-  border-radius: 999px; background: var(--vm-accent); color: var(--vm-on-accent, #06262c);
-  font-size: 10px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
-  box-shadow: 0 0 0 2px rgba(10, 17, 40, .9); pointer-events: none;
-}
-.vm-tips-badge.hidden { display: none; }
 .vm-suggestions-card .vm-section-title-row { margin-bottom: 14px; }
 .vm-suggestions-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .vm-suggestion {

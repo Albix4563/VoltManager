@@ -1,7 +1,7 @@
 import metadata from './metadata.js';
 
 const storageKey = 'volt_lang';
-const sections = ['overview', 'monitoring', 'power-plans', 'automations', 'system-tools', 'widgets', 'settings'];
+const sections = ['overview', 'monitoring', 'power-plans', 'automations', 'system-tools', 'settings'];
 
 export function normalizeLang(code) {
     if (typeof code !== 'string') return '';

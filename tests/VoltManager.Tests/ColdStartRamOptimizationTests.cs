@@ -123,13 +123,6 @@ public sealed class ColdStartRamOptimizationTests
     }
 
     [Fact]
-    public void MemoryStatusService_does_not_initialize_standby_counters_until_queried()
-    {
-        MemoryStatusService.DisposeStandbyCounters();
-        Assert.False(MemoryStatusService.AreStandbyCountersInitialized);
-    }
-
-    [Fact]
     public async Task WidgetManager_ShowEnabledStaggered_opens_in_order_and_cancels_on_HideAll_or_Dispose()
     {
         var settings = TestSettings.Create();
@@ -137,7 +130,7 @@ public sealed class ColdStartRamOptimizationTests
         {
             state.Widgets.Enabled = true;
             foreach (WidgetItem item in state.Widgets.Items)
-                item.Enabled = item.Type is "clock" or "usage" or "power";
+                item.Enabled = item.Type is "plans" or "usage" or "power";
         });
 
         var theme = new ThemeService();

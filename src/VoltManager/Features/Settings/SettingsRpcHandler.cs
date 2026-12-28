@@ -207,8 +207,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         settings.DismissedExtraPlanGuids = current.DismissedExtraPlanGuids;
         settings.Override = current.Override;
         settings.AutostartTaskSchemaVersion = current.AutostartTaskSchemaVersion;
-        // Custom launcher paths are only added through the host file dialog.
-        settings.Launcher = current.Launcher;
+        // Preserve authoritative non-UI state owned by dedicated RPC handlers.
         settings.AutoShutdown ??= new AutoShutdownSettings();
         settings.AutoUpdates ??= new AutoUpdateSettings();
         settings.HeavyAppDetection ??= new HeavyAppDetectionSettings();

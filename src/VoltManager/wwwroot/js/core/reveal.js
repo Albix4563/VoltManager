@@ -77,8 +77,6 @@ export function createRevealCoordinator({
         switch (id) {
         case 'automations/scheduled':
             return enabled('btn-schedule-action') || enabled('btn-edit-schedule') || enabled('btn-check-schedule');
-        case 'system-tools/storage':
-            return enabled('storage-refresh');
         case 'power-plans/source':
             return $('power-timeout-loading')?.hidden === true;
         case 'power-plans/advanced':
@@ -86,12 +84,9 @@ export function createRevealCoordinator({
             return $('adv-loading')?.hidden === true;
         case 'power-plans/advanced/cleanup':
             return enabled('btn-clean-extra-plans');
-        case 'system-tools/memory':
-            return !!win.VoltAdvanced && !!$('ram-stats-grid');
         case 'power-plans/keep-awake':
             return ['ready', 'unavailable'].includes($('keep-awake-status')?.dataset.lookup);
         case 'widgets/widget':
-        case 'widgets/launcher':
             return win.VoltSettingsCore?.prepareReveal?.(id) === true;
         default:
             return true;

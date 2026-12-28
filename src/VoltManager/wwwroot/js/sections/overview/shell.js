@@ -9,7 +9,6 @@
         'js/sections/power-plans/plan-catalog.js',
         'js/sections/power-plans/timeouts.js',
         'js/sections/power-plans/advanced-params.js',
-        'js/sections/system-tools/memory.js',
     ];
     const navList = document.getElementById('nav-list');
     const navIndicator = document.getElementById('nav-indicator');
@@ -124,8 +123,7 @@
     }
 
     function needsPowerScripts(name) {
-        return name === 'power' || name === 'system' ||
-            name === 'power-plans' || name === 'system-tools';
+        return name === 'power' || name === 'power-plans';
     }
 
     window.__voltEnsurePowerScripts = ensurePowerScripts;
@@ -173,7 +171,6 @@
 
     function mountSystemTab() {
         window.VoltScheduledTab?.mount?.();
-        window.VoltStartupTab?.mount?.();
         document.dispatchEvent(new CustomEvent('navmounted'));
     }
 

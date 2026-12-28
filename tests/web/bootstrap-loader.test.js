@@ -74,9 +74,6 @@ test('concurrent deferred power script loads share a single loader chain', async
     await tick();
     assert.equal(calls.length, 3);
     loads.get(calls[2]).resolve({});
-    await tick();
-    assert.equal(calls.length, 4);
-    loads.get(calls[3]).resolve({});
     await Promise.all([p1, p2]);
     assert.equal(context.window.__voltPowerScriptsLoaded, true);
 });

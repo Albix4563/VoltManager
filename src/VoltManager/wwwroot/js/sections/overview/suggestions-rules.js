@@ -151,8 +151,8 @@
             tipId: null,
             title: tFn('general_title'),
             body: tFn('general_body'),
-            cta: tFn('general_cta'),
-            action: { kind: 'open-tips' },
+            cta: null,
+            action: null,
         };
     }
 
@@ -171,11 +171,6 @@
         return matched.length ? matched : [generalSuggestion(t)];
     }
 
-    function getPreferredTipIds(state, tFn) {
-        const ids = evaluate(state, tFn).map(item => item.tipId).filter(Boolean);
-        return Array.from(new Set(ids));
-    }
-
     const root = typeof window !== 'undefined' ? window : globalThis;
     root.VoltSuggestionsRules = {
         CATALOG,
@@ -185,6 +180,5 @@
         percentValue,
         evaluate,
         generalSuggestion,
-        getPreferredTipIds,
     };
 })();

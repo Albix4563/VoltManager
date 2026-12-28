@@ -179,17 +179,6 @@ async function loadWidget(type, { size = 'medium', hostAvailable = true, hostCal
   };
 }
 
-test('medium calendar widget renders full weekday headers and 42 day cells', async () => {
-  const widget = await loadWidget('calendar', { size: 'medium', hostAvailable: false });
-  const head = widget.elements.get('calendar-head');
-  const grid = widget.elements.get('calendar-grid');
-
-  assert.equal(head.children.length, 7);
-  assert.equal(grid.children.length, 42);
-  assert.ok(grid.children.some(c => c.classList.contains('is-today')));
-  assert.ok(widget.elements.get('calendar-title').textContent.length > 0);
-});
-
 test('medium power widget polls active plan and CPU automation state on startup', async () => {
   const widget = await loadWidget('power', {
     size: 'medium',
@@ -239,56 +228,6 @@ test('plans widget selects plans via click and arrow key navigation', async () =
   assert.equal(widget.planOptions[1].getAttribute('aria-checked'), 'true');
 });
 
-test('launcher widget queues concurrent reloads, retries missing icons, reloads on missing launch error, and handles launchersChanged', async () => {
-  let resolveFirstLoad;
-  let loadCount = 0;
-  const widget = await loadWidget('launcher', {
-    size: 'medium',
-    hostCall: (name) => {
-      if (name === 'getLaunchers') {
-        loadCount++;
-        if (loadCount === 1) {
-          return new Promise(resolve => { resolveFirstLoad = resolve; });
-        }
-        return Promise.resolve([
-          { id: 'game-1', name: 'Hades', category: 'games', available: true },
-        ]);
-      }
-      if (name === 'launchApp') {
-        return Promise.resolve({ success: false, error: 'missing' });
-      }
-      return Promise.resolve({});
-    },
-  });
-
-  // Trigger a second load while the first getLaunchers call is still pending (covers launcherReloadPending)
-  widget.emit('launchersChanged');
-  assert.equal(loadCount, 1);
-
-  resolveFirstLoad([{ id: 'game-1', name: 'Hades', category: 'games', available: true }]);
-  await widget.flush();
-  assert.equal(loadCount, 2);
-
-  // Missing icon scheduled retry timer (second load bumped attempt to 900ms); firing it reloads launchers
-  assert.equal(widget.timeouts.length, 1);
-  assert.equal(widget.timeouts[0].delay, 900);
-  widget.timeouts[0].fn();
-  await widget.flush();
-  assert.equal(loadCount, 3);
-
-  // Clicking a launcher tile delegates to launchTile and reloads on error === 'missing'
-  const grid = widget.elements.get('launcher-grid');
-  const fakeTile = createElement('BUTTON');
-  fakeTile.dataset.launchId = 'game-1';
-  grid.dispatch('click', {
-    target: { closest: (sel) => (sel === '[data-launch-id]' ? fakeTile : null) },
-  });
-  await widget.flush();
-  assert.equal(widget.calls.some(c => c.name === 'launchApp' && c.payload.id === 'game-1'), true);
-  assert.equal(loadCount, 4);
-  assert.equal(fakeTile.dataset.state, 'error');
-});
-
 test('actions widget handles quick action clicks, timer preset clicks, and executeAtUtc schedule countdown', async () => {
   const futureUtc = new Date(Date.now() + 95 * 1000).toISOString();
   const widget = await loadWidget('actions', {
@@ -327,43 +266,6 @@ test('actions widget handles quick action clicks, timer preset clicks, and execu
   grid.dispatch('click', { target: { closest: () => cancelChip } });
   await widget.flush();
   assert.equal(widget.elements.get('action-timer').dataset.on, 'false');
-});
-
-test('processes widget renders rows and sets proc-bar widths', async () => {
-  const widget = await loadWidget('processes', {
-    size: 'medium',
-    hostCall: async (name) => {
-      if (name === 'getTopProcesses') {
-        return [
-          { name: 'node.exe', instances: 2, ramMb: 512, cpuPercent: 18.4 },
-          { name: 'chrome.exe', instances: 1, ramMb: 2048, cpuPercent: 5.25 },
-        ];
-      }
-      return {};
-    },
-  });
-  await widget.flush();
-
-  const host = widget.elements.get('proc-list');
-  assert.match(host.innerHTML, /node\.exe ×2/);
-  assert.match(host.innerHTML, /18%/);
-  assert.match(host.innerHTML, /5\.3%/);
-  assert.deepEqual(host._bars.map(b => b.style.width), ['18.4%', '5.25%']);
-});
-
-test('the memory widget shows live usage without an OS memory cleanup control in any size', async () => {
-  for (const size of ['mini', 'medium', 'large']) {
-    const widget = await loadWidget('memory', {
-      size,
-      hostCall: async name => name === 'getMemoryStatus'
-        ? { totalGb: 32, inUseGb: 18, standbyGb: 6, freeGb: 8, inUsePct: 56.3, standbyPct: 18.8 }
-        : {},
-    });
-    await widget.flush();
-    assert.equal(widget.elements.get('memory-pct').textContent, '56%');
-    assert.equal(widget.elements.get('memory-detail').textContent, '18 GB / 32 GB');
-    assert.doesNotMatch(widget.elements.get('widget-root').innerHTML, /id="memory-purge"/, size);
-  }
 });
 
 test('quick actions render the three remaining actions and never offer to free RAM', async () => {

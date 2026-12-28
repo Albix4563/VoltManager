@@ -88,7 +88,6 @@ public sealed class DiagnosticsReportService
         AppendJson(sb, "cpuAutomation", snap.CpuAutomation);
         AppendJson(sb, "batteryPower", snap.BatteryPower);
         AppendJson(sb, "batteryHealth", snap.BatteryHealth);
-        AppendJson(sb, "memory", snap.Memory);
 
         Section(sb, "Settings (sanitized)");
         if (snap.SettingsJson != null)
@@ -228,6 +227,5 @@ public sealed class DiagnosticsSnapshot
     public object? CpuAutomation { get; init; }
     public object? BatteryPower { get; init; }
     public object? BatteryHealth { get; init; }
-    public object? Memory { get; init; }
     public string? SettingsJson { get; init; }
 }

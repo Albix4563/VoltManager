@@ -1,8 +1,7 @@
 /**
  * Context-aware energy suggestions presenter and DOM controller.
  * Delegates pure rule evaluation to window.VoltSuggestionsRules.
- * Optimization: gates #vm-energy-suggestions DOM rebuilds on active Overview visibility
- * while keeping #vm-tips-badge and direct-DOM tests (no VoltUiReorg.state) up to date.
+ * Optimization: gates #vm-energy-suggestions DOM rebuilds on active Overview visibility.
  */
 (function () {
     'use strict';
@@ -10,8 +9,8 @@
     const DEFAULT_MAX_VISIBLE = 2;
     let powerState = null, keepAwake = null, lastPowerRefresh = 0;
     let mounted = false, wired = false;
-    let card = null, listEl = null, headingEl = null, openBtn = null, footEl = null, badgeEl = null, buttonEl = null;
-    let rendered = [], renderedSignature = '', domSignature = '', domDirty = false, contextCount = 0;
+    let card = null, listEl = null, headingEl = null, footEl = null;
+    let rendered = [], renderedSignature = '', domSignature = '', domDirty = false;
 
     const rules = () => window.VoltSuggestionsRules || null;
     const t = (key, params) => rules()?.translate ? rules().translate(key, params) : key;
@@ -80,8 +79,6 @@
     }
 
     const evaluate = state => rules()?.evaluate ? rules().evaluate(state, t) : [];
-    const getPreferredTipIds = state => rules()?.getPreferredTipIds
-        ? rules().getPreferredTipIds(state || snapshot(), t) : [];
     const isOverviewVisible = () => !window.VoltUiReorg?.state?.view || window.VoltUiReorg.state.view === 'overview';
 
     function clickNode(node) {
@@ -104,11 +101,6 @@
         return clickNode(document.querySelector('#nav-list a[data-view="power"]'));
     }
 
-    function openTips() {
-        if (window.__tips?.open) { window.__tips.open(); return; }
-        clickNode(el('btn-energy-tips'));
-    }
-
     async function runAction(action, trigger) {
         if (!action) return;
         if (trigger) trigger.disabled = true;
@@ -127,7 +119,6 @@
             } else if (action.kind === 'clear-override') {
                 if (!clickNode(el('btn-clear-manual-override')) && window.Host?.available) await window.Host.call('clearManualOverride');
             } else if (action.kind === 'open-automations') navigate('automations', 'rules');
-            else if (action.kind === 'open-tips') openTips();
         } catch (error) {
             console.error('energy suggestion action failed', error);
             if (window.Host?.fail) window.Host.fail(error);
@@ -158,12 +149,14 @@
             : item.context ? 'priority_recommended' : 'priority_general')));
         copy.appendChild(createEl('h4', 'vm-suggestion__title', item.title));
         copy.appendChild(createEl('p', 'vm-suggestion__body', item.body));
-        const action = createEl('button', 'vm-suggestion__action', item.cta);
-        action.type = 'button';
-        action.setAttribute('data-suggestion-action', item.id);
         article.appendChild(icon);
         article.appendChild(copy);
-        article.appendChild(action);
+        if (item.action && item.cta) {
+            const action = createEl('button', 'vm-suggestion__action', item.cta);
+            action.type = 'button';
+            action.setAttribute('data-suggestion-action', item.id);
+            article.appendChild(action);
+        }
         return article;
     }
 
@@ -182,12 +175,7 @@
         headingEl = createEl('span', '', t('card_title'));
         title.appendChild(icon);
         title.appendChild(headingEl);
-        openBtn = createEl('button', 'btn-ghost vm-ui-control vm-section-action', t('view_all'));
-        openBtn.type = 'button';
-        openBtn.id = 'vm-suggestions-open';
-        openBtn.setAttribute('data-vm-suggestions-open', '');
         header.appendChild(title);
-        header.appendChild(openBtn);
         listEl = createEl('div', 'vm-suggestions-list');
         listEl.id = 'vm-suggestions-list';
         footEl = createEl('p', 'vm-suggestions-foot', t('card_subtitle'));
@@ -203,7 +191,6 @@
     function flushCardDom() {
         if (!domDirty || !isOverviewVisible() || !mount()) return;
         headingEl.textContent = t('card_title');
-        openBtn.textContent = t('view_all');
         footEl.textContent = t('card_subtitle');
         const nodes = rendered.map(renderItem);
         if (typeof listEl.replaceChildren === 'function') listEl.replaceChildren(...nodes);
@@ -213,32 +200,12 @@
         domDirty = false;
     }
 
-    function refreshLabel() {
-        if (!buttonEl) return;
-        const label = contextCount > 0 ? t('badge_title', { count: contextCount })
-            : (window.I18n?.t ? window.I18n.t('tips_btn_title') : 'Energy tips');
-        buttonEl.setAttribute('title', label);
-        buttonEl.setAttribute('aria-label', label);
-    }
-
-    function updateBadge(count) {
-        contextCount = count;
-        if (badgeEl) {
-            badgeEl.textContent = String(count);
-            badgeEl.classList.toggle('hidden', count <= 0);
-            badgeEl.setAttribute('aria-hidden', count > 0 ? 'false' : 'true');
-        }
-        refreshLabel();
-    }
-
     function render() {
         const suggestions = evaluate(snapshot());
         const visible = suggestions.slice(0, rules()?.MAX_VISIBLE || DEFAULT_MAX_VISIBLE);
-        const nextCount = suggestions.filter(item => item.context).length;
         const signature = JSON.stringify({
             lang: window.I18n?.getLang ? window.I18n.getLang() : '',
             entries: visible.map(item => [item.id, item.title, item.body, item.cta]),
-            contextCount: nextCount,
         });
         if (signature === renderedSignature) {
             if (domDirty && isOverviewVisible()) flushCardDom();
@@ -246,7 +213,6 @@
         }
         renderedSignature = signature;
         rendered = visible;
-        updateBadge(nextCount);
         domDirty = signature !== domSignature;
         if (domDirty && isOverviewVisible()) flushCardDom();
     }
@@ -254,7 +220,6 @@
     function onCardClick(event) {
         const target = event?.target;
         if (!target || typeof target.closest !== 'function') return;
-        if (target.closest('[data-vm-suggestions-open]')) { event.preventDefault(); openTips(); return; }
         const trigger = target.closest('[data-suggestion-action]');
         if (!trigger) return;
         event.preventDefault();
@@ -293,9 +258,6 @@
     function wire() {
         if (wired) return;
         wired = true;
-        buttonEl = el('btn-energy-tips');
-        badgeEl = el('vm-tips-badge');
-        refreshLabel();
         const invalidate = () => { renderedSignature = ''; render(); };
         document.addEventListener('voltuiready', () => { if (!mounted && mount()) domDirty = true; flushCardDom(); });
         document.addEventListener('viewchange', onViewActivated);
@@ -320,7 +282,6 @@
     window.__energySuggestions = {
         evaluate, snapshot, refresh: () => { renderedSignature = ''; render(); },
         isMounted: () => mounted, getRenderedSuggestions: () => rendered.map(item => ({ ...item })),
-        getPreferredTipIds, refreshLabel, openAll: openTips,
     };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

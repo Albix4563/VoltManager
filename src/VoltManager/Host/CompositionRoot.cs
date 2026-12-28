@@ -38,14 +38,11 @@ public partial class App
     public LocalizationService Loc { get; private set; } = null!;
     public WidgetManager Widgets { get; private set; } = null!;
     public ScheduledPowerActionService ScheduledPowerActions { get; private set; } = null!;
-    internal LauncherDiscoveryService Launchers { get; private set; } = null!;
 
     internal PowerFlowService PowerFlow { get; } = new();
     internal BatteryPowerSmoother BatteryPowerSmoother { get; } = new();
     internal BatteryHealthService BatteryHealth { get; } = new();
     internal BrightnessService Brightness { get; } = new();
-    internal StartupAppsService StartupApps { get; } = new();
-    internal StorageService Storage { get; } = new();
     internal PowerPlanParameterService PowerPlanParameters { get; private set; } = null!;
 
     private void StartupCore(StartupEventArgs e)
@@ -133,7 +130,6 @@ public partial class App
         PowerRequests.ActivePlanReasonChanged += state => ActivePlanReasonChanged?.Invoke(state);
         PowerRequests.PowerPlanConflictDetected += notification => PowerPlanConflictDetected?.Invoke(notification);
         UpdateCoordinator = new UpdateCoordinator(Updates, Settings, IsHeavyAppSessionActive);
-        Launchers = new LauncherDiscoveryService(Settings);
         BatteryHistory = new BatteryHistoryService();
         var widgetRuntime = new WidgetRuntimeContext(
             Hardware,

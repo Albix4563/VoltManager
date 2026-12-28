@@ -58,7 +58,7 @@ public sealed class WidgetManagerDisposeTests
 
         manager.Dispose();
         WidgetStateSnapshot snapshot = setPinned
-            ? manager.SetPinned("clock", pinned: true)
+            ? manager.SetPinned("power", pinned: true)
             : manager.GetSnapshot();
 
         Assert.Equal(0, displayCreationAttempts);
@@ -79,7 +79,7 @@ public sealed class WidgetManagerDisposeTests
         {
             state.Widgets.Enabled = action == "show";
             foreach (WidgetItem item in state.Widgets.Items)
-                item.Enabled = action == "show" && item.Type == "clock";
+                item.Enabled = action == "show" && item.Type == "power";
         });
 
         int settingsChanges = 0;
@@ -106,7 +106,7 @@ public sealed class WidgetManagerDisposeTests
 
         manager.Dispose();
         bool originalMasterEnabled = settings.Current.Widgets.Enabled;
-        bool originalClockEnabled = settings.Current.Widgets.GetOrAdd("clock").Enabled;
+        bool originalPowerEnabled = settings.Current.Widgets.GetOrAdd("power").Enabled;
         settings.SettingsChanged += _ => settingsChanges++;
         manager.StateChanged += _ => stateChanges++;
 
@@ -120,7 +120,7 @@ public sealed class WidgetManagerDisposeTests
                     manager.SetMasterEnabled(true);
                     break;
                 case "item":
-                    manager.SetEnabled("clock", true);
+                    manager.SetEnabled("power", true);
                     break;
                 case "show":
                     manager.ShowEnabled();
@@ -132,7 +132,7 @@ public sealed class WidgetManagerDisposeTests
 
         Assert.Null(failure);
         Assert.Equal(originalMasterEnabled, settings.Current.Widgets.Enabled);
-        Assert.Equal(originalClockEnabled, settings.Current.Widgets.GetOrAdd("clock").Enabled);
+        Assert.Equal(originalPowerEnabled, settings.Current.Widgets.GetOrAdd("power").Enabled);
         Assert.Equal(0, settingsChanges);
         Assert.Equal(0, stateChanges);
         Assert.Equal(0, displayFactoryCalls);

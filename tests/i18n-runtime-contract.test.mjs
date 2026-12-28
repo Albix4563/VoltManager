@@ -310,7 +310,7 @@ test('literal I18n.t lookups resolve in the English core catalog', () => {
   const literals = [...new Set(
     [...frontend.matchAll(/I18n\??\.t\(\s*['"]([^'"]+)['"]/g)].map(match => match[1])
   )];
-  assert.ok(literals.length >= 10);
+  assert.ok(literals.length >= 9, `expected at least 9 literal I18n.t lookups, got ${literals.length}`);
   const missing = literals.filter(key => !key.endsWith('_') && !(key in englishCore));
   assert.deepEqual(missing, []);
 });

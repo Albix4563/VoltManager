@@ -9,7 +9,6 @@ const app = read('src/VoltManager/wwwroot/js/sections/automations/scheduled.js')
 const widgetHtml = read('src/VoltManager/wwwroot/widgets.html');
 const widgetEntry = read('src/VoltManager/wwwroot/js/widgets-runtime/main.js');
 const actionsRenderer = read('src/VoltManager/wwwroot/js/widgets-runtime/renderers/actions.js');
-const launcherRenderer = read('src/VoltManager/wwwroot/js/widgets-runtime/renderers/launcher.js');
 const widgetManager = read('src/VoltManager/Features/Widgets/WidgetBroadcaster.cs');
 const bridgeEvents = read('src/VoltManager/WebView/BridgeEventNames.cs');
 
@@ -19,11 +18,6 @@ test('scheduled power UI normalizes bridge enum casing', () => {
   assert.doesNotMatch(app, /state\.(?:action|mode) === '(?:Sleep|Restart|Relative|Daily)'/);
   assert.match(actionsRenderer, /String\(action \|\| ''\)\.toLowerCase\(\)/);
   assert.match(actionsRenderer, /String\(scheduleState\.mode \|\| ''\)\.toLowerCase\(\) === 'daily'/);
-});
-
-test('launcher toast cancels a pending fade hide before showing a new result', () => {
-  assert.match(launcherRenderer, /timers\.clearTimeout\(toastHideTimer\)/);
-  assert.match(launcherRenderer, /toastHideTimer = timers\.setTimeout\(\(\) => \{/);
 });
 
 test('widgets resolve auto animation level and receive live setting changes', () => {

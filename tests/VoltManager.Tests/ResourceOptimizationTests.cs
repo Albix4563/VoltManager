@@ -104,7 +104,7 @@ public sealed class ResourceOptimizationTests
     public void Widget_payloads_only_contain_the_metrics_the_widget_renders()
     {
         var metrics = new MetricsSnapshot { Cpu = 50, GpuAvailable = false };
-        foreach (string type in new[] { "clock", "calendar", "power", "plans", "temps", "cpuTemp" })
+        foreach (string type in new[] { "power", "plans", "actions", "brightness", "clock", "calendar", "processes", "temps", "cpuTemp" })
             Assert.Null(WidgetWindow.MetricsPayload(type, metrics));
         using var usage = JsonDocument.Parse(JsonSerializer.Serialize(WidgetWindow.MetricsPayload("usage", metrics)));
         Assert.Equal(5, usage.RootElement.EnumerateObject().Count());

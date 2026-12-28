@@ -121,40 +121,6 @@ async function loadWidget(type = 'clock', initialTime = new Date(2026, 8, 5, 12,
   };
 }
 
-test('clock widget keeps one timer across language changes', async () => {
-  const widget = await loadWidget();
-
-  for (const locale of ['en-US', 'es-ES', 'it-IT']) {
-    widget.languageChanged({ language: locale.slice(0, 2), locale });
-  }
-
-  assert.equal(widget.timers.size, 1);
-  assert.deepEqual([...widget.timers.values()].map((timer) => timer.delay), [43000]);
-});
-
-test('clock wakes at the minute boundary and refreshes immediately after being hidden', async () => {
-  const widget = await loadWidget();
-  widget.setNow(new Date(2026, 8, 5, 12, 35).getTime());
-  widget.fireTimer();
-  assert.match(widget.elements.get('clock-time').textContent, /12:35/);
-  assert.equal([...widget.timers.values()][0].delay, 60000);
-  widget.setHidden(true);
-  assert.equal(widget.timers.size, 0);
-  widget.setNow(new Date(2026, 8, 5, 14, 1, 12).getTime());
-  widget.setHidden(false);
-  assert.match(widget.elements.get('clock-time').textContent, /14:01/);
-  assert.equal([...widget.timers.values()][0].delay, 48000);
-});
-
-test('calendar rolls over at local midnight without reopening the widget', async () => {
-  const widget = await loadWidget('calendar', new Date(2026, 8, 5, 23, 59, 55).getTime());
-  assert.equal([...widget.timers.values()][0].delay, 5000);
-  widget.setNow(new Date(2026, 8, 6).getTime());
-  widget.fireTimer();
-  assert.equal(widget.elements.get('calendar-mini-day').textContent, '06');
-  assert.equal(widget.timers.size, 1);
-});
-
 test('power widget adapts its timer, prevents overlapping reads, and parks while hidden', async () => {
   const widget = await loadWidget('power');
   assert.equal([...widget.timers.values()][0].delay, 5000);
@@ -241,10 +207,10 @@ test('widget fire-and-forget async calls handle Host.call rejections and throttl
   );
 });
 
-for (const type of ['temps', 'cpuTemp']) {
-  test(`retired widget link ${type} uses the clock fallback without subscribing to metrics`, async () => {
+for (const type of ['temps', 'cpuTemp', 'clock', 'calendar', 'processes']) {
+  test(`retired widget link ${type} uses the actions fallback without subscribing to metrics`, async () => {
     const widget = await loadWidget(type);
-    assert.match(widget.elements.get('widget-root').innerHTML, /data-widget-type="clock"/);
+    assert.match(widget.elements.get('widget-root').innerHTML, /data-widget-type="actions"/);
     assert.equal(widget.handlers.has('metrics'), false);
   });
 }

@@ -15,17 +15,17 @@ internal static class DashboardReplay
             var links = AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink));
             var link = links.Cast<AutomationElement>().FirstOrDefault(e =>
-                !e.Current.IsOffscreen && e.Current.Name.Contains("System tools", StringComparison.OrdinalIgnoreCase));
+                !e.Current.IsOffscreen && e.Current.Name.Contains("Monitoring", StringComparison.OrdinalIgnoreCase));
             if (link is null) return false;
             ((InvokePattern)link.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             return true;
-        }, "System tools link");
-        SelectTab(window, "memory");
+        }, "Monitoring link");
+        SelectTab(window, "hardware");
     }
 
     internal static void SelectTab(IntPtr window, string name)
     {
-        var id = new PropertyCondition(AutomationElement.AutomationIdProperty, "vm-tab-system-tools-" + name);
+        var id = new PropertyCondition(AutomationElement.AutomationIdProperty, "vm-tab-monitoring-" + name);
         Wait(() =>
         {
             var tab = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants, id);
@@ -45,7 +45,7 @@ internal static class DashboardReplay
             if (tab.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selection))
                 return ((SelectionItemPattern)selection).Current.IsSelected;
             var panel = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "vm-panel-system-tools-" + name));
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "vm-panel-monitoring-" + name));
             return panel is not null && !panel.Current.IsOffscreen;
         }, name + " selected");
     }
@@ -56,17 +56,17 @@ internal static class DashboardReplay
         Wait(() =>
         {
             var panel = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "vm-panel-system-tools-memory"));
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "vm-panel-monitoring-hardware"));
             if (panel is null) return false;
             var text = panel.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
             values = text.Cast<AutomationElement>().Select(el => el.Current.Name).Where(name =>
-                name.EndsWith(" GB", StringComparison.Ordinal) &&
-                double.TryParse(name.AsSpan(0, name.Length - 3), NumberStyles.AllowDecimalPoint,
+                name.EndsWith("%", StringComparison.Ordinal) &&
+                double.TryParse(name.AsSpan(0, name.Length - 1), NumberStyles.AllowDecimalPoint,
                     CultureInfo.InvariantCulture, out _)).ToArray();
-            // The four rendered values are In use, Standby, Free and Total. Placeholders don't pass.
+            // The four rendered percentages are CPU, GPU, RAM and Disk. Placeholders ("--%") don't pass.
             return values.Length >= 4;
-        }, "four rendered memory values");
+        }, "four rendered hardware metric values");
         return values;
     }
 

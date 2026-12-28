@@ -214,8 +214,6 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
   const hostSubs = new Map();
   const overview = makeEl('section', { id: 'view-overview' });
   const grid = makeEl('div', { classes: ['vm-overview-grid'] });
-  const btn = makeEl('button', { id: 'btn-energy-tips' });
-  const badge = makeEl('span', { id: 'vm-tips-badge' });
   let selectorQueries = 0;
 
   const ctx = vm.createContext({
@@ -232,8 +230,6 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
       documentElement: { dataset: { vmHasBattery: 'false' } },
       getElementById: (id) => {
         if (id === 'view-overview') return overview;
-        if (id === 'btn-energy-tips') return btn;
-        if (id === 'vm-tips-badge') return badge;
         return null;
       },
       querySelector: (sel) => {
@@ -263,15 +259,8 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
   assert.equal(selectorQueries, queriesAfterMount);
 
   // Desktop metrics tick with vmHasBattery === 'false' skips render
-  let badgeWrites = 0;
-  const origDesc = Object.getOwnPropertyDescriptor(badge, 'textContent');
-  Object.defineProperty(badge, 'textContent', {
-    get() { return origDesc ? origDesc.value : ''; },
-    set(v) { badgeWrites += 1; if (origDesc) origDesc.value = v; },
-    configurable: true,
-  });
   hostSubs.get('metrics')({ cpu: 15 });
-  assert.equal(badgeWrites, 0);
+  assert.equal(selectorQueries, queriesAfterMount);
 });
 
 test('shell only pulls deferred power modules for power/system views and marks loaded flag', async () => {
@@ -304,9 +293,9 @@ test('shell only pulls deferred power modules for power/system views and marks l
   assert.equal(ctx.needsPowerScripts('settings'), false);
   assert.equal(ctx.needsPowerScripts('automations'), false);
   assert.equal(ctx.needsPowerScripts('power-plans'), true);
-  assert.equal(ctx.needsPowerScripts('system-tools'), true);
+  assert.equal(ctx.needsPowerScripts('system-tools'), false);
   await ctx.ensurePowerScripts();
-  assert.equal(loads.length, 4);
+  assert.equal(loads.length, 3);
   assert.equal(ctx.window.__voltPowerScriptsLoaded, true);
 });
 

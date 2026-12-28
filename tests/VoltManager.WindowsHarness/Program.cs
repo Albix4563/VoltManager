@@ -245,28 +245,17 @@ internal static partial class Program
                 WebViewRuntimeOptions.BrowserArguments(WebViewRendererVariant.SwiftShader)));
 
         string theme = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "theme.js");
-        string search = ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "core", "global-search-catalog.js") + "\n" +
-            ReadRepositoryText("src", "VoltManager", "wwwroot", "js", "core", "global-search.js");
         string html = "<!doctype html><html data-theme-color=\"blue\"><head><meta charset=\"utf-8\"></head><body>" +
-            "<button id=\"vm-global-search-button\" type=\"button\">Search</button>" +
             "<script>window.__voltSmokeErrors=[];" +
             "window.addEventListener('error',e=>window.__voltSmokeErrors.push(String(e.message||e.error||'error')));" +
             "window.addEventListener('unhandledrejection',e=>window.__voltSmokeErrors.push(String(e.reason||'rejection')));</script>" +
-            "<script>" + EscapeInlineScript(theme) + "</script>" +
-            "<script>" + EscapeInlineScript(search) + "</script></body></html>";
+            "<script>" + EscapeInlineScript(theme) + "</script></body></html>";
 
         await using var surface = new WebViewSurface(environment, "ui-smoke");
         await surface.OpenHtmlAsync(html);
 
         const string probeScript = """
             (() => {
-              const button = document.getElementById('vm-global-search-button');
-              button.click();
-              const dialog = document.getElementById('vm-global-search');
-              const opened = !!dialog && !dialog.classList.contains('hidden') && dialog.getAttribute('aria-hidden') === 'false';
-              const accessible = !!dialog?.querySelector('[role="dialog"]') && !!dialog?.querySelector('[role="listbox"]');
-              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-              const closed = !!dialog && dialog.classList.contains('hidden') && dialog.getAttribute('aria-hidden') === 'true';
               const palette = {
                 background:'#101010', surface:'#202020', surfaceElevated:'#303030', border:'#404040',
                 text:'#ffffff', mutedText:'#aaaaaa', primary:'#ff0000', secondary:'#cc0000',
@@ -274,7 +263,7 @@ internal static partial class Program
               };
               const applied = window.VoltTheme.apply('red', palette);
               return {
-                opened, closed, accessible, applied,
+                applied,
                 theme: document.documentElement.dataset.themeColor,
                 accent: getComputedStyle(document.documentElement).getPropertyValue('--vm-accent').trim(),
                 errors: window.__voltSmokeErrors.slice()
@@ -284,14 +273,12 @@ internal static partial class Program
         string json = await surface.ExecuteAsync(probeScript).WaitAsync(TimeSpan.FromSeconds(10));
         var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json, CaseInsensitiveJsonOptions);
         bool passed = probe is not null
-            && probe.Opened && probe.Closed && probe.Accessible
             && probe.Applied == "red" && probe.Theme == "red" && probe.Accent == "#ff0000"
             && probe.Errors.Length == 0;
         report.Checks.Add(new HarnessCheck("ui_smoke_webview", passed ? "passed" : "failed",
             probe is null
                 ? "WebView2 returned no probe result"
-                : $"search={probe.Opened}/{probe.Closed}; accessible={probe.Accessible}; " +
-                  $"theme={probe.Theme}; accent={probe.Accent}; errors={probe.Errors.Length}"));
+                : $"theme={probe.Theme}; accent={probe.Accent}; errors={probe.Errors.Length}"));
 
         string wwwroot = Path.Combine(Directory.GetCurrentDirectory(), "src", "VoltManager", "wwwroot");
         if (!Directory.Exists(wwwroot))
@@ -325,9 +312,6 @@ internal static partial class Program
                 try
                 {
                     await CheckSidebarResizeAsync(surface, report);
-                    bool refreshed = await surface.CheckMemoryRestoreAsync();
-                    report.Checks.Add(new HarnessCheck("ui_smoke_memory_restore_value", refreshed ? "passed" : "failed",
-                        "Visible in-use/standby/free/total in GB before and after suspend/resume: 12.0/4.0/16.0/32.0 → 19.0/4.0/9.0/32.0."));
                     try { report.Checks.Add(await surface.CheckScheduledActionsAsync()); }
                     catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_scheduled_actions", "failed", ex.ToString())); }
                 }
@@ -337,10 +321,10 @@ internal static partial class Program
             {
                 string moduleReady = await surface.ExecuteAsync("""
                     Boolean(window.I18n?.ready && window.Host &&
-                        document.querySelector('#widget-root [data-widget-type="clock"]'))
+                        document.querySelector('#widget-root [data-widget-type="actions"]'))
                     """).WaitAsync(TimeSpan.FromSeconds(10));
                 report.Checks.Add(new HarnessCheck("ui_smoke_widget_esm", moduleReady == "true" ? "passed" : "failed",
-                    "The widget entry imported its language catalog and rendered the clock under the production CSP."));
+                    "The widget entry imported its language catalog and rendered the default widget under the production CSP."));
             }
         }
 
@@ -383,7 +367,7 @@ internal static partial class Program
             })()
             """;
         // The compact rail hides headings but must keep all navigation destinations.
-        string[] expectedViews = ["overview", "monitoring", "power-plans", "automations", "system-tools", "widgets", "settings"];
+        string[] expectedViews = ["overview", "monitoring", "power-plans", "automations", "widgets", "settings"];
         foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
         {
             await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
@@ -1222,8 +1206,8 @@ internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
             await ExecuteAsync("document.querySelector('#nav-list a[data-view=automations]').click(); document.getElementById('vm-tab-automations-scheduled').click()");
             bool passed = true;
             var details = new List<string>();
-            foreach (var (lang, shutdown, restart, refresh) in new[] {
-                ("en", "Shut down PC", "Restart PC", "Refresh"), ("it", "Spegni PC", "Riavvia PC", "Aggiorna") })
+            foreach (var (lang, shutdown, restart) in new[] {
+                ("en", "Shut down PC", "Restart PC"), ("it", "Spegni PC", "Riavvia PC") })
             {
                 await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
                 {
@@ -1247,10 +1231,8 @@ internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
                         return r.width > 1 && r.height > 1 && button.contains(hit)
                           && label.innerText.trim() === expected[i] && button.getAttribute('aria-label') === expected[i];
                       });
-                      const refresh = document.getElementById('btn-refresh-startup-apps');
                       buttons[{{(backwards ? 1 : 0)}}]?.focus();
-                      return visibleLabels && refresh?.getAttribute('aria-label') === {{JsonSerializer.Serialize(refresh)}}
-                        && refresh.dataset.tooltip === refresh.getAttribute('aria-label');
+                      return visibleLabels;
                     })()
                     """;
                 bool labelsOk = await ExecuteAsync(setup) == "true";
@@ -1273,66 +1255,6 @@ internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
             return new HarnessCheck("ui_smoke_scheduled_actions", passed ? "passed" : "failed", string.Join("; ", details));
         }
         finally { core.ScriptDialogOpening -= Dismiss; core.WebMessageReceived -= Observe; }
-    }
-
-    // Use real WebView2 messages through the production Host bridge, with a deterministic read-only RPC.
-    // The host window being visible or logging a restore marker is insufficient.
-    public async Task<bool> CheckMemoryRestoreAsync()
-    {
-        int used = 12;
-        void Reply(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
-        {
-            if (new Uri(args.Source).Host != "app.local") return;
-            using var request = JsonDocument.Parse(args.WebMessageAsJson);
-            var data = request.RootElement;
-            if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("method", out var method)
-                || method.GetString() != "getMemoryStatus" || !data.TryGetProperty("id", out var id)) return;
-            _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { id = id.GetString(), ok = true,
-                result = new { inUseGb = used, totalGb = 32, freeGb = 28-used, standbyGb = 4,
-                    inUsePct = used*100.0/32, standbyPct = 12.5 } }));
-        }
-        async Task<bool> Displayed(string inUse, string free, TimeSpan budget)
-        {
-            string script = $$"""
-                (() => {
-                  const panel = document.querySelector('#vm-panel-system-tools-memory');
-                  const values = {{JsonSerializer.Serialize(new[] { inUse, "4.0 GB", free, "32.0 GB" })}};
-                  return ['ram-val-inuse','ram-val-standby','ram-val-free','ram-total-val'].every((id,i) => {
-                    const el = panel?.querySelector('#' + id);
-                    return el?.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && el.innerText.trim() === values[i];
-                  });
-                })()
-                """;
-            var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < budget)
-            {
-                if (await ExecuteAsync(script) == "true") return true;
-                await Task.Delay(50);
-            }
-            return false;
-        }
-        void SendVisibility(bool visible) => _webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(
-            new { @event = "resourceProfileChanged", data = new { profile = "full", uiVisible = visible,
-                uiActive = visible, allowProcessPolling = visible, reducedEffects = !visible } }));
-        _webView.CoreWebView2.WebMessageReceived += Reply;
-        try
-        {
-            await ExecuteAsync("document.querySelector('#nav-list a[data-view=system-tools]').click(); document.getElementById('vm-tab-system-tools-memory').click()");
-            if (!await Displayed("12.0 GB", "16.0 GB", TimeSpan.FromSeconds(10))) return false;
-            SendVisibility(false);
-            var hidden = Stopwatch.StartNew();
-            while (await ExecuteAsync("window.VoltResourceProfile?.uiVisible === false") != "true")
-            {
-                if (hidden.Elapsed >= TimeSpan.FromSeconds(3)) return false;
-                await Task.Delay(25);
-            }
-            await SuspendAsync();
-            used = 19;
-            await ResumeAsync();
-            SendVisibility(true);
-            return await Displayed("19.0 GB", "9.0 GB", TimeSpan.FromSeconds(2));
-        }
-        finally { _webView.CoreWebView2.WebMessageReceived -= Reply; }
     }
 
     public async Task<string> ReadRendererAsync()
@@ -1358,9 +1280,6 @@ internal sealed record HarnessCheck(string Name, string Status, string Detail);
 
 internal sealed class UiSmokeProbe
 {
-    public bool Opened { get; set; }
-    public bool Closed { get; set; }
-    public bool Accessible { get; set; }
     public string Applied { get; set; } = "";
     public string Theme { get; set; } = "";
     public string Accent { get; set; } = "";

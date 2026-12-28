@@ -13,13 +13,11 @@ const dashboard = source('src/VoltManager/wwwroot/js/sections/monitoring/battery
 const power = source('src/VoltManager/wwwroot/js/sections/automations/rules.js');
 const appProfiles = source('src/VoltManager/wwwroot/js/sections/automations/app-profiles.js');
 const settings = [
-  source('src/VoltManager/wwwroot/js/sections/widgets/launcher.js'),
   source('src/VoltManager/wwwroot/js/sections/settings/appearance-settings.js'),
   source('src/VoltManager/wwwroot/js/sections/settings/hotkeys.js'),
   source('src/VoltManager/wwwroot/js/sections/settings/updates-section.js'),
 ].join('\n');
-const app = source('src/VoltManager/wwwroot/js/sections/system-tools/startup.js') + '\n' +
-  source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
+const app = source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
 const hostBridge = source('src/VoltManager/WebView/HostBridge.cs');
 const energyRpcHandler = source('src/VoltManager/Features/Power/ScheduledPowerRpcHandler.cs');
 const bridgeHandlerFactory = source('src/VoltManager/WebView/BridgeHandlerFactory.Services.cs');
@@ -86,12 +84,6 @@ test('power action presets select a delay without scheduling immediately', () =>
   }
   element('schedule-editor').handlers.submit({ preventDefault() {} });
   assert.deepEqual(writes, [{mode:'relative', action:'shutdown', delayMinutes:60}]);
-});
-
-test('startup applications expose a client-side search filter', () => {
-  assert.match(html, /id="startup-search" type="search"/);
-  assert.match(app, /function filterStartupApps\(query\)/);
-  assert.match(app, /card\.hidden = normalized !== ''/);
 });
 
 test('immediate shutdown and restart are confirmed and delegated to the host', () => {

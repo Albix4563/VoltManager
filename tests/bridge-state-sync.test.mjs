@@ -10,7 +10,6 @@ const keepAwake = read('src/VoltManager/wwwroot/js/sections/power-plans/keep-awa
 const reorg = read('src/VoltManager/wwwroot/js/core/router.js');
 const routerActions = read('src/VoltManager/wwwroot/js/core/router-actions.js');
 const status = read('src/VoltManager/wwwroot/js/sections/overview/status.js');
-const searchCatalog = read('src/VoltManager/wwwroot/js/core/global-search-catalog.js');
 const mainWindow = readMainWindow();
 const adaptive = read('src/VoltManager/Shell/MainWindow.AdaptiveResources.cs');
 
@@ -57,13 +56,6 @@ test('Overview status uses bridge snapshots for Keep Awake and App Profiles', ()
   assert.match(status, /keepAwakeState\?\.enabled/);
   assert.doesNotMatch(status, /function appProfileActive\([\s\S]*?app-power-profile-mount/);
   assert.doesNotMatch(status, /function keepAwakeActive\([\s\S]*?keep-awake-mount/);
-});
-
-test('global search targets the current Keep Awake mount', () => {
-  assert.match(
-    searchCatalog,
-    /id:\s*'power-keep-awake'[\s\S]*?targetId:\s*'vm-keep-awake'/
-  );
 });
 
 test('fresh WebView state replays all stateful bridge snapshots', () => {

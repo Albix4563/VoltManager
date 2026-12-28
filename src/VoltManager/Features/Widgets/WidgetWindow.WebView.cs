@@ -61,7 +61,6 @@ public partial class WidgetWindow
         var core = webView.CoreWebView2
             ?? throw new InvalidOperationException("Widget CoreWebView2 not ready.");
         WebViewHostSetup.Configure(core);
-        webView.AllowExternalDrop = true;
         // Widgets are tiny surfaces — keep the renderer on a low memory target.
         try { core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { /* best-effort: older WebView runtimes may not support this hint. */ }
 
@@ -70,7 +69,6 @@ public partial class WidgetWindow
         _bridge.Attach();
         _bridge.SetSurfaceVisible(HasVisibleResourceSurface);
         _bridge.WidgetDragRequested += BeginNativeDrag;
-        _bridge.WidgetResizeRequested += BeginNativeResize;
         _bridge.WidgetTopmostRequested += SetTopmostFromWidget;
         _bridge.WidgetCloseRequested += () => _manager.SetEnabled(_type, false);
         _bridge.FreshStateRequested += PublishWidgetFreshState;
@@ -89,7 +87,7 @@ public partial class WidgetWindow
             !await _navigationReady.WaitAsync(core, () => _context.PrepareWebViewCacheAsync(webView))) return;
         cancellationToken.ThrowIfCancellationRequested();
         if (!_closed && ReferenceEquals(WebView, webView))
-            NavigateWidgetIfReady(core); // WidgetUrl reads the latest size/orientation, not a queued placement.
+            NavigateWidgetIfReady(core); // WidgetUrl reads the latest size, not a queued placement.
     }
 
     private void NavigateWidgetIfReady(CoreWebView2? core)
@@ -292,6 +290,5 @@ public partial class WidgetWindow
     private string WidgetUrl() =>
         "https://app.local/widgets.html?w=" + Uri.EscapeDataString(_type) +
         "&s=" + Uri.EscapeDataString(_size) +
-        "&o=" + Uri.EscapeDataString(_orientation) +
         "&v=" + DocumentVersion;
 }

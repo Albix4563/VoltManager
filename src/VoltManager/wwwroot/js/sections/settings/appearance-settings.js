@@ -124,10 +124,7 @@
         return normalized;
     }
 
-    function prepareReveal(route) {
-        if (route === 'widgets/launcher') {
-            return window.VoltWidgetsLauncher?.prepareReveal?.() === true;
-        }
+    function prepareReveal() {
         return window.VoltWidgetsCatalog?.prepareReveal?.() === true;
     }
 
@@ -144,7 +141,6 @@
 
         window.VoltWidgetsCatalog?.mountWidgetsUi();
         window.VoltWidgetsShared?.mountWidgetAppearanceUi();
-        window.VoltWidgetsLauncher?.mountLauncherManageUi();
         window.VoltWidgetsCatalog?.ensureBootstrapped(settings);
 
         const langSelect = document.getElementById('lang-select');

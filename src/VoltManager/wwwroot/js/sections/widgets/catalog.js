@@ -7,9 +7,9 @@
     const { tr, lt, esc, setStatus, setToggle } = window.VoltSettingsCore;
     const shared = window.VoltWidgetsShared;
     const {
-        WIDGET_TYPES, WIDGET_ORIENTATIONS, WIDGET_ANCHORS, WIDGET_ICONS, WIDGET_TITLE_KEYS,
-        WIDGET_APPEARANCE_HELPERS, normalizeWidgetAppearance, isLauncherWidgetType,
-        widgetPresets, normalizeWidgetSize, normalizeWidgetOrientation, widgetEmptyState,
+        WIDGET_TYPES, WIDGET_ANCHORS, WIDGET_ICONS, WIDGET_TITLE_KEYS,
+        WIDGET_APPEARANCE_HELPERS, normalizeWidgetAppearance,
+        widgetPresets, normalizeWidgetSize, widgetEmptyState,
         widgetSizeLabel, widgetAnchorLabel, widgetPositionSummary, buildMonitorOptions,
         appearanceMeta, sizeReadoutHtml, renderAnchorGrid, pinBadgeHtml,
     } = shared;
@@ -38,10 +38,9 @@
         state.items.forEach(item => { if (item && WIDGET_TYPES.includes(item.type)) byType[item.type] = item; });
         state.items = WIDGET_TYPES.map(type => {
             const item = { type, enabled: false, pinned: false, size: 'medium', ...byType[type] };
-            item.size = normalizeWidgetSize(item.type, item.size); item.orientation = normalizeWidgetOrientation(item.type, item.orientation);
+            item.size = normalizeWidgetSize(item.type, item.size);
             item.anchor = WIDGET_ANCHORS.includes(item.anchor) ? item.anchor : 'topRight';
             item.offsetX = Number.isFinite(item.offsetX) ? item.offsetX : 0; item.offsetY = Number.isFinite(item.offsetY) ? item.offsetY : 0;
-            item.customSize = fromSettings ? isLauncherWidgetType(type) && Number.isFinite(item[item.orientation === 'vertical' ? 'height' : 'width']) : item.customSize === true;
             item.width = Number.isFinite(item.width) ? item.width : 260; item.height = Number.isFinite(item.height) ? item.height : 150;
             item.usesFallbackDisplay = item.usesFallbackDisplay === true; item.appearance = item.appearance ? normalizeWidgetAppearance(item.appearance) : null;
             item.effectiveAppearance = normalizeWidgetAppearance(item.effectiveAppearance || item.appearance || state.appearance);
@@ -58,9 +57,6 @@
             items: (state.items || []).map(item => ({
                 type: item.type, enabled: item.enabled === true, pinned: item.pinned === true,
                 size: normalizeWidgetSize(item.type, item.size),
-                orientation: normalizeWidgetOrientation(item.type, item.orientation),
-                width: isLauncherWidgetType(item.type) && item.customSize && item.orientation === 'horizontal' ? item.width : null,
-                height: isLauncherWidgetType(item.type) && item.customSize && item.orientation === 'vertical' ? item.height : null,
                 x: item.x, y: item.y, monitorId: item.monitorId || null, monitorName: item.monitorName || null,
                 monitorNumber: item.monitorNumber || null, anchor: item.anchor || null,
                 offsetX: Number.isFinite(item.offsetX) ? item.offsetX : 0,
@@ -85,20 +81,6 @@
                 '" data-size="' + preset + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
                 '<span data-i18n="widget_size_' + preset + '">' + esc(widgetSizeLabel(preset)) + '</span></button>';
         }).join('');
-        let orientationRow = '';
-        if (isLauncherWidgetType(item.type)) {
-            const orientation = normalizeWidgetOrientation(item.type, item.orientation);
-            const orientationButtons = WIDGET_ORIENTATIONS.map(value => {
-                const key = 'widget_orientation_' + value;
-                return '<button class="widget-size-option widget-orientation-option" type="button" data-widget-orientation data-widget-type="' +
-                    esc(item.type) + '" data-orientation="' + value + '" aria-pressed="' + (value === orientation ? 'true' : 'false') + '">' +
-                    '<span class="material-symbols-outlined" aria-hidden="true">' + (value === 'horizontal' ? 'view_week' : 'view_agenda') +
-                    '</span><span data-i18n="' + key + '">' + esc(tr(key, value)) + '</span></button>';
-            }).join('');
-            orientationRow = '<div class="widget-size-row widget-orientation-row"><div><span class="startup-detail-label" data-i18n="widget_orientation">' +
-                esc(tr('widget_orientation', 'Orientation')) + '</span></div><div class="widget-size-control widget-orientation-control" role="group" aria-label="' +
-                esc(tr('widget_orientation', 'Orientation')) + '">' + orientationButtons + '</div></div>';
-        }
         const chipKey = item.enabled ? 'widget_status_active' : 'widget_status_disabled';
         const chip = '<span class="startup-status-chip"><span data-i18n="' + chipKey + '">' + esc(tr(chipKey, item.enabled ? 'Attivo' : 'Disattivo')) + '</span></span>';
         const toggleBtn = '<button class="startup-switch" data-state="' + stateAttr + '" aria-pressed="' + (item.enabled ? 'true' : 'false') + '" type="button" data-widget-toggle data-widget-type="' + esc(item.type) + '"><span class="startup-switch__track"><span class="startup-switch__label startup-switch__label-on">ON</span><span class="startup-switch__label startup-switch__label-off">OFF</span><span class="startup-switch__knob"><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-on">check</span><span class="material-symbols-outlined startup-switch__icon startup-switch__icon-off">close</span></span></span></button>';
@@ -116,7 +98,7 @@
         return '<article class="startup-card" data-state="' + stateAttr + '" data-widget-row data-widget-type="' + esc(item.type) + '"' + gate + '><div class="startup-card__accent"></div>' +
             '<div class="startup-card__header"><div class="startup-card__title-wrap"><div class="startup-card__app-icon"><span class="material-symbols-outlined">' + (WIDGET_ICONS[item.type] || 'widgets') + '</span></div><div class="startup-card__meta"><p class="startup-card__name" data-i18n="' + titleKey + '">' + esc(tr(titleKey, item.type)) + '</p><div class="startup-card__badges">' + chip + (item.pinned ? pinBadgeHtml() : '') + '</div></div></div><div class="startup-actions">' + toggleBtn + pinBtn + resetBtn + '</div></div>' +
             '<details class="widget-card-details"><summary><span class="material-symbols-outlined" aria-hidden="true">tune</span><span data-i18n="widget_details_toggle">' + esc(tr('widget_details_toggle', 'Dettagli')) + '</span></summary>' +
-            '<div class="startup-card__details">' + orientationRow +
+            '<div class="startup-card__details">' +
             '<div class="widget-size-row widget-appearance-override-row"><div class="widget-appearance-override-heading"><span class="startup-detail-label" data-i18n="widget_appearance_override">' + esc(tr('widget_appearance_override', 'Aspetto')) + '</span></div><div class="widget-appearance-override-wrap"><div class="widget-appearance-override" role="radiogroup" aria-label="' + esc(tr('widget_appearance_override_group', 'Aspetto del widget')) + '">' + appearanceChoices + '</div><div class="widget-appearance-override-status">' + app.statusHtml + '</div></div></div>' +
             '<div class="widget-size-row"><div><span class="startup-detail-label" data-i18n="widget_detail_size">' + esc(tr('widget_detail_size', 'Dimensione')) + '</span><span class="startup-detail-value" data-widget-size-readout>' + sizeReadoutHtml(item) + '</span></div><div class="widget-size-control" role="group" aria-label="' + esc(tr('widget_size_selector', 'Widget size')) + '">' + sizeButtons + '</div></div>' +
             '<div class="widget-placement-row"><label class="widget-monitor-label"><span class="startup-detail-label" data-i18n="widget_monitor_selector">' + esc(tr('widget_monitor_selector', 'Monitor')) + '</span><select class="widget-monitor-select" data-widget-monitor data-widget-type="' + esc(item.type) + '"' + (item.enabled ? '' : ' disabled') + '>' + buildMonitorOptions(item, monitors).html + '</select></label>' +
@@ -147,15 +129,6 @@
         const resetBtn = row.querySelector('[data-widget-reset]');
         if (resetBtn) { resetBtn.disabled = !item.enabled; setAttr(resetBtn, 'title', tr('widget_reset_pos', 'Clear adjustment')); }
         setLabel(row, 'widget_details_toggle', 'Dettagli');
-        if (isLauncherWidgetType(item.type)) {
-            const orientation = normalizeWidgetOrientation(item.type, item.orientation), oLabel = tr('widget_orientation', 'Orientation');
-            setText(row.querySelector('[data-i18n="widget_orientation"]'), oLabel);
-            setAttr(row.querySelector('.widget-orientation-control'), 'aria-label', oLabel);
-            row.querySelectorAll('[data-widget-orientation]').forEach(btn => {
-                setAttr(btn, 'aria-pressed', btn.dataset.orientation === orientation ? 'true' : 'false');
-                setText(btn.querySelector('[data-i18n]'), tr('widget_orientation_' + btn.dataset.orientation, btn.dataset.orientation));
-            });
-        }
         const app = appearanceMeta(item, state.appearance.material, widgetAppearanceOverridePending.has(item.type));
         setLabel(row, 'widget_appearance_override', 'Aspetto');
         setAttr(row.querySelector('.widget-appearance-override'), 'aria-label', tr('widget_appearance_override_group', 'Aspetto del widget'));
@@ -336,9 +309,6 @@
                     }
                 } return;
             }
-            const oBtn = e.target.closest('[data-widget-orientation]');
-            if (oBtn && oBtn.dataset.widgetType === type && oBtn.getAttribute('aria-pressed') !== 'true')
-                return void await requestWidgetState(() => Host.call('setWidgetOrientation', { type, orientation: normalizeWidgetOrientation(type, oBtn.dataset.orientation) })).catch(() => {});
             const sBtn = e.target.closest('[data-widget-size]');
             if (sBtn && sBtn.dataset.widgetType === type && sBtn.getAttribute('aria-pressed') !== 'true')
                 return void await requestWidgetState(() => Host.call('setWidgetSize', { type, size: normalizeWidgetSize(type, sBtn.dataset.size) })).catch(() => {});

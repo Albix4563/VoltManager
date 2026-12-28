@@ -10,7 +10,7 @@ public sealed class MonitoringRpcHandler : IBridgeRpcHandler
     [
         "getSystemInfo", "getHeavyAppStatus", "refreshHeavyAppDetection",
         "getAppPowerProfileStatus", "pickAppPowerProfileExecutable",
-        "getTopProcesses", "getMemoryStatus",
+        "getTopProcesses",
         "openLogFolder", "exportDiagnostics",
     ];
 
@@ -45,8 +45,6 @@ public sealed class MonitoringRpcHandler : IBridgeRpcHandler
                 int count = BridgePayload.OptionalInt32(payload, "count", 8);
                 return await Task.Run(() => _actions.GetTopProcesses(count), cancellationToken);
             }
-            case "getMemoryStatus":
-                return await Task.Run(_actions.GetMemoryStatus, cancellationToken);
             case "openLogFolder":
             {
                 var state = _actions.OpenLogFolder();

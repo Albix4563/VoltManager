@@ -56,16 +56,3 @@ public record ProcessInfo
     [JsonPropertyName("ramMb")] public double RamMb { get; init; }
     [JsonPropertyName("instances")] public int Instances { get; init; } = 1;
 }
-
-/// <summary>
-/// Snapshot dettagliato della memoria RAM (in GB e percentuale).
-/// </summary>
-public record MemoryStatus
-{
-    [JsonPropertyName("totalGb")]     public double TotalGb     { get; init; }
-    [JsonPropertyName("inUseGb")]     public double InUseGb     { get; init; }
-    [JsonPropertyName("standbyGb")]   public double StandbyGb   { get; init; }
-    [JsonPropertyName("freeGb")]      public double FreeGb      { get; init; }
-    [JsonPropertyName("standbyPct")]  public double StandbyPct  { get; init; }
-    [JsonPropertyName("inUsePct")]    public double InUsePct    { get; init; }
-}

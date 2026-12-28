@@ -132,8 +132,6 @@ test('the core shell bootstrap references only shipped native modules', () => {
   assert.ok(all.includes('js/core/lifecycle.js'));
   assert.ok(all.includes('js/core/router.js'));
   assert.ok(all.includes('js/sections/overview/status.js'));
-  assert.ok(all.includes('js/sections/system-tools/storage.js'));
-  assert.ok(all.includes('js/core/global-search.js'));
   const missing = all.filter(module => !existsSync(path.join(wwwroot, module)));
   assert.deepEqual(missing, []);
 });

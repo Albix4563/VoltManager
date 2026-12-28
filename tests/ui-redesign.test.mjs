@@ -22,7 +22,6 @@ const css = [
   '../src/VoltManager/wwwroot/css/sections/monitoring.css',
   '../src/VoltManager/wwwroot/css/sections/power-plans.css',
   '../src/VoltManager/wwwroot/css/sections/automations.css',
-  '../src/VoltManager/wwwroot/css/sections/system-tools.css',
   '../src/VoltManager/wwwroot/css/sections/widgets-catalog.css',
   '../src/VoltManager/wwwroot/css/sections/settings.css',
 ].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
@@ -32,7 +31,7 @@ const indexHtml = readFileSync(
 );
 
 test('dense views keep compact navigation horizontal at every viewport width', () => {
-  for (const view of ['monitoring', 'power-plans', 'automations', 'system-tools', 'settings']) {
+  for (const view of ['monitoring', 'power-plans', 'automations', 'settings']) {
     assert.match(indexHtml, new RegExp(`data-vm-dense="${view}"`));
   }
 
@@ -48,7 +47,7 @@ test('sidebar has three groups and settings footer; views have at most four tabs
   assert.deepEqual([...sidebar.matchAll(/data-vm-i18n="(nav_main|nav_energy|nav_tools)"/g)].map(m => m[1]), ['nav_main', 'nav_energy', 'nav_tools']);
   assert.match(sidebar, /class="vm-nav-footer-item"[\s\S]*data-view="settings"/);
   let total = 0;
-  for (const view of ['monitoring', 'power-plans', 'automations', 'system-tools', 'widgets', 'settings']) {
+  for (const view of ['monitoring', 'power-plans', 'automations', 'widgets', 'settings']) {
     const count = ROUTES[view].length;
     assert.ok(count <= 4, view);
     for (const id of ROUTES[view]) {
@@ -56,7 +55,7 @@ test('sidebar has three groups and settings footer; views have at most four tabs
     }
     total += count;
   }
-  assert.equal(total, 21);
+  assert.equal(total, 17);
 });
 
 test('tutte le viste condividono la stessa larghezza fluida e centrata', () => {
@@ -74,14 +73,12 @@ test('overview status uses unboxed rows instead of nested square tiles', () => {
 
 test('top status stays readable without boxed rails, dividers or shortcut tiles', () => {
   assert.match(indexHtml, /class="vm-status-rail"[\s\S]*id="vm-top-plan"[\s\S]*id="vm-top-battery"[\s\S]*id="vm-top-automation"/);
-  assert.match(indexHtml, /<\/div>\s*<button type="button" id="vm-global-search-button"/);
   assert.doesNotMatch(indexHtml, /class="vm-top-chip"/);
   assert.doesNotMatch(indexHtml, /<kbd[^>]*>Ctrl K<\/kbd>/);
 
   assert.match(css, /\.vm-status-rail\s*\{[^}]*display\s*:\s*inline-flex[^}]*border\s*:\s*0[^}]*background\s*:\s*transparent/s);
   assert.doesNotMatch(css, /\.vm-status-item\s*\+\s*\.vm-status-item\s*\{[^}]*border-inline-start\s*:/s);
   assert.match(css, /\.vm-status-item--plan\s+strong\s*\{[^}]*color\s*:\s*var\(--vm-accent\)/s);
-  assert.match(css, /\.vm-search-trigger\s*\{[^}]*width\s*:\s*40px[^}]*height\s*:\s*40px[^}]*border\s*:\s*0[^}]*border-radius\s*:\s*50%[^}]*background\s*:\s*transparent/s);
   assert.doesNotMatch(css, /\.vm-status-item\s+strong\s*\{[^}]*max-width\s*:/s);
   assert.doesNotMatch(css, /\.vm-status-item\s+strong\s*\{[^}]*text-overflow\s*:\s*ellipsis/s);
   assert.match(css, /@media\s*\(max-width:\s*1280px\)[\s\S]*\.vm-status-item__label\s*\{[^}]*display\s*:\s*none/s);
@@ -189,16 +186,39 @@ test('legacy system link opens scheduled automations from overview and rules', (
   }
 });
 
+test('dashboardOpenScheduler event opens automations/scheduled', () => {
+  let automations;
+  const h = loadRouterHarness((document) => {
+    const overview = new FakeNode({ dataset: { vmView: 'overview' }, classes: ['vm-reorg-view'] });
+    automations = new FakeNode({ dataset: { vmView: 'automations' }, classes: ['vm-reorg-view', 'hidden'] });
+    document.registerSelector('.vm-reorg-view[data-vm-view="overview"]', overview);
+    document.registerSelector('.vm-reorg-view[data-vm-view="automations"]', automations);
+    document.registerSelector('.vm-reorg-view', [overview, automations]);
+  });
+
+  h.api.activateView('overview', true);
+  h.document.dispatchEvent({ type: 'dashboardOpenScheduler' });
+
+  assert.equal(h.api.state.view, 'automations');
+  assert.equal(h.api.state.subviews.automations, 'scheduled');
+  assert.equal(automations.classList.contains('hidden'), false);
+});
+
 test('legacy subview aliases resolve and open their disclosures', () => {
   const h = loadRouterHarness();
   const history = h.document.registerId(new FakeNode({ id: 'vm-power-history-disclosure' }));
   const changelog = h.document.registerId(new FakeNode({ id: 'vm-changelog-disclosure' }));
   for (const [view, oldTab, targetView, targetTab] of [
     ['monitoring', 'temperatures', 'monitoring', 'hardware'],
-    ['monitoring', 'storage', 'system-tools', 'storage'],
+    ['monitoring', 'storage', 'monitoring', 'hardware'],
+    ['system-tools', 'storage', 'monitoring', 'hardware'],
+    ['system-tools', 'startup', 'monitoring', 'hardware'],
+    ['system-tools', 'memory', 'monitoring', 'hardware'],
+    ['system-tools', 'unknown', 'monitoring', 'hardware'],
     ['power-plans', 'history', 'power-plans', 'active'],
     ['automations', 'protections', 'automations', 'gaming'],
     ['system-tools', 'scheduled', 'automations', 'scheduled'],
+    ['widgets', 'launcher', 'widgets', 'widget'],
     ['settings', 'info', 'settings', 'updates'],
     ['settings', 'changelog', 'settings', 'updates'],
   ]) {
@@ -292,14 +312,15 @@ test('reorganized routing drives one lifecycle activation per effective subview 
   assert.equal(main.scrollTop, 0);
   assert.deepEqual(calls, ['init', 'activate', 'deactivate']);
 });
-test('widgets are split into Widget, Appearance and Launcher subviews', () => {
+test('widgets are split into Widget and Appearance subviews', () => {
   assert.match(indexHtml, /data-vm-dense="widgets"/);
-  for (const id of ['widget', 'appearance', 'launcher']) {
+  for (const id of ['widget', 'appearance']) {
     assert.match(indexHtml, new RegExp(`id="vm-tab-widgets-${id}"`));
   }
+  assert.doesNotMatch(indexHtml, /id="vm-tab-widgets-launcher"/);
   assert.match(indexHtml, /id="vm-panel-widgets-widget"[\s\S]*id="vm-widgets-content"/);
   assert.match(indexHtml, /id="vm-panel-widgets-appearance"[\s\S]*id="vm-widgets-appearance"/);
-  assert.match(indexHtml, /id="vm-panel-widgets-launcher"[\s\S]*id="vm-widgets-launcher"/);
+  assert.doesNotMatch(indexHtml, /id="vm-panel-widgets-launcher"/);
   assert.match(router, /widgets:\s*'widget'/);
   assert.match(read('js/core/router-actions.js'), /vm-widget-filter-empty/);
 });
@@ -362,11 +383,11 @@ test('updates and info prioritize the primary action and compact history', () =>
 test('new empty and compact states are localized in every supported locale', () => {
   const namespace = namespaces.uiReorganization;
   const keys = [
-    'tab_widgets_catalog', 'tab_widgets_appearance', 'tab_widgets_launcher',
+    'tab_widgets_catalog', 'tab_widgets_appearance',
     'widget_filter_empty', 'widget_filter_show_all',
     'advanced_cleanup_title', 'advanced_cleanup_hint', 'power_source_behavior_title',
-    'rules_sampling_details', 'tab_protections',
-    'tab_scheduled', 'memory_hint', 'settings_window_group', 'settings_controls_group',
+    'rules_sampling_details',
+    'tab_scheduled', 'settings_window_group', 'settings_controls_group',
     'changelog_compact_hint',
   ];
   for (const locale of ['it', 'en', 'es', 'zh']) {

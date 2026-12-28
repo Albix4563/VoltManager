@@ -6,7 +6,6 @@ import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js
 const advanced = [
   readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/timeouts.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/advanced-params.js', import.meta.url), 'utf8'),
-  readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/system-tools/memory.js', import.meta.url), 'utf8'),
 ].join('\n');
 const reorgRouter = readFileSync(
   new URL('../src/VoltManager/wwwroot/js/core/router.js', import.meta.url),
@@ -100,22 +99,17 @@ test('disposing the lifecycle releases every initialized module exactly once', (
   assert.equal(disposals, 1);
 });
 
-test('advanced and read-only RAM lazy views are lifecycle-owned instead of route-event owned', () => {
+test('advanced lazy views are lifecycle-owned instead of route-event owned', () => {
   assert.match(advanced, /const CONSUMER_ID = 'advanced-parameters'/);
   assert.match(advanced, /VoltViewLifecycle\.register\((?:'advanced-parameters'|CONSUMER_ID)/);
-  assert.match(advanced, /VoltViewLifecycle\.register\('memory-status'/);
   assert.match(advanced, /const CONSUMER_ID = 'power-timeouts'/);
   assert.match(advanced, /VoltViewLifecycle\.register\((?:'power-timeouts'|CONSUMER_ID)/);
   assert.match(advanced, /(?:document\.getElementById|byId)\('vm-power-advanced'\) \|\| (?:document\.getElementById|byId)\('advanced-params-mount'\)/);
-  assert.match(advanced, /(?:document\.getElementById|byId)\('vm-system-memory'\) \|\| (?:document\.getElementById|byId)\('ram-status-mount'\)/);
-  // The actual 5 s cadence, single owner and pause/resume are exercised in memory-panel-lifecycle.test.mjs.
   assert.doesNotMatch(advanced, /addEventListener\('viewchange'/);
   assert.doesNotMatch(advanced, /addEventListener\('voltuiviewchanged'/);
   assert.doesNotMatch(advanced, /addEventListener\('voltuisubviewchanged'/);
   assert.doesNotMatch(reorgRouter, /activateLegacyPowerPanel\('advanced'\)/);
-  assert.doesNotMatch(reorgRouter, /activateLegacyPowerPanel\('ram'\)/);
   assert.doesNotMatch(reorgRouter, /move\(\$\('advanced-params-mount'\), \$\('vm-power-advanced'\)\)/);
-  assert.doesNotMatch(reorgRouter, /move\(\$\('ram-status-mount'\), \$\('vm-system-memory'\)\)/);
 });
 
 test('dashboard polling is route-owned and does not subscribe to parallel routing events', () => {

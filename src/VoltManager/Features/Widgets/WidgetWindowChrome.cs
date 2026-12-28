@@ -21,8 +21,6 @@ public partial class WidgetWindow
     private const int WmNcLButtonDown = 0xA1;
     private const int WmExitSizeMove = 0x0232;
     private static readonly IntPtr HtCaption = new(0x2);
-    private static readonly IntPtr HtRight = new(0xB);
-    private static readonly IntPtr HtBottom = new(0xF);
 
     // WS_EX_TOOLWINDOW excludes this window from the Alt+Tab switcher and taskbar
     // (in combination with WindowStyle=None + ShowInTaskbar=False in XAML).
@@ -33,27 +31,13 @@ public partial class WidgetWindow
     private const int NativeBoundsTolerancePx = 2;
     private HwndSource? _hwndSource;
     private bool _applyingPlacement;
-    private bool _nativeResizeInProgress;
-    private bool _relayoutPendingDuringNativeResize;
 
-    public void ApplyPlacement(WidgetPlacement placement, string sizeKey, string? orientation)
+    public void ApplyPlacement(WidgetPlacement placement, string sizeKey)
     {
         string normalized = WidgetSettings.NormalizeSize(_type, sizeKey);
         bool sizeChanged = !string.Equals(_size, normalized, StringComparison.OrdinalIgnoreCase);
-        string normalizedOrientation = WidgetSettings.IsLauncherType(_type)
-            ? WidgetSettings.NormalizeOrientation(orientation)
-            : "horizontal";
-        bool orientationChanged = !string.Equals(_orientation, normalizedOrientation, StringComparison.OrdinalIgnoreCase);
-
-        if (_nativeResizeInProgress)
-        {
-            _relayoutPendingDuringNativeResize = true;
-            return;
-        }
 
         _size = normalized;
-        _orientation = normalizedOrientation;
-        ConfigureResizeBounds(placement.EffectiveDisplay);
 
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero)
@@ -74,7 +58,7 @@ public partial class WidgetWindow
             int h = (int)Math.Round(placement.FinalBounds.Height);
             ApplyNativeBounds(hwnd, x, y, w, h);
             ApplyRoundedRegion();
-            if (sizeChanged || orientationChanged)
+            if (sizeChanged)
             {
                 try { NavigateWidgetIfReady(_webViewLifecycleBinding.Current); }
                 catch (Exception ex) { Logger.Warn("Widget placement navigation failed: " + ex.Message); }
@@ -132,33 +116,6 @@ public partial class WidgetWindow
             && Math.Abs((rect.Right - rect.Left) - width) <= NativeBoundsTolerancePx
             && Math.Abs((rect.Bottom - rect.Top) - height) <= NativeBoundsTolerancePx;
 
-    private void ConfigureResizeBounds(DisplayInfo display)
-    {
-        if (!WidgetSettings.IsLauncherType(_type)) return;
-
-        MinWidth = 0;
-        MinHeight = 0;
-        MaxWidth = double.PositiveInfinity;
-        MaxHeight = double.PositiveInfinity;
-
-        var range = WidgetManager.GetLauncherLengthRange(_size, _orientation, display);
-        double thickness = WidgetSettings.LauncherThickness(_size);
-        if (_orientation == "vertical")
-        {
-            MinWidth = thickness;
-            MaxWidth = thickness;
-            MinHeight = range.Min;
-            MaxHeight = range.Max;
-        }
-        else
-        {
-            MinWidth = range.Min;
-            MaxWidth = range.Max;
-            MinHeight = thickness;
-            MaxHeight = thickness;
-        }
-    }
-
     private void SetTopmostFromWidget(bool topmost)
     {
         Topmost = topmost;
@@ -174,33 +131,6 @@ public partial class WidgetWindow
         SendMessage(hwnd, WmNcLButtonDown, HtCaption, IntPtr.Zero);
     }
 
-    private void BeginNativeResize()
-    {
-        if (!WidgetSettings.IsLauncherType(_type)) return;
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero) return;
-        _nativeResizeInProgress = true;
-        ResizeMode = ResizeMode.CanResize;
-        try
-        {
-            ReleaseCapture();
-            // Synchronous: returns when the native size loop ends (WM_EXITSIZEMOVE already handled).
-            IntPtr hitTest = _orientation == "vertical" ? HtBottom : HtRight;
-            SendMessage(hwnd, WmNcLButtonDown, hitTest, IntPtr.Zero);
-        }
-        finally
-        {
-            bool relayoutPending = _relayoutPendingDuringNativeResize;
-            _nativeResizeInProgress = false;
-            ResizeMode = ResizeMode.NoResize;
-            if (relayoutPending)
-            {
-                _relayoutPendingDuringNativeResize = false;
-                _manager.RequestRelayout();
-            }
-        }
-    }
-
     private void HookWndProc()
     {
         _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
@@ -211,28 +141,8 @@ public partial class WidgetWindow
     {
         if (msg == WmExitSizeMove && !_applyingPlacement && GetWindowRect(hwnd, out var rect))
         {
-            if (_nativeResizeInProgress)
-            {
-                _nativeResizeInProgress = false;
-                ResizeMode = ResizeMode.NoResize;
-                double sx = 1;
-                double sy = 1;
-                if (PresentationSource.FromVisual(this) is HwndSource source)
-                {
-                    sx = source.CompositionTarget.TransformToDevice.M11;
-                    sy = source.CompositionTarget.TransformToDevice.M22;
-                    if (sx <= 0) sx = 1;
-                    if (sy <= 0) sy = 1;
-                }
-                _manager.SaveCustomSize(_type,
-                    (rect.Right - rect.Left) / sx,
-                    (rect.Bottom - rect.Top) / sy);
-            }
-            else
-            {
-                _manager.SaveDragOffset(_type,
-                    new PixelRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
-            }
+            _manager.SaveDragOffset(_type,
+                new PixelRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
         }
         return IntPtr.Zero;
     }

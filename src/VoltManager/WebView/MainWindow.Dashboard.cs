@@ -296,13 +296,6 @@ public partial class MainWindow
         if (_trayOpen != null) { DashboardTrayWait.Visibility = Visibility.Collapsed; return; }
         if (_dashboardLoadFailed || !_webViewLifecycleBinding.IsCurrent(core)) return;
         HideDashboardStatusState();
-        PresentDashboardLauncherChangesIfReady();
-    }
-
-    private void PresentDashboardLauncherChangesIfReady()
-    {
-        if (!_dashboardLoadFailed && IsDashboardRouterMounted && _dashboardMount.CanReceiveCheckpoints && HasVisibleResourceSurface)
-            _bridge?.PresentDashboardLauncherChanges();
     }
 
     private void OnDashboardMountTimedOut()

@@ -10,13 +10,11 @@ public sealed record WidgetRpcActions(
     Func<bool, object> SetMasterEnabled,
     Func<string, bool, object> SetPinned,
     Func<string, string, object> SetSize,
-    Func<string, string, object> SetOrientation,
     Func<string, string, string, object> SetPlacement,
     Func<WidgetAppearance, object> SetAppearance,
     Func<string, WidgetAppearance?, object> SetAppearanceOverride,
     Func<string, object> ResetPosition,
     Action BeginDrag,
-    Action BeginResize,
     Action<bool> SetTopmost,
     Action Close);
 
@@ -24,9 +22,9 @@ public sealed class WidgetRpcHandler : IBridgeRpcHandler
 {
     private static readonly string[] RegisteredMethods =
     [
-        "beginWidgetDrag", "beginWidgetResize", "setWidgetTopmost", "closeWidget",
+        "beginWidgetDrag", "setWidgetTopmost", "closeWidget",
         "getWidgetsState", "setWidgetEnabled", "setWidgetsMaster",
-        "setWidgetPinned", "setWidgetSize", "setWidgetOrientation", "setWidgetPlacement",
+        "setWidgetPinned", "setWidgetSize", "setWidgetPlacement",
         "setWidgetAppearance", "setWidgetAppearanceOverride",
         "resetWidgetPosition",
     ];
@@ -44,7 +42,6 @@ public sealed class WidgetRpcHandler : IBridgeRpcHandler
         object? result = method switch
         {
             "beginWidgetDrag" => Invoke(_actions.BeginDrag),
-            "beginWidgetResize" => Invoke(_actions.BeginResize),
             "setWidgetTopmost" => SetTopmost(payload),
             "closeWidget" => Invoke(_actions.Close),
             "getWidgetsState" => _actions.GetState(),
@@ -59,9 +56,6 @@ public sealed class WidgetRpcHandler : IBridgeRpcHandler
             "setWidgetSize" => _actions.SetSize(
                 BridgePayload.RequiredString(payload, "type", "Missing widget type"),
                 RequiredStringOrDefault(payload, "size", "medium")),
-            "setWidgetOrientation" => _actions.SetOrientation(
-                BridgePayload.RequiredString(payload, "type", "Missing widget type"),
-                BridgePayload.RequiredString(payload, "orientation", "Missing widget orientation")),
             "setWidgetPlacement" => _actions.SetPlacement(
                 BridgePayload.RequiredString(payload, "type", "Missing widget type"),
                 BridgePayload.RequiredString(payload, "monitorId", "Missing monitor id"),

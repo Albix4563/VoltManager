@@ -62,27 +62,6 @@ public sealed partial class WidgetManager
         {
             var item = state.Widgets.GetOrAdd(type);
             item.Size = normalizedSize;
-            item.Width = null;
-            item.Height = null;
-        });
-        return Relayout(save: false);
-    }
-
-    public WidgetStateSnapshot SetOrientation(string type, string orientation)
-    {
-        if (_disposing || !WidgetSettings.IsKnownType(type)) return GetSnapshot();
-        if (!WidgetSettings.IsLauncherType(type))
-            throw new ArgumentException("Widget orientation is only supported for launcher widgets.");
-        if (!WidgetSettings.Orientations.Contains(orientation, StringComparer.OrdinalIgnoreCase))
-            throw new ArgumentException("Unknown widget orientation: " + orientation);
-
-        string normalized = WidgetSettings.NormalizeOrientation(orientation);
-        _settings.Update(state =>
-        {
-            var item = state.Widgets.GetOrAdd(type);
-            item.Orientation = normalized;
-            item.Width = null;
-            item.Height = null;
         });
         return Relayout(save: false);
     }

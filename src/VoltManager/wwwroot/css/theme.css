@@ -226,17 +226,10 @@ option {
 
 .widget-muted,
 .widget-stat label,
-.calendar-head span,
-.calendar-day,
 .plan-option { color: var(--vm-muted); }
 
 .plan-option:hover { color: var(--vm-text); }
 .plan-option.is-active { color: var(--vm-accent); }
-
-.calendar-day.is-today {
-  background: var(--vm-accent);
-  color: var(--vm-on-accent);
-}
 
 /* Theme-owned feature fills */
 .startup-summary-card {

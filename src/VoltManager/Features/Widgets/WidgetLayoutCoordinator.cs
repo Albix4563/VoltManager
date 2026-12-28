@@ -33,44 +33,6 @@ public sealed partial class WidgetManager
         Relayout(save: false);
     }
 
-    internal void SaveCustomSize(string type, double width, double height)
-    {
-        if (_disposing || !WidgetSettings.IsLauncherType(type)) return;
-        if (!double.IsFinite(width) || !double.IsFinite(height)) return;
-        if (!_lastPlacements.TryGetValue(type, out var previousPlacement)) return;
-
-        var widgets = GetSettings().DeepClone();
-        var current = widgets.Items.First(item => string.Equals(item.Type, type, StringComparison.OrdinalIgnoreCase));
-        string orientation = WidgetSettings.NormalizeOrientation(current.Orientation);
-        var lengthRange = GetLauncherLengthRange(current.Size, orientation, previousPlacement.EffectiveDisplay);
-        double length = orientation == "vertical" ? height : width;
-        length = Math.Clamp(length, lengthRange.Min, lengthRange.Max);
-        double targetX = previousPlacement.FinalBounds.X;
-        double targetY = previousPlacement.FinalBounds.Y;
-
-        current.Orientation = orientation;
-        current.Width = orientation == "horizontal" ? length : null;
-        current.Height = orientation == "vertical" ? length : null;
-
-        var resizedPlacement = CalculateLayout(widgets, out _, out _).FirstOrDefault(p => p.Type == current.Type);
-        if (resizedPlacement != null &&
-            (Math.Abs(targetX - resizedPlacement.FinalBounds.X) > 0.5 ||
-             Math.Abs(targetY - resizedPlacement.FinalBounds.Y) > 0.5))
-        {
-            double sx = resizedPlacement.EffectiveDisplay.DpiScaleX <= 0 ? 1 : resizedPlacement.EffectiveDisplay.DpiScaleX;
-            double sy = resizedPlacement.EffectiveDisplay.DpiScaleY <= 0 ? 1 : resizedPlacement.EffectiveDisplay.DpiScaleY;
-            double offsetX = (targetX - resizedPlacement.BaseBounds.X) / sx;
-            double offsetY = (targetY - resizedPlacement.BaseBounds.Y) / sy;
-            if (double.IsFinite(offsetX) && double.IsFinite(offsetY))
-            {
-                current.OffsetX = offsetX;
-                current.OffsetY = offsetY;
-            }
-        }
-
-        Relayout(save: true, widgets);
-    }
-
     internal void RequestRelayout()
     {
         if (_disposing || _relayoutQueued) return;
@@ -283,7 +245,7 @@ public sealed partial class WidgetManager
             var appearance = GetSettings().ResolveAppearance(item);
             if (!existing.MatchesAppearance(appearance))
                 existing.ApplyAppearance(appearance);
-            existing.ApplyPlacement(placement, item.Size, item.Orientation);
+            existing.ApplyPlacement(placement, item.Size);
             if (!existing.IsVisible) existing.Show();
             return;
         }
@@ -342,11 +304,8 @@ public sealed partial class WidgetManager
                 item.Enabled,
                 item.Pinned,
                 WidgetSettings.NormalizeSize(item.Type, item.Size),
-                WidgetSettings.IsLauncherType(item.Type) ? WidgetSettings.NormalizeOrientation(item.Orientation) : "horizontal",
                 size.Width,
                 size.Height,
-                WidgetSettings.IsLauncherType(item.Type) &&
-                    (WidgetSettings.NormalizeOrientation(item.Orientation) == "vertical" ? item.Height != null : item.Width != null),
                 item.MonitorId,
                 item.MonitorName,
                 item.MonitorNumber,

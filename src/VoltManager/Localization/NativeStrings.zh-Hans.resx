@@ -63,15 +63,8 @@
   <data name="FilePicker_ImportTitle" xml:space="preserve"><value>导入 VoltManager 设置</value></data>
   <data name="FilePicker_AppProfileTitle" xml:space="preserve"><value>为电源配置文件选择应用程序</value></data>
   <data name="FilePicker_AppProfileFilter" xml:space="preserve"><value>应用程序 (*.exe)|*.exe</value></data>
-  <data name="FilePicker_LauncherTitle" xml:space="preserve"><value>选择要添加到启动器的应用</value></data>
-  <data name="FilePicker_LauncherFilter" xml:space="preserve"><value>应用程序 (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url</value></data>
-  <data name="FilePicker_StartupAppTitle" xml:space="preserve"><value>选择随 Windows 启动的应用程序</value></data>
-  <data name="FilePicker_StartupAppFilter" xml:space="preserve"><value>应用程序 (*.exe)|*.exe|快捷方式 (*.lnk)|*.lnk|可执行脚本 (*.bat;*.cmd)|*.bat;*.cmd|所有文件 (*.*)|*.*</value></data>
   <data name="FilePicker_BatteryHistoryTitle" xml:space="preserve"><value>导出电池历史记录</value></data>
   <data name="FilePicker_CsvFilter" xml:space="preserve"><value>CSV (*.csv)|*.csv|所有文件 (*.*)|*.*</value></data>
-  <data name="Launcher_Error_NotFound" xml:space="preserve"><value>该文件已不存在。</value></data>
-  <data name="Launcher_Error_Unsupported" xml:space="preserve"><value>只能添加本地程序和快捷方式（.exe、.lnk、.url）。</value></data>
-  <data name="Launcher_Error_Limit" xml:space="preserve"><value>最多可添加 {0} 个应用。</value></data>
   <data name="FilePicker_JsonFilter" xml:space="preserve"><value>JSON (*.json)|*.json</value></data>
   <data name="Plan_Saver" xml:space="preserve"><value>节能</value></data>
   <data name="Plan_Balanced" xml:space="preserve"><value>平衡</value></data>
@@ -82,10 +75,8 @@
   <data name="Error_UnknownPlan" xml:space="preserve"><value>未知电源计划：{0}</value></data>
   <data name="Error_InvalidSettings" xml:space="preserve"><value>无效设置</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>游戏模式控件不可用</value></data>
-  <data name="Error_MissingPath" xml:space="preserve"><value>路径缺失</value></data>
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>更新版本缺失</value></data>
   <data name="Error_UnknownWidget" xml:space="preserve"><value>未知小部件：{0}</value></data>
-  <data name="Error_MissingId" xml:space="preserve"><value>ID 缺失</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid 缺失</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey 缺失</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>无效的备份文件</value></data>

@@ -27,7 +27,6 @@ test('balanced surfaces keep their opaque, blur-free treatment and ring shadows 
   assert.doesNotMatch(sideNavTag, /backdrop-blur-/);
   assert.match(sideNavTag, /\bbg-surface-container\b/);
   assert.match(effectsCss, /\.glass-panel,\s*\.glass-modal\s*\{[^}]*background:\s*var\(--vm-card/);
-  assert.match(redesignCss, /\.vm-search-overlay[^{]*\{[^}]*backdrop-filter:\s*none/);
   assert.match(effectsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
   assert.match(themeColorsCss, /#cpu-ring,\s*#gpu-ring\s*\{[^}]*filter:\s*none/);
 });
@@ -182,7 +181,7 @@ test('i18n loads only core catalogs in widget mode without loading dashboard sec
     Event: class {},
   });
   await widgetApi.ready;
-  assert.ok(widgetApi.t('widget_clock') && widgetApi.t('widget_clock') !== 'widget_clock');
+  assert.ok(widgetApi.t('widget_usage') && widgetApi.t('widget_usage') !== 'widget_usage');
 
   const appCatalogs = await loadSurfaceCatalogs('en', 'dashboard');
   assert.ok(Object.keys(appCatalogs).length > 1);
