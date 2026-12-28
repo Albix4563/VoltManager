@@ -258,6 +258,18 @@ File collegati dall'app tramite `<Compile Include ... Link=...>`:
 
 Spostare o rinominare questi file richiede di aggiornare i relativi `.csproj`.
 
+I namespace seguono le cartelle (`Features/Power` → `VoltManager.Features.Power`), con una sola eccezione: `App` e i suoi file partial in `Host/` restano in `VoltManager`. La logica delle funzioni sta in classi con dipendenze passate dal costruttore, non in partial di `MainWindow` o `App`, e `Features/Gaming` non dipende da `Features/Power`. Namespace e dipendenza sono verificati da `tests/VoltManager.Tests/FeatureDependencyBoundaryTests.cs`.
+
+### Moduli JavaScript
+
+- I file in `wwwroot/js` sono moduli ES nativi, senza bundler. Fa eccezione `theme.js`, script classico caricato nell'`<head>` per applicare il tema prima del primo disegno.
+- Importare un modulo non ha effetti: ogni sezione esporta una funzione `init…()`. `js/main.js` le chiama nell'ordine dell'elenco `startup`, che conta: decide l'ordine di eventi, impostazioni e ciclo di vita. Per una nuova sezione importa la sua `init…()` e aggiungila lì.
+- I moduli comunicano con `import`/`export`. Le sole globali `window.*` sono quelle lette da host C#, harness e `theme.js`, elencate in `js/core/host-globals.js` e pubblicate con `publish(...)`, che rifiuta ogni altro nome.
+- Ogni modulo ha un solo URL, senza `?v=`: con due URL diversi il browser lo caricherebbe due volte. Dopo un aggiornamento la cache su disco viene svuotata da `WebView/WebViewBuildCache.cs`.
+- Timer, polling e ascoltatori legati a una vista si registrano con `installLifecycle().register(...)` (`js/core/lifecycle.js`), così si fermano quando si cambia vista. La finestra nascosta va gestita nel modulo (`document.hidden`, `getResourceProfile()`), come in `js/sections/monitoring/processes.js`.
+- I tre editor dei piani (`plan-catalog.js`, `timeouts.js`, `advanced-params.js`) si caricano solo al bisogno da `js/sections/overview/shell.js`: non importarli in modo statico da codice eseguito all'avvio.
+- I test importano i moduli reali con `installBrowser()` di `tests/helpers/browser-env.mjs`; `tests/module-graph.test.mjs` verifica import senza effetti, globali e caricamento al bisogno.
+
 ### Aggiungere una RPC
 
 1. Nel file `*RpcHandler.cs` che implementa `IBridgeRpcHandler`, aggiungi il nome in `RegisteredMethods` e gestiscilo nello `switch` di `HandleAsync` (esempio reale: `setCloseToTray` in `src/VoltManager/Features/Settings/SettingsRpcHandler.cs`).
@@ -269,7 +281,7 @@ Spostare o rinominare questi file richiede di aggiornare i relativi `.csproj`.
 
 Esempio di riferimento: `CloseToTray` (`closeToTray`).
 1. Aggiungi proprietà con `[JsonPropertyName]` e valore di default in `src/VoltManager/Models/AppSettings.cs`.
-2. Aggiungi la normalizzazione in `src/VoltManager/Features/Settings/AppSettings.Normalization.cs` se il campo richiede vincoli o fallback.
+2. Aggiungi la normalizzazione in `src/VoltManager/Models/AppSettings.Normalization.cs` se il campo richiede vincoli o fallback.
 3. `DeepClone()` in `AppSettings.cs` usa `MemberwiseClone()`: tipi valore e `string` sono già copiati, ma per nuovi oggetti o liste mutabili aggiungi la copia esplicita.
 4. Esponi o estendi la RPC in `*RpcHandler.cs` (es. `setCloseToTray` in `SettingsRpcHandler.cs` con `_settings.Update(...)`).
 5. Aggiungi il controllo in `src/VoltManager/wwwroot/index.html` (es. `#toggle-tray`) e la logica in `src/VoltManager/wwwroot/js/sections/settings/` (es. `preferences-tools.js`).
