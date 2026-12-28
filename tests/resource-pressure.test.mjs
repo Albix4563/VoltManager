@@ -7,14 +7,6 @@ import { initPerfGuard } from '../src/VoltManager/wwwroot/js/core/perf-guard.js'
 import { getResourceProfile } from '../src/VoltManager/wwwroot/js/core/state.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 
-const perfGuard = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/core/perf-guard.js', import.meta.url),
-  'utf8'
-);
-const bridge = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/core/bridge.js', import.meta.url),
-  'utf8'
-);
 const effectsCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/theme.css', import.meta.url),
   'utf8'

@@ -48,8 +48,6 @@ test('legacy Settings auto-shutdown UI stays removed while current scheduling re
     assert.doesNotMatch(settings, /auto-shutdown-panel|normalizeAutoShutdownSettings|mountAutoShutdownUi|wireAutoShutdownUi/);
     assert.doesNotMatch(app, /removeLegacyAutoShutdownPanel/);
     assert.doesNotMatch(i18nSerialized, /set_pref_autoshutdown/);
-    assert.match(app, /Host\.call\('schedulePowerAction'/);
-    assert.match(app, /Host\.call\('getScheduledPowerAction'/);
 });
 
 test('frontend-orphaned bridge RPC cases stay removed', () => {

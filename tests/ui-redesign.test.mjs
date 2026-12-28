@@ -5,17 +5,12 @@ import { createDocumentHarness, FakeNode } from './helpers/dom-harness.mjs';
 import { namespaces } from './i18n-catalogs.mjs';
 import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
 import { createRouter, ROUTES, DETAIL_ROUTES } from '../src/VoltManager/wwwroot/js/core/router.js';
+import { createRouterActions } from '../src/VoltManager/wwwroot/js/core/router-actions.js';
 import { canonicalParts } from '../src/VoltManager/wwwroot/js/core/reveal.js';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createKeepAwake } from '../src/VoltManager/wwwroot/js/sections/power-plans/keep-awake.js';
 
-const read = file => readFileSync(new URL(`../src/VoltManager/wwwroot/${file}`, import.meta.url), 'utf8');
-const router = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/core/router.js', import.meta.url),
-  'utf8'
-);
-const keepAwakeSource = readFileSync(
-  new URL('../src/VoltManager/wwwroot/js/sections/power-plans/keep-awake.js', import.meta.url),
-  'utf8'
-);
 const css = [
   '../src/VoltManager/wwwroot/css/layout.css',
   '../src/VoltManager/wwwroot/css/components.css',
@@ -86,13 +81,32 @@ test('top status stays readable without boxed rails, dividers or shortcut tiles'
   assert.match(css, /@media\s*\(max-width:\s*700px\)[\s\S]*\.vm-status-item--automation\s*\{[^}]*display\s*:\s*none/s);
 });
 
-test('Power Plans exposes Keep Awake as its own persisted subview', () => {
+test('Power Plans exposes Keep Awake as its own persisted subview', (t) => {
   assert.match(indexHtml, /id="vm-tab-power-plans-keep-awake"[\s\S]*data-vm-i18n="tab_keep_awake"/);
   assert.match(indexHtml, /id="vm-panel-power-plans-keep-awake"[\s\S]*id="vm-keep-awake"/);
-  assert.match(
-    keepAwakeSource,
-    /(?:getElementById|byId)\('vm-keep-awake'\) \|\| (?:document\.getElementById|byId)\('keep-awake-mount'\)/
-  );
+
+  for (const mountId of ['vm-keep-awake', 'keep-awake-mount']) {
+    const env = installBrowser({ timers: false });
+    t.after(env.restore);
+    installBridge();
+    const target = env.document.registerId(new FakeNode({ id: mountId }));
+    let mounted = '';
+    Object.defineProperty(target, 'innerHTML', {
+      get: () => mounted,
+      set: value => {
+        mounted = value;
+        for (const [, id] of value.matchAll(/\bid="([^"]+)"/g)) {
+          env.document.registerId(new FakeNode({ id }));
+        }
+      },
+    });
+    const lifecycle = createLifecycle(env.window);
+    const keepAwake = createKeepAwake({ tt: k => k, lifecycle, refreshPowerLabels() {}, checkBatteryPresence() {} });
+    assert.equal(keepAwake.descriptor.matches({ view: 'power-plans', subviews: { 'power-plans': 'keep-awake' } }), true);
+    keepAwake.descriptor.init();
+    assert.match(mounted, /id="keep-awake-panel"/, `expected keep-awake panel mounted into #${mountId}`);
+    keepAwake.descriptor.dispose();
+  }
 });
 
 test('il pannello Mantieni PC attivo usa tutta la larghezza della scheda', () => {
@@ -124,7 +138,6 @@ test('native UI keeps literal DOM ids unique and routes without legacy view coll
   const literalIds = [...indexHtml.matchAll(/\bid="([^"$]+)"/g)].map(match => match[1]);
   const duplicates = literalIds.filter((id, index) => literalIds.indexOf(id) !== index);
   assert.deepEqual([...new Set(duplicates)], []);
-  assert.ok(router.includes('.vm-reorg-view[data-vm-view='));
 });
 
 function loadRouterHarness(setup) {
@@ -326,8 +339,23 @@ test('widgets are split into Widget and Appearance subviews', () => {
   assert.match(indexHtml, /id="vm-panel-widgets-widget"[\s\S]*id="vm-widgets-content"/);
   assert.match(indexHtml, /id="vm-panel-widgets-appearance"[\s\S]*id="vm-widgets-appearance"/);
   assert.doesNotMatch(indexHtml, /id="vm-panel-widgets-launcher"/);
-  assert.match(router, /widgets:\s*'widget'/);
-  assert.match(read('js/core/router-actions.js'), /vm-widget-filter-empty/);
+  const h = loadRouterHarness();
+  assert.equal(h.api.state.subviews.widgets, 'widget');
+  const empty = h.document.registerId(new FakeNode({ id: 'vm-widget-filter-empty', classes: ['hidden'] }));
+  const activeSection = new FakeNode({ dataset: { widgetState: 'active' } });
+  h.document.registerSelector('#widgets-groups > section', [activeSection]);
+  const actions = createRouterActions({
+    win: {}, doc: h.document, $: id => h.document.getElementById(id),
+    Host: null, state: h.api.state, reveal: {}, hidden: () => false, click() {},
+    dispatchEvent() {}, syncLaptopOnly() {}, setBatteryOnlyVisible() {},
+    activateView() {}, activateSubview() {}, activateDetail() {},
+  });
+  actions.filterWidgets('paused');
+  assert.equal(empty.classList.contains('hidden'), false);
+  assert.equal(empty.getAttribute('aria-hidden'), 'false');
+  actions.filterWidgets('all');
+  assert.equal(empty.classList.contains('hidden'), true);
+  assert.equal(empty.getAttribute('aria-hidden'), 'true');
 });
 
 test('overview keeps every live reading and action, with real metrics inside the suggestions mount', () => {

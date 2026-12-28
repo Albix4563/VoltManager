@@ -1,14 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
+import { createRouter, bootRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
 import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const resolveFile = (rel) => fileURLToPath(new URL(rel, import.meta.url));
-const runFile = (rel, ctx) => vm.runInContext(readFileSync(resolveFile(rel), 'utf8'), ctx, { filename: resolveFile(rel) });
 
 class FakeClassList {
   constructor(initial = []) { this.set = new Set(initial); }
@@ -284,10 +280,67 @@ test('main layout still contains offscreen work and preserves the overview meter
 });
 
 test('startup waits for DOMContentLoaded instead of window load', () => {
-  const source = read('../src/VoltManager/wwwroot/js/core/router.js');
-  assert.match(source, /doc\.readyState !== 'loading'/);
-  assert.match(source, /doc\.addEventListener\('DOMContentLoaded'/);
-  assert.match(source, /typeof doc\.addEventListener === 'function'/);
+  const makeOptions = (readyState, withAddEventListener = true) => {
+    const docListeners = new Map();
+    const winListeners = new Map();
+    let bootedEvents = 0;
+    const doc = {
+      readyState,
+      documentElement: { dataset: {} },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      dispatchEvent(ev) { if (ev?.type === 'voltuiready') bootedEvents += 1; },
+      ...(withAddEventListener ? {
+        addEventListener(type, fn) { (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn); },
+      } : {}),
+    };
+    const win = {
+      document: doc,
+      VoltUiReorg: {},
+      CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+      MouseEvent: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+      Event: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+      history: { replaceState() {} },
+      location: { hash: '' },
+      addEventListener(type, fn) { (winListeners.get(type) || winListeners.set(type, []).get(type)).push(fn); },
+      dispatchEvent() {},
+    };
+    return {
+      options: {
+        win,
+        doc,
+        api: win.VoltUiReorg,
+        Host: null,
+        timers: { setTimeout: fn => { fn(); return 1; }, requestAnimationFrame: () => 1 },
+        getComputedStyleFn: () => ({ display: 'block' }),
+      },
+      docListeners,
+      winListeners,
+      getBooted: () => bootedEvents,
+    };
+  };
+
+  // While loading, boot waits for DOMContentLoaded (not window load)
+  const loading = makeOptions('loading', true);
+  bootRouter(loading.options);
+  assert.equal(loading.getBooted(), 0);
+  assert.equal(loading.winListeners.has('load'), false);
+  assert.equal(loading.docListeners.get('DOMContentLoaded')?.length, 1);
+  loading.docListeners.get('DOMContentLoaded')[0]();
+  assert.equal(loading.getBooted(), 1);
+
+  // When already complete, boot runs immediately without registering DOMContentLoaded
+  const complete = makeOptions('complete', true);
+  bootRouter(complete.options);
+  assert.equal(complete.getBooted(), 1);
+  assert.equal(complete.docListeners.has('DOMContentLoaded'), false);
+
+  // Without doc.addEventListener, boot falls back to window load
+  const noListener = makeOptions('loading', false);
+  bootRouter(noListener.options);
+  assert.equal(noListener.getBooted(), 0);
+  assert.equal(noListener.winListeners.get('load')?.length, 1);
 });
 
 test('real metric events only paint the active surface, without querying for the visible route', async () => {

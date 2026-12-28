@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
 import { classifyHardwareTier } from '../src/VoltManager/wwwroot/js/core/animation-level.js';
@@ -10,20 +8,13 @@ import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { initPerfGuard } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 
-const resolvePath = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const readText = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const readBytes = (rel) => readFileSync(new URL(rel, import.meta.url));
-
-const perfGuardJsPath = resolvePath('../src/VoltManager/wwwroot/js/core/perf-guard.js');
-const animationLevelJsPath = resolvePath('../src/VoltManager/wwwroot/js/core/animation-level.js');
 
 const effectsCss = readText('../src/VoltManager/wwwroot/css/theme.css');
 const redesignCss = readText('../src/VoltManager/wwwroot/css/layout.css');
 const themeColorsCss = effectsCss;
 const indexHtml = readText('../src/VoltManager/wwwroot/index.html');
-const perfGuardJs = readText('../src/VoltManager/wwwroot/js/core/perf-guard.js');
-const animationLevelJs = readText('../src/VoltManager/wwwroot/js/core/animation-level.js');
-const appJs = readText('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
 
 test('balanced surfaces keep their opaque, blur-free treatment and ring shadows stay off', () => {
   assert.doesNotMatch(redesignCss, /filter:\s*blur\(/);

@@ -8,27 +8,14 @@ import { FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 
-const uiPath = new URL('../src/VoltManager/wwwroot/js/update-suspension.js', import.meta.url);
 const updateCoordinatorPath = new URL('../src/VoltManager/Features/Updates/UpdateCoordinator.cs', import.meta.url);
 const updateLifecyclePath = new URL('../src/VoltManager/Features/Updates/UpdateLifecycleCoordinator.cs', import.meta.url);
-const settingsPath = new URL('../src/VoltManager/wwwroot/js/sections/settings/updates-section.js', import.meta.url);
 
-const uiSource = fs.readFileSync(uiPath, 'utf8');
 const mainWindowSource = readMainWindow();
 const updateCoordinatorSource = fs.readFileSync(updateCoordinatorPath, 'utf8');
-const settingsSource = fs.readFileSync(settingsPath, 'utf8');
 const catalogSource = JSON.stringify(namespaces);
 
-test('update suspension UI exposes exactly the requested day presets', () => {
-    assert.match(uiSource, /SUPPORTED_DAYS\s*=\s*\[1, 5, 7, 12\]/);
-    for (const days of [1, 5, 7, 12]) {
-        assert.match(uiSource, new RegExp(`option value="${days}"`));
-    }
-});
-
-test('update suspension uses the host snooze deadline and can resume immediately', () => {
-    assert.match(uiSource, /Host\.call\('snoozeUpdate', \{ minutes: days \* DAY_MINUTES \}\)/);
-    assert.match(uiSource, /Host\.call\('setAutoUpdateChecks', \{ enabled: true \}\)/);
+test('update suspension copy documents manual checks and fifteen-minute cadence', () => {
     assert.match(catalogSource, /Manual update checks remain available/);
 });
 
@@ -83,9 +70,8 @@ test('update suspension mounts both before and after settingsloaded and calls sn
         const silentPref = new FakeNode({ id: 'pref-silent-auto-updates' });
         silentPref.insertAdjacentHTML = (_pos, html) => {
             assert.match(html, /id="pref-update-suspension"/);
-            for (const days of [1, 5, 7, 12]) {
-                assert.match(html, new RegExp(`option value="${days}"`));
-            }
+            const optionValues = [...html.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]);
+            assert.deepEqual(optionValues, ['1', '5', '7', '12']);
             for (const id of ['pref-update-suspension', 'update-suspension-status', 'update-suspend-days', 'btn-suspend-updates', 'btn-resume-updates']) {
                 const node = new FakeNode({ id });
                 if (id === 'update-suspend-days') node.value = '5';
@@ -129,6 +115,39 @@ test('update suspension mounts both before and after settingsloaded and calls sn
     }
 });
 
-test('manual update check remains wired to the normal checkForUpdates RPC', () => {
-    assert.match(settingsSource, /Host\.call\('checkForUpdates'\)/);
+test('manual update check remains wired to the normal checkForUpdates RPC', async (t) => {
+    const env = installBrowser({ timers: false });
+    t.after(env.restore);
+    installBridge();
+    const i18n = createI18n({
+        surface: 'dashboard',
+        load: loadSurfaceCatalogs,
+        view: env.window,
+        doc: env.document,
+        storage: env.localStorage,
+        Event: env.CustomEvent,
+    });
+    await i18n.ready;
+
+    const btnCheck = env.document.registerId(new FakeNode({ id: 'btn-check-updates', tagName: 'BUTTON' }));
+    const icon = new FakeNode({ tagName: 'SPAN', classes: ['material-symbols-outlined'] });
+    btnCheck.querySelector = sel => sel === '.material-symbols-outlined' ? icon : null;
+    const status = env.document.registerId(new FakeNode({ id: 'update-status' }));
+    env.document.registerId(new FakeNode({ id: 'btn-download-label' }));
+
+    const { initUpdatesSection } = await import('../src/VoltManager/wwwroot/js/sections/settings/updates-section.js?case=manual-check');
+    initUpdatesSection();
+
+    btnCheck.dispatchEvent({ type: 'click', target: btnCheck });
+    assert.equal(btnCheck.disabled, true);
+    assert.equal(icon.classList.contains('spinning'), true);
+
+    const req = env.sent.find(m => m.method === 'checkForUpdates');
+    assert.ok(req, 'clicking #btn-check-updates must send checkForUpdates RPC');
+    env.respond({ id: req.id, ok: true, result: { status: 'ok', updateAvailable: false, message: 'Up to date' } });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(btnCheck.disabled, false);
+    assert.equal(icon.classList.contains('spinning'), false);
+    assert.equal(status.textContent, 'Up to date');
 });
