@@ -208,51 +208,123 @@ Puoi disabilitarlo nelle impostazioni, oppure usare **Esci** dal menu dell’ico
 
 ## Per sviluppatori
 
-Dettagli tecnici per chi contribuisce o compila dal codice sorgente.
+Dettagli tecnici per orientarsi nella codebase, estendere funzioni e compilare dal sorgente.
 
 ### Stack
 
 | Componente | Tecnologia |
 |---|---|
-| App principale | WPF · .NET 8 · WebView2 · UI in `src/VoltManager/wwwroot` |
+| App principale | WPF, .NET 8, WebView2, UI in `src/VoltManager/wwwroot` |
 | Supervisor | Processo esterno .NET 8 (`src/VoltManager.Supervisor`) per restart limitato dopo crash |
 | Installer | WPF `net48` (`src/VoltManager.Setup`) |
 | Jump list helper | `net48` (`src/VoltManager.PlanSwitch`), eseguito non elevato |
 
 ### Prerequisiti
 
-- Windows 10/11 x64  
-- .NET 8 SDK  
-- PowerShell 5.1+  
-- Node.js (solo per `node --check` sui moduli JS)  
-- Rete per restore NuGet e bootstrapper WebView2  
+- Windows 10/11 x64
+- .NET 8 SDK
+- PowerShell 5.1+
+- Node.js 21+ (test JS con glob quotati e verifica sintassi con `node --check`)
+- Rete per restore NuGet e bootstrapper WebView2
 
-### Build
+### Struttura del codice
+
+| Cartella (`src/VoltManager/`) | Ruolo |
+|---|---|
+| `Host/` | Ciclo di vita app, istanza singola, jump list, log, comandi remoti, ambiente WebView2 |
+| `Shell/` | Finestra principale, area di notifica, hotkey globali, limiti finestra, risorse adattive |
+| `WebView/` (`Rpc/`) | HostBridge, factory handler, cache/policy WebView2; in `Rpc/` interfaccia e dispatcher JSON-RPC |
+| `Interop/` | P/Invoke Win32, struct native, query WMI e runner processi esterni |
+| `Features/` | Moduli di dominio: `Gaming`, `Monitoring`, `Power`, `Settings`, `SystemTools`, `Updates`, `Widgets` |
+| `Models/` | Modelli impostazioni e dati condivisi |
+| `Performance/` | Campionamento metriche, pressione risorse, trim memoria, controllo risorse WebView2 |
+| `Reliability/` | Primitive resilienza, single-flight, monitor interno, policy eccezioni non gestite |
+| `Localization/` | `LocalizationService`, `LanguageResolver` e risorse `.resx` native |
+| `Windows/` | Finestra nativa `SchedulePowerActionWindow` |
+| `wwwroot/` | UI web: `js/core`, `js/sections`, `js/widgets-runtime`, `js/i18n`, `css`; `js/main.js` è il punto di ingresso della dashboard |
+
+Altri progetti e progetti di test:
+- `src/VoltManager.Supervisor`: processo esterno che riavvia l'app con backoff e protezione anti crash-loop.
+- `src/VoltManager.Setup`: installer/updater WPF `net48`.
+- `src/VoltManager.PlanSwitch`: helper `net48` della jump list senza UAC aggiuntivo.
+- `src/Shared`: tipi tema condivisi (`AppThemeColor.cs`, `AppThemeColorPalette.cs`) collegati in `VoltManager` e `VoltManager.Setup`.
+- `tests/VoltManager.Tests`: test xUnit dell'app principale e del supervisor.
+- `tests/VoltManager.Setup.Tests`: test xUnit `net48` dell'installer.
+- `tests/VoltManager.WindowsHarness`: harness eseguibile per `ui-smoke`, `deterministic` e `tray-lifecycle`.
+
+File collegati dall'app tramite `<Compile Include ... Link=...>`:
+- In `src/VoltManager.Setup/VoltManager.Setup.csproj`: `src/VoltManager/Host/VoltManagerArtifacts.cs`, `src/VoltManager/Features/Updates/UpdateSessionProtocol.cs`, `src/Shared/AppThemeColor.cs`, `src/Shared/AppThemeColorPalette.cs`.
+- In `src/VoltManager.PlanSwitch/VoltManager.PlanSwitch.csproj`: `src/VoltManager/Host/RemoteCommandProtocol.cs`.
+
+Spostare o rinominare questi file richiede di aggiornare i relativi `.csproj`.
+
+### Aggiungere una RPC
+
+1. Nel file `*RpcHandler.cs` che implementa `IBridgeRpcHandler`, aggiungi il nome in `RegisteredMethods` e gestiscilo nello `switch` di `HandleAsync` (esempio reale: `setCloseToTray` in `src/VoltManager/Features/Settings/SettingsRpcHandler.cs`).
+2. `src/VoltManager/WebView/BridgeHandlerFactory.cs` (e `.Services.cs`) istanzia gli handler; la mappa di `src/VoltManager/WebView/Rpc/BridgeRpcDispatcher.cs` viene derivata automaticamente da `handler.Methods`.
+3. Dal frontend chiama `Host.call('nomeMetodo', { ... })` (`src/VoltManager/wwwroot/js/core/bridge.js`). Non esiste una tabella di timeout per metodo: il default è 120000 ms, sovrascrivibile con il terzo argomento `{ timeoutMs }` (`0` per nessuna scadenza).
+4. Aggiorna gli inventari e i test: `tests/VoltManager.Tests/BridgeContractInventoryTests.cs`, il file `*RpcHandlerTests.cs` dell'handler (es. `tests/VoltManager.Tests/SettingsRpcHandlerTests.cs`) e `tests/bridge-contract.test.mjs`.
+
+### Aggiungere un'impostazione
+
+Esempio di riferimento: `CloseToTray` (`closeToTray`).
+1. Aggiungi proprietà con `[JsonPropertyName]` e valore di default in `src/VoltManager/Models/AppSettings.cs`.
+2. Aggiungi la normalizzazione in `src/VoltManager/Features/Settings/AppSettings.Normalization.cs` se il campo richiede vincoli o fallback.
+3. `DeepClone()` in `AppSettings.cs` usa `MemberwiseClone()`: tipi valore e `string` sono già copiati, ma per nuovi oggetti o liste mutabili aggiungi la copia esplicita.
+4. Esponi o estendi la RPC in `*RpcHandler.cs` (es. `setCloseToTray` in `SettingsRpcHandler.cs` con `_settings.Update(...)`).
+5. Aggiungi il controllo in `src/VoltManager/wwwroot/index.html` (es. `#toggle-tray`) e la logica in `src/VoltManager/wwwroot/js/sections/settings/` (es. `preferences-tools.js`).
+6. Aggiungi le chiavi tradotte nelle 4 lingue (vedi [Traduzioni](#traduzioni)) e aggiorna i test (`SettingsRpcHandlerTests.cs` e `BridgeContractInventoryTests.cs` se nuova RPC).
+
+### Aggiungere un widget
+
+Esempio di riferimento: `brightness`.
+1. Aggiungi l'id in `WidgetSettings.Types` in `src/VoltManager/Models/WidgetModels.cs` (`IsKnownType`, `DefaultItems`, `Normalize`, `WidgetManager.Configuration.cs` e `WidgetLayoutCoordinator.cs` si appoggiano a quell'elenco).
+2. Aggiungi le dimensioni (`mini`, `medium`, `large`) in `src/VoltManager/Features/Widgets/WidgetSizeCatalog.cs`.
+3. Crea il renderer in `src/VoltManager/wwwroot/js/widgets-runtime/renderers/<id>.js` e registralo in `RENDERER_LOADERS` dentro `src/VoltManager/wwwroot/js/widgets-runtime/main.js`.
+4. Registra id, icona e chiave titolo in `WIDGET_TYPES`/`WIDGET_LABELS` (`src/VoltManager/wwwroot/js/widgets-runtime/chrome.js`) e in `WIDGET_TYPES`/`WIDGET_ICONS`/`WIDGET_TITLE_KEYS` (`src/VoltManager/wwwroot/js/sections/widgets/appearance.js`). `catalog.js` costruisce le card da quei metadati (logiche specifiche per tipo, come il gating di `brightness`, stanno in `catalog.js`).
+5. Aggiungi le chiavi i18n (es. `widget_brightness`) in `src/VoltManager/wwwroot/js/i18n/core/{it,en,es,zh}.js` e verifica i test `tests/VoltManager.Tests/WidgetCustomizationTests.cs`, `tests/VoltManager.Tests/WidgetSamplingDemandTests.cs` e `tests/widget-*.test.mjs`.
+
+### Traduzioni
+
+- UI web: `src/VoltManager/wwwroot/js/i18n/core/{it,en,es,zh}.js` e `src/VoltManager/wwwroot/js/i18n/sections/<sezione>/{it,en,es,zh}.js` (`automations`, `monitoring`, `overview`, `power-plans`, `settings`, `system-tools`).
+- Stringhe native (tray, finestre WPF, dialoghi): `src/VoltManager/Localization/NativeStrings.resx` (EN), `.it.resx`, `.es.resx`, `.zh-Hans.resx`.
+- Test di parità chiavi, testi non vuoti e placeholder: `tests/i18n-contract.test.mjs` e `tests/VoltManager.Tests/LocalizationContractTests.cs`.
+
+### Build e test
 
 ```powershell
-# Soluzione
+# Compilazione soluzione (0 warning: TreatWarningsAsErrors attivo)
 dotnet build VoltManager.sln -c Release
 
-# Portable self-contained + installer
+# Pacchetti portable self-contained + installer (o solo portable con -SkipInstaller)
 .\build.ps1
-
-# Solo portable
 .\build.ps1 -SkipInstaller
+
+# Test .NET
+dotnet test tests/VoltManager.Tests/VoltManager.Tests.csproj -c Release --no-build
+dotnet test tests/VoltManager.Setup.Tests/VoltManager.Setup.Tests.csproj -c Release --no-build
+
+# Test JS (glob quotati per PowerShell 5.1, richiede Node.js 21+)
+node --test "tests/*.test.mjs" "tests/web/*.test.js"
+
+# Verifica sintassi di tutti i file JS (ricorsiva)
+Get-ChildItem src\VoltManager\wwwroot\js -Recurse -Filter *.js -File | ForEach-Object {
+    node --check $_.FullName
+    if ($LASTEXITCODE -ne 0) { throw "Sintassi non valida: $($_.FullName)" }
+}
+
+# Harness Windows: esegui in sequenza, mai in parallelo
+dotnet run --project tests/VoltManager.WindowsHarness -c Release --no-build -- --mode ui-smoke --output TestResults/ui-smoke
+dotnet run --project tests/VoltManager.WindowsHarness -c Release --no-build -- --mode deterministic --output TestResults/resource-validation
 ```
 
-### Verifica JavaScript
-
-```powershell
-Get-ChildItem src\VoltManager\wwwroot\js\*.js |
-    ForEach-Object { node --check $_.FullName }
-```
-
-La compilazione C# e il type checking passano da `dotnet build` (nessun linter C# separato in repo).
+Gli scenari `--mode tray-lifecycle` richiedono un desktop usa e getta e girano solo in CI (`.github/workflows/ci.yml`).
+Ogni push su `Dev` (oltre a `Preview` e `main`) avvia CI e pubblica una release GitHub tramite `.github/workflows/release.yml` (prerelease `-alpha` su `Dev`, salvo commit con prefisso `[diagnostics-only] `).
 
 ### Note operative
 
 - Istanza singola (mutex + eventi nominati).
 - Supervisor con backoff, jitter, budget temporale e protezione anti crash-loop.
-- Jump list tramite `VoltManagerPlanSwitch.exe` senza secondo UAC se l’app è già aperta.
+- Jump list tramite `VoltManagerPlanSwitch.exe` senza secondo UAC se l'app è già aperta.
 - Avvio con Windows: attività pianificata `VoltManagerAutostart` con privilegi elevati.
 - I piani energetici sono gestiti tramite GUID (`powercfg`), non tramite nomi localizzati.
