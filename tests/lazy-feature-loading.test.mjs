@@ -12,13 +12,13 @@ test('shared settings bootstrap loads at startup before its consumers, while adv
   const htmlScripts = [...html.matchAll(/<script\b[^>]*\bsrc="js\/([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>/g)].map(match => match[1]);
   const mainJs = text('src/VoltManager/wwwroot/js/main.js');
   const startupBlock = mainJs.match(/const startup = \[([\s\S]*?)\];/)?.[1] || '';
-  const entries = [...startupBlock.matchAll(/^\s*(?:'js\/([^']+\.js)'|(\w+)),/gm)].map(m => m[1] || m[2]);
+  const entries = [...startupBlock.matchAll(/\binit\w+\b/g)].map(match => match[0]);
   assert.equal(htmlScripts.includes('sections/power-plans/advanced-params.js'), false);
-  assert.equal(entries.filter(name => name === 'sections/automations/rules.js').length, 1);
+  assert.equal(entries.filter(name => name === 'initRules').length, 1);
   for (const consumer of ['initSettingsCore', 'initMetrics', 'initWelcome']) {
-    assert.ok(entries.indexOf(consumer) >= 0 && entries.indexOf(consumer) < entries.indexOf('sections/automations/rules.js'));
+    assert.ok(entries.indexOf(consumer) >= 0 && entries.indexOf(consumer) < entries.indexOf('initRules'));
   }
-  assert.equal(entries.includes('sections/power-plans/advanced-params.js'), false);
+  assert.doesNotMatch(mainJs, /power-plans\/(?:plan-catalog|timeouts|advanced-params)\.js/);
 });
 
 test('existing loaders see late section registrations and cache imports independently', async () => {

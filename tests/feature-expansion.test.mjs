@@ -98,36 +98,56 @@ test('global shortcut UI captures and persists native hotkey gestures', async (t
   assert.equal(saves, 1);
 });
 
-test('power action presets select a delay without scheduling immediately', () => {
-  const buttons = new Map(), writes = [];
-  function element(id) {
-    if (!buttons.has(id)) buttons.set(id, {
-      handlers: {}, value: id === 'scheduled-power-action' ? 'shutdown' : '',
-      addEventListener(name, fn) { this.handlers[name] = fn; },
-      querySelectorAll: () => [],
-    });
-    return buttons.get(id);
+test('power action presets select a delay without scheduling immediately', async (t) => {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const { FakeNode } = await import('./helpers/dom-harness.mjs');
+  const { installBridge } = await import('../src/VoltManager/wwwroot/js/core/bridge.js');
+  const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
+  const env = installBrowser();
+  t.after(env.restore);
+
+  const ids = [
+    'schedule-panel', 'schedule-editor', 'schedule-active', 'schedule-active-label',
+    'schedule-active-text', 'schedule-active-when', 'schedule-active-countdown',
+    'btn-edit-schedule', 'btn-discard-schedule', 'btn-cancel-schedule', 'btn-schedule-action',
+    'schedule-inputs', 'schedule-relative-content', 'schedule-daily-content',
+    'schedule-custom-fields', 'scheduled-power-action', 'schedule-feedback',
+    'btn-check-schedule', 'schedule-mode-tabs', 'schedule-custom-hours',
+    'schedule-custom-minutes', 'scheduled-power-time',
+  ];
+  for (const name of ids) {
+    const node = new FakeNode({ id: name });
+    node.getClientRects = () => [];
+    env.document.registerId(node);
   }
-  const context = {
-    id: element, renderSchedule() {}, focusEl() {}, setFeedback() {}, changeSchedule: p => writes.push({ ...p }),
-    validDailyTime: v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || ''), isHostAvailable: () => true,
-    window: { Host: { available: true } }, document: { addEventListener() {} },
-    pending: false, known: true, editing: false, wired: false, currentState: { enabled: false },
-    preset: '30', mode: 'relative', draftActions: { relative: 'shutdown', daily: 'shutdown' },
-  };
-  const scheduled = source('src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
-  const payload = scheduled.slice(scheduled.indexOf('    const clearValidation ='), scheduled.indexOf('    function seedDraft(')) +
-    scheduled.slice(scheduled.indexOf('    function validDelay('), scheduled.indexOf('    async function changeSchedule('));
-  const wire = scheduled.slice(scheduled.indexOf('    function wireUi()'), scheduled.indexOf('    function mount()'));
-  vm.runInNewContext(payload + wire + 'wireUi();', context);
-  for (const n of ['30','45','60','120','240','custom','60']) {
-    const button = { dataset: {minutes:n} };
-    element('schedule-panel').handlers.click({ target:{ closest: () => button } });
-    assert.equal(context.preset, n);
-    assert.deepEqual(writes, [], 'selecting a delay must not call the power service');
+  const action = env.document.getElementById('scheduled-power-action');
+  action.value = 'shutdown';
+  action.querySelector = () => null;
+  action.focus = () => {};
+
+  installBridge();
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {}, system: {} }) });
+  await i18n.ready;
+  const { initScheduled } = await import('../src/VoltManager/wwwroot/js/sections/automations/scheduled.js?case=presets');
+  initScheduled();
+  const getReq = env.sent.find(m => m.method === 'getScheduledPowerAction');
+  env.respond({ id: getReq.id, ok: true, result: { enabled: false } });
+  await new Promise(resolve => setImmediate(resolve));
+
+  const panel = env.document.getElementById('schedule-panel');
+  const buttons = new Map(['30', '45', '60', '120', '240', 'custom'].map(n => [n, new FakeNode({ dataset: { minutes: n } })]));
+  panel.querySelectorAll = selector => selector === '#schedule-presets [data-minutes]' ? [...buttons.values()] : [];
+  for (const n of ['30', '45', '60', '120', '240', 'custom', '60']) {
+    panel.dispatchEvent({ type: 'click', target: { closest: () => buttons.get(n) } });
+    assert.deepEqual([...buttons].filter(([, b]) => b.getAttribute('aria-pressed') === 'true').map(([value]) => value), [n]);
+    assert.equal(env.sent.filter(m => m.method === 'schedulePowerAction').length, 0,
+      'selecting a delay must not call the power service');
   }
-  element('schedule-editor').handlers.submit({ preventDefault() {} });
-  assert.deepEqual(writes, [{mode:'relative', action:'shutdown', delayMinutes:60}]);
+  env.document.getElementById('schedule-editor').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const writes = env.sent.filter(m => m.method === 'schedulePowerAction');
+  assert.deepEqual(writes.map(w => w.payload), [{ mode: 'relative', action: 'shutdown', delayMinutes: 60 }]);
+  env.respond({ id: writes[0].id, ok: true, result: { enabled: true, mode: 'relative', action: 'shutdown', executeAtUtc: new Date(Date.now() + 3600000).toISOString(), delayMinutes: 60 } });
+  await new Promise(resolve => setImmediate(resolve));
 });
 
 test('immediate shutdown and restart are confirmed and delegated to the host', () => {

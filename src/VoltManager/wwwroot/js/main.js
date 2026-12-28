@@ -1,7 +1,6 @@
 import { installBridge } from './core/bridge.js';
 import { createI18n } from './i18n/index.js';
 import { installLifecycle } from './core/lifecycle.js';
-import { initDom } from './core/dom.js';
 import './core/state.js';
 import './core/router-lazy.js';
 import { initFont } from './core/font.js';
@@ -27,18 +26,21 @@ import { initChangelog } from './core/overlays/changelog.js';
 import { initSetup } from './core/overlays/setup.js';
 import { initSetupExtraPlans } from './core/overlays/setup-extra-plans.js';
 import { initEnergySuggestions } from './sections/overview/energy-suggestions.js';
+import { initActivePlan } from './sections/power-plans/active-plan.js';
+import { initPlanHistory } from './sections/power-plans/history.js';
+import { initScheduled } from './sections/automations/scheduled.js';
+import { initRules } from './sections/automations/rules.js';
 
 installBridge();
 const i18n = createI18n({ surface: 'dashboard' });
 await i18n.ready;
 installLifecycle();
-initDom();
 initFont();
 initEffects();
 initAnimationLevel();
 initPerfGuard();
 
-// Startup order. Strings are scripts not converted to modules yet; functions are init…() of converted ones.
+// Startup order matters: it fixes the order of host subscriptions, settings hooks and lifecycle modules.
 const startup = [
     initSettingsStore,
     initShell,
@@ -46,10 +48,9 @@ const startup = [
     initBattery,
     initMetrics,
     initProcesses,
-    'js/sections/power-plans/active-plan.js',
-    'js/sections/power-plans/keep-awake.js',
-    'js/sections/power-plans/history.js',
-    'js/sections/automations/scheduled.js',
+    initActivePlan,
+    initPlanHistory,
+    initScheduled,
     initSettingsCore,
     initWidgetsCatalog,
     initUpdatesModal,
@@ -62,16 +63,11 @@ const startup = [
     initChangelog,
     initSetup,
     initSetupExtraPlans,
-    'js/sections/automations/app-profiles.js',
-    'js/sections/automations/detection.js',
-    'js/sections/automations/rules.js',
+    initRules,
     initEnergySuggestions,
 ];
 
-for (const step of startup) {
-    if (typeof step === 'function') step();
-    else await import(new URL(step, document.baseURI).href);
-}
+for (const init of startup) init();
 
 const { bootRouter } = await import('./core/router.js');
 bootRouter();

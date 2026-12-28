@@ -36,11 +36,14 @@ test('HTML and JS assets enforce style-src self without inline styles or style t
   }
 });
 
-test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS classes', () => {
-  const advSrc = read('js', 'sections', 'power-plans', 'advanced-params.js');
-  const buildFnStart = advSrc.indexOf('    const PARAM_KEYS =');
-  const buildFnEnd = advSrc.indexOf('    function refreshAdvLabels()', buildFnStart);
-  assert.ok(buildFnStart > 0 && buildFnEnd > buildFnStart);
+test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS classes', async (t) => {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
+  const { mountAdvancedUi } = await import('../src/VoltManager/wwwroot/js/sections/power-plans/advanced-params.js');
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+  const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
+  await i18n.ready;
 
   const sliders = [
     { min: '0', max: '100', value: '25', props: new Map(), style: { setProperty(k, v) { this._owner.props.set(k, v); } } },
@@ -54,22 +57,8 @@ test('advanced sliders initialize --pct via CSSOM and RAM template uses CSS clas
     insertAdjacentHTML(where, html) { assert.equal(where, 'beforeend'); this.innerHTML += html; },
     querySelectorAll: selector => (selector === '.adv-slider' ? sliders : []),
   };
-  const ctx = vm.createContext({
-    document: {
-      getElementById: id => (id === 'vm-power-advanced' ? mount : null),
-    },
-    catalog: {
-      fillPlanSelect() {},
-      getActiveGuid: () => null,
-    },
-    advMounted: false,
-    advGuid: null,
-    advParams: null,
-    refreshAdvLabels() {},
-    syncBatteryPresence() {},
-    window: {},
-  });
-  vm.runInContext(advSrc.slice(buildFnStart, buildFnEnd) + '\nmountAdvancedUi();', ctx);
+  env.document.registerId(Object.assign(mount, { id: 'vm-power-advanced' }));
+  mountAdvancedUi();
 
   assert.doesNotMatch(mount.innerHTML, /\sstyle\s*=/i);
   assert.equal(sliders[0].props.get('--pct'), '25%');

@@ -72,7 +72,7 @@ export function installBrowser({
     'chrome', 'location', 'crypto', 'localStorage',
     'addEventListener', 'removeEventListener', 'dispatchEvent',
     'Host', 'I18n', 'VoltUiReorg', 'VoltFont', 'VoltFx', 'VoltAnimationLevel',
-    'VoltDom', 'VoltViewLifecycle', 'VoltResourceProfile', 'VoltSystemInfo',
+    'VoltViewLifecycle', 'VoltResourceProfile', 'VoltSystemInfo',
     '__voltSettings', '__voltThemeCatalog', '__voltThemeState', 'VoltTheme',
   ]) {
     savedWindowProps.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -138,7 +138,7 @@ export function installBrowser({
   // Reset per-test Volt globals so tests start clean.
   for (const key of [
     'Host', 'I18n', 'VoltUiReorg', 'VoltFont', 'VoltFx', 'VoltAnimationLevel',
-    'VoltDom', 'VoltViewLifecycle', 'VoltResourceProfile', 'VoltSystemInfo',
+    'VoltViewLifecycle', 'VoltResourceProfile', 'VoltSystemInfo',
     '__voltSettings', '__voltThemeCatalog', '__voltThemeState', 'VoltTheme',
   ]) {
     delete globalThis[key];

@@ -20,23 +20,34 @@ test('plan history is reachable from the plan reason and both power navigation s
   assert.match(dashboard, /vm-power-history-disclosure/);
 });
 
-test('clicking plan history opens the disclosure and active power plans', () => {
-  const handler = dashboard.match(/openPlanHistoryButton\?\.addEventListener\('click',[\s\S]*?\n    \}\);/)?.[0];
-  assert.ok(handler);
-  let click;
-  const disclosure = { open: false, scrollIntoView(options) { this.scrolled = options.block; } };
+test('clicking plan history opens the disclosure and active power plans', async (t) => {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const { FakeNode } = await import('./helpers/dom-harness.mjs');
+  const { installBridge } = await import('../src/VoltManager/wwwroot/js/core/bridge.js');
+  const { ui } = await import('../src/VoltManager/wwwroot/js/core/ui.js');
+  const env = installBrowser({ timers: false });
+  t.after(env.restore);
+
+  const btn = env.document.registerId(new FakeNode({ id: 'open-plan-history' }));
+  const disclosure = env.document.registerId(new FakeNode({ id: 'vm-power-history-disclosure' }));
+  disclosure.open = false;
+  disclosure.scrollIntoView = function (options) { this.scrolled = options.block; };
+
   const calls = [];
-  const VoltUiReorg = {
-    activateView: (...args) => calls.push(['view', ...args]),
-    activateSubview: (...args) => calls.push(['subview', ...args]),
-  };
-  vm.runInNewContext(handler, {
-    openPlanHistoryButton: { addEventListener: (_type, listener) => { click = listener; } },
-    byId: id => id === 'vm-power-history-disclosure' ? disclosure : null,
-    document: { getElementById: id => id === 'vm-power-history-disclosure' ? disclosure : null },
-    window: { VoltUiReorg }, VoltUiReorg,
+  const prevActivateView = ui.activateView;
+  const prevActivateSubview = ui.activateSubview;
+  ui.activateView = (...args) => calls.push(['view', ...args]);
+  ui.activateSubview = (...args) => calls.push(['subview', ...args]);
+  t.after(() => {
+    ui.activateView = prevActivateView;
+    ui.activateSubview = prevActivateSubview;
   });
-  click();
+
+  installBridge();
+  const { initActivePlan } = await import('../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js?case=history-click');
+  initActivePlan();
+  btn.dispatchEvent({ type: 'click', target: btn });
+
   assert.equal(disclosure.open, true);
   assert.deepEqual(calls, [['view', 'power-plans', true], ['subview', 'power-plans', 'active']]);
   assert.equal(disclosure.scrolled, 'start');
@@ -93,8 +104,14 @@ test('bridge event subscription supports lifecycle cleanup', () => {
   assert.match(history, /planHistoryUnsubscribe\(\)/);
 });
 
-// Execute the real history functions with a small DOM and deferred bridge replies.
-function historyHarness(language = 'en', withDisclosure = false) {
+// Execute the real history module with a small DOM and deferred bridge replies.
+async function historyHarness(t, language = 'en', withDisclosure = false) {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const { installBridge } = await import('../src/VoltManager/wwwroot/js/core/bridge.js');
+  const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
+  const env = installBrowser({ timers: false, storage: { volt_lang: language } });
+  t.after(env.restore);
+
   const nodes = new Map();
   const events = new Map();
   const requests = [];
@@ -106,63 +123,72 @@ function historyHarness(language = 'en', withDisclosure = false) {
     appendChild(child) { this.children.push(child); if (child.id) nodes.set(child.id, child); },
     replaceChildren() { this.children = []; },
     addEventListener(name, handler) { this[name] = handler; },
+    removeEventListener(name) { delete this[name]; },
     closest() { return this; },
   });
   nodes.set('plan-history-mount', node());
   if (withDisclosure) nodes.set('vm-power-history-disclosure', Object.assign(node(), { open: false }));
   const panel = node();
-  const document = {
-    hidden: false,
-    getElementById: id => nodes.get(id),
-    createElement: node,
-    querySelector: selector => selector.startsWith('[data-vm-panel-group=') ? panel : null,
-    querySelectorAll: () => [],
-    addEventListener: (name, handler) => events.set(name, handler),
-    removeEventListener: name => events.delete(name),
+  env.document.hidden = false;
+  env.document.getElementById = id => nodes.get(id);
+  env.document.createElement = node;
+  env.document.querySelector = selector => selector.startsWith('[data-vm-panel-group=') ? panel : null;
+  env.document.querySelectorAll = () => [];
+  const origDocAdd = env.document.addEventListener.bind(env.document);
+  const origDocRemove = env.document.removeEventListener.bind(env.document);
+  env.document.addEventListener = (name, handler) => { events.set(name, handler); origDocAdd(name, handler); };
+  env.document.removeEventListener = (name, handler) => { events.delete(name); origDocRemove(name, handler); };
+
+  const origConsoleError = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = origConsoleError; });
+
+  installBridge();
+  env.window.chrome.webview.postMessage = msg => {
+    requests.push({
+      method: msg.method,
+      resolve: result => env.respond({ id: msg.id, ok: true, result }),
+      reject: err => env.respond({ id: msg.id, ok: false, error: err.message }),
+    });
   };
-  const window = { addEventListener() {} };
-  const context = vm.createContext({
-    document, window, console: { error() {} },
-    lang: () => language,
-    I18n: {
-      t: key => key,
-      getLang: () => language,
-      feature(namespace, key, requestedLanguage) {
-        const catalog = namespaces[namespace] || {};
-        return (catalog[requestedLanguage] && catalog[requestedLanguage][key]) ||
-          (catalog.en && catalog.en[key]) || key;
-      },
-    },
-    Host: {
-      available: true,
-      on(name, handler) { events.set(name, handler); return () => events.delete(name); },
-      call(method) { return new Promise((resolve, reject) => requests.push({ method, resolve, reject })); },
-    },
+  const i18n = createI18n({
+    surface: 'dashboard',
+    storage: { getItem: () => language, setItem() {} },
+    load: async lang => ({
+      core: (namespaces.core && namespaces.core[lang]) || {},
+      planHistory: (namespaces.planHistory && namespaces.planHistory[lang]) || {},
+    }),
   });
-  window.I18n = context.I18n;
-  window.Host = context.Host;
-  window.VoltViewLifecycle = {
+  await i18n.ready;
+
+  let registered;
+  env.window.VoltViewLifecycle = {
     register(_id, descriptor) {
+      registered = descriptor;
       descriptor.init();
       descriptor.activate({ view: 'power-plans', subviews: { 'power-plans': 'history' } });
     },
   };
-  vm.runInContext(history, context);
-  const api = window.VoltPlanHistory;
+  const caseId = `${language}-${withDisclosure}-${Math.random()}`;
+  const mod = await import(`../src/VoltManager/wwwroot/js/sections/power-plans/history.js?case=${caseId}`);
+  mod.initPlanHistory();
+  events.set('planHistoryChanged', data => env.respond({ event: 'planHistoryChanged', data }));
+
   return {
-    loadPlanHistory: api.load,
-    historyExplanation: api.explanation,
-    historyNumber: api.number,
-    renderPlanHistory: api.render,
-    state: api.state,
-    nodes, events, requests, document,
+    loadPlanHistory: mod.loadPlanHistory,
+    historyExplanation: mod.historyExplanation,
+    historyNumber: mod.historyNumber,
+    renderPlanHistory: mod.renderPlanHistory,
+    state: mod.planHistoryState,
+    descriptor: registered,
+    nodes, events, requests, document: env.document,
   };
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('history waits for the disclosure to open and responds to subsequent toggles', async () => {
-  const h = historyHarness('en', true);
+test('history waits for the disclosure to open and responds to subsequent toggles', async (t) => {
+  const h = await historyHarness(t, 'en', true);
   const disclosure = h.nodes.get('vm-power-history-disclosure');
   assert.equal(h.requests.length, 0);
   disclosure.open = true;
@@ -180,8 +206,8 @@ test('history waits for the disclosure to open and responds to subsequent toggle
   await flush();
 });
 
-test('a notification arriving during a read triggers a fresh snapshot without rendering stale data', async () => {
-  const h = historyHarness();
+test('a notification arriving during a read triggers a fresh snapshot without rendering stale data', async (t) => {
+  const h = await historyHarness(t);
   const loading = h.loadPlanHistory();
   h.events.get('planHistoryChanged')({ revision: 2 });
   h.requests[0].resolve({ revision: 1, entries: [{ id: 1 }] });
@@ -194,8 +220,8 @@ test('a notification arriving during a read triggers a fresh snapshot without re
   assert.equal(h.state.dirty, false);
 });
 
-test('clearing history cannot lose a newer event while an older snapshot is in flight', async () => {
-  const h = historyHarness();
+test('clearing history cannot lose a newer event while an older snapshot is in flight', async (t) => {
+  const h = await historyHarness(t);
   const loading = h.loadPlanHistory();
   const clearing = h.nodes.get('plan-history-shell').click({ target: {
     closest: selector => selector === '#plan-history-clear' ? {} : null,
@@ -212,8 +238,8 @@ test('clearing history cannot lose a newer event while an older snapshot is in f
   assert.equal(h.state.revision, 3);
 });
 
-test('history parks bridge reads while hidden and catches up when visible again', async () => {
-  const h = historyHarness();
+test('history parks bridge reads while hidden and catches up when visible again', async (t) => {
+  const h = await historyHarness(t);
   h.requests[0].resolve({ revision: 0, entries: [] });
   await flush();
   h.document.hidden = true;
@@ -227,8 +253,8 @@ test('history parks bridge reads while hidden and catches up when visible again'
   assert.equal(h.state.revision, 4);
 });
 
-test('history retries failed reads without starting a request loop', async () => {
-  const h = historyHarness();
+test('history retries failed reads without starting a request loop', async (t) => {
+  const h = await historyHarness(t);
   const loading = h.loadPlanHistory();
   h.requests[0].reject(new Error('bridge unavailable'));
   await loading;
@@ -246,8 +272,8 @@ test('history retries failed reads without starting a request loop', async () =>
   assert.equal(h.state.revision, 1);
 });
 
-test('an invalid bridge snapshot fails once and offers retry', async () => {
-  const h = historyHarness();
+test('an invalid bridge snapshot fails once and offers retry', async (t) => {
+  const h = await historyHarness(t);
   const loading = h.loadPlanHistory();
   h.requests[0].resolve(null);
   await loading;
@@ -256,8 +282,8 @@ test('an invalid bridge snapshot fails once and offers retry', async () => {
   assert.equal(h.nodes.get('plan-history-retry').hidden, false);
 });
 
-test('actual history renderer pages, filters, and keeps app names literal', () => {
-  const h = historyHarness();
+test('actual history renderer pages, filters, and keeps app names literal', async (t) => {
+  const h = await historyHarness(t);
   const name = 'Editor $& <img src=x onerror=alert(1)>';
   h.state.entries = Array.from({ length: 60 }, (_, id) => ({
     id, category: 'automatic', source: 'appProfile', reasonCode: 'profile_applied',
@@ -277,9 +303,9 @@ test('actual history renderer pages, filters, and keeps app names literal', () =
   assert.match(h.nodes.get('plan-history-state').textContent, /No events match/);
 });
 
-test('reason codes shared by different automations retain the right cause in every language', () => {
+test('reason codes shared by different automations retain the right cause in every language', async (t) => {
   for (const language of ['it', 'en', 'es', 'zh']) {
-    const h = historyHarness(language);
+    const h = await historyHarness(t, language);
     const explain = (source, reasonCode) => h.historyExplanation({ source, reasonCode });
     assert.notEqual(explain('powerSource', 'disabled_restore'), explain('powerSource', 'unplugged_restore'));
     assert.equal(h.historyNumber(null), '—');

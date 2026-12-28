@@ -32,15 +32,13 @@ const TRANSITIONAL = new Set([
     'VoltFx',
     // sections/settings/appearance-settings.js (includes hardwareTier/recommended/effective from perf-guard)
     'VoltAnimationLevel',
-    // sections/power-plans/timeouts.js
-    'VoltDom',
     // core/router.js, sections/automations/*, monitoring/*, overview/shell.js, power-plans/*, settings/*, widgets/catalog.js
     'VoltViewLifecycle',
-    // core/router-feedback.js, sections/automations/scheduled.js, widgets/catalog.js
+    // core/router-feedback.js, widgets/catalog.js
     'VoltResourceProfile',
     // core/reveal.js (reads prepareReveal)
     'VoltSettingsCore',
-    // main.js, sections/automations/*, power-plans/*, settings/*
+    // main.js
     'VoltSettingsStore',
     // core/router-actions.js, sections/power-plans/active-plan.js
     '__voltGamingMode',
@@ -54,8 +52,13 @@ const TRANSITIONAL = new Set([
     'VoltSetupReady',
     // core/router.js
     '__voltPowerScriptsLoaded',
-    // core/router.js
     '__voltEnsurePowerScripts',
+    // sections/overview/shell.js (published by sections/automations/scheduled.js)
+    'VoltScheduledTab',
+    // sections/overview/shell.js (published by sections/power-plans/active-plan.js)
+    'openOverrideModal',
+    // core/overlays/setup-extra-plans.js (published by sections/power-plans/plan-catalog.js)
+    'VoltAdvanced',
 ]);
 
 export function publish(name, value) {

@@ -120,45 +120,60 @@ test('background intervals stop on document.hidden and restart when visible', ()
 
 });
 
-test('one visible deadline wake updates remaining minutes; hidden routes and host expiry never dispatch power', () => {
-  const scheduledJs = readText('../src/VoltManager/wwwroot/js/sections/automations/scheduled.js');
-  const block =
-    scheduledJs.slice(scheduledJs.indexOf('    const stopCountdown ='), scheduledJs.indexOf('    function refreshLabels(')) + '\n' +
-    scheduledJs.slice(scheduledJs.indexOf("    window.VoltViewLifecycle?.register('schedule-countdown'"), scheduledJs.indexOf('    window.VoltScheduledTab ='));
-  const timers = new Map(), listeners = new Map();
-  const el = { textContent: '' };
-  let lifecycle, now = 0, id = 0;
-  const context = {
-    known: true, id: () => el, countdownTimer: null, routeVisible: false,
-    currentState: { enabled: true, mode: 'relative', executeAt: 125000 },
-    Date: { now: () => now }, Intl, I18n: { getLocale: () => 'en-GB' }, t: k => k,
-    setTimeout: (fn, delay) => { timers.set(++id, { fn, delay }); return id; },
-    clearTimeout: key => timers.delete(key),
-    document: { hidden: false, addEventListener: (key, fn) => listeners.set(key, fn),
-      removeEventListener: key => listeners.delete(key) },
-    window: { VoltViewLifecycle: { register: (_, module) => { lifecycle = module; } }, VoltResourceProfile: { uiVisible: true } }
-  };
-  vm.runInNewContext(block, context);
-  assert.equal(lifecycle.matches({view:'overview', subviews:{}}), false);
-  assert.equal(lifecycle.matches({view:'automations', subviews:{automations:'scheduled'}}), true);
+test('one visible deadline wake updates remaining minutes; hidden routes and host expiry never dispatch power', async (t) => {
+  const { installBrowser } = await import('./helpers/browser-env.mjs');
+  const { FakeNode } = await import('./helpers/dom-harness.mjs');
+  const { installBridge } = await import('../src/VoltManager/wwwroot/js/core/bridge.js');
+  const { createI18n } = await import('../src/VoltManager/wwwroot/js/i18n/index.js');
+  const { setResourceProfile } = await import('../src/VoltManager/wwwroot/js/core/state.js');
+  const env = installBrowser({ now: 0 });
+  t.after(env.restore);
+  const el = new FakeNode({ id: 'schedule-active-countdown' });
+  env.document.registerId(el);
+  let lifecycle;
+  env.window.VoltViewLifecycle = { register: (_, module) => { lifecycle = module; } };
+  setResourceProfile({ uiVisible: true });
+  installBridge();
+  const i18n = createI18n({
+    surface: 'dashboard',
+    storage: { getItem: () => 'en', setItem() {} },
+    load: async () => ({ core: {}, system: { remaining: 'remaining', awaitingHost: 'awaitingHost' } }),
+  });
+  await i18n.ready;
+  const { initScheduled } = await import('../src/VoltManager/wwwroot/js/sections/automations/scheduled.js?case=countdown');
+  initScheduled();
+  const getReq = env.sent.find(m => m.method === 'getScheduledPowerAction');
+  env.respond({
+    id: getReq.id, ok: true,
+    result: { enabled: true, mode: 'relative', action: 'shutdown', executeAtUtc: new Date(125000).toISOString(), delayMinutes: 3 },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(lifecycle.matches({ view: 'overview', subviews: {} }), false);
+  assert.equal(lifecycle.matches({ view: 'automations', subviews: { automations: 'scheduled' } }), true);
   lifecycle.init(); lifecycle.activate();
   assert.match(el.textContent, /3 min/);
-  assert.deepEqual([...timers.values()].map(t => t.delay), [5000]);
-  now = 5000; [...timers.values()][0].fn();
+  assert.deepEqual([...env.timers.values()].map(timer => timer.delay), [5000]);
+  env.setNow(5000);
+  env.fireFirstDelay(5000);
   assert.match(el.textContent, /2 min/);
-  assert.deepEqual([...timers.values()].map(t => t.delay), [60000]);
-  context.document.hidden = true; listeners.get('visibilitychange')();
-  assert.equal(timers.size, 0);
-  now = 9000; context.document.hidden = false; listeners.get('visibilitychange')();
-  assert.deepEqual([...timers.values()].map(t => t.delay), [56000]);
-  context.window.VoltResourceProfile.uiVisible = false; listeners.get('resourceprofilechange')();
-  assert.equal(timers.size, 0);
-  now = 125001; context.window.VoltResourceProfile.uiVisible = true; listeners.get('resourceprofilechange')();
-  assert.equal(timers.size, 0);
+  assert.deepEqual([...env.timers.values()].map(timer => timer.delay), [60000]);
+  env.document.hidden = true;
+  env.document.dispatchEvent(new env.CustomEvent('visibilitychange'));
+  assert.equal(env.timers.size, 0);
+  env.setNow(9000); env.document.hidden = false;
+  env.document.dispatchEvent(new env.CustomEvent('visibilitychange'));
+  assert.deepEqual([...env.timers.values()].map(timer => timer.delay), [56000]);
+  setResourceProfile({ uiVisible: false });
+  env.document.dispatchEvent(new env.CustomEvent('resourceprofilechange'));
+  assert.equal(env.timers.size, 0);
+  env.setNow(125001); setResourceProfile({ uiVisible: true });
+  env.document.dispatchEvent(new env.CustomEvent('resourceprofilechange'));
+  assert.equal(env.timers.size, 0);
   assert.equal(el.textContent, 'awaitingHost', 'a local deadline is not confirmation from the OS');
-  assert.equal(context.currentState.enabled, true);
+  assert.equal(env.sent.filter(m => m.method === 'executePowerAction').length, 0);
   lifecycle.deactivate(); lifecycle.dispose();
-  assert.equal(listeners.size, 0);
+  assert.equal(env.timers.size, 0);
 });
 
 test('i18n loads only core catalogs in widget mode without loading dashboard sections', async () => {

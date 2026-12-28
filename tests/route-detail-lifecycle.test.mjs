@@ -1,24 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
 import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { initPlanCatalog } from '../src/VoltManager/wwwroot/js/sections/power-plans/plan-catalog.js';
+import { initTimeouts } from '../src/VoltManager/wwwroot/js/sections/power-plans/timeouts.js';
+import { initAdvancedParams } from '../src/VoltManager/wwwroot/js/sections/power-plans/advanced-params.js';
+import { installBrowser } from './helpers/browser-env.mjs';
 
-const read = file => readFileSync(new URL('../src/VoltManager/wwwroot/js/' + file, import.meta.url), 'utf8');
-
-test('only the active owner and detail reach the actual parameter reader predicates', () => {
+test('only the active owner and detail reach the actual parameter reader predicates', (t) => {
+    const env = installBrowser({ timers: false });
+    t.after(env.restore);
     const owners = new Map();
     const lifecycle = createLifecycle(null);
-    const lifecycleRegistry = { register: (name, module) => owners.set(name, module) };
-    const context = vm.createContext({
-        window: { VoltViewLifecycle: lifecycleRegistry },
-        document: { addEventListener() {} },
-        Host: { available: true, on() { return () => {}; } },
-        VoltViewLifecycle: lifecycleRegistry,
-    });
-    vm.runInContext(read('sections/power-plans/plan-catalog.js'), context);
-    vm.runInContext(read('sections/power-plans/timeouts.js'), context);
-    vm.runInContext(read('sections/power-plans/advanced-params.js'), context);
+    env.window.VoltViewLifecycle = { register: (name, module) => owners.set(name, module) };
+    installBridge();
+    initPlanCatalog();
+    initTimeouts();
+    initAdvancedParams();
     for (const [tab, key, advanced, timeouts] of [
         ['advanced', 'cpu', true, false], ['advanced', 'devices', true, false],
         ['advanced', 'cleanup', false, false], ['source', 'battery', false, false],

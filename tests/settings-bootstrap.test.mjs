@@ -1,58 +1,74 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
+import { initSettingsStore } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { initRules } from '../src/VoltManager/wwwroot/js/sections/automations/rules.js';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
 
 const source = name => readFileSync(new URL('../src/VoltManager/wwwroot/' + name, import.meta.url), 'utf8');
-const power = source('js/sections/automations/rules.js');
+const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('settings bootstrap loads and wires the shipped rule inputs before notifying preferences', async () => {
+async function bootRealSettingsPath(t, { initialLang = 'en' } = {}) {
+    const env = installBrowser({ storage: { volt_lang: initialLang } });
+    t.after(env.restore);
+    const { document, window } = env;
+
     // Derive controls from the actual markup: fabricated IDs would hide a cleanup regression.
-    const nodes = new Map([...source('index.html').matchAll(/<input\b[^>]*\bid="([^"]+)"[^>]*>/g)]
-        .map(([, id]) => [id, { addEventListener(event, handler) { this[event] = handler; } }]));
+    const nodes = new Map();
+    for (const [, id] of source('index.html').matchAll(/<input\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
+        const el = new FakeNode({ id, tagName: 'INPUT' });
+        document.registerId(el);
+        nodes.set(id, el);
+    }
+
+    const errors = [];
+    const origError = console.error;
+    console.error = (...args) => errors.push(args);
+    t.after(() => { console.error = origError; });
+
+    installBridge();
+    const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {}, power: {} }) });
+    await i18n.ready;
+    installLifecycle();
+    initSettingsStore();
+    initRules();
+
+    const loadPromise = window.VoltSettingsStore.loadSettings();
+    const getSettingsReq = env.sent.find(m => m.method === 'getSettings');
+    assert.ok(getSettingsReq, 'loadSettings must request getSettings from the host');
+    return { env, document, window, nodes, errors, i18n, loadPromise, getSettingsReq };
+}
+
+test('settings bootstrap exposes __voltSettings only after getSettings resolves and wires rule inputs', async (t) => {
+    const ctx = await bootRealSettingsPath(t, { initialLang: 'en' });
+    const { env, window, nodes, errors, loadPromise, getSettingsReq } = ctx;
+
+    assert.equal(window.__voltSettings, undefined, '__voltSettings must stay undefined before getSettings resolves');
+
     const rules = ['saver', 'balanced', 'performance'].map((id, i) => ({
         id, thresholdPct: 10 + i * 20, durationMinutes: i + 1, enabled: true,
     }));
     const settings = { rules, masterAutomationEnabled: true };
-    const events = [];
-    const errors = [];
-    let saves = 0;
-    const context = vm.createContext({
-        window: {},
-        document: {
-            getElementById: id => nodes.get(id) || null,
-            dispatchEvent: event => events.push(event.type),
-        },
-        CustomEvent: class { constructor(type) { this.type = type; } },
-        Host: { call: async method => method === 'getSettings' ? { settings, startWithWindows: true } : {} },
-        console: { error: (...args) => errors.push(args) },
-        scheduleSave: () => saves++,
-        normalizeCpuAutomation: () => ({ sampleIntervalSeconds: 3 }),
-        normalizeKeepAwake: () => ({ enabled: false }),
-    });
-    // Peripheral panels have separate tests; execute the actual rule load/wiring and bootstrap.
-    for (const name of [
-        'mountAppPowerProfileUi', 'mountHeavyAppUi', 'mountKeepAwakeUi',
-        'syncAppPowerProfileUi', 'syncHeavyAppUi', 'syncKeepAwakeUi',
-        'wireAppPowerProfileUi', 'wireHeavyAppUi', 'wireKeepAwakeUi',
-        'renderAppPowerProfileStatus', 'renderAppPowerProfiles', 'renderHeavyAppStatus',
-        'renderKeepAwakeState',
-    ]) context[name] = () => {};
-    vm.runInContext(
-        'let settings;' +
-        'const powerFeatureModules = [];' +
-        "const ruleIds = ['saver', 'balanced', 'performance'];" +
-        power.slice(power.indexOf('    function ruleById'), power.indexOf('    function setToggle')) +
-        power.slice(power.indexOf('    function loadIntoUi'), power.indexOf('    function saveSettingsNow')) +
-        power.slice(power.indexOf('    function clamp'), power.indexOf('    const powerFeatureCore')) +
-        power.slice(power.indexOf('    let rulesWired = false;'), power.indexOf("    document.addEventListener('langchanged'")),
-        context,
-    );
-    await new Promise(resolve => setImmediate(resolve));
+    env.respond({ id: getSettingsReq.id, ok: true, result: { settings, startWithWindows: true } });
+    await loadPromise;
+
     assert.deepEqual(errors, [], 'a bootstrap error also disconnects appearance, widgets and app profiles');
-    assert.deepEqual(events, ['settingsloaded']);
-    assert.equal(context.window.__voltSettings.get(), settings);
-    assert.equal(context.window.__voltSettings.startWithWindows, true);
+    assert.ok(env.documentEvents.some(e => e.type === 'settingsloaded'));
+    assert.equal(window.__voltSettings.get(), settings);
+    assert.equal(window.__voltSettings.startWithWindows, true);
+    assert.equal(settings.language, 'en', 'language must be synced from I18n before exposing settings');
+
+    let saves = 0;
+    const expectSave = () => {
+        const pending = [...env.timers].filter(([, timer]) => timer.delay === 400);
+        assert.equal(pending.length, 1, 'every edit schedules one debounced save');
+        env.timers.delete(pending[0][0]);
+        saves++;
+    };
     for (const rule of rules) {
         const threshold = nodes.get(`rule-${rule.id}-threshold`);
         const minutes = nodes.get(`rule-${rule.id}-minutes`);
@@ -61,71 +77,53 @@ test('settings bootstrap loads and wires the shipped rule inputs before notifyin
         assert.equal(minutes.value, rule.durationMinutes);
         assert.equal(toggle.checked, true);
         threshold.value = '42';
-        threshold.change({ target: threshold });
+        threshold.dispatchEvent({ type: 'change', target: threshold });
         assert.equal(rule.thresholdPct, 42);
+        expectSave();
         minutes.value = '7';
-        minutes.change({ target: minutes });
+        minutes.dispatchEvent({ type: 'change', target: minutes });
         assert.equal(rule.durationMinutes, 7);
+        expectSave();
         threshold.value = '100';
-        threshold.change({ target: threshold });
+        threshold.dispatchEvent({ type: 'change', target: threshold });
         assert.equal(rule.thresholdPct, 42, 'invalid edits preserve the previous value');
+        expectSave();
         toggle.checked = false;
-        toggle.change({ target: toggle });
+        toggle.dispatchEvent({ type: 'change', target: toggle });
         assert.equal(rule.enabled, false);
+        expectSave();
     }
     const master = nodes.get('master-toggle');
     master.checked = false;
-    master.change({ target: master });
+    master.dispatchEvent({ type: 'change', target: master });
     assert.equal(settings.masterAutomationEnabled, false);
+    expectSave();
     assert.equal(saves, 13);
 });
 
-test('settings save debounce persists the latest state once', async () => {
-    const timers = new Map();
-    const calls = [];
-    let nextTimer = 1;
-    const settings = { language: 'it', marker: 1 };
-    const I18n = { getLang: () => 'en' };
-    const window = { I18n };
-    const context = vm.createContext({
-        window,
-        I18n,
-        Host: {
-            call(method, payload) {
-                calls.push([method, payload == null ? null : structuredClone(payload)]);
-                if (method === 'getAppPowerProfileStatus') return Promise.resolve({ enabled: true });
-                if (method === 'getHeavyAppStatus') return Promise.resolve({ enabled: false });
-                return Promise.resolve({});
-            },
-        },
-        console,
-        setTimeout(handler, delay) {
-            const id = nextTimer++;
-            timers.set(id, { handler, delay });
-            return id;
-        },
-        clearTimeout(id) { timers.delete(id); },
-    });
-    vm.runInContext(
-        'let settings = globalThis.testSettings, saveTimer = null; const powerFeatureModules = [];' +
-        power.slice(power.indexOf('    function saveSettingsNow()'), power.indexOf('    function clamp(')) +
-        'globalThis.api = { scheduleSave };',
-        Object.assign(context, { testSettings: settings }),
-    );
+test('settings save debounce persists the latest state once with current language', async (t) => {
+    const ctx = await bootRealSettingsPath(t, { initialLang: 'en' });
+    const { env, window, loadPromise, getSettingsReq } = ctx;
 
-    context.api.scheduleSave();
+    const rules = ['saver', 'balanced', 'performance'].map((id, i) => ({
+        id, thresholdPct: 10 + i * 20, durationMinutes: i + 1, enabled: true,
+    }));
+    const settings = { rules, masterAutomationEnabled: true, marker: 1 };
+    env.respond({ id: getSettingsReq.id, ok: true, result: { settings, startWithWindows: false } });
+    await loadPromise;
+
+    settings.language = 'it';
+    window.VoltSettingsStore.save();
     settings.marker = 2;
-    context.api.scheduleSave();
+    window.VoltSettingsStore.save();
 
-    assert.equal(timers.size, 1);
-    const timer = [...timers.values()][0];
-    assert.equal(timer.delay, 400);
-    timer.handler();
-    await new Promise(resolve => setImmediate(resolve));
-    await new Promise(resolve => setImmediate(resolve));
+    const saveTimers = [...env.timers.values()].filter(timer => timer.delay === 400);
+    assert.equal(saveTimers.length, 1);
+    env.fireFirstDelay(400);
+    await flush();
 
-    const saves = calls.filter(([method]) => method === 'saveSettings');
+    const saves = env.sent.filter(msg => msg.method === 'saveSettings');
     assert.equal(saves.length, 1);
-    assert.equal(saves[0][1].marker, 2);
-    assert.equal(saves[0][1].language, 'en');
+    assert.equal(saves[0].payload.marker, 2);
+    assert.equal(saves[0].payload.language, 'en');
 });

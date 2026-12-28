@@ -17,7 +17,7 @@ export class FakeNode {
     this.dataset = { ...dataset };
     this.tagName = tagName;
     this.classList = new FakeClassList(classes);
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } };
     this.children = [];
     this.parentElement = null;
     this.hidden = false;

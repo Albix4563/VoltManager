@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './dom-harness.mjs';
 import { installBridge, Host } from '../../src/VoltManager/wwwroot/js/core/bridge.js';
@@ -11,8 +10,8 @@ import { initBattery } from '../../src/VoltManager/wwwroot/js/sections/monitorin
 import { initMetrics, dashboardMetrics } from '../../src/VoltManager/wwwroot/js/sections/monitoring/metrics.js';
 import { initProcesses } from '../../src/VoltManager/wwwroot/js/sections/monitoring/processes.js';
 import { initOverviewStatus } from '../../src/VoltManager/wwwroot/js/sections/overview/status.js';
+import { initActivePlan } from '../../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js';
 
-const script = name => readFileSync(new URL('../../src/VoltManager/wwwroot/js/' + name, import.meta.url), 'utf8');
 const sample = { cpu: 20.1, gpu: 10, gpuAvailable: true, ramPct: 47.8, disk: 8,
     cpuClock: 3200, ramClock: 1600, ramUsedGb: 7.6, ramTotalGb: 16 };
 
@@ -179,8 +178,7 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
         flush();
     }
 
-    // active-plan.js is not converted yet (owned by POWER).
-    vm.runInContext(script('sections/power-plans/active-plan.js'), context, { filename: 'sections/power-plans/active-plan.js' });
+    initActivePlan();
     if (mount) mountStatus();
     return {
         id, plans, actions, stats, frames, intervals, requests, metrics, flush, host, dispatch, context, route, mountStatus,

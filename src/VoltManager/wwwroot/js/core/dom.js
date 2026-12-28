@@ -1,7 +1,6 @@
 /**
  * Shared DOM utility helpers for dashboard modules.
  */
-import { publish } from './host-globals.js';
 
 export function byId(id) {
     return typeof document !== 'undefined' ? document.getElementById(id) : null;
@@ -38,8 +37,4 @@ export function show(element, visible) {
     if (element && element.classList.contains('hidden') === !!visible) {
         element.classList.toggle('hidden', !visible);
     }
-}
-
-export function initDom() {
-    return publish('VoltDom', { byId, esc, escAttr, setText, setToggle, show });
 }

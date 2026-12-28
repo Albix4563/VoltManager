@@ -91,7 +91,7 @@ test('Power Plans exposes Keep Awake as its own persisted subview', () => {
   assert.match(indexHtml, /id="vm-panel-power-plans-keep-awake"[\s\S]*id="vm-keep-awake"/);
   assert.match(
     keepAwakeSource,
-    /getElementById\('vm-keep-awake'\) \|\| document\.getElementById\('keep-awake-mount'\)/
+    /(?:getElementById|byId)\('vm-keep-awake'\) \|\| (?:document\.getElementById|byId)\('keep-awake-mount'\)/
   );
 });
 

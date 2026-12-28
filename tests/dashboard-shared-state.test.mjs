@@ -1,106 +1,123 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { installBrowser } from './helpers/browser-env.mjs';
+import { FakeNode } from './helpers/dom-harness.mjs';
 
 const dashboard = readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js', import.meta.url), 'utf8');
-const settingsHelpers = dashboard.slice(
-    dashboard.indexOf('    function setMiniToggle('),
-    dashboard.indexOf('    async function setGamingModeFromHome('),
-);
-const powerSourceControls = dashboard.slice(
-    dashboard.indexOf("    powerSourcePlanHome?.addEventListener('click'"),
-    dashboard.indexOf("    gamingModeHome?.addEventListener('click'"),
-);
-const stateBootstrap = dashboard.slice(
-    dashboard.indexOf('    let powerSourcePlanRevision = 0'),
-    dashboard.indexOf('    function formatRemaining('),
-) + '\n' + dashboard.slice(
-    dashboard.indexOf('    function applyDashboardSettings()'),
-    dashboard.indexOf("    document.addEventListener('langchanged'"),
-) + "\n    if (window.__voltGamingMode?.isActive) renderGamingModeState({ active: window.__voltGamingMode.isActive() });\n    applyDashboardSettings();\n";
+const flushPromises = () => new Promise(resolve => setImmediate(resolve));
 
-function createToggle() {
-    return { dataset: {}, setAttribute(name, value) { this[name] = value; } };
-}
+async function createHarness(t, {
+    loaded = false,
+    gamingActive = false,
+    holdSwitch = false,
+    caseId,
+    settings = {
+        override: { plan: 'balanced' },
+        powerSourcePlan: { enabled: false, lowBatteryThresholdPercent: 30 },
+    },
+} = {}) {
+    const env = installBrowser({ timers: false });
+    t.after(env.restore);
+    const { document, window } = env;
 
-function createControl() {
-    const callbacks = new Map();
-    return {
-        addEventListener(name, callback) { callbacks.set(name, callback); },
-        emit(name) { return callbacks.get(name)?.(); },
-    };
-}
+    const make = (id, tagName = 'DIV') => document.registerId(new FakeNode({ id, tagName }));
+    const planControl = make('pref-power-source-plan-home');
+    const planToggle = make('toggle-power-source-plan-home', 'BUTTON');
+    planToggle.setAttribute('role', 'switch');
+    const threshold = make('low-battery-threshold-input', 'INPUT');
+    threshold.value = '';
+    const gamingControl = make('pref-gaming-mode-home');
+    const gamingToggle = make('toggle-gaming-mode-home', 'BUTTON');
+    gamingToggle.setAttribute('role', 'switch');
+    const overrideChip = make('manual-override-chip');
+    const overrideLabel = make('manual-override-label');
 
-function createHarness({ loaded = false, gamingActive = false, holdSwitch = false, settings = {
-    override: { plan: 'balanced' },
-    powerSourcePlan: { enabled: false, lowBatteryThresholdPercent: 30 },
-} } = {}) {
-    const documentListeners = new Map();
-    const hostListeners = new Map();
-    const calls = [];
     const pending = [];
     const switchWrites = [];
+    const calls = [];
     const failures = [];
-    const renderedOverrides = [];
     let saves = 0;
-    const window = {
-        __voltGamingMode: { isActive: () => gamingActive },
-    };
+
+    window.__voltGamingMode = { isActive: () => gamingActive };
     function publishSettings() {
         window.__voltSettings = { get: () => settings, save: () => saves++ };
     }
     if (loaded) publishSettings();
 
-    const planToggle = createToggle();
-    const gamingToggle = createToggle();
-    const planControl = createControl();
-    const threshold = { ...createControl(), value: '' };
-    const context = vm.createContext({
-        window,
-        document: { addEventListener(name, handler) { documentListeners.set(name, handler); } },
-        Host: {
-            available: true,
-            on(name, handler) { hostListeners.set(name, handler); },
-            call(method, payload) {
-                calls.push(method);
-                if (method === 'getPowerSourcePlanState')
-                    return new Promise((resolve, reject) => pending.push({ resolve, reject }));
-                if (method === 'setPowerSourcePlanSwitch' && holdSwitch) {
-                    // Capture the state at execution, hold only its already serialized RPC response.
-                    const snapshot = { enabled: payload.enabled, lowBatteryThresholdPercent: settings.powerSourcePlan.lowBatteryThresholdPercent };
-                    return new Promise((resolve, reject) => switchWrites.push({ snapshot, reply: () => resolve(snapshot), reject }));
-                }
-                if (method === 'setPowerSourcePlanSwitch')
-                    return Promise.resolve({ enabled: payload.enabled, lowBatteryThresholdPercent: settings.powerSourcePlan.lowBatteryThresholdPercent });
-                throw new Error('Unexpected RPC: ' + method);
-            },
-            fail(err) { failures.push(err); },
-        },
-        powerSourcePlanHome: planControl,
-        powerSourcePlanHomeToggle: planToggle,
-        lowBatteryThresholdInput: threshold,
-        gamingModeHomeToggle: gamingToggle,
-        renderOverrideStatus(value) { renderedOverrides.push(value); },
-    });
-    vm.runInContext(settingsHelpers + powerSourceControls + stateBootstrap, context);
+    installBridge();
+    const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
+    await i18n.ready;
+
+    // Intercept outgoing WebView postMessage to control RPC replies deterministically.
+    const origPost = env.window.chrome.webview.postMessage;
+    env.window.chrome.webview.postMessage = (msg) => {
+        calls.push(msg.method);
+        if (msg.method === 'getPowerSourcePlanState') {
+            pending.push({
+                resolve: result => env.respond({ id: msg.id, ok: true, result }),
+                reject: err => env.respond({ id: msg.id, ok: false, error: err.message }),
+            });
+            return;
+        }
+        if (msg.method === 'setPowerSourcePlanSwitch' && holdSwitch) {
+            const snapshot = {
+                enabled: msg.payload.enabled,
+                lowBatteryThresholdPercent: settings.powerSourcePlan.lowBatteryThresholdPercent,
+            };
+            switchWrites.push({
+                snapshot,
+                reply: () => env.respond({ id: msg.id, ok: true, result: snapshot }),
+                reject: err => env.respond({ id: msg.id, ok: false, error: err.message }),
+            });
+            return;
+        }
+        if (msg.method === 'setPowerSourcePlanSwitch') {
+            env.respond({
+                id: msg.id,
+                ok: true,
+                result: {
+                    enabled: msg.payload.enabled,
+                    lowBatteryThresholdPercent: settings.powerSourcePlan.lowBatteryThresholdPercent,
+                },
+            });
+            return;
+        }
+        if (msg.method === 'getActivePlan' || msg.method === 'getActivePlanReason') {
+            env.respond({ id: msg.id, ok: true, result: {} });
+            return;
+        }
+        origPost(msg);
+    };
+
+    const origConsoleError = console.error;
+    console.error = (...args) => failures.push(args);
+    t.after(() => { console.error = origConsoleError; });
+
+    const { initActivePlan } = await import(`../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js?case=${caseId}`);
+    initActivePlan();
+
+    const powerCalls = () => calls.filter(m => m !== 'getActivePlan' && m !== 'getActivePlanReason');
+
     return {
-        window, settings, calls, pending, switchWrites, planToggle, gamingToggle, threshold, planControl,
-        failures, renderedOverrides, get saves() { return saves; },
+        window, settings, pending, switchWrites, planToggle, gamingToggle, threshold, planControl, gamingControl,
+        overrideChip, overrideLabel, failures,
+        get calls() { return powerCalls(); },
+        get saves() { return saves; },
         publishSettings,
-        emitDocument(type, detail) { documentListeners.get(type)?.({ detail }); },
-        emitHost(type, state) { hostListeners.get(type)?.(state); },
+        emitDocument(type, detail) { document.dispatchEvent(new env.CustomEvent(type, { detail })); },
+        emitHost(event, data) { env.respond({ event, data }); },
     };
 }
 
-const flushPromises = () => new Promise(resolve => setImmediate(resolve));
-
-test('dashboard uses shared settings and gaming mode state without duplicated bootstrap RPCs', async () => {
+test('dashboard uses shared settings and gaming mode state without duplicated bootstrap RPCs', async (t) => {
     assert.doesNotMatch(dashboard, /Host\.call\(['"](?:getSettings|getGamingMode)['"]\)/);
-    const h = createHarness({ loaded: true, gamingActive: true });
+    const h = await createHarness(t, { caseId: 'shared', loaded: true, gamingActive: true });
 
     assert.deepEqual(h.calls, ['getPowerSourcePlanState']);
-    assert.equal(h.renderedOverrides[0], h.settings.override);
+    assert.equal(h.overrideChip.classList.contains('hidden'), false);
     assert.equal(h.planToggle.dataset.on, 'false');
     assert.equal(h.threshold.value, '30');
     assert.equal(h.gamingToggle.dataset.on, 'true', 'gaming event can have fired before dashboard loads');
@@ -119,8 +136,8 @@ test('dashboard uses shared settings and gaming mode state without duplicated bo
     assert.deepEqual(h.calls, ['getPowerSourcePlanState'], 'repeat settings events must not trigger another RPC');
 });
 
-test('dashboard waits for settingsloaded and preserves power-source changes emitted beforehand', async () => {
-    const h = createHarness();
+test('dashboard waits for settingsloaded and preserves power-source changes emitted beforehand', async (t) => {
+    const h = await createHarness(t, { caseId: 'wait' });
     assert.deepEqual(h.calls, []);
 
     h.emitHost('powerSourcePlanChanged', { enabled: true, lowBatteryThresholdPercent: 37 });
@@ -142,8 +159,8 @@ test('dashboard waits for settingsloaded and preserves power-source changes emit
     assert.equal(h.settings.powerSourcePlan.lowBatteryThresholdPercent, 21);
 });
 
-test('dashboard preserves cached settings if the power-source query rejects', async () => {
-    const h = createHarness({ loaded: true });
+test('dashboard preserves cached settings if the power-source query rejects', async (t) => {
+    const h = await createHarness(t, { caseId: 'reject', loaded: true });
     h.pending[0].reject(new Error('host offline'));
     await flushPromises();
 
@@ -153,11 +170,12 @@ test('dashboard preserves cached settings if the power-source query rejects', as
     assert.deepEqual(h.failures, []);
 });
 
-test('dashboard discards an in-flight initial query after local power-source edits', async () => {
-    const h = createHarness({ loaded: true });
-    await h.planControl.emit('click');
+test('dashboard discards an in-flight initial query after local power-source edits', async (t) => {
+    const h = await createHarness(t, { caseId: 'discard', loaded: true });
+    h.planControl.dispatchEvent({ type: 'click', target: h.planControl });
+    await flushPromises();
     h.threshold.value = '28';
-    h.threshold.emit('change');
+    h.threshold.dispatchEvent({ type: 'change', target: h.threshold });
     h.pending[0].resolve({ enabled: false, lowBatteryThresholdPercent: 15 });
     await flushPromises();
 
@@ -168,31 +186,34 @@ test('dashboard discards an in-flight initial query after local power-source edi
     assert.deepEqual(h.calls, ['getPowerSourcePlanState', 'setPowerSourcePlanSwitch']);
 });
 
-test('late switch replies do not undo a newer host event, user toggle, or threshold edit', async () => {
-    const h = createHarness({ loaded: true, holdSwitch: true });
-    const first = h.planControl.emit('click');
+test('late switch replies do not undo a newer host event, user toggle, or threshold edit', async (t) => {
+    const h = await createHarness(t, { caseId: 'late', loaded: true, holdSwitch: true });
+    h.planControl.dispatchEvent({ type: 'click', target: h.planControl });
     assert.equal(h.switchWrites[0].snapshot.enabled, true);
-    // Source state can arrive via a host event before the separate Task.Run RPC reply.
     h.emitHost('powerSourcePlanChanged', { enabled: true, lowBatteryThresholdPercent: 30 });
-    const second = h.planControl.emit('click');
+    h.planControl.dispatchEvent({ type: 'click', target: h.planControl });
     assert.equal(h.switchWrites[1].snapshot.enabled, false);
     h.emitHost('powerSourcePlanChanged', { enabled: false, lowBatteryThresholdPercent: 30 });
-    h.switchWrites[1].reply(); await second;
-    h.switchWrites[0].reply(); await first;
+    h.switchWrites[1].reply();
+    h.switchWrites[0].reply();
+    await flushPromises();
     assert.equal(h.planToggle.dataset.on, 'false', 'host is off; response from first click must not resurrect on');
     assert.equal(h.settings.powerSourcePlan.enabled, false);
 
-    const third = h.planControl.emit('click');
-    h.threshold.value = '26'; h.threshold.emit('change');
-    h.switchWrites[2].reply(); await third;
+    h.planControl.dispatchEvent({ type: 'click', target: h.planControl });
+    h.threshold.value = '26';
+    h.threshold.dispatchEvent({ type: 'change', target: h.threshold });
+    h.switchWrites[2].reply();
+    await flushPromises();
     assert.equal(h.planToggle.dataset.on, 'true', 'the switch still commits its own value');
     assert.equal(h.settings.powerSourcePlan.enabled, true);
     assert.equal(h.threshold.value, '26');
     assert.equal(h.settings.powerSourcePlan.lowBatteryThresholdPercent, 26);
 
-    const rejected = h.planControl.emit('click');
+    h.planControl.dispatchEvent({ type: 'click', target: h.planControl });
     h.emitHost('powerSourcePlanChanged', { enabled: false, lowBatteryThresholdPercent: 26 });
-    h.switchWrites[3].reject(new Error('old response')); await rejected;
+    h.switchWrites[3].reject(new Error('old response'));
+    await flushPromises();
     assert.equal(h.planToggle.dataset.on, 'false', 'late rejection cannot roll back confirmed state');
     assert.equal(h.settings.powerSourcePlan.enabled, false);
 });
