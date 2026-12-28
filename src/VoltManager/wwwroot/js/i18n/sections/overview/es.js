@@ -226,7 +226,6 @@ export default {
     "detail_cleanup": "Planes duplicados",
     "detail_detection": "Detección",
     "detail_rules": "Reglas por app",
-    "detail_idle": "Inactividad",
     "detail_shortcuts": "Atajos",
     "detail_screen": "Pantalla y suspensión",
     "detail_battery": "Reglas de energía",

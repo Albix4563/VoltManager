@@ -137,8 +137,6 @@ public sealed class WidgetCustomizationTests
             Assert.Equal(original, System.IO.File.ReadAllText(path)); // No destructive migration on opening.
             Assert.Equal("es", saved.Language);
             Assert.False(saved.CloseToTray);
-            Assert.True(saved.IdlePowerGuard.Enabled);
-            Assert.Equal(17, saved.IdlePowerGuard.IdleMinutes);
             var usage = Assert.Single(saved.Widgets.Items, item => item.Type == "usage");
             Assert.True(usage.Enabled && usage.Pinned);
             Assert.Equal("large", usage.Size);
@@ -146,6 +144,7 @@ public sealed class WidgetCustomizationTests
             service.Save();
             using var json = JsonDocument.Parse(System.IO.File.ReadAllText(path));
             Assert.False(json.RootElement.TryGetProperty("thermalGuard", out _));
+            Assert.False(json.RootElement.TryGetProperty("idlePowerGuard", out _));
             Assert.Equal("es", json.RootElement.GetProperty("language").GetString());
         }
         finally { System.IO.Directory.Delete(dir, true); }

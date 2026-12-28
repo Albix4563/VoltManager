@@ -31,7 +31,6 @@ public partial class App
     public ProtectedFullscreenCoverageService FullscreenCoverage { get; private set; } = null!;
     public AppPowerProfileService AppProfiles { get; private set; } = null!;
     public PowerSourcePlanService PowerSourcePlans { get; private set; } = null!;
-    public IdlePowerGuardService IdlePowerGuard { get; private set; } = null!;
     public PowerRequestCoordinator PowerRequests { get; private set; } = null!;
     public BatteryHistoryService BatteryHistory { get; private set; } = null!;
     public ThemeService Theme { get; private set; } = null!;
@@ -105,7 +104,6 @@ public partial class App
         });
         AppProfiles = new AppPowerProfileService(Settings);
         PowerSourcePlans = new PowerSourcePlanService(Settings);
-        IdlePowerGuard = new IdlePowerGuardService(Settings);
         PowerRequests = new PowerRequestCoordinator(
             Settings,
             Power,
@@ -114,7 +112,6 @@ public partial class App
             AppProfiles,
             HeavyApps,
             PowerSourcePlans,
-            IdlePowerGuard,
             () => _adaptiveResourcesInitialized ? ResourcePressure.Current : null);
         PowerRequests.ActivePlanChanged += plan =>
         {

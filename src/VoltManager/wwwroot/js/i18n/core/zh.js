@@ -96,7 +96,6 @@ export default {
   "plan_reason_manual": "手动覆盖",
   "plan_reason_low_battery": "低电量保护",
   "plan_reason_power_source": "电源自动切换",
-  "plan_reason_idle": "空闲保护",
   "plan_reason_app_profile": "应用配置",
   "plan_reason_heavy_app": "游戏 / 高负载应用",
   "plan_reason_cpu": "CPU 自动化",

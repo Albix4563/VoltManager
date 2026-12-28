@@ -32,11 +32,11 @@ test('settings bootstrap loads and wires the shipped rule inputs before notifyin
     });
     // Peripheral panels have separate tests; execute the actual rule load/wiring and bootstrap.
     for (const name of [
-        'mountAppPowerProfileUi', 'mountHeavyAppUi', 'mountKeepAwakeUi', 'mountIdlePowerGuardUi',
-        'syncAppPowerProfileUi', 'syncHeavyAppUi', 'syncKeepAwakeUi', 'syncIdleUi',
-        'wireAppPowerProfileUi', 'wireHeavyAppUi', 'wireKeepAwakeUi', 'wireIdlePowerGuardUi',
+        'mountAppPowerProfileUi', 'mountHeavyAppUi', 'mountKeepAwakeUi',
+        'syncAppPowerProfileUi', 'syncHeavyAppUi', 'syncKeepAwakeUi',
+        'wireAppPowerProfileUi', 'wireHeavyAppUi', 'wireKeepAwakeUi',
         'renderAppPowerProfileStatus', 'renderAppPowerProfiles', 'renderHeavyAppStatus',
-        'renderIdleState', 'renderKeepAwakeState',
+        'renderKeepAwakeState',
     ]) context[name] = () => {};
     vm.runInContext(
         'let settings;' +

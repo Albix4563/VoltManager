@@ -75,7 +75,7 @@ internal sealed class DashboardRouteSession
         "overview" or "monitoring/hardware" or "monitoring/processes" or "monitoring/battery" or
         "power-plans/active" or "power-plans/source" or "power-plans/keep-awake" or "power-plans/advanced" or
         "power-plans/source/battery" or "power-plans/advanced/devices" or "power-plans/advanced/cleanup" or
-        "automations/gaming/rules" or "automations/gaming/idle" or
+        "automations/gaming/rules" or
         "settings/general/interface" or "settings/general/shortcuts" or
         "automations/rules" or "automations/profiles" or "automations/gaming" or Scheduler or
         "widgets/widget" or "widgets/appearance" or

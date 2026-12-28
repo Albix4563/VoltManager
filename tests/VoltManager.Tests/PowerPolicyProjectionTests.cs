@@ -18,7 +18,7 @@ public sealed class PowerPolicyProjectionTests(ITestOutputHelper output)
         void Clone() => GC.KeepAlive(machine.Settings.Current);
 
         // Warm both the serializer and the full policy path. The stable tick evaluates
-        // all five stages without changing plans or settings. Measure this thread only.
+        // all four stages without changing plans or settings. Measure this thread only.
         const int count = 12;
         static long Measure(Action action)
         {
@@ -66,7 +66,7 @@ public sealed class PowerPolicyProjectionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Expiry_observer_can_replace_override_before_guard_refresh_and_idle_vote()
+    public void Expiry_observer_can_replace_override_before_guard_refresh_and_stage_votes()
     {
         using var machine = new PolicyHost();
         DateTime now = DateTime.UnixEpoch;
@@ -83,28 +83,18 @@ public sealed class PowerPolicyProjectionTests(ITestOutputHelper output)
 
         Assert.Equal(1, expired);
         Assert.Equal("manualOverride", machine.Coordinator.GetActivePlanReason().Source);
-        Assert.Equal("manual_override", machine.Idle.Current.Message);
         Assert.True(machine.Coordinator.CpuAutomationState.ManualOverrideActive);
     }
 
     [Fact]
-    public void Source_observer_changes_master_before_idle_and_reenable_reevaluates_immediately()
+    public void Source_observer_changes_master_before_heavy_app_vote()
     {
-        using var machine = new PolicyHost(idleMs: 120_000);
-        machine.Settings.Update(s =>
-        {
-            s.IdlePowerGuard.Enabled = true;
-            s.IdlePowerGuard.IdleMinutes = 1;
-            s.IdlePowerGuard.OnlyOnBattery = false;
-        });
+        using var machine = new PolicyHost();
+        typeof(HeavyAppDetectionService).GetField("_current", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(machine.Heavy, new HeavyAppDetectionState { PlanSwitchActive = true, TargetPlan = PlanId.Performance });
         machine.Source.StateChanged += _ => machine.Settings.Update(s => s.MasterAutomationEnabled = false);
         machine.Coordinator.ProcessMetrics(new MetricsSnapshot(), DateTime.UnixEpoch);
-        Assert.Equal("disabled", machine.Idle.Current.Message);
         Assert.Equal(PlanId.Balanced, machine.Coordinator.ActivePlan!.PlanId);
-
-        machine.Settings.Update(s => s.MasterAutomationEnabled = true);
-        Assert.True(machine.Coordinator.SetIdlePowerGuardEnabled(true).Active);
-        Assert.Equal(PlanId.PowerSaver, machine.Coordinator.ActivePlan.PlanId);
     }
 
     [Fact]
@@ -138,13 +128,13 @@ public sealed class PowerPolicyProjectionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Idle_observer_can_enable_heavy_app_voting_in_the_same_tick()
+    public void Source_observer_can_enable_heavy_app_voting_in_the_same_tick()
     {
         using var machine = new PolicyHost();
         machine.Settings.Update(s => s.HeavyAppDetection.Enabled = false);
         typeof(HeavyAppDetectionService).GetField("_current", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(machine.Heavy, new HeavyAppDetectionState { PlanSwitchActive = true, TargetPlan = PlanId.Performance });
-        machine.Idle.StateChanged += _ => machine.Settings.Update(s => s.HeavyAppDetection.Enabled = true);
+        machine.Source.StateChanged += _ => machine.Settings.Update(s => s.HeavyAppDetection.Enabled = true);
 
         machine.Coordinator.ProcessMetrics(new MetricsSnapshot(), DateTime.UnixEpoch);
         Assert.Equal(PlanId.Performance, machine.Coordinator.ActivePlan!.PlanId);
@@ -174,10 +164,9 @@ public sealed class PowerPolicyProjectionTests(ITestOutputHelper output)
         public HeavyAppDetectionService Heavy { get; }
         public SettingsService Settings { get; }
         public PowerSourcePlanService Source { get; }
-        public IdlePowerGuardService Idle { get; }
         public PowerRequestCoordinator Coordinator { get; }
 
-        public PolicyHost(uint idleMs = 0, Func<PowerSourceSnapshot?>? source = null)
+        public PolicyHost(Func<PowerSourceSnapshot?>? source = null)
         {
             Settings = TestSettings.Create(out _settingsPath);
             Guid active = Guid.Parse(PowerPlanService.BalancedGuid);
@@ -191,9 +180,8 @@ public sealed class PowerPolicyProjectionTests(ITestOutputHelper output)
             Profiles = new AppPowerProfileService(Settings);
             Heavy = new HeavyAppDetectionService(Settings);
             Source = new PowerSourcePlanService(Settings, source ?? (() => new PowerSourceSnapshot(null, null)));
-            Idle = new IdlePowerGuardService(Settings, () => idleMs, () => false);
             Coordinator = new PowerRequestCoordinator(Settings, power, Awake, new AutomationEngine(),
-                Profiles, Heavy, Source, Idle, () => null);
+                Profiles, Heavy, Source, () => null);
             Coordinator.Start();
             Coordinator.RefreshActivePlanFromSystem(DateTime.UnixEpoch);
         }

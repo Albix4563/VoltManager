@@ -21,10 +21,6 @@
   white-space: normal; overflow-wrap: anywhere;
 }
 #vm-automation-profiles > * { margin-top: 0; }
-#vm-automation-protections > * + * {
-  margin-top: var(--vm-space-4); padding-top: var(--vm-space-4);
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface, #fff) 8%, transparent);
-}
 #vm-keep-awake { width: 100%; }
 #vm-keep-awake:empty::before { content: ''; display: block; min-height: 28px; }
 #vm-keep-awake #keep-awake-panel { padding: 0; }
@@ -104,17 +100,16 @@
 .vm-gaming-stack .heavy-app-option > .flex > :first-child.w-11 { width: 32px; height: 32px; flex: none; border-radius: 9px; background: rgb(var(--vm-accent-rgb) / .07); }
 .vm-gaming-stack .heavy-app-option > .flex > :last-child { min-width: 0; }
 .vm-gaming-stack .heavy-app-option > .flex .material-symbols-outlined { font-size: 19px; }
-.vm-gaming-stack :is(#pref-gaming-mode-home, #pref-heavy-main, #pref-idle-main) p:first-child { font-weight: 650; }
+.vm-gaming-stack :is(#pref-gaming-mode-home, #pref-heavy-main) p:first-child { font-weight: 650; }
 .vm-gaming-stack .text-label-sm { letter-spacing: normal; font-weight: 400; }
 .vm-gaming-stack .mini-toggle { flex: 0 0 auto; }
-.vm-gaming-stack #vm-automation-detection, .vm-gaming-stack #vm-automation-protections { border-top: 1px solid var(--gaming-line); }
+.vm-gaming-stack #vm-automation-detection { border-top: 1px solid var(--gaming-line); }
 .vm-gaming-stack .gaming-reading {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 2px 12px; margin: -2px 0 7px 42px; color: var(--gaming-quiet); font-size: 12px; line-height: 16px;
 }
 .vm-gaming-stack .gaming-status { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
-.vm-gaming-stack .gaming-status[data-active="true"] > :first-child,
-.vm-gaming-stack .gaming-idle-reading[data-active="true"] { color: var(--vm-accent); }
+.vm-gaming-stack .gaming-status[data-active="true"] > :first-child { color: var(--vm-accent); }
 .vm-gaming-stack .gaming-count { font-variant-numeric: tabular-nums; }
 .vm-gaming-stack .gaming-refresh,
 .vm-gaming-stack .heavy-rules-add { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 8px; min-height: 28px; font-size: 12px; line-height: 16px; }
@@ -128,7 +123,6 @@
 .vm-gaming-stack .gaming-field > div:first-child { flex: 1 1 100px; }
 .vm-gaming-stack .gaming-field label { font-weight: 550; }
 .vm-gaming-stack .gaming-field select { max-width: 100%; }
-.vm-gaming-stack #idle-minutes-input { width: 5rem; text-align: center; }
 .vm-gaming-stack .gaming-results-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; margin: 12px 0 6px; }
 .vm-gaming-stack .heavy-app-list, .vm-gaming-stack .heavy-rules-list { max-height: none; overflow: visible; padding: 0; color: var(--gaming-quiet); font-size: 12px; }
 .vm-gaming-stack .heavy-app-path { white-space: normal; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; color: var(--gaming-quiet); }

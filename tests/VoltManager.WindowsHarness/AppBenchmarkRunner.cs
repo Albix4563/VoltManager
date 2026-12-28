@@ -204,7 +204,6 @@ internal static partial class AppBenchmarkRunner
         settings.AutoUpdates.Enabled = false;
         settings.AppPowerProfiles.Enabled = false;
         settings.PowerSourcePlan.Enabled = false;
-        settings.IdlePowerGuard.Enabled = false;
         settings.HeavyAppDetection.Enabled = false;
         settings.HeavyAppDetection.PriorityApplicationPaths = options.Scenario.Equals("protected-cpu", StringComparison.OrdinalIgnoreCase)
             ? new List<string> { Path.GetFullPath(harnessExe) }

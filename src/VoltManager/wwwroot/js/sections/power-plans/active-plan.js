@@ -61,7 +61,6 @@
         const map = {
             manualOverride: ['lock', 'plan_reason_manual'],
             powerSource: [lowBatt ? 'battery_alert' : 'power', lowBatt ? 'plan_reason_low_battery' : 'plan_reason_power_source'],
-            idle: ['bedtime', 'plan_reason_idle'],
             appProfile: ['app_shortcut', 'plan_reason_app_profile'],
             heavyApp: ['sports_esports', 'plan_reason_heavy_app'],
             cpuAutomation: ['speed', 'plan_reason_cpu'],

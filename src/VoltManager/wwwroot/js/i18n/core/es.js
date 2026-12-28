@@ -4,7 +4,6 @@ export default {
   "plan_reason_manual": "Control manual",
   "plan_reason_low_battery": "Protección de batería baja",
   "plan_reason_power_source": "Automatización de CA",
-  "plan_reason_idle": "Ahorro por inactividad",
   "plan_reason_app_profile": "Perfil de aplicación",
   "plan_reason_heavy_app": "Juego / app pesada",
   "plan_reason_cpu": "Automatización de CPU",

@@ -8,10 +8,9 @@ public sealed class PowerRequestCoordinatorTests
 {
     [Theory]
     [InlineData("power", "power")]
-    [InlineData("idle", "power,idle")]
-    [InlineData("profile", "power,idle,profile")]
-    [InlineData("heavy", "power,idle,profile,heavy")]
-    [InlineData("none", "power,idle,profile,heavy,cpu")]
+    [InlineData("profile", "power,profile")]
+    [InlineData("heavy", "power,profile,heavy")]
+    [InlineData("none", "power,profile,heavy,cpu")]
     public void PowerPolicyPipeline_preserves_priority(string blocker, string expected)
     {
         var calls = new List<string>();
@@ -19,7 +18,6 @@ public sealed class PowerRequestCoordinatorTests
 
         var pipeline = new PowerPolicyPipeline(
             _ => Hit("power"),
-            _ => Hit("idle"),
             _ => Hit("profile"),
             _ => Hit("heavy"),
             (_, _) => calls.Add("cpu"));
@@ -40,7 +38,7 @@ public sealed class PowerRequestCoordinatorTests
         using var coordinator = new PowerRequestCoordinator(
             settings, power, awake, new AutomationEngine(), profiles, heavy,
             new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(true, 100)),
-            new IdlePowerGuardService(settings, () => 0, () => false), () => null);
+            () => null);
         int published = 0;
         coordinator.CpuAutomationStateChanged += _ => published++;
         coordinator.Start();
@@ -85,7 +83,6 @@ public sealed class PowerRequestCoordinatorTests
             profiles,
             heavy,
             new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(true, 100)),
-            new IdlePowerGuardService(settings, () => 0, () => false),
             () => null);
 
         PowerPlan? published = null;
@@ -97,53 +94,6 @@ public sealed class PowerRequestCoordinatorTests
         Assert.Equal(PlanId.Performance, coordinator.ActivePlan?.PlanId);
         Assert.Equal(PlanId.Performance, published?.PlanId);
         Assert.True(coordinator.CpuAutomationState.ManualOverrideActive);
-    }
-
-    [Fact]
-    public void Active_idle_session_does_not_replace_manual_plan_expectation()
-    {
-        var settings = TestSettings.Create();
-        settings.Update(state =>
-        {
-            state.MasterAutomationEnabled = true;
-            state.PowerSourcePlan.Enabled = false;
-            state.IdlePowerGuard.Enabled = true;
-            state.IdlePowerGuard.TargetPlan = PlanId.PowerSaver;
-            state.IdlePowerGuard.IdleMinutes = 1;
-        });
-
-        Guid activeGuid = Guid.Parse(PowerPlanService.BalancedGuid);
-        string RunPowercfg(string args)
-        {
-            if (args.StartsWith("/setactive ", StringComparison.OrdinalIgnoreCase))
-                activeGuid = Guid.Parse(args.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1]);
-            return "";
-        }
-
-        var power = new PowerPlanService(settings, () => activeGuid, RunPowercfg);
-        using var awake = new PowerAwakeService(settings, () => false, () => DateTime.UnixEpoch);
-        using var profiles = new AppPowerProfileService(settings);
-        using var heavy = new HeavyAppDetectionService(settings);
-        using var coordinator = new PowerRequestCoordinator(
-            settings, power, awake, new AutomationEngine(), profiles, heavy,
-            new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(false, 100)),
-            new IdlePowerGuardService(settings, () => 120_000, () => true), () => null);
-
-        coordinator.Start();
-        DateTime start = DateTime.UnixEpoch;
-        coordinator.RefreshActivePlanFromSystem(start);
-        var metrics = new MetricsSnapshot();
-        coordinator.ProcessMetrics(metrics, start);
-        Assert.Equal(PlanId.PowerSaver, coordinator.ActivePlan?.PlanId);
-
-        Assert.True(coordinator.SetManualOverride(PlanId.Performance, null));
-        Assert.Equal("manualOverride", coordinator.GetActivePlanReason().Source);
-        coordinator.ProcessMetrics(metrics, start.AddSeconds(1));
-
-        Assert.Equal("manualOverride", coordinator.GetActivePlanReason().Source);
-        coordinator.RefreshActivePlanFromSystem(start.AddSeconds(2));
-        Assert.Equal(PlanId.Performance, coordinator.ActivePlan?.PlanId);
-        Assert.Equal(Guid.Parse(PowerPlanService.PerformanceGuid), activeGuid);
     }
 
     [Fact]
@@ -174,7 +124,6 @@ public sealed class PowerRequestCoordinatorTests
             profiles,
             heavy,
             new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(true, 100)),
-            new IdlePowerGuardService(settings, () => 0, () => false),
             () => null);
 
         coordinator.Start();
@@ -200,8 +149,7 @@ public sealed class PowerRequestCoordinatorTests
         using var heavy = new HeavyAppDetectionService(settings);
         using var coordinator = new PowerRequestCoordinator(
             settings, new PowerPlanService(settings, () => null, _ => ""), awake, new AutomationEngine(),
-            profiles, heavy, new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(true, 100)),
-            new IdlePowerGuardService(settings, () => 0, () => false), () => null);
+            profiles, heavy, new PowerSourcePlanService(settings, () => new PowerSourceSnapshot(true, 100)), () => null);
 
         coordinator.Start();
         coordinator.Stop();

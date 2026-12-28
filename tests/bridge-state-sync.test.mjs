@@ -73,7 +73,6 @@ test('fresh WebView state replays all stateful bridge snapshots', () => {
     'GamingModeChanged',
     'KeepAwakeChanged',
     'PowerSourcePlanChanged',
-    'IdlePowerGuardChanged',
     'ScheduledPowerActionChanged',
     'WidgetsStateChanged',
     'AppPowerProfileActivityChanged',

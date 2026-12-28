@@ -96,12 +96,6 @@
                     duration: historyNumber(d.durationMinutes),
                     average: historyNumber(d.averageCpu),
                 });
-            case 'tripped': return entry.source === 'idle' ? ht('idleTrip') : ht('generic');
-            case 'active_no_input': return ht('idleKeep');
-            case 'active_switch': return entry.source === 'idle' ? ht('idleKeep') : ht('generic');
-            case 'disabled': return ht(entry.source === 'idle' ? 'idleDisabled' : 'generic');
-            case 'resumed': return ht('idleRestore');
-            case 'battery_skip': return ht('idleBatterySkip');
             case 'plugged_switch': return ht('plugged');
             case 'unplugged_restore': return ht('unplugged');
             case 'disabled_restore': return ht('powerSourceDisabled');

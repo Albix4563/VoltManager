@@ -226,7 +226,6 @@ export default {
     "detail_cleanup": "Pulizia duplicati",
     "detail_detection": "Rilevamento",
     "detail_rules": "Regole app",
-    "detail_idle": "Inattività",
     "detail_shortcuts": "Scorciatoie",
     "detail_screen": "Schermo e sospensione",
     "detail_battery": "Regole alimentazione",

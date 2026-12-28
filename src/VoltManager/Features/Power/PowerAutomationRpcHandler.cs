@@ -21,9 +21,6 @@ internal sealed class PowerAutomationRpcHandler(EnergyRpcActions _actions, Setti
         "clearManualOverride",
         "getPowerSourcePlanState",
         "setPowerSourcePlanSwitch",
-        "getIdlePowerGuardState",
-        "setIdlePowerGuardEnabled",
-        "setIdlePowerGuardSettings",
     ];
 
     public IReadOnlyCollection<string> Methods => RegisteredMethods;
@@ -52,19 +49,6 @@ internal sealed class PowerAutomationRpcHandler(EnergyRpcActions _actions, Setti
             {
                 bool enabled = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
                 return await Task.Run(() => _actions.SetPowerSourcePlanSwitch(enabled), cancellationToken);
-            }
-            case "getIdlePowerGuardState":
-                return await Task.Run(_actions.GetIdlePowerGuardState, cancellationToken);
-            case "setIdlePowerGuardEnabled":
-            {
-                bool enabled = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
-                return await Task.Run(() => _actions.SetIdlePowerGuardEnabled(enabled), cancellationToken);
-            }
-            case "setIdlePowerGuardSettings":
-            {
-                IdlePowerGuardSettings raw = BridgePayload.Deserialize<IdlePowerGuardSettings>(
-                    payload, "Invalid idle power guard settings");
-                return await Task.Run(() => _actions.SetIdlePowerGuardSettings(raw), cancellationToken);
             }
             default:
                 throw new ArgumentException($"Handler cannot process RPC method '{method}'.");

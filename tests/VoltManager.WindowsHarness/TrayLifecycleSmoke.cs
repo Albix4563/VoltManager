@@ -106,7 +106,7 @@ internal sealed partial class TrayLifecycleSmoke
             var cfg = new SettingsService().Current;
             Require(cfg.CloseToTray && cfg.WelcomeCompleted && cfg.TourCompleted && !cfg.MasterAutomationEnabled && !cfg.AutoUpdates.Enabled &&
                     !cfg.StartWithWindows && !StartupService.NeedsMigration(cfg.AutostartTaskSchemaVersion) && !cfg.KeepAwake.Enabled &&
-                    !cfg.AutoShutdown.Enabled && !cfg.GlobalHotkeys.Enabled && !cfg.HeavyAppDetection.Enabled && !cfg.IdlePowerGuard.Enabled &&
+                    !cfg.AutoShutdown.Enabled && !cfg.GlobalHotkeys.Enabled && !cfg.HeavyAppDetection.Enabled &&
                     !cfg.PowerSourcePlan.Enabled && !cfg.AppPowerProfiles.Enabled, "Unsafe or unreadable test profile.");
 
             // First, but entirely passive: App's own handler still decides how to handle and shut down.

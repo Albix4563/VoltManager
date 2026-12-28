@@ -226,7 +226,6 @@ export default {
     "detail_cleanup": "Duplicate cleanup",
     "detail_detection": "Detection",
     "detail_rules": "App rules",
-    "detail_idle": "Idle",
     "detail_shortcuts": "Shortcuts",
     "detail_screen": "Screen and sleep",
     "detail_battery": "Power rules",

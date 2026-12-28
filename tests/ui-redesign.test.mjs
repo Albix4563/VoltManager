@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createDocumentHarness, FakeNode } from './helpers/dom-harness.mjs';
 import { namespaces } from './i18n-catalogs.mjs';
 import { createLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
-import { createRouter, ROUTES } from '../src/VoltManager/wwwroot/js/core/router.js';
+import { createRouter, ROUTES, DETAIL_ROUTES } from '../src/VoltManager/wwwroot/js/core/router.js';
+import { canonicalParts } from '../src/VoltManager/wwwroot/js/core/reveal.js';
 
 const read = file => readFileSync(new URL(`../src/VoltManager/wwwroot/${file}`, import.meta.url), 'utf8');
 const router = readFileSync(
@@ -216,6 +217,7 @@ test('legacy subview aliases resolve and open their disclosures', () => {
     ['system-tools', 'memory', 'monitoring', 'hardware'],
     ['system-tools', 'unknown', 'monitoring', 'hardware'],
     ['power-plans', 'history', 'power-plans', 'active'],
+    ['power', 'idle', 'automations', 'gaming'],
     ['automations', 'protections', 'automations', 'gaming'],
     ['system-tools', 'scheduled', 'automations', 'scheduled'],
     ['widgets', 'launcher', 'widgets', 'widget'],
@@ -227,6 +229,7 @@ test('legacy subview aliases resolve and open their disclosures', () => {
   }
   assert.equal(history.open, true);
   assert.equal(changelog.open, true);
+  assert.deepEqual(canonicalParts('automations/gaming/idle', ROUTES, DETAIL_ROUTES), ['automations', 'gaming']);
   const before = JSON.stringify(h.api.state.subviews);
   h.api.activateSubview('monitoring', 'not-a-tab');
   assert.equal(JSON.stringify(h.api.state.subviews), before);

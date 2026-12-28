@@ -9,6 +9,7 @@ export function encodedDetail(tab, key, detailRoutes) {
 
 export function canonicalParts(id, routes, detailRoutes) {
     if (typeof id !== 'string' || id.length > 64) return null;
+    if (id === 'automations/gaming/idle') return ['automations', 'gaming'];
     const parts = id.split('/');
     const [view, tab, detail] = parts;
     if (!Object.prototype.hasOwnProperty.call(routes, view)) return null;

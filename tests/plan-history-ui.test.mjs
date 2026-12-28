@@ -281,9 +281,7 @@ test('reason codes shared by different automations retain the right cause in eve
   for (const language of ['it', 'en', 'es', 'zh']) {
     const h = historyHarness(language);
     const explain = (source, reasonCode) => h.historyExplanation({ source, reasonCode });
-    assert.notEqual(explain('idle', 'disabled'), explain('thermal', 'disabled'));
     assert.notEqual(explain('powerSource', 'disabled_restore'), explain('powerSource', 'unplugged_restore'));
-    assert.notEqual(explain('idle', 'battery_skip'), explain('idle', 'resumed'));
     assert.equal(h.historyNumber(null), '—');
   }
 });

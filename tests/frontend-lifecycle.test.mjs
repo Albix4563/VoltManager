@@ -31,7 +31,6 @@ const powerModules = [
   ['sections/automations/app-profiles.js', 'app-power-profiles'],
   ['sections/automations/detection.js', 'heavy-app-detection'],
   ['sections/power-plans/keep-awake.js', 'keep-awake'],
-  ['sections/automations/protections.js', 'power-protections'],
   ['sections/power-plans/history.js', 'plan-history'],
 ].map(([file, id]) => [
   readFileSync(new URL(`../src/VoltManager/wwwroot/js/${file}`, import.meta.url), 'utf8'),
@@ -153,8 +152,8 @@ test('extracted power features declare lifecycle ownership and release subscript
     assert.match(moduleSource, /deactivate/);
     assert.match(moduleSource, /dispose/);
   }
-  for (const [moduleSource] of powerModules.slice(0, 4)) {
+  for (const [moduleSource] of powerModules.slice(0, 3)) {
     assert.match(moduleSource, /disposeListeners\(\)/);
   }
-  assert.match(powerModules[4][0], /planHistoryUnsubscribe\(\)/);
+  assert.match(powerModules[3][0], /planHistoryUnsubscribe\(\)/);
 });

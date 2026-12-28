@@ -20,8 +20,8 @@ test('gaming manual, detection and idle each get a separate mount before their s
     const end = html.indexOf('id="view-widgets"', start);
     assert.ok(start !== -1 && end > start, 'view-automations section must exist');
     const automationsHtml = html.slice(start, end);
-    const slots = ['vm-automation-gaming', 'vm-automation-detection', 'vm-automation-protections',
-        'vm-gaming-detection-settings', 'vm-gaming-app-rules', 'vm-gaming-idle-settings'];
+    const slots = ['vm-automation-gaming', 'vm-automation-detection',
+        'vm-gaming-detection-settings', 'vm-gaming-app-rules'];
     // Mounting one feature must never replace a sibling's wired control.
     const slotIds = [...automationsHtml.matchAll(/<div\b[^>]*\bid="([^"]+)"/g)]
         .map(match => match[1]).filter(id => slots.includes(id));

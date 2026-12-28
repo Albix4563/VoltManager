@@ -4,7 +4,6 @@ export default {
   "plan_reason_manual": "Override manuale",
   "plan_reason_low_battery": "Protezione batteria scarica",
   "plan_reason_power_source": "Automazione alimentatore",
-  "plan_reason_idle": "Risparmio inattività",
   "plan_reason_app_profile": "Profilo app",
   "plan_reason_heavy_app": "Gioco / app pesante",
   "plan_reason_cpu": "Automazione CPU",

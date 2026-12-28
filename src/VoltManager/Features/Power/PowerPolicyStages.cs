@@ -72,37 +72,6 @@ public sealed partial class PowerRequestCoordinator
             CpuAutomationStateChanged?.Invoke(next);
     }
 
-    private bool HandleIdlePowerGuard(DateTime now)
-    {
-        if (!CallbackIsCurrent()) return true;
-        var policy = Settings.ReadPowerPolicy();
-        bool userOverrideActive = policy.Override?.IsActive(now) == true;
-        var decision = IdlePowerGuard.Evaluate(
-            ActivePlan?.PlanId,
-            userOverrideActive,
-            policy.MasterAutomationEnabled);
-
-        if (decision.State.Active && !userOverrideActive)
-            _planGuard.SetExpected(decision.State.TargetPlan, "idle", decision.State.Message);
-        else
-            _planGuard.ClearExpected("idle");
-
-        if (decision.TargetPlan != null && CallbackIsCurrent() && Power.SetActivePlan(
-                decision.TargetPlan.Value,
-                HistoryContext(
-                    PlanHistoryCategory.Automatic,
-                    "idle",
-                    decision.State.Message,
-                    ("idleSeconds", Invariant(decision.State.IdleSeconds)),
-                    ("idleMinutes", decision.State.IdleMinutes.ToString(CultureInfo.InvariantCulture)),
-                    ("onlyOnBattery", decision.State.OnlyOnBattery.ToString()))))
-            SetActivePlan(Power.GetActivePlan());
-
-        if (decision.BlocksLowerPriority)
-            Automation.Reset();
-        return decision.BlocksLowerPriority;
-    }
-
     private bool HandlePowerSourcePlans(DateTime now)
     {
         if (!CallbackIsCurrent()) return true;

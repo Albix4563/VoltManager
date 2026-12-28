@@ -245,7 +245,6 @@ public partial class MainWindow
         bridge.PushEvent(BridgeEventNames.GamingModeChanged, GetGamingModeState());
         bridge.PushEvent(BridgeEventNames.KeepAwakeChanged, _app.Awake.GetState());
         bridge.PushEvent(BridgeEventNames.PowerSourcePlanChanged, _app.PowerSourcePlans.Current);
-        bridge.PushEvent(BridgeEventNames.IdlePowerGuardChanged, _app.IdlePowerGuard.Current);
         bridge.PushEvent(BridgeEventNames.ScheduledPowerActionChanged, _app.ScheduledPowerActions.GetState());
         // A new document already asks for its own rich snapshot. Mark its thin echo, even
         // when this WebView is reloaded in a host which has already survived several hides.

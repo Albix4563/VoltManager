@@ -18,14 +18,12 @@ public sealed partial class PowerRequestCoordinator : IDisposable
     private readonly AppPowerProfileService AppProfiles;
     private readonly HeavyAppDetectionService HeavyApps;
     private readonly PowerSourcePlanService PowerSourcePlans;
-    private readonly IdlePowerGuardService IdlePowerGuard;
     private readonly Func<ResourcePressureState?>? _resourcePressureState;
     private readonly PowerPlanGuardService _planGuard = new();
 
     private CancellationToken? _epochToken;
     private int _automationTickRunning;
     private double _lastAverageCpu;
-    private volatile bool _hasMetrics;
     private ActivePlanReasonState _lastPublishedPlanReason = new();
     private ActivePlanReasonState _fallbackPlanReason = new();
 
@@ -37,7 +35,6 @@ public sealed partial class PowerRequestCoordinator : IDisposable
         AppPowerProfileService appProfiles,
         HeavyAppDetectionService heavyApps,
         PowerSourcePlanService powerSourcePlans,
-        IdlePowerGuardService idlePowerGuard,
         Func<ResourcePressureState?> resourcePressureState)
     {
         Settings = settings;
@@ -47,12 +44,10 @@ public sealed partial class PowerRequestCoordinator : IDisposable
         AppProfiles = appProfiles;
         HeavyApps = heavyApps;
         PowerSourcePlans = powerSourcePlans;
-        IdlePowerGuard = idlePowerGuard;
         _resourcePressureState = resourcePressureState;
         _callbackIsCurrent = CallbackIsCurrent;
         _pipeline = new PowerPolicyPipeline(
             HandlePowerSourcePlans,
-            HandleIdlePowerGuard,
             HandleAppPowerProfiles,
             HandleHeavyAppDetection,
             HandleCpuAutomation);
@@ -102,8 +97,6 @@ public sealed partial class PowerRequestCoordinator : IDisposable
     {
         if (!TryGetEpoch(out CancellationToken epoch))
             return;
-
-        _hasMetrics = true;
 
         if (Interlocked.Exchange(ref _automationTickRunning, 1) == 1)
             return;
@@ -270,50 +263,6 @@ public sealed partial class PowerRequestCoordinator : IDisposable
         PowerSourcePlans.SetEnabled(enabled, Settings.ReadPowerPolicy().Override?.IsActive(DateTime.UtcNow) == true);
         HandlePowerSourcePlans(DateTime.UtcNow);
         return PowerSourcePlans.Current;
-    }
-
-    public IdlePowerGuardState SetIdlePowerGuardEnabled(bool enabled)
-    {
-        IdlePowerGuard.SetEnabled(enabled);
-        ReevaluatePolicyPipeline(DateTime.UtcNow);
-        return IdlePowerGuard.Current;
-    }
-
-    /// <summary>
-    /// Runs the policy priority chain right away (e.g. so disabling a guard mid-session
-    /// restores the plan without waiting for the next sample). Shares the tick gate with
-    /// <see cref="ProcessMetrics"/>; if a tick is already running, the next one handles it.
-    /// </summary>
-    private void ReevaluatePolicyPipeline(DateTime nowUtc)
-    {
-        // Before the first sample there are no metrics to evaluate; the first tick handles it.
-        if (!_hasMetrics)
-            return;
-        if (!TryGetEpoch(out CancellationToken epoch))
-            return;
-        if (Interlocked.Exchange(ref _automationTickRunning, 1) == 1)
-            return;
-
-        _callbackEpoch.Value = epoch;
-        try
-        {
-            ClearExpiredManualOverride(nowUtc);
-            _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, nowUtc);
-
-            _pipeline.TryApply(nowUtc);
-
-            if (CallbackIsCurrent())
-                PublishActivePlanReason();
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("Policy re-evaluation failed", ex);
-        }
-        finally
-        {
-            _callbackEpoch.Value = null;
-            Interlocked.Exchange(ref _automationTickRunning, 0);
-        }
     }
 
     private bool TryGetEpoch(out CancellationToken token)

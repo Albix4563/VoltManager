@@ -14,7 +14,6 @@ public partial class AppSettings
         copy.AppPowerProfiles = AppPowerProfiles?.DeepClone()!;
         copy.KeepAwake = KeepAwake?.DeepClone()!;
         copy.PowerSourcePlan = PowerSourcePlan?.DeepClone()!;
-        copy.IdlePowerGuard = IdlePowerGuard?.DeepClone()!;
         copy.CpuAutomation = CpuAutomation?.DeepClone()!;
         copy.GlobalHotkeys = GlobalHotkeys?.DeepClone()!;
         copy.Widgets = Widgets?.DeepClone()!;
@@ -45,7 +44,6 @@ public partial class AppSettings
     [JsonPropertyName("appPowerProfiles")] public AppPowerProfileSettings AppPowerProfiles { get; set; } = new();
     [JsonPropertyName("keepAwake")] public KeepAwakeSettings KeepAwake { get; set; } = new();
     [JsonPropertyName("powerSourcePlan")] public PowerSourcePlanSettings PowerSourcePlan { get; set; } = new();
-    [JsonPropertyName("idlePowerGuard")] public IdlePowerGuardSettings IdlePowerGuard { get; set; } = new();
     [JsonPropertyName("cpuAutomation")] public CpuAutomationSettings CpuAutomation { get; set; } = new();
     [JsonPropertyName("globalHotkeys")] public GlobalHotkeySettings GlobalHotkeys { get; set; } = new();
     [JsonPropertyName("widgets")] public WidgetSettings Widgets { get; set; } = new();

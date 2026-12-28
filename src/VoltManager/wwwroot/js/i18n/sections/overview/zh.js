@@ -226,7 +226,6 @@ export default {
     "detail_cleanup": "清理重复计划",
     "detail_detection": "检测",
     "detail_rules": "应用规则",
-    "detail_idle": "空闲",
     "detail_shortcuts": "快捷键",
     "detail_screen": "屏幕和睡眠",
     "detail_battery": "供电规则",

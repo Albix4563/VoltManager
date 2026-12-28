@@ -84,7 +84,6 @@ public sealed class DiagnosticsReportService
         Section(sb, "Feature state");
         AppendJson(sb, "keepAwake", snap.KeepAwake);
         AppendJson(sb, "powerSource", snap.PowerSource);
-        AppendJson(sb, "idlePowerGuard", snap.IdlePowerGuard);
         AppendJson(sb, "cpuAutomation", snap.CpuAutomation);
         AppendJson(sb, "batteryPower", snap.BatteryPower);
         AppendJson(sb, "batteryHealth", snap.BatteryHealth);
@@ -223,7 +222,6 @@ public sealed class DiagnosticsSnapshot
     public string? ActivePlanSummary { get; init; }
     public object? KeepAwake { get; init; }
     public object? PowerSource { get; init; }
-    public object? IdlePowerGuard { get; init; }
     public object? CpuAutomation { get; init; }
     public object? BatteryPower { get; init; }
     public object? BatteryHealth { get; init; }

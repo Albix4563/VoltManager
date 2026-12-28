@@ -34,7 +34,6 @@ public class EnergyRpcHandlerTests
             "getPlanHistory", "clearPlanHistory", "listPowerPlans", "getKeepAwakeState",
             "setKeepAwake", "setKeepAwakeSafety", "getCpuAutomationState", "setManualOverride",
             "clearManualOverride", "getPowerSourcePlanState", "setPowerSourcePlanSwitch",
-            "getIdlePowerGuardState", "setIdlePowerGuardEnabled", "setIdlePowerGuardSettings",
             "getScheduledPowerAction", "executePowerAction", "schedulePowerAction",
             "cancelScheduledPowerAction", "getPlanTimeouts", "getPlanParameters", "setPlanParameter",
         ];
@@ -267,9 +266,6 @@ public class EnergyRpcHandlerTests
             GetManualOverride: () => settings.Current.Override,
             GetPowerSourcePlanState: () => new { enabled = true },
             SetPowerSourcePlanSwitch: enabled => new { enabled },
-            GetIdlePowerGuardState: () => new { enabled = false },
-            SetIdlePowerGuardEnabled: enabled => new { enabled },
-            SetIdlePowerGuardSettings: raw => raw,
             GetScheduledPowerAction: () => new ScheduledPowerActionState(),
             ExecutePowerAction: _ => { },
             ScheduleAfter: scheduleAfter ?? ((delay, action) =>

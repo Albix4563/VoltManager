@@ -13,7 +13,6 @@ public static class BridgeEventNames
     public const string GamingModeChanged = "gamingModeChanged";
     public const string GlobalHotkeysChanged = "globalHotkeysChanged";
     public const string HeavyAppActivityChanged = "heavyAppActivityChanged";
-    public const string IdlePowerGuardChanged = "idlePowerGuardChanged";
     public const string KeepAwakeChanged = "keepAwakeChanged";
     public const string LanguageChanged = "languageChanged";
     public const string ManualOverrideChanged = "manualOverrideChanged";
@@ -34,7 +33,7 @@ public static class BridgeEventNames
     {
         ActivePlanChanged, ActivePlanReasonChanged, AppPowerProfileActivityChanged, AppUpdated, AnimationLevelChanged,
         AutomationStateChanged, CpuAutomationStateChanged, FontChanged, GamingModeChanged,
-        GlobalHotkeysChanged, HeavyAppActivityChanged, IdlePowerGuardChanged, KeepAwakeChanged,
+        GlobalHotkeysChanged, HeavyAppActivityChanged, KeepAwakeChanged,
         LanguageChanged, ManualOverrideChanged, Metrics, PlanHistoryChanged,
         PowerPlanConflictDetected, PowerSourcePlanChanged, ResourceProfileChanged,
         ScheduledPowerActionChanged, ThemeChanged,

@@ -41,7 +41,6 @@ public sealed class DashboardRouteSessionTests
     [InlineData("power-plans/source/battery")]
     [InlineData("automations/gaming")]
     [InlineData("automations/gaming/rules")]
-    [InlineData("automations/gaming/idle")]
     [InlineData("settings/general")]
     [InlineData("settings/general/interface")]
     [InlineData("settings/general/shortcuts")]

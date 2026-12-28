@@ -166,9 +166,7 @@ test('unused power panel selectors stay removed from stylesheets', () => {
 test('removed host members stay removed', () => {
     assert.doesNotMatch(source('src/VoltManager/Features/Updates/UpdateCoordinator.cs'), /PromptRequested|TakeDeferredInstall|HasDeferredInstall/);
     assert.doesNotMatch(source('src/VoltManager/App.xaml.cs'), /TakeDeferredUpdateUrl|HasDeferredUpdate/);
-    for (const file of ['IdlePowerGuardService.cs', 'PowerSourcePlanService.cs']) {
-        assert.doesNotMatch(source('src/VoltManager/Features/Power/' + file), /\bClearSession\s*\(/, file);
-    }
+    assert.doesNotMatch(source('src/VoltManager/Features/Power/PowerSourcePlanService.cs'), /\bClearSession\s*\(/, 'PowerSourcePlanService.cs');
     assert.doesNotMatch(source('src/VoltManager/Features/Widgets/WidgetManager.cs'), /HasOpenWindows/);
     assert.doesNotMatch(bridge, /_attachedCore/);
     assert.doesNotMatch(source('src/VoltManager.Supervisor/SupervisorContracts.cs'), /class\s+ProcessChild\b/);

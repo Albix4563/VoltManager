@@ -32,42 +32,6 @@ public sealed class PowerGuardRegressionTests
     }
 
     [Fact]
-    public void Idle_guard_does_not_restore_balanced_when_user_was_already_on_target()
-    {
-        SettingsService settings = TestSettings.Create();
-        settings.Update(state =>
-        {
-            state.IdlePowerGuard.Enabled = true;
-            state.IdlePowerGuard.TargetPlan = PlanId.PowerSaver;
-            state.IdlePowerGuard.IdleMinutes = 1;
-        });
-        uint idleMs = 120_000;
-        var service = new IdlePowerGuardService(settings, () => idleMs, () => true);
-
-        Assert.Null(service.Evaluate(PlanId.PowerSaver, false, true).TargetPlan);
-        idleMs = 0;
-        Assert.Null(service.Evaluate(PlanId.PowerSaver, false, true).TargetPlan);
-    }
-
-    [Fact]
-    public void Idle_guard_restores_saved_plan_after_being_disabled_mid_session()
-    {
-        SettingsService settings = TestSettings.Create();
-        settings.Update(state =>
-        {
-            state.IdlePowerGuard.Enabled = true;
-            state.IdlePowerGuard.TargetPlan = PlanId.PowerSaver;
-            state.IdlePowerGuard.IdleMinutes = 1;
-        });
-        var service = new IdlePowerGuardService(settings, () => 120_000, () => true);
-
-        Assert.Equal(PlanId.PowerSaver, service.Evaluate(PlanId.Balanced, false, true).TargetPlan);
-        service.SetEnabled(false);
-
-        Assert.Equal(PlanId.Balanced, service.Evaluate(PlanId.PowerSaver, false, true).TargetPlan);
-    }
-
-    [Fact]
     public void Scheduled_relative_callback_queued_before_stop_cannot_execute_after_stop()
     {
         SettingsService settings = TestSettings.Create();

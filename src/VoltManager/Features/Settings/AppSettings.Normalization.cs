@@ -19,7 +19,6 @@ public partial class AppSettings
         settings.KeepAwake ??= new KeepAwakeSettings();
         settings.PowerSourcePlan ??= new PowerSourcePlanSettings();
         settings.GlobalHotkeys ??= new GlobalHotkeySettings();
-        settings.IdlePowerGuard ??= new IdlePowerGuardSettings();
         settings.CpuAutomation ??= new CpuAutomationSettings();
         settings.Widgets ??= new WidgetSettings();
         settings.PlanGuidMap ??= new Dictionary<string, string>();
@@ -36,7 +35,6 @@ public partial class AppSettings
         NormalizeKeepAwakeSettings(settings.KeepAwake);
         NormalizePowerSourcePlanSettings(settings.PowerSourcePlan);
         NormalizeGlobalHotkeySettings(settings.GlobalHotkeys);
-        NormalizeIdlePowerGuardSettings(settings.IdlePowerGuard);
         NormalizeCpuAutomationSettings(settings.CpuAutomation);
         NormalizeWidgetSettings(settings.Widgets);
         NormalizeThemeColor(settings);
@@ -285,8 +283,6 @@ public partial class AppSettings
         return string.IsNullOrWhiteSpace(value) ? fallback : value;
     }
 
-
-    private static void NormalizeIdlePowerGuardSettings(IdlePowerGuardSettings settings) => settings.Normalize();
 
     private static void NormalizeCpuAutomationSettings(CpuAutomationSettings settings) => settings.Normalize();
 

@@ -42,7 +42,6 @@ const modules = [
     'js/core/overlays/setup-extra-plans.js',
     'js/sections/automations/app-profiles.js',
     'js/sections/automations/detection.js',
-    'js/sections/automations/protections.js',
     'js/sections/automations/rules.js',
     'js/sections/overview/suggestions-rules.js',
     'js/sections/overview/energy-suggestions.js',

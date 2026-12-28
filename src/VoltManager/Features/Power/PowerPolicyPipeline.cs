@@ -9,14 +9,13 @@ internal interface IPowerPolicyStage
 
 internal sealed class PowerPolicyPipeline(
     Func<DateTime, bool> powerSource,
-    Func<DateTime, bool> idle,
     Func<DateTime, bool> appProfile,
     Func<DateTime, bool> heavyApp,
     Action<MetricsSnapshot, DateTime> cpuAutomation)
 {
     private readonly IPowerPolicyStage[] _stages =
     [
-        new Stage(powerSource), new Stage(idle), new Stage(appProfile), new Stage(heavyApp),
+        new Stage(powerSource), new Stage(appProfile), new Stage(heavyApp),
     ];
 
     internal bool TryApply(DateTime now)
