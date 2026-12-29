@@ -13,18 +13,18 @@ public class UiReorganizationContractTests
 
         string[] expectedTokens =
         {
-            "--vm-radius-panel: 16px;",
-            "--vm-radius-card: 12px;",
-            "--vm-radius-control: 10px;",
+            "--vm-radius-panel: 6px;",
+            "--vm-radius-card: 6px;",
+            "--vm-radius-control: 4px;",
             "--vm-radius-pill: 999px;",
             "--vm-space-1: 4px;",
             "--vm-space-2: 8px;",
             "--vm-space-3: 12px;",
-            "--vm-space-4: 16px;",
-            "--vm-space-5: 24px;",
-            "--vm-space-6: 32px;",
-            "--vm-section-gap: 24px;",
-            "--vm-panel-padding: 24px;",
+            "--vm-space-4: 14px;",
+            "--vm-space-5: 18px;",
+            "--vm-space-6: 24px;",
+            "--vm-section-gap: 12px;",
+            "--vm-panel-padding: 16px;",
         };
 
         foreach (string token in expectedTokens)
@@ -55,22 +55,20 @@ public class UiReorganizationContractTests
     {
         string css = LocateWebAsset("css", "layout.css");
 
-        Assert.Contains("font-size: 28px;", css);
-        Assert.Contains("line-height: 34px;", css);
-        Assert.Contains("font-size: 15px;", css);
-        Assert.Contains("line-height: 22px;", css);
-        Assert.Contains("font-size: 17px;", css);
-        Assert.Contains("line-height: 24px;", css);
-        Assert.Contains("font-size: 14px;", css);
-        Assert.Contains("line-height: 20px;", css);
-        Assert.Contains("font-size: 12px;", css);
-        Assert.Contains("line-height: 16px;", css);
-        Assert.Contains("grid-template-columns: minmax(0, 1fr);", css);
-        Assert.Contains("flex-direction: row;", css);
-        Assert.Contains("overflow-x: auto;", css);
+        Assert.Matches(@"\.vm-view-title\s*\{[^}]*font-size:\s*19px;[^}]*line-height:\s*24px;", css);
+        Assert.Matches(@"\.vm-view-subtitle\s*\{[^}]*font-size:\s*12\.5px;[^}]*line-height:\s*17px;", css);
+        Assert.Matches(@"\.vm-reorg-view \.text-title-lg\s*\{[^}]*font-size:\s*15px;[^}]*line-height:\s*1\.35;", css);
+        Assert.Matches(@"\.vm-section-title\s*\{[^}]*font-size:\s*13\.5px;[^}]*line-height:\s*1\.35;", css);
+        Assert.Matches(@"\.vm-detail-heading\s*\{[^}]*font-size:\s*14px;[^}]*line-height:\s*20px;", css);
+        Assert.Matches(@"\.vm-reorg-view :is\(\.text-body-md, \.text-label-md\)\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.4;", css);
+        Assert.Matches(@"\.vm-empty-state small\s*\{[^}]*font-size:\s*12px;[^}]*line-height:\s*16px;", css);
+        Assert.Matches(@"\.vm-dense-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);", css);
+        Assert.Matches(@"\.vm-subnav\s*\{[^}]*flex-direction:\s*row;[^}]*overflow-x:\s*auto;", css);
         Assert.DoesNotContain("grid-template-columns: 220px minmax(0, 1fr);", css);
-        Assert.Contains("@media (max-width: 780px)", css);
+        Assert.Contains("@media (max-width: 960px)", css);
+        Assert.Contains("@media (max-width: 720px)", css);
         Assert.Contains("@media (max-width: 700px)", css);
+        Assert.Contains("@media (max-width: 560px)", css);
     }
 
     [Fact]
@@ -86,7 +84,7 @@ public class UiReorganizationContractTests
     }
 
     [Fact]
-    public void Embedded_legacy_panels_render_accent_glow_on_the_rounded_parent_card()
+    public void Embedded_legacy_panels_use_flat_parent_cards_without_glow()
     {
         string advancedStyles = LocateWebAsset("js", "sections", "power-plans", "advanced-params.js");
         string reorganizationStyles = LocateWebAsset("css", "layout.css");
@@ -94,8 +92,10 @@ public class UiReorganizationContractTests
 
         Assert.DoesNotContain("blur-2xl", markup);
         Assert.DoesNotContain(".adv-panel:before", advancedStyles);
-        Assert.Contains(".vm-ui-panel:has(#adv-panel)", reorganizationStyles);
-        Assert.Contains("radial-gradient(360px circle at 0 0, rgb(var(--vm-accent-rgb) / .10), transparent 70%)", reorganizationStyles);
+        Assert.DoesNotContain(".vm-ui-panel:has(#adv-panel)", reorganizationStyles);
+        Assert.DoesNotContain("radial-gradient(", reorganizationStyles);
+        Assert.Matches(@"\.vm-ui-panel\s*\{[^}]*border-radius:\s*var\(--vm-radius-panel\);[^}]*box-shadow:\s*none;", reorganizationStyles);
+        Assert.Matches(@"\.vm-reorg-view \.vm-legacy-embedded\.glass-panel\s*\{[^}]*background:\s*transparent !important;[^}]*box-shadow:\s*none !important;", reorganizationStyles);
     }
 
     [Fact]
@@ -108,7 +108,9 @@ public class UiReorganizationContractTests
 
         string css = LocateWebAsset("css", "sections", "automations.css");
         Assert.Contains("#schedule-panel .schedule-immediate-button:hover", css);
-        Assert.Contains("#schedule-panel :is(button,input,select):focus-visible", css);
+        Assert.Matches(
+            @"#schedule-panel :is\(button,\s*input,\s*select\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--vm-accent\);[^}]*outline-offset:\s*2px;",
+            css);
 
         static void CheckButton(XElement button, string action, string glyph, string labelKey)
         {

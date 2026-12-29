@@ -118,7 +118,7 @@ internal sealed partial class TrayLifecycleSmoke
             $"__voltTrayEvidence.landmarks({JsonSerializer.Serialize(route)})").WaitAsync(Timeout));
         var r = doc.RootElement;
         Require(r.ValueKind == JsonValueKind.Object, "No scoped, hit-tested layout reference for " + route);
-        return new(r.GetProperty("rowTop").GetDouble(), r.GetProperty("rowBottom").GetDouble(),
+        return new(r.GetProperty("barLeft").GetDouble(), r.GetProperty("barRight").GetDouble(),
             r.GetProperty("titleLeft").GetDouble(), r.GetProperty("titleRight").GetDouble());
     }
 

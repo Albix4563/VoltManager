@@ -313,7 +313,7 @@ internal static partial class Program
                 cspViolations.AddRange(cspProbe.Violations.Select(violation => $"{page}: {violation}"));
             try
             {
-                await CheckSidebarResizeAsync(surface, report);
+                await CheckTopbarResizeAsync(surface, report);
                 try { report.Checks.Add(await surface.CheckScheduledActionsAsync()); }
                 catch (Exception ex) { report.Checks.Add(new HarnessCheck("ui_smoke_scheduled_actions", "failed", ex.ToString())); }
             }
@@ -334,55 +334,194 @@ internal static partial class Program
             $"first={firstViolations}"));
     }
 
-    private static async Task CheckSidebarResizeAsync(WebViewSurface surface, HarnessReport report)
+    private static async Task CheckTopbarResizeAsync(WebViewSurface surface, HarnessReport report)
     {
         const string probe = """
             (() => {
               const nav = document.getElementById('side-nav');
-              const footer = nav.querySelector(':scope > .mt-auto');
-              const rows = [...nav.querySelectorAll('#nav-list > li')]
-                .filter(row => row.getClientRects().length > 0);
-              const visibleViews = [...nav.querySelectorAll('#nav-list > li > a[data-view]')]
-                .filter(link => link.getClientRects().length > 0)
-                .map(link => link.dataset.view);
-              const visibleSectionLabels = rows.filter(row => row.classList.contains('nav-section-label')).length;
-              const rowBounds = rows.map(row => (row.querySelector('a') || row).getBoundingClientRect());
-              const nonOverlapping = rowBounds.every((rect, i) =>
-                rect.height > 0 && (i === 0 || rect.top >= rowBounds[i - 1].bottom - 1));
-              const footerBelowLinks = rowBounds.at(-1)?.bottom <= footer.getBoundingClientRect().top + 1;
-              const scrolls = nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto';
-              nav.scrollTop = nav.scrollHeight;
-              const footerReachable = footer.getBoundingClientRect().bottom <= nav.getBoundingClientRect().bottom + 1;
-              nav.scrollTop = 0;
-              return { width: innerWidth, height: innerHeight, visibleViews, visibleSectionLabels,
-                nonOverlapping, footerBelowLinks, scrolls, footerReachable, noOverflow: document.documentElement.scrollWidth <= innerWidth };
+              const main = document.getElementById('app-main');
+              const navWrap = nav?.querySelector('.vm-nav-wrap');
+              const brand = nav?.querySelector('.side-nav__brand');
+              const actions = nav?.querySelector('.side-nav__actions');
+              if (!nav || !main || !navWrap || !actions) {
+                return { error: 'missing shell elements', nav: !!nav, main: !!main, navWrap: !!navWrap, actions: !!actions };
+              }
+              const hitTestable = el => {
+                const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return false;
+                const x = r.left + r.width / 2, y = r.top + r.height / 2;
+                const hit = document.elementFromPoint(x, y);
+                return !!hit && el.contains(hit);
+              };
+              const inBox = (r, box) => r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+              const isVisibleEl = el => {
+                if (!el || el.getClientRects().length === 0) return false;
+                const s = getComputedStyle(el);
+                if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) <= 0) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 1 && r.height > 1;
+              };
+              const isSrOnly = el => {
+                const s = getComputedStyle(el);
+                return s.position === 'absolute' && parseFloat(s.width) <= 2 && parseFloat(s.height) <= 2;
+              };
+
+              const navRect = nav.getBoundingClientRect();
+              const mainRect = main.getBoundingClientRect();
+              const navWrapRect = navWrap.getBoundingClientRect();
+              const actionsRect = actions.getBoundingClientRect();
+
+              const horizontal = getComputedStyle(nav).flexDirection === 'row'
+                && navRect.top >= -1 && navRect.left >= -1 && navRect.right <= innerWidth + 1
+                && navRect.width >= innerWidth - 1 && navRect.height > 0 && navRect.height <= 48;
+              const mainBelowNav = mainRect.top >= navRect.bottom - 1
+                && mainRect.left >= -1 && mainRect.right <= innerWidth + 1;
+
+              const links = [...nav.querySelectorAll('#nav-list > li > a[data-view]')]
+                .filter(link => link.getClientRects().length > 0);
+              const visibleViews = links.map(link => link.dataset.view);
+              const visibleSectionLabels = [...nav.querySelectorAll('#nav-list > li.nav-section-label')]
+                .filter(row => row.getClientRects().length > 0).length;
+              const linkBounds = links.map(link => link.getBoundingClientRect());
+              const nonOverlapping = linkBounds.every((r, i) =>
+                r.width > 0 && r.height > 0 && (i === 0 || r.left >= linkBounds[i - 1].right - 1));
+              const linksInsideNav = linkBounds.every(r => inBox(r, navRect) && inBox(r, navWrapRect));
+              const linksReachable = links.every(hitTestable);
+              const blankLinks = links.filter(link => {
+                const icon = link.querySelector('.material-symbols-outlined');
+                const label = link.querySelector('.nav-item__label');
+                const hasIcon = isVisibleEl(icon);
+                const hasLabel = isVisibleEl(label) && !isSrOnly(label);
+                return !hasIcon && !hasLabel;
+              }).map(link => link.dataset.view);
+              const activeLink = links.find(link => link.classList.contains('text-secondary-container'));
+              const activeAriaCurrent = !!activeLink && activeLink.getAttribute('aria-current') === 'page';
+
+              const expectedActions = ['btn-monitoring-toggle', 'btn-sidebar-toggle', 'btn-minimize-tray']
+                .filter(id => id !== 'btn-sidebar-toggle' || innerWidth > 560);
+              const actionEls = expectedActions.map(id => document.getElementById(id));
+              const actionStatus = expectedActions.map((id, i) => {
+                const el = actionEls[i];
+                if (!el) return { id, ok: false, reason: 'missing' };
+                const r = el.getBoundingClientRect();
+                const accessibleName = (el.getAttribute('aria-label') || el.innerText || '').trim();
+                const visible = isVisibleEl(el);
+                const inside = inBox(r, navRect);
+                const hit = hitTestable(el);
+                const named = accessibleName.length > 0;
+                return { id, ok: visible && inside && hit && named, visible, inside, hit, named, left: r.left, right: r.right };
+              });
+              const actionBounds = actionEls.filter(Boolean).map(el => el.getBoundingClientRect());
+              const actionsNonOverlapping = actionBounds.length === expectedActions.length
+                && actionsRect.left >= navWrapRect.right - 1
+                && actionBounds.every((r, i) => i === 0 || r.left >= actionBounds[i - 1].right - 1);
+              const actionsReachable = actionsNonOverlapping && actionStatus.every(a => a.ok);
+
+              const brandVisible = !!brand && brand.getClientRects().length > 0 && isVisibleEl(brand);
+              const brandOk = innerWidth <= 720
+                ? !brandVisible
+                : (brandVisible && brand.getBoundingClientRect().right <= navWrapRect.left + 1);
+
+              const noNavOverflow = nav.scrollHeight <= nav.clientHeight + 1
+                && nav.scrollWidth <= nav.clientWidth + 1
+                && navWrap.scrollWidth <= navWrap.clientWidth + 1;
+              const noOverflow = document.documentElement.scrollWidth <= innerWidth;
+              const collapsed = document.body.classList.contains('sidebar-collapsed')
+                && nav.dataset.collapsed === 'true'
+                && document.getElementById('btn-sidebar-toggle')?.getAttribute('aria-expanded') === 'false';
+              const expanded = !document.body.classList.contains('sidebar-collapsed')
+                && nav.dataset.collapsed === 'false'
+                && document.getElementById('btn-sidebar-toggle')?.getAttribute('aria-expanded') === 'true';
+
+              return {
+                width: innerWidth, height: innerHeight, navHeight: Math.round(navRect.height * 10) / 10,
+                horizontal, mainBelowNav, visibleViews, visibleSectionLabels,
+                nonOverlapping, linksInsideNav, linksReachable, blankLinks, activeAriaCurrent,
+                actionsReachable, actionsNonOverlapping, actionStatus, brandOk, brandVisible,
+                noNavOverflow, noOverflow, collapsed, expanded,
+                navScrollW: nav.scrollWidth, navClientW: nav.clientWidth,
+                navWrapScrollW: navWrap.scrollWidth, navWrapClientW: navWrap.clientWidth,
+                docScrollW: document.documentElement.scrollWidth
+              };
             })()
             """;
-        // The compact rail hides headings but must keep all navigation destinations.
+
         string[] expectedViews = ["overview", "monitoring", "power-plans", "automations", "settings"];
-        foreach (var (width, height) in new[] { (1100, 700), (1100, 520), (860, 370), (1440, 900) })
+        bool LayoutPassed(JsonElement layout, int width, int height, bool expectCollapsed, string phase)
+        {
+            if (layout.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException($"Topbar probe returned {layout.ValueKind} at {width}x{height} ({phase}).");
+            return !layout.TryGetProperty("error", out _)
+            && layout.GetProperty("width").GetInt32() == width
+            && layout.GetProperty("height").GetInt32() == height
+            && layout.GetProperty("horizontal").GetBoolean()
+            && layout.GetProperty("mainBelowNav").GetBoolean()
+            && layout.GetProperty("visibleViews").EnumerateArray()
+                .Select(view => view.GetString() ?? string.Empty)
+                .SequenceEqual(expectedViews, StringComparer.Ordinal)
+            && layout.GetProperty("visibleSectionLabels").GetInt32() == 0
+            && layout.GetProperty("nonOverlapping").GetBoolean()
+            && layout.GetProperty("linksInsideNav").GetBoolean()
+            && layout.GetProperty("linksReachable").GetBoolean()
+            && layout.GetProperty("blankLinks").GetArrayLength() == 0
+            && layout.GetProperty("activeAriaCurrent").GetBoolean()
+            && layout.GetProperty("actionsReachable").GetBoolean()
+            && layout.GetProperty("brandOk").GetBoolean()
+            && layout.GetProperty("noNavOverflow").GetBoolean()
+            && layout.GetProperty("noOverflow").GetBoolean()
+            && layout.GetProperty(expectCollapsed ? "collapsed" : "expanded").GetBoolean();
+        }
+
+        // Check minimum window inner size (680x460 outer -> 664x420 inner), default (900x600 -> 884x560), mid, and wide.
+        foreach (var (width, height) in new[] { (664, 420), (884, 560), (1100, 700), (1440, 900) })
         {
             await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
-            string json = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
-            using var result = JsonDocument.Parse(json);
-            var layout = result.RootElement;
-            bool interaction = await CheckSidebarInteractionAsync(surface, width, height);
-            bool passed = layout.GetProperty("width").GetInt32() == width
-                && layout.GetProperty("height").GetInt32() == height
-                && layout.GetProperty("visibleViews").EnumerateArray()
-                    .Select(view => view.GetString() ?? string.Empty)
-                    .SequenceEqual(expectedViews, StringComparer.Ordinal)
-                && layout.GetProperty("visibleSectionLabels").GetInt32() == (width <= 900 ? 0 : 2)
-                && layout.GetProperty("nonOverlapping").GetBoolean()
-                && layout.GetProperty("footerBelowLinks").GetBoolean()
-                && layout.GetProperty("footerReachable").GetBoolean()
-                && layout.GetProperty("noOverflow").GetBoolean() && interaction
-                && (height == 700 || layout.GetProperty("scrolls").GetBoolean() == (height < 700));
-            report.Checks.Add(new HarnessCheck($"ui_smoke_sidebar_{width}x{height}", passed ? "passed" : "failed", $"interaction={interaction}; {json}"));
+            string initJson = await surface.ExecuteAsync(
+                "({ domCollapsed: document.body.classList.contains('sidebar-collapsed'), saved: localStorage.getItem('volt.sidebarCollapsed') })")
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            using var initDoc = JsonDocument.Parse(initJson);
+            if (initDoc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException($"Topbar initial-state probe returned {initDoc.RootElement.ValueKind} at {width}x{height}.");
+            bool wasCollapsed = initDoc.RootElement.GetProperty("domCollapsed").GetBoolean();
+            string? savedCollapsed = initDoc.RootElement.GetProperty("saved").GetString();
+            try
+            {
+                if (wasCollapsed)
+                    await surface.ExecuteAsync("document.getElementById('btn-sidebar-toggle')?.click()").WaitAsync(TimeSpan.FromSeconds(10));
+
+                string expandedJson = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
+                using var expandedResult = JsonDocument.Parse(expandedJson);
+                bool expandedOk = LayoutPassed(expandedResult.RootElement, width, height, expectCollapsed: false, "expanded");
+
+                await surface.ExecuteAsync("document.getElementById('btn-sidebar-toggle')?.click()").WaitAsync(TimeSpan.FromSeconds(10));
+                string collapsedJson = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
+                using var collapsedResult = JsonDocument.Parse(collapsedJson);
+                bool collapsedOk = LayoutPassed(collapsedResult.RootElement, width, height, expectCollapsed: true, "collapsed");
+
+                await surface.ExecuteAsync("document.getElementById('btn-sidebar-toggle')?.click()").WaitAsync(TimeSpan.FromSeconds(10));
+                string restoredJson = await surface.ExecuteAsync(probe).WaitAsync(TimeSpan.FromSeconds(10));
+                using var restoredResult = JsonDocument.Parse(restoredJson);
+                bool restoredOk = LayoutPassed(restoredResult.RootElement, width, height, expectCollapsed: false, "restored");
+
+                bool interaction = await CheckTopbarInteractionAsync(surface, width, height);
+                bool passed = expandedOk && collapsedOk && restoredOk && interaction;
+                report.Checks.Add(new HarnessCheck($"ui_smoke_topbar_{width}x{height}", passed ? "passed" : "failed",
+                    $"interaction={interaction}; expandedOk={expandedOk}; collapsedOk={collapsedOk}; restoredOk={restoredOk}; expanded={expandedJson}; collapsed={collapsedJson}"));
+            }
+            finally
+            {
+                string restoreKey = savedCollapsed is null
+                    ? "localStorage.removeItem('volt.sidebarCollapsed')"
+                    : $"localStorage.setItem('volt.sidebarCollapsed',{JsonSerializer.Serialize(savedCollapsed)})";
+                string target = wasCollapsed ? "true" : "false";
+                await surface.ExecuteAsync(
+                    $"(() => {{ if (document.body.classList.contains('sidebar-collapsed') !== {target}) document.getElementById('btn-sidebar-toggle')?.click(); {restoreKey}; }})()")
+                    .WaitAsync(TimeSpan.FromSeconds(10));
+            }
         }
     }
 
-    private static async Task<bool> CheckSidebarInteractionAsync(WebViewSurface surface, int width, int height)
+    private static async Task<bool> CheckTopbarInteractionAsync(WebViewSurface surface, int width, int height)
     {
         const string inspect = """
             (() => {

@@ -57,17 +57,25 @@ window.__voltTrayEvidence ??= (() => {
     const routeReady = route => prepared && firstHit(route);
 
     // Read only AFTER the passive screen verdict. These are geometric predictions, not proof of paint:
-    // the external OS capture must find the real blue selection bar and the ink at both ends of this H2.
+    // the external OS capture must find the real blue underline and the ink at both ends of this heading.
     function landmarks(route) {
         if (!routeReady(route) || !['overview','monitoring/hardware'].includes(route)) return null;
-        const row = nav(route).getBoundingClientRect();
-        const title = document.querySelector(`.vm-reorg-view[data-vm-view="${route.split('/')[0]}"][aria-hidden="false"] .vm-view-title`);
-        if (!point(title) || !title.textContent.trim()) return null;
+        const link = nav(route), tab = link.getBoundingClientRect();
+        const after = getComputedStyle(link, '::after');
+        const insetLeft = parseFloat(after.left), insetRight = parseFloat(after.right);
+        if (!Number.isFinite(insetLeft) || !Number.isFinite(insetRight)) return null;
+        const barLeft = tab.left + insetLeft, barRight = tab.right - insetRight;
+        if (barRight - barLeft < 24) return null;
+        const title = route === 'overview'
+            ? document.querySelector('.vm-reorg-view[data-vm-view="overview"][aria-hidden="false"] #ov-status-plan')
+            : document.querySelector(`.vm-reorg-view[data-vm-view="${route.split('/')[0]}"][aria-hidden="false"] .vm-view-title`);
+        const label = title?.textContent?.trim();
+        if (!point(title) || !label || (route === 'overview' && label === '--')) return null;
         const text = document.createRange();
         text.selectNodeContents(title);
         const ink = text.getBoundingClientRect();
         if (ink.width < 22 || ink.left < 0 || ink.right > innerWidth || ink.top < 0 || ink.bottom > innerHeight) return null;
-        return {rowTop:row.top, rowBottom:row.bottom, titleLeft:ink.left, titleRight:ink.right};
+        return {barLeft, barRight, titleLeft:ink.left, titleRight:ink.right};
     }
 
 

@@ -93,7 +93,8 @@ internal sealed partial class TrayLifecycleSmoke
         {
             // CopyFromScreen uses a screen-DC BitBlt (not a window DC or WebView bitmap). Only the two
             // interior rectangles enter memory. No cursor capture, cursor movement, files or encoded images.
-            var result = new DashboardClientPattern(ReadPatch(left, X(2) - X(1)), ReadPatch(body), layout)
+            int barBand = Y(layout.Nav.Y + layout.Nav.Height) - Y(layout.Nav.Y + layout.Nav.Height - DashboardPixelLayout.BarBandDip);
+            var result = new DashboardClientPattern(ReadPatch(left, barBand), ReadPatch(body), layout)
                 { GdiRegistration = (width, height, dpi.DpiScaleX, dpi.DpiScaleY) };
             var after = new NativePoint();
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || Cloaked(hwnd) != false || !ClientToScreen(hwnd, ref after) ||
@@ -113,7 +114,7 @@ internal sealed partial class TrayLifecycleSmoke
         ValidationEnvironment.SuppressPowerChanges &&
         ValidationEnvironment.RendererVariant == WebViewRendererVariant.HardwareDefault;
 
-    private static DashboardPixelPattern ReadPatch(Rectangle rectangle, int railColumn = 0)
+    private static DashboardPixelPattern ReadPatch(Rectangle rectangle, int barBand = 0)
     {
         using var bitmap = new Bitmap(rectangle.Width, rectangle.Height, PixelFormat.Format32bppRgb);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -125,7 +126,7 @@ internal sealed partial class TrayLifecycleSmoke
             if (bits.Stride != rectangle.Width * 4) throw new DesktopNotVerified("Cannot read the composed client pixel layout.");
             // The buffer is newly allocated format32bppRgb; do not retain its pixels beyond scoring.
             unsafe { return DashboardPixelPattern.Read(new ReadOnlySpan<int>((void*)bits.Scan0, rectangle.Width * rectangle.Height),
-                rectangle.Width, rectangle.Height, railColumn); }
+                rectangle.Width, rectangle.Height, barBand); }
         }
         finally { bitmap.UnlockBits(bits); }
     }

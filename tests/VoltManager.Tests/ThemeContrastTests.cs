@@ -183,7 +183,11 @@ public class ThemeContrastTests
                  })
             Assert.Contains(variable, theme);
 
-        Assert.Matches(@"\.vm-subnav\s*\{[^}]*background:\s*var\(--vm-control-shell-bg\)", reorganization);
+        Assert.Matches(@"\.vm-subnav\s*\{[^}]*border-bottom:\s*1px solid var\(--vm-border\)", reorganization);
+        Assert.Matches(@"\.vm-subnav\s*\{[^}]*background:\s*transparent", reorganization);
+        Assert.Matches(@"\.vm-subnav__item\s*\{[^}]*color:\s*var\(--vm-muted\)", reorganization);
+        Assert.Matches(@"\.vm-subnav__item\.active\s*\{[^}]*color:\s*var\(--vm-text\)[^}]*background:\s*transparent", reorganization);
+        Assert.Matches(@"\.vm-dense-shell \.vm-subnav__item::before\s*\{[^}]*background:\s*var\(--vm-accent\)", reorganization);
         Assert.Matches(@"\.pm-subnav\s*\{[^}]*background:\s*var\(--vm-pm-subnav-bg\)", powerPlans);
         Assert.Matches(@"\.pm-seg\.active\s*\{[^}]*background:\s*var\(--vm-control-active-bg\)", powerPlans);
     }

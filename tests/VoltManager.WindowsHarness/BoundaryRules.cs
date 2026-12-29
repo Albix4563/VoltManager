@@ -8,9 +8,9 @@ namespace VoltManager.WindowsHarness;
 internal sealed record BoundaryGeometry(int ClientWidth, int ClientHeight, int ViewX, int ViewY,
     int ViewWidth, int ViewHeight, int DpiX, int DpiY, int ZoomMilli)
 {
-    internal bool TryMap(DashboardPixelLayout layout, out DashboardPixelRect nav, out DashboardPixelRect title, out int rail)
+    internal bool TryMap(DashboardPixelLayout layout, out DashboardPixelRect nav, out DashboardPixelRect title, out int barBand)
     {
-        nav = title = default; rail = 0;
+        nav = title = default; barBand = 0;
         if (ClientWidth is <= 0 or > 4096 || ClientHeight is <= 0 or > 4096 ||
             ViewWidth <= 0 || ViewHeight <= 0 || ViewX < 0 || ViewY < 0 ||
             (long)ViewX + ViewWidth > ClientWidth || (long)ViewY + ViewHeight > ClientHeight ||
@@ -21,7 +21,8 @@ internal sealed record BoundaryGeometry(int ClientWidth, int ClientHeight, int V
         DashboardPixelRect Local(DashboardPixelRect r) => new(X(r.X) - ViewX, Y(r.Y) - ViewY,
             X(r.X + r.Width) - X(r.X), Y(r.Y + r.Height) - Y(r.Y));
         bool Inside(DashboardPixelRect r) => r.X >= 0 && r.Y >= 0 && r.X + r.Width <= ViewWidth && r.Y + r.Height <= ViewHeight;
-        nav = Local(layout.Nav); title = Local(layout.Title); rail = X(2) - X(1);
+        nav = Local(layout.Nav); title = Local(layout.Title);
+        barBand = Y(layout.Nav.Y + layout.Nav.Height) - Y(layout.Nav.Y + layout.Nav.Height - DashboardPixelLayout.BarBandDip);
         return Inside(nav) && Inside(title);
     }
 }
@@ -32,8 +33,8 @@ internal static class BoundaryRules
         verdict == "eligible-mismatch" && samples >= 20 && zeros == samples && sidebarMax == 0 && contentMax == 0;
     internal static bool SameDocument(ulong? expected, ulong? actual) => expected.HasValue && expected == actual;
 
-    internal static DashboardPixelPattern? ReadOpaque(int[] pixels, int width, int height, int rail) =>
-        Array.Exists(pixels, p => (uint)p >> 24 != 255) ? null : DashboardPixelPattern.Read(pixels, width, height, rail);
+    internal static DashboardPixelPattern? ReadOpaque(int[] pixels, int width, int height, int barBand) =>
+        Array.Exists(pixels, p => (uint)p >> 24 != 255) ? null : DashboardPixelPattern.Read(pixels, width, height, barBand);
 
     internal static string Classify(DashboardClientPattern p, DashboardClientPattern reference)
     {
