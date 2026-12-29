@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>VoltManager timeout reentry probe</title>
+<!-- Serve this repository root over loopback. No WebView host or real power plans. -->
+<h1>Timeout reentry probe</h1><pre id="result">Running…</pre>
+<iframe id="app" title="Isolated application under test" width="900" height="600"></iframe>
+<script type="module">
+const frame = document.querySelector('#app'), result = document.querySelector('#result');
+const paint = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+function check(ok,label){if(!ok) throw Error(label);}
+async function until(fn,label){for(let i=0;i<60;i++){if(fn())return; await paint();}throw Error(label);}
+try {
+  const loaded = new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+  frame.src='../../src/VoltManager/wwwroot/index.html';
+  await loaded;
+  const w=frame.contentWindow,d=frame.contentDocument,by=id=>d.getElementById(id);
+  await until(()=>w.__voltUiReorganizationLoaded && !w.Host.available,'Browser-only boot');
+
+  const planGuid='a1b2c3d4-0000-4000-8000-000000000000';
+  const plans=[{guid:planGuid,name:'Synthetic plan',isActive:true}];
+  const pending=[], writes=[], planChanged=new Set();
+  const subscribe=w.Host.on.bind(w.Host);
+  Object.assign(w.Host,{available:true,on(event,fn) {
+    if(event!=='activePlanChanged') return subscribe(event,fn);
+    planChanged.add(fn);
+    return ()=>planChanged.delete(fn);
+  },call(method,args) {
+    if(method==='listPowerPlans'||method==='getPlanTimeouts')
+      return new Promise(resolve=>pending.push({method,args,resolve}));
+    if(/^(set|restore|associate|delete|execute|download|skip|snooze|openExternal|schedule|cancel|save|exit)/.test(method)) writes.push(method);
+    return Promise.resolve(null);
+  }});
+  const requests=method=>pending.filter(r=>r.method===method);
+  const catalogs=()=>requests('listPowerPlans'), reads=()=>requests('getPlanTimeouts');
+  const params=seconds=>({planGuid,displayTimeoutAc:seconds,displayTimeoutDc:180,sleepTimeoutAc:600,sleepTimeoutDc:300});
+  const screen=()=>by('vm-detail-tab-source-screen').click(), battery=()=>by('vm-detail-tab-source-battery').click();
+  const shown=id=>!!by(id)?.checkVisibility();
+
+  d.dispatchEvent(new w.CustomEvent('systeminfoloaded',{detail:{hasBattery:true}}));
+  d.querySelector('#nav-list [data-view="power-plans"]').click();
+  by('vm-tab-power-plans-source').click();
+  await until(()=>catalogs().length===1,'Initial catalog request');
+  catalogs()[0].resolve(plans);
+  await until(()=>reads().length===1,'Initial timeout request');
+  const display=by('power-timeout-display-ac');
+  battery();
+  screen();
+  await until(()=>reads().length===2,'Warm reentry did not start a replacement RPC');
+  check(catalogs().length===1&&reads()[1].args.planGuid===planGuid,'Same selected plan, no extra catalog read');
+  screen(); await paint();
+  check(reads().length===2,'Already active route does not duplicate reads');
+  reads()[1].resolve(params(600)); await paint();
+  check(shown('power-timeout-fields')&&display.value==='600','New ready values visible');
+  reads()[0].resolve(params(300)); await paint();
+  check(display.value==='600','Out-of-order old result cannot overwrite the new value');
+
+  battery(); screen();
+  await until(()=>reads().length===3,'Warm read before leaving for Battery');
+  battery(); reads()[2].resolve(params(300)); await paint();
+  check(!shown('power-timeout-fields')&&display.value==='600','Late result on Battery leaves editor untouched');
+  screen();
+  await until(()=>reads().length===4,'A read returned on Battery does not consume reentry');
+  reads()[3].resolve(null); await paint();
+  check(shown('power-timeout-read-error')&&!shown('power-timeout-fields'),'Error is visible, settings disabled');
+  by('power-timeout-retry').click();
+  await until(()=>reads().length===5,'Explicit read retry');
+  reads()[4].resolve(params(120)); await paint();
+  check(shown('power-timeout-fields')&&display.value==='120','Retry renders the authoritative value');
+
+  battery(); planChanged.forEach(fn=>fn());
+  screen();
+  await until(()=>catalogs().length===2,'Dirty catalog starts a refresh');
+  battery(); screen(); await paint();
+  check(catalogs().length===2&&reads().length===5&&shown('power-timeout-loading'),'Reentry waits for the pending catalog without relaunching it');
+  catalogs()[1].resolve(plans);
+  await until(()=>reads().length===6,'Catalog settlement issues one read');
+  reads()[5].resolve(params(900)); await paint();
+  check(catalogs().length===2&&reads().length===6&&display.value==='900'&&writes.length===0,'Ready, no duplicate read and no writes');
+  result.textContent='PASS cold/dirty catalog dedup, warm reentry, two stale orders, error/retry; zero writes';
+} catch(error){ result.textContent='FAIL '+error.message; }
+</script></html>
