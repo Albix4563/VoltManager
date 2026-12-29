@@ -361,3 +361,59 @@ button .material-symbols-outlined,
   .glass-card, .nav-item, .btn-primary, .btn-glow { transition: none !important; }
   .glass-card:not(.fx-metric):hover, .nav-item:hover, .btn-primary:hover, .btn-glow:hover, .btn-primary:active, .btn-glow:active { transform: none !important; }
 }
+
+/* Page anatomy. Opt in on a heading, the existing tablist/detail index and
+   the panel containing the controls. Selection and visibility belong to the router. */
+.vm-page-heading {
+  border: 0;
+  padding-block: var(--vm-space-6) var(--vm-space-1);
+}
+.vm-page-heading .vm-view-subtitle { margin-block-start: var(--vm-space-1); }
+.vm-dense-shell .vm-page-tabs {
+  flex-wrap: wrap;
+  gap: var(--vm-space-1);
+  overflow: visible;
+  padding-block: var(--vm-space-1);
+}
+.vm-page-tabs > .vm-subnav__item[aria-selected="true"] {
+  background: var(--vm-control-active-bg);
+  color: var(--vm-text);
+}
+.vm-page-tabs > .vm-subnav__item:focus-visible {
+  outline: 2px solid var(--vm-accent);
+  outline-offset: -2px;
+}
+
+.vm-page-index { gap: var(--vm-space-4); }
+.vm-page-index > .vm-detail-nav { border: 0; padding: 0; }
+.vm-page-index .vm-detail-caption { margin-block-end: var(--vm-space-2); }
+.vm-page-index .vm-detail-tabs { gap: var(--vm-space-1); }
+@container vm-detail-pane (min-width: 600px) {
+  .vm-page-index {
+    grid-template-columns: clamp(9rem, 17cqi, 14rem) minmax(0, 1fr);
+    gap: var(--vm-space-6);
+  }
+  .vm-page-index > .vm-detail-nav { padding-block-start: var(--vm-space-2); }
+  .vm-page-index .vm-detail-tabs > button[data-vm-detail-tab] { min-height: 36px; }
+}
+
+.vm-row-panel {
+  /* Limit the label-to-control reading distance, not the width of the page. */
+  --vm-row-measure: 58rem;
+  min-width: 0;
+  padding: var(--vm-space-4) var(--vm-space-5);
+  background: var(--vm-surface-neutral);
+  border: 1px solid var(--vm-line-neutral);
+  border-radius: var(--vm-radius-panel);
+}
+.vm-row-panel--rows { padding-block: 0; }
+.vm-row-list > * {
+  margin: 0;
+  padding-block: var(--vm-space-4);
+  padding-inline-end: max(0px, calc(100% - var(--vm-row-measure)));
+}
+.vm-row-list > * + * { border-block-start: 1px solid var(--vm-line-neutral); }
+.vm-row-panel :is(button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--vm-accent) !important;
+  outline-offset: 2px;
+}

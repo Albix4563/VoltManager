@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>VoltManager Settings layout probe</title>
+<!-- Serve the repository root over loopback and open this file in Chromium.
+     No WebView host, remote services, native calls or real preferences. -->
+<h1>Settings layout probe</h1><pre id="result">Running…</pre>
+<iframe id="app" title="Isolated application under test" height="600"></iframe>
+<script type="module">
+const frame = document.querySelector('#app');
+const result = document.querySelector('#result');
+const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function check(condition, message) { if (!condition) throw Error(message); }
+try {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+  frame.width = 900;
+  frame.src = '../../src/VoltManager/wwwroot/index.html';
+  await loaded;
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+  const byId = id => doc.getElementById(id);
+  const css = element => win.getComputedStyle(element);
+  // Chromium snaps a 1 CSS px border to physical pixels at fractional Windows scaling.
+  const reference = doc.createElement('span');
+  reference.style.borderTop = '1px solid transparent';
+  doc.body.append(reference);
+  const singleDivider = css(reference).borderTopWidth;
+  reference.remove();
+  check(parseFloat(singleDivider) > 0, 'Reference divider has a measurable width');
+  function hasExpectedDivider(element, index) {
+    const style = css(element);
+    return style.borderTopWidth === (index === 0 ? '0px' : singleDivider) &&
+      style.borderBottomWidth === '0px';
+  }
+  const key = (el, key) => el.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  for (let i = 0; i < 120 && !win.__voltUiReorganizationLoaded; i++) await nextPaint();
+  check(win.__voltUiReorganizationLoaded && !win.Host?.available, 'Router loaded without a native host');
+  doc.querySelector('#nav-list [data-view="settings"]').click();
+  const geometry = [];
+  for (const width of [1920, 1440, 900, 680, 664, 540]) {
+    frame.width = width;
+    await nextPaint();
+    byId('vm-tab-settings-general').click();
+    const first = byId('vm-detail-tab-general-window');
+    first.click();
+    const list = first.parentNode;
+    const vertical = width >= 664;
+    key(first, vertical ? 'ArrowDown' : 'ArrowRight');
+    check(list.getAttribute('aria-orientation') === (vertical ? 'vertical' : 'horizontal'), 'Orientation after resize');
+    check(doc.activeElement === byId('vm-detail-tab-general-interface'), 'Forward key moves focus and selection');
+    key(doc.activeElement, 'Home');
+    const panel = byId(first.getAttribute('aria-controls'));
+    check(!panel.hidden && first.getAttribute('aria-selected') === 'true', 'Home returns to the first panel');
+    const rows = [...byId('vm-settings-window').children];
+    check(rows.every(hasExpectedDivider), 'One divider per boundary');
+    const span = byId('toggle-autostart').getBoundingClientRect().right - byId('autostart-label').getBoundingClientRect().left;
+    check(span > 0 && span <= 58 * parseFloat(css(doc.documentElement).fontSize) + 1, 'Readable distance to the switch');
+    check(panel.scrollWidth <= panel.clientWidth + 1, 'No panel overflow');
+    geometry.push(width + ': ' + Math.round(span) + ' px');
+  }
+
+  // The host normally supplies the palette. Exercise the white-theme selector:
+  // it must not paint the checked track the same neutral colour as the unchecked one.
+  const root = doc.documentElement;
+  const previous = root.dataset.themeColor;
+  root.dataset.themeColor = 'white';
+  const off = css(byId('toggle-autostart')), on = css(byId('toggle-tray'));
+  check(off.backgroundColor !== on.backgroundColor && parseFloat(on.borderRadius) >= 10,
+    'Switch tracks distinguish checked state by colour as well as knob position');
+  root.dataset.themeColor = previous;
+
+  byId('vm-detail-tab-general-shortcuts').click();
+  // Evaluate the real mounting module in the frame, so it uses the app's document.
+  const boot = doc.createElement('script');
+  boot.type = 'module';
+  // Load a same-origin fixture in the frame under the unmodified app CSP.
+  boot.src = new URL('settings-shortcut-fixture.mjs', location.href);
+  const installed = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error('Shortcut fixture did not mount')), 5000);
+    doc.addEventListener('shortcuts-fixture-ready', () => { clearTimeout(timeout); resolve(); }, { once: true });
+    boot.onerror = () => reject(Error('Shortcut fixture module did not load'));
+  });
+  doc.head.append(boot);
+  await installed;
+  const fields = [...byId('vm-settings-shortcuts').querySelectorAll('label:has([data-hotkey-field])')];
+  check(fields.length === 5 && fields.every((l,i) => l.textContent.trim() && l.control?.value &&
+    hasExpectedDivider(l, i)),
+    'Five labelled, populated shortcut controls; no doubled borders');
+  result.textContent = 'PASS: ' + geometry.join(', ') + '; shortcuts: ' + fields.length;
+} catch (error) {
+  result.textContent = 'FAIL: ' + error.message;
+  throw error;
+}
+</script></html>

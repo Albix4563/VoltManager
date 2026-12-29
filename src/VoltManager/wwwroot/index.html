@@ -737,13 +737,13 @@
 
     <!-- ============ VIEW: SETTINGS ============ -->
     <section class="view vm-reorg-view flex-1 flex-col hidden" id="view-settings" data-vm-view="settings" aria-hidden="true">
-      <div class="vm-view-heading"><div class="vm-ui-group">
+      <div class="vm-view-heading vm-page-heading"><div class="vm-ui-group">
         <h2 class="vm-view-title text-on-surface" data-vm-i18n="settings_title"></h2>
         <p class="vm-view-subtitle text-on-surface-variant" data-vm-i18n="settings_subtitle"></p>
       </div></div>
       <div class="vm-dense-shell vm-ui-group" data-vm-dense="settings">
         <aside class="vm-dense-shell__rail">
-          <div class="vm-subnav" role="tablist" data-vm-subnav="settings">
+          <div class="vm-subnav vm-page-tabs" role="tablist" data-vm-subnav="settings">
             <button type="button" class="vm-subnav__item active" id="vm-tab-settings-general" aria-controls="vm-panel-settings-general" data-vm-subnav-group="settings" data-vm-subnav-target="general" role="tab" aria-selected="true" tabindex="0"><span class="material-symbols-outlined" aria-hidden="true">settings</span><span data-vm-i18n="tab_general"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-settings-appearance" aria-controls="vm-panel-settings-appearance" data-vm-subnav-group="settings" data-vm-subnav-target="appearance" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">palette</span><span data-vm-i18n="tab_appearance"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-settings-maintenance" aria-controls="vm-panel-settings-maintenance" data-vm-subnav-group="settings" data-vm-subnav-target="maintenance" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">build</span><span data-vm-i18n="tab_maintenance"></span></button>
@@ -752,8 +752,8 @@
         </aside>
         <div class="vm-subview-stack vm-dense-shell__content vm-ui-group">
           <div class="vm-subview vm-ui-group active" id="vm-panel-settings-general" data-vm-panel-group="settings" data-vm-panel="general" role="tabpanel" aria-labelledby="vm-tab-settings-general">
-            <section class="vm-ui-panel vm-section-card">
-              <div id="vm-settings-general" class="vm-detail-index" data-vm-detail-group="general">
+            <div class="vm-ui-group">
+              <div id="vm-settings-general" class="vm-detail-index vm-page-index" data-vm-detail-group="general">
                 <div class="vm-detail-nav">
                   <p class="vm-detail-caption" id="vm-detail-caption-general" data-vm-i18n="detail_index"></p>
                   <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="general" aria-labelledby="vm-tab-settings-general vm-detail-caption-general" aria-orientation="horizontal">
@@ -762,8 +762,8 @@
                     <button type="button" role="tab" id="vm-detail-tab-general-shortcuts" data-vm-detail-tab="shortcuts" aria-controls="vm-detail-panel-general-shortcuts" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">key</span><span data-vm-i18n="detail_shortcuts"></span></button>
                   </div>
                 </div>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-general-window" data-vm-detail-panel="window" aria-labelledby="vm-detail-tab-general-window">
-                  <div class="vm-setting-group" id="vm-settings-window">
+                <section class="vm-detail-pane vm-row-panel vm-row-panel--rows" role="tabpanel" id="vm-detail-panel-general-window" data-vm-detail-panel="window" aria-labelledby="vm-detail-tab-general-window">
+                  <div class="vm-setting-group vm-row-list" id="vm-settings-window">
                     <div class="flex items-center justify-between group cursor-pointer vm-legacy-embedded vm-settings-row" id="pref-autostart">
                       <div>
                         <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" id="autostart-label" data-i18n="set_pref_autostart">Start with Windows</p>
@@ -787,8 +787,8 @@
                     </div>
                   </div>
                 </section>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-general-interface" data-vm-detail-panel="interface" aria-labelledby="vm-detail-tab-general-interface" hidden>
-                  <div class="vm-setting-group" id="vm-settings-controls">
+                <section class="vm-detail-pane vm-row-panel vm-row-panel--rows" role="tabpanel" id="vm-detail-panel-general-interface" data-vm-detail-panel="interface" aria-labelledby="vm-detail-tab-general-interface" hidden>
+                  <div class="vm-setting-group vm-row-list" id="vm-settings-controls">
                     <div class="flex items-start justify-between gap-md group vm-legacy-embedded vm-settings-row" id="pref-animation-level">
                       <div class="min-w-0 flex-1">
                         <label class="text-body-md text-on-surface block cursor-pointer" for="animation-level-select" data-i18n="set_animation_label">Animations</label>
@@ -813,16 +813,16 @@
                     </div>
                   </div>
                 </section>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-general-shortcuts" data-vm-detail-panel="shortcuts" aria-labelledby="vm-detail-tab-general-shortcuts" hidden>
+                <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-general-shortcuts" data-vm-detail-panel="shortcuts" aria-labelledby="vm-detail-tab-general-shortcuts" hidden>
                   <div class="vm-setting-group" id="vm-settings-shortcuts"></div>
                 </section>
               </div>
-            </section>
+            </div>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-settings-appearance" data-vm-panel-group="settings" data-vm-panel="appearance" role="tabpanel" aria-labelledby="vm-tab-settings-appearance">
-            <section class="vm-ui-panel vm-section-card">
+            <div class="vm-ui-group">
               <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="settings_appearance_hint"></p>
-              <div id="vm-settings-appearance" class="vm-settings-list">
+              <div id="vm-settings-appearance" class="vm-settings-list vm-row-panel vm-row-panel--rows vm-row-list">
                 <div class="flex items-center justify-between group vm-legacy-embedded vm-settings-row" id="pref-theme">
                   <div>
                     <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_theme">Tema</p>
@@ -872,10 +872,10 @@
                   <span class="specimen-preview-text" data-i18n="specimen_preview_text">Volt Manager · Aa 123</span>
                 </div>
               </div>
-            </section>
+            </div>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-settings-maintenance" data-vm-panel-group="settings" data-vm-panel="maintenance" role="tabpanel" aria-labelledby="vm-tab-settings-maintenance">
-            <div id="vm-settings-maintenance" class="vm-detail-index" data-vm-detail-group="maintenance">
+            <div id="vm-settings-maintenance" class="vm-detail-index vm-page-index" data-vm-detail-group="maintenance">
               <div class="vm-detail-nav">
                 <p class="vm-detail-caption" id="vm-detail-caption-maintenance" data-vm-i18n="detail_index"></p>
                 <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="maintenance" aria-labelledby="vm-tab-settings-maintenance vm-detail-caption-maintenance" aria-orientation="horizontal">
@@ -884,7 +884,7 @@
                   <button type="button" role="tab" id="vm-detail-tab-maintenance-diagnostics" data-vm-detail-tab="diagnostics" aria-controls="vm-detail-panel-maintenance-diagnostics" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">build</span><span data-vm-i18n="detail_diagnostics"></span></button>
                 </div>
               </div>
-              <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-maintenance-backup" data-vm-detail-panel="backup" aria-labelledby="vm-detail-tab-maintenance-backup">
+              <section class="vm-detail-pane vm-row-panel vm-row-panel--rows" role="tabpanel" id="vm-detail-panel-maintenance-backup" data-vm-detail-panel="backup" aria-labelledby="vm-detail-tab-maintenance-backup">
                 <div class="flex items-center justify-between group vm-legacy-embedded vm-settings-row" id="pref-backup">
                   <div>
                     <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_backup">Backup impostazioni</p>
@@ -897,9 +897,9 @@
                 </div>
                 <p id="vm-backup-status" class="vm-detail-status" role="status" aria-live="polite"></p>
               </section>
-              <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-maintenance-auto" data-vm-detail-panel="auto" aria-labelledby="vm-detail-tab-maintenance-auto" hidden>
+              <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-maintenance-auto" data-vm-detail-panel="auto" aria-labelledby="vm-detail-tab-maintenance-auto" hidden>
                 <h3 class="vm-detail-heading" data-vm-i18n="detail_automatic"></h3>
-                <div id="vm-auto-update-preferences" class="vm-legacy-embedded">
+                <div id="vm-auto-update-preferences" class="vm-legacy-embedded vm-row-list">
                   <div class="flex items-center justify-between gap-md group cursor-pointer" id="pref-auto-updates">
                     <div>
                       <p class="text-body-md text-on-surface" id="pref-auto-updates-title"></p>
@@ -916,7 +916,7 @@
                   </div>
                 </div>
               </section>
-              <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-maintenance-diagnostics" data-vm-detail-panel="diagnostics" aria-labelledby="vm-detail-tab-maintenance-diagnostics" hidden>
+              <section class="vm-detail-pane vm-row-panel vm-row-panel--rows" role="tabpanel" id="vm-detail-panel-maintenance-diagnostics" data-vm-detail-panel="diagnostics" aria-labelledby="vm-detail-tab-maintenance-diagnostics" hidden>
                 <div class="flex items-center justify-between group vm-legacy-embedded vm-settings-row" id="pref-diagnostics">
                   <div>
                     <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_diagnostics">Diagnostica</p>
@@ -932,7 +932,7 @@
             </div>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-settings-updates" data-vm-panel-group="settings" data-vm-panel="updates" role="tabpanel" aria-labelledby="vm-tab-settings-updates">
-            <div class="vm-detail-index" data-vm-detail-group="updates">
+            <div class="vm-detail-index vm-page-index" data-vm-detail-group="updates">
               <div class="vm-detail-nav">
                 <p class="vm-detail-caption" id="vm-detail-caption-updates" data-vm-i18n="detail_index"></p>
                 <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="updates" aria-labelledby="vm-tab-settings-updates vm-detail-caption-updates" aria-orientation="horizontal">
@@ -941,7 +941,7 @@
                   <button type="button" role="tab" id="vm-detail-tab-updates-info" data-vm-detail-tab="info" aria-controls="vm-detail-panel-updates-info" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="tab_info"></span></button>
                 </div>
               </div>
-              <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-updates-current" data-vm-detail-panel="current" aria-labelledby="vm-detail-tab-updates-current">
+              <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-updates-current" data-vm-detail-panel="current" aria-labelledby="vm-detail-tab-updates-current">
                 <div id="vm-settings-updates" class="vm-stack vm-ui-group">
                   <div class="glass-panel rounded-xl p-lg relative overflow-hidden group vm-legacy-embedded">
                     <div class="vm-update-layout relative z-10">
@@ -986,7 +986,7 @@
                   </div>
                 </div>
               </section>
-              <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-updates-history" data-vm-detail-panel="history" aria-labelledby="vm-detail-tab-updates-history" hidden>
+              <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-updates-history" data-vm-detail-panel="history" aria-labelledby="vm-detail-tab-updates-history" hidden>
                 <details class="vm-disclosure" id="vm-changelog-disclosure">
                   <summary id="vm-changelog-summary"><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="changelog_panel"></span></summary>
                   <div class="vm-disclosure__body">
@@ -1008,7 +1008,7 @@
                   </div>
                 </details>
               </section>
-              <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-updates-info" data-vm-detail-panel="info" aria-labelledby="vm-detail-tab-updates-info" tabindex="0" hidden>
+              <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-updates-info" data-vm-detail-panel="info" aria-labelledby="vm-detail-tab-updates-info" tabindex="0" hidden>
                 <h3 class="vm-detail-heading"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="detail_system_info"></span></h3>
                 <div id="vm-settings-info" class="vm-ui-group">
                   <div class="glass-panel rounded-xl p-lg text-center flex flex-col items-center justify-center border-t-2 border-t-secondary-container/30 vm-legacy-embedded vm-info-card">
