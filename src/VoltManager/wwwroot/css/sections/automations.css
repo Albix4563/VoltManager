@@ -1,5 +1,11 @@
 /* Section: Automations — Fluent Compact flat rule rows, gaming/heavy-app detection, app profiles, keep-awake, scheduled actions. */
 
+/* Tab autoscroll must keep the focus outline inside the WebView, not only
+   the control box. Applies also to the inputs with an adjacent label ring. */
+#view-automations :is(button, input, select, summary, [tabindex]) {
+  scroll-margin-block: var(--vm-space-2);
+}
+
 /* Regole: una superficie per le righe e il campionamento accanto solo se
    c'è spazio per leggere le condizioni e raggiungere tutti i controlli. */
 #view-automations :is(.vm-automation-rules-layout, .vm-automation-gaming-controls) {

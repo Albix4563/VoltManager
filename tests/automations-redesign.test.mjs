@@ -36,3 +36,8 @@ test('native mounts, rule operands and scheduled controls remain unique', () => 
   assert.match(tag('btn-schedule-action'), /type="submit"/);
   assert.deepEqual([...view.matchAll(/data-power-action="([^"]+)"/g)].map(m=>m[1]),['shutdown','restart']);
 });
+
+test('keyboard autoscroll reserves space for the focus outline in Automations', () => {
+  const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/sections/automations.css', import.meta.url), 'utf8');
+  assert.match(css, /#view-automations :is\(button, input, select, summary, \[tabindex\]\)\s*\{[^}]*scroll-margin-block:\s*var\(--vm-space-2\)/);
+});
