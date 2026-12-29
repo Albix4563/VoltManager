@@ -505,7 +505,7 @@ internal static partial class Program
             if (layout.ValueKind != JsonValueKind.Object)
                 throw new InvalidOperationException($"Topbar probe returned {layout.ValueKind} at {width}x{height} ({phase}).");
             return !layout.TryGetProperty("error", out _)
-            && layout.GetProperty("width").GetInt32() == width
+            && TopbarViewport.WidthMatches(width, layout.GetProperty("width").GetInt32(), surface.HostScaleX)
             && layout.GetProperty("height").GetInt32() == height
             && layout.GetProperty("horizontal").GetBoolean()
             && layout.GetProperty("mainBelowNav").GetBoolean()
@@ -563,7 +563,7 @@ internal static partial class Program
                 bool interaction = await CheckTopbarInteractionAsync(surface, width, height);
                 bool passed = expandedOk && collapsedOk && restoredOk && interaction;
                 report.Checks.Add(new HarnessCheck($"ui_smoke_topbar_{width}x{height}", passed ? "passed" : "failed",
-                    $"interaction={interaction}; expandedOk={expandedOk}; collapsedOk={collapsedOk}; restoredOk={restoredOk}; expanded={expandedJson}; collapsed={collapsedJson}"));
+                    $"hostScaleX={surface.HostScaleX}; interaction={interaction}; expandedOk={expandedOk}; collapsedOk={collapsedOk}; restoredOk={restoredOk}; expanded={expandedJson}; collapsed={collapsedJson}"));
             }
             finally
             {
@@ -1270,6 +1270,7 @@ internal sealed partial class WebViewSurface : IDisposable, IAsyncDisposable
     }
 
     public IntPtr WindowHandle => new WindowInteropHelper(_window).Handle;
+    public double HostScaleX => System.Windows.Media.VisualTreeHelper.GetDpi(_webView).DpiScaleX;
 
     public async Task OpenAsync()
         => await OpenHtmlAsync($"<html><body><h1>{_name}</h1><script>window.__ticks=0;</script></body></html>");
