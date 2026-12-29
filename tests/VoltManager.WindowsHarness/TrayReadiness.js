@@ -66,11 +66,14 @@ window.__voltTrayEvidence ??= (() => {
         if (!Number.isFinite(insetLeft) || !Number.isFinite(insetRight)) return null;
         const barLeft = tab.left + insetLeft, barRight = tab.right - insetRight;
         if (barRight - barLeft < 24) return null;
-        const title = route === 'overview'
-            ? document.querySelector('.vm-reorg-view[data-vm-view="overview"][aria-hidden="false"] #ov-status-plan')
-            : document.querySelector(`.vm-reorg-view[data-vm-view="${route.split('/')[0]}"][aria-hidden="false"] .vm-view-title`);
-        const label = title?.textContent?.trim();
-        if (!point(title) || !label || (route === 'overview' && label === '--')) return null;
+        const section = document.querySelector(`.vm-reorg-view[data-vm-view="${route.split('/')[0]}"][aria-hidden="false"]`);
+        if (route === 'overview') {
+            const plan = section?.querySelector('#ov-status-plan');
+            const value = plan?.textContent?.trim();
+            if (!point(plan) || !value || value === '--') return null;
+        }
+        const title = section?.querySelector('h2.vm-view-title');
+        if (!point(title) || !title.textContent.trim()) return null;
         const text = document.createRange();
         text.selectNodeContents(title);
         const ink = text.getBoundingClientRect();
