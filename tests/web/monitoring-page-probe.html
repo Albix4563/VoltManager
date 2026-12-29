@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>VoltManager Monitoring probe</title>
+<!-- Serve the repository root over loopback. Never run against a native host. -->
+<h1>Monitoring probe</h1><pre id="result">Running…</pre>
+<iframe id="app" title="Isolated application under test" width="1920" height="1080"></iframe>
+<script type="module">
+const frame = document.querySelector('#app'), result = document.querySelector('#result');
+const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function check(ok, message) { if (!ok) throw Error(message); }
+async function until(fn, label) {
+  for (let i=0; i<120; i++) { if (fn()) return; await paint(); }
+  throw Error(label);
+}
+try {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, {once:true}));
+  frame.src = '../../src/VoltManager/wwwroot/index.html';
+  await loaded;
+  const w = frame.contentWindow, d = frame.contentDocument, by = id => d.getElementById(id);
+  await until(() => w.__voltUiReorganizationLoaded, 'Router startup');
+  await d.fonts.ready;
+  check(!w.Host.available, 'Never substitute a real native host');
+  const box = el => el.getBoundingClientRect();
+  const tab = name => by('vm-tab-monitoring-' + name);
+  const presence = yes => d.dispatchEvent(new w.CustomEvent('systeminfoloaded', {detail:{hasBattery:yes}}));
+  const pending = new Map(), exports = [];
+  const channels = ['getBatteryHealth','getBatteryPower','getBatteryHistory'];
+  const sections = ['battery-health-section','power-flow-section','battery-history-section'].map(by);
+  const values = [
+    {available:true,healthPercent:0,rating:'poor',fullChargedCapacityMwh:0},
+    {available:true,status:'idle',onAc:false,batteryPercent:0,powerWatts:0,voltageVolts:0},
+    {samples:[{t:0,pct:2,w:null,ac:true},{t:1,pct:0,w:-1,ac:false},{t:2,pct:0,w:0,ac:false}]}
+  ];
+  d.querySelector('#nav-list [data-view="monitoring"]').click();
+  check(!tab('battery').checkVisibility(), 'Unknown battery stays gated');
+  Object.assign(w.Host,{available:true,call(method,args) {
+    if (method === 'exportBatteryHistory') exports.push(args);
+    if (![...channels,'getTopProcesses'].includes(method)) return Promise.resolve(null);
+    return new Promise(resolve => pending.set(method,resolve));
+  }});
+  async function reply(method, value) {
+    await until(()=>pending.has(method),'Requested '+method);
+    const resolve = pending.get(method); pending.delete(method); resolve(value); await paint();
+  }
+  tab('hardware').focus();
+  tab('hardware').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  check(d.activeElement === tab('processes') && tab('processes').ariaSelected === 'true','Arrow moves focus and selection');
+  const status = by('processes-status');
+  check(status.dataset.i18n === 'dash_proc_loading' && status.checkVisibility(), 'Process loading');
+  await reply('getTopProcesses',null);
+  check(status.dataset.i18n === 'dash_proc_error' && status.checkVisibility(), 'Process initial error');
+  const realNow = w.Date.now.bind(w.Date), waitWindow = 120000;
+  let offset = 0;
+  // Advance only this isolated frame's cache clock rather than waiting on a real polling interval.
+  w.Date.now = () => realNow() + offset;
+  async function pollProcesses(value) {
+    offset += waitWindow;
+    d.dispatchEvent(new w.Event('resourceprofilechange'));
+    await reply('getTopProcesses',value);
+  }
+  await pollProcesses([]);
+  check(status.dataset.i18n === 'dash_proc_empty','Process empty');
+  const row = {pid:1,name:'Synthetic sample',instances:1,cpuPercent:0,ramMb:0};
+  await pollProcesses([row]);
+  const first = by('processes-list').querySelector('.process-row');
+  check(first.checkVisibility() && first.querySelector('.process-name').textContent === row.name,'First real row');
+  await pollProcesses([{...row,name:'Second sample',cpuPercent:12,ramMb:16}]);
+  check(first === by('processes-list').querySelector('.process-row') && first.textContent.includes('Second sample'),'Same pooled row refreshes');
+  await pollProcesses(null);
+  check(status.dataset.i18n === 'dash_proc_stale' && status.checkVisibility() && first.checkVisibility(),'Stale sample and status coexist');
+  w.Date.now = realNow;
+
+  for (const mask of [1,2,4,3,5,6,7,0]) {
+    presence(false); presence(true); tab('battery').click();
+    check(by('battery-data-status').checkVisibility(), 'Battery loading '+mask);
+    // History arrives before the live readings. Each renderer alone controls its panel.
+    for (const i of [2,0,1]) {
+      await reply(channels[i], mask & (1<<i) ? values[i] : null);
+      check(sections[i].checkVisibility() === !!(mask & (1<<i)), 'Independent response '+i);
+    }
+    const shown = sections.filter(e=>e.checkVisibility());
+    check(by('battery-data-status').checkVisibility() === !mask, 'Battery unavailable only if no source '+mask);
+    if (!mask) continue;
+    if (mask & 1) check(by('battery-health-pct').textContent === '0%', 'Zero health is valid');
+    if (mask & 2) check(by('power-flow-watts').textContent === '0.0 W', 'Zero watts is valid');
+    if (mask & 4) {
+      check(by('battery-history-current').textContent==='0%' && by('battery-history-line').getAttribute('d').includes('L'),'Chart geometry at zero charge');
+      for (const [selector,id] of [['.vm-monitor-legend--charge','battery-history-line'],['.vm-monitor-legend--power','battery-history-watt-line']]) {
+        const swatch = d.querySelector(selector);
+        check(box(swatch).height>=1 && w.getComputedStyle(swatch).backgroundColor===w.getComputedStyle(by(id)).stroke,'Visible matching chart key '+selector);
+      }
+      const before = exports.length; by('battery-history-export').click(); await paint();
+      check(exports.length===before+1 && !by('battery-history-export').disabled,'Synthetic export called once and restored');
+      const slots = [...by('battery-history-source-strip').children];
+      d.querySelector('.battery-history-range-btn[data-hours="6"]').click();
+      await reply(channels[2], values[2]);
+      check(slots.every((e,i)=>e===by('battery-history-source-strip').children[i]),'Chart reuses sample slots');
+      check(d.querySelector('.battery-history-range-btn[data-hours="6"]').getAttribute('aria-pressed')==='true','Selectable history range');
+    }
+    for (const width of [664,680,900,1200,1440,1920]) {
+      frame.width = width; await paint();
+      const bounds = shown.map(box), parent = box(by('vm-monitoring-battery'));
+      check(bounds.every(r=>r.width>0 && r.left>=parent.left-1 && r.right<=parent.right+1), 'Battery canvas bounds '+width);
+      for (const el of [by('view-monitoring'),...shown,...shown.flatMap(s=>[...s.querySelectorAll('button,p,h3')])]) {
+        if(el.clientWidth) check(el.scrollWidth <= el.clientWidth+1, 'No overflow '+width+' '+el.id);
+      }
+      if (shown.length===1) check(Math.abs(bounds[0].width-parent.width)<=1,'No phantom columns '+mask);
+      if (width<960) check(bounds.every((r,i)=>!i||r.top>=bounds[i-1].bottom),'Small window stacks panels');
+      if (width>=1360 && (mask & 2)) {
+        const readings = [...sections[1].querySelector('.vm-power-readings').children].map(box);
+        check(readings.length===3 && readings[0].top===readings[1].top,'Power readings use available width');
+      }
+      if (width>=1360) check(bounds.every(r=>Math.abs(r.top-bounds[0].top)<=1),'Wide window aligns panels');
+    }
+  }
+  // An unplugged/removed device can answer an old request after removal.
+  presence(false); presence(true); tab('battery').click();
+  await until(()=>channels.every(m=>pending.has(m)),'New requests');
+  presence(false);
+  for (const [i,m] of channels.entries()) await reply(m,values[i]);
+  check(!tab('battery').checkVisibility() && sections.every(e=>e.classList.contains('hidden')), 'Late readings after removal are ignored');
+  result.textContent='PASS process lifecycle, keyboard, 8 battery combinations, asynchronous removal and six widths';
+} catch(error){ result.textContent='FAIL '+error.message; }
+</script></html>

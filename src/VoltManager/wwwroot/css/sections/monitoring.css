@@ -102,6 +102,17 @@
   padding-block-start: var(--vm-space-3);
   border-block-start: 1px solid var(--vm-line-neutral);
 }
+#view-monitoring .vm-power-readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: var(--vm-space-3);
+}
+#view-monitoring .vm-monitor-legend {
+  inline-size: var(--vm-space-3);
+  block-size: var(--vm-space-half);
+}
+#view-monitoring .vm-monitor-legend--charge { background: var(--vm-accent); }
+#view-monitoring .vm-monitor-legend--power { background: var(--vm-muted); }
 #view-monitoring .battery-source-seg:not(.is-ac) { background: var(--vm-line-strong); }
 
 #battery-history-section .battery-history-range-btn {

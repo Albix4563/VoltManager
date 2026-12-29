@@ -22,6 +22,7 @@ test('the charge, watts and track inks follow the palette, not the old hard-code
   assert.match(tag('battery-history-line'), /stroke="var\(--vm-accent\)"/);
   assert.match(tag('battery-history-watt-line'), /stroke="var\(--vm-muted\)"/);
   assert.doesNotMatch(view, /#00E5FF|#1E2A4A|rgba\(211,222,239/i);
+  assert.equal((view.match(/glass-card fx-metric vm-row-panel/g) || []).length, 2, 'both dials propagate native load styling to the card');
   for (const id of ['cpu-ring','gpu-ring']) assert.match(tag(id), /r="40"[^>]+stroke-dasharray="251.2"/);
   for (const id of ['battery-health-section','power-flow-section','battery-history-section']) {
     assert.match(tag(id), /class="[^"]*\bhidden\b/);
