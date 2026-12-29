@@ -403,7 +403,7 @@ public sealed class InstallEngineRegressionTests
     public async Task Second_installer_for_same_folder_waits_for_the_lock()
     {
         string dest = Path.Combine(Path.GetTempPath(), "VoltManagerSetupTests", Guid.NewGuid().ToString("N"));
-        using var releaseOwner = new ManualResetEventSlim(false);
+        var releaseOwner = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ownerReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task owner = Task.Run(() =>
         {
@@ -411,13 +411,18 @@ public sealed class InstallEngineRegressionTests
             using (InstallEngine.InstallDirectoryLock.Acquire(dest, TimeSpan.FromSeconds(1)))
             {
                 ownerReady.SetResult(true);
-                releaseOwner.Wait();
+                releaseOwner.Task.GetAwaiter().GetResult();
             }
         });
 
-        await ownerReady.Task;
         try
         {
+            // If acquisition fails before signaling readiness, report the worker exception
+            // instead of leaving the regression suite waiting on an uncompleted task.
+            var completed = await Task.WhenAny(ownerReady.Task, owner, Task.Delay(TimeSpan.FromSeconds(15)));
+            if (completed == owner) await owner;
+            if (completed != ownerReady.Task)
+                throw new TimeoutException("The first installer did not acquire the test lock.");
             Exception? contended = await Record.ExceptionAsync(() => Task.Run(() =>
             {
                 using (InstallEngine.InstallDirectoryLock.Acquire(dest, TimeSpan.FromMilliseconds(200))) { }
@@ -434,7 +439,9 @@ public sealed class InstallEngineRegressionTests
         }
         finally
         {
-            releaseOwner.Set();
+            releaseOwner.TrySetResult(true);
+            if (await Task.WhenAny(owner, Task.Delay(TimeSpan.FromSeconds(15))) != owner)
+                throw new TimeoutException("The test installer did not release its lock.");
             await owner;
         }
 
