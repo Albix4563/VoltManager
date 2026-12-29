@@ -74,8 +74,9 @@ test('top status stays readable without boxed rails, dividers or shortcut tiles'
   assert.match(css, /\.vm-status-rail\s*\{[^}]*display\s*:\s*inline-flex[^}]*border\s*:\s*0[^}]*background\s*:\s*transparent/s);
   assert.doesNotMatch(css, /\.vm-status-item\s*\+\s*\.vm-status-item\s*\{[^}]*border-inline-start\s*:/s);
   assert.match(css, /\.vm-status-item--plan\s+strong\s*\{[^}]*color\s*:\s*var\(--vm-accent-dim\)/s);
-  assert.match(css, /\.vm-status-item\s+strong\s*\{[^}]*max-width\s*:[^}]*text-overflow\s*:\s*ellipsis/s);
-  assert.match(css, /@media\s*\(max-width:\s*1280px\)[\s\S]*\.vm-status-item__label\s*\{[^}]*clip-path\s*:\s*inset\(50%\)/);
+  assert.match(css, /\.vm-status-item--plan\s+strong\s*\{[^}]*min-width\s*:\s*6ch;[^}]*max-width\s*:[^}]*text-overflow\s*:\s*ellipsis/s);
+  assert.match(css, /@media\s*\(max-width:\s*1440px\)[\s\S]*\.vm-status-item__label\s*\{[^}]*clip-path\s*:\s*inset\(50%\)/);
+  assert.match(css, /\.vm-status-item:not\(\.vm-status-item--plan\)\s*\{[^}]*flex:\s*none/);
   assert.doesNotMatch(css, /\.vm-status-item--automation\s*\{[^}]*display\s*:\s*none/);
   assert.match(css, /\.vm-status-item\.hidden\s*\{\s*display:\s*none/);
 });

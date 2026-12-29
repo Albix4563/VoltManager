@@ -72,7 +72,9 @@ test('la topbar orizzontale comprime etichette senza spazio laterale o pannelli 
     for (const [role, size] of Object.entries({caption: 12, ui: 13, body: 14, subheading: 16, icon: 18, heading: 20})) {
         assert.ok(tokensCss.includes(`--vm-type-${role}: ${size}px;`), role);
     }
+    assert.doesNotMatch(sidebarCss, /\b(?:gap|padding(?:-[\w-]+)?|margin(?:-[\w-]+)?):[^;{}]*\b\d+(?:\.\d+)?px/);
     assert.doesNotMatch(sidebarCss, /font-size:\s*[\d.]+px/);
+    assert.match(tokensCss, /--vm-space-half:\s*2px;/);
     assert.match(tokensCss, /--vm-bg-neutral:\s*var\(--vm-bg\);/);
     const bar = rule(sidebarCss, '.side-nav');
     assert.match(bar, /width:\s*100%;/);
@@ -183,7 +185,7 @@ test('wireSidebarCollapse preserva la preferenza salvata sotto <=560px e tollera
 
 test('settings separator and indicator position retain their layout contract', () => {
     const footer = rule(sidebarCss, '.side-nav .vm-nav-footer-item');
-    assert.match(footer, /margin-left:\s*2px;/);
+    assert.match(footer, /margin-left:\s*var\(--vm-space-half\);/);
     assert.match(footer, /border-left:\s*1px solid/);
     assert.doesNotMatch(sidebarCss, /#app-main:has\(#view-overview:not\(\.hidden\)\) \.vm-topbar\s*\{\s*display:\s*none;\s*\}/);
 

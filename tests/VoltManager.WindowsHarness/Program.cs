@@ -434,6 +434,43 @@ internal static partial class Program
                     return inBox(r, navRect) && Math.abs(centerY(r) - centerY(navRect)) <= 1
                       && (!i || r.left >= rightHandSide[i-1].getBoundingClientRect().right - 1);
                 });
+              // The ordinary non-laptop fixture hides a chip. Stress the same live row
+              // synchronously, restoring the original nodes before observers or paint run.
+              const readableStatuses = (() => {
+                const plan = document.getElementById('vm-top-plan');
+                const chip = document.getElementById('vm-top-battery-chip');
+                const battery = document.getElementById('vm-top-battery');
+                const automation = document.getElementById('vm-top-automation');
+                if (!plan || !chip || !battery || !automation) return false;
+                const values = [plan, battery, automation];
+                const originalText = values.map(el => el.textContent);
+                const visibility = ['hidden', 'class', 'style', 'aria-hidden']
+                  .map(key => [key, chip.getAttribute(key)]);
+                try {
+                  chip.hidden = false;
+                  chip.setAttribute('aria-hidden', 'false');
+                  chip.classList.remove('hidden');
+                  chip.style.removeProperty('display');
+                  plan.textContent = 'Sample long plan '.repeat(12);
+                  battery.textContent = '100%';
+                  automation.textContent = window.VoltUiReorg.t('state_inactive');
+                  const fits = el => isVisibleEl(el) && el.scrollWidth <= el.clientWidth + 1;
+                  const chips = values.map(el => el.parentElement.getBoundingClientRect());
+                  const after = id => document.getElementById(id).getBoundingClientRect();
+                  const before = after('btn-monitoring-toggle'), toggle = after('btn-sidebar-toggle');
+                  return fits(battery) && fits(automation) && plan.clientWidth >= 40
+                    && chips[0].left >= before.right - 1 && chips[2].right <= toggle.left + 1
+                    && chips.every((r,i) => inBox(r, navRect) && inBox(values[i].getBoundingClientRect(),r)
+                      && (i === 0 || r.left >= chips[i-1].right - 1))
+                    && after('btn-minimize-tray').right <= navRect.right + 1;
+                } finally {
+                  values.forEach((el, i) => { el.textContent = originalText[i]; });
+                  for (const [key, value] of visibility) {
+                    if (value === null) chip.removeAttribute(key);
+                    else chip.setAttribute(key, value);
+                  }
+                }
+              })();
               const current = main.querySelector('.vm-reorg-view[aria-hidden="false"]');
               const viewWidth = current?.getBoundingClientRect().width || 0;
               const fluid = viewWidth > 0 && (innerWidth < 1920 || viewWidth >= innerWidth * .9);
@@ -453,7 +490,7 @@ internal static partial class Program
                 width: innerWidth, height: innerHeight, navHeight: Math.round(navRect.height * 10) / 10,
                 horizontal, mainBelowNav, visibleViews, visibleSectionLabels,
                 nonOverlapping, linksInsideNav, linksReachable, blankLinks, activeAriaCurrent,
-                actionsReachable, actionsNonOverlapping, actionStatus, centered, rowOk, viewWidth, fluid,
+                actionsReachable, actionsNonOverlapping, actionStatus, centered, rowOk, readableStatuses, viewWidth, fluid,
                 noNavOverflow, noOverflow, collapsed, expanded,
                 navScrollW: nav.scrollWidth, navClientW: nav.clientWidth,
                 navWrapScrollW: navWrap.scrollWidth, navWrapClientW: navWrap.clientWidth,
@@ -483,6 +520,7 @@ internal static partial class Program
             && layout.GetProperty("activeAriaCurrent").GetBoolean()
             && layout.GetProperty("actionsReachable").GetBoolean()
             && layout.GetProperty("rowOk").GetBoolean()
+            && layout.GetProperty("readableStatuses").GetBoolean()
             && layout.GetProperty("centered").GetBoolean()
             && layout.GetProperty("fluid").GetBoolean()
             && layout.GetProperty("noNavOverflow").GetBoolean()
@@ -490,8 +528,9 @@ internal static partial class Program
             && layout.GetProperty(expectCollapsed ? "collapsed" : "expanded").GetBoolean();
         }
 
-        // Check minimum window inner size (680x460 outer -> 664x420 inner), default (900x600 -> 884x560), mid, and wide.
-        foreach (var (width, height) in new[] { (664, 420), (680, 460), (884, 560), (900, 600), (1100, 700), (1440, 900), (1920, 1080) })
+        // Check native client vs outer sizes, compact/expanded transitions and the wide layout.
+        foreach (var (width, height) in new[] { (664, 420), (680, 460), (884, 560), (900, 600), (961, 700), (975, 700), (1100, 700), (1120, 700),
+            (1121, 700), (1281, 800), (1440, 900), (1441, 900), (1920, 1080) })
         {
             await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
             string initJson = await surface.ExecuteAsync(

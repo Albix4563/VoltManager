@@ -66,7 +66,7 @@ public class UiReorganizationContractTests
         Assert.Matches(@"\.vm-dense-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);", css);
         Assert.Matches(@"\.vm-subnav\s*\{[^}]*flex-direction:\s*row;[^}]*overflow-x:\s*auto;", css);
         Assert.DoesNotContain("grid-template-columns: 220px minmax(0, 1fr);", css);
-        Assert.Contains("@media (max-width: 960px)", css);
+        Assert.Contains("@media (max-width: 1120px)", css);
         Assert.Contains("@media (max-width: 720px)", css);
         Assert.Contains("@media (max-width: 700px)", css);
         Assert.Contains("@media (max-width: 560px)", css);

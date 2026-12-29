@@ -14,7 +14,7 @@ internal readonly record struct DashboardPixelLayout(DashboardPixelRect Nav, Das
         // centered page cap. Keep the header crop above the next line of text.
         if (clientDipWidth <= 720)
             return new(new(4, 6, 180, 34), new(12, 75, 266, 27));
-        return clientDipWidth <= 960
+        return clientDipWidth <= 1120
             ? new(new(4, 8, 180, 36), new(24, 81, 266, 26))
             : new(new(8, 8, 268, 36), new(24, 81, 266, 26));
     }

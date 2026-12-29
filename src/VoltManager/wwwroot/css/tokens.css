@@ -132,8 +132,11 @@
   --vm-radius-card: 6px;
   --vm-radius-control: 4px;
   --vm-radius-pill: 999px;
+  --vm-space-half: 2px;
   --vm-space-1: 4px;
+  --vm-space-1-half: 6px;
   --vm-space-2: 8px;
+  --vm-space-2-half: 10px;
   --vm-space-3: 12px;
   --vm-space-4: 14px;
   --vm-space-5: 18px;
