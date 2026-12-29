@@ -1,0 +1,171 @@
+/* Dashboard dialogs opt in; their controllers still own display and stacking. */
+.vm-overlay-frame:is(#channel-warn-overlay, #update-modal-overlay, #manual-override-overlay,
+                     #welcome-overlay, #setup-overlay, #extra-plans-overlay) {
+  --vm-overlay-gutter: var(--vm-space-4);
+  padding: var(--vm-overlay-gutter);
+  overflow: hidden;
+}
+#channel-warn-overlay, #manual-override-overlay { --vm-overlay-measure: 32rem; }
+#update-modal-overlay, #welcome-overlay { --vm-overlay-measure: 38rem; }
+
+.vm-overlay-frame > .vm-dialog-shell.glass-modal,
+.vm-overlay-frame:is(#channel-warn-overlay, #update-modal-overlay, #manual-override-overlay, #welcome-overlay) > .vm-dialog-shell.glass-modal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100%, var(--vm-overlay-measure, 42rem));
+  max-width: 100%;
+  max-height: calc(100dvh - 2 * var(--vm-overlay-gutter));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--vm-text);
+  background: var(--vm-surface-neutral);
+  border: 1px solid var(--vm-line-strong);
+  border-radius: var(--vm-radius-panel);
+  box-shadow: var(--vm-modal-shadow);
+}
+.vm-overlay-frame :is(.vm-dialog-header, .vm-dialog-body, .vm-dialog-footer) {
+  min-width: 0;
+  padding: var(--vm-space-4) var(--vm-space-5);
+}
+.vm-overlay-frame .vm-dialog-header { align-items: center; gap: var(--vm-space-3); }
+.vm-overlay-frame .vm-dialog-header :is(h1, h2) {
+  color: var(--vm-text);
+  font-size: var(--vm-type-heading);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.vm-overlay-frame :is(.vm-dialog-header, .vm-dialog-body, .vm-dialog-footer) {
+  overflow-wrap: anywhere;
+}
+.vm-overlay-frame .vm-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+  gap: var(--vm-space-3);
+}
+.vm-overlay-frame .vm-dialog-body > * { min-width: 0; }
+.vm-overlay-frame .vm-dialog-footer {
+  flex-wrap: wrap;
+  gap: var(--vm-space-2);
+}
+.vm-overlay-frame .vm-dialog-footer :is(button, select) { max-width: 100%; }
+.vm-overlay-frame .vm-dialog-status.is-error { color: var(--vm-danger-text); }
+.vm-overlay-frame :is(button, input, select, [tabindex]) { scroll-margin-block: var(--vm-space-2); }
+.vm-overlay-frame :is(button, input, select, [tabindex]):focus-visible,
+.vm-overlay-frame .toggle-large:focus-visible + label {
+  outline: 2px solid var(--vm-accent);
+  outline-offset: 2px;
+}
+.vm-overlay-frame .vm-dialog-body:focus-visible { outline-offset: -2px; }
+
+#channel-warn-overlay, #update-modal-overlay, #manual-override-overlay, #extra-plans-overlay {
+  background: var(--vm-scrim-bg);
+}
+#channel-warn-overlay .channel-warn-icon { color: var(--vm-warning-text); }
+
+#update-modal-overlay #update-modal .update-modal-header { justify-content: space-between; }
+#update-modal #upd-modal-btn-close { flex: 0 0 auto; }
+#update-modal .update-modal-version-card {
+  min-width: 0;
+  padding: var(--vm-space-2) var(--vm-space-3);
+  text-align: center;
+}
+#update-modal .update-modal-versions { flex-wrap: nowrap; gap: var(--vm-space-3); }
+#update-modal #upd-modal-notes { max-height: none; overflow: visible; }
+#update-modal-overlay #update-modal .update-modal-footer {
+  padding: var(--vm-space-3) var(--vm-space-5);
+  overflow: visible;
+}
+#update-modal .update-modal-actions button { min-width: 0; }
+#update-modal #upd-modal-snooze-label { color: var(--vm-muted); }
+#update-modal #upd-modal-snooze-minutes { color: var(--vm-text); }
+
+#manual-override-overlay .vm-override-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vm-space-2);
+}
+#manual-override-overlay .manual-override-option {
+  min-width: 0;
+  padding: var(--vm-space-2) var(--vm-space-3);
+  background: var(--vm-surface-raised);
+  border: 1px solid var(--vm-line-neutral);
+}
+#manual-override-overlay .manual-override-option:hover { border-color: var(--vm-accent); }
+
+#welcome-overlay .vm-dialog-shell { grid-template-rows: minmax(0, 1fr) auto; }
+#welcome-overlay .welcome-step { gap: var(--vm-space-3); }
+#welcome-overlay .welcome-step :is(h1, h2, p) { margin: 0; }
+#welcome-overlay .welcome-step :is(h1, h2) {
+  font-size: var(--vm-type-heading);
+  font-weight: 600;
+  line-height: 1.25;
+}
+#welcome-overlay .welcome-step[data-step="0"] { padding-block: var(--vm-space-4); }
+#welcome-overlay .vm-welcome-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vm-space-2);
+}
+#welcome-overlay :is(.vm-welcome-feature, .vm-welcome-setting) {
+  display: flex;
+  align-items: center;
+  gap: var(--vm-space-3);
+  min-width: 0;
+  padding: var(--vm-space-3);
+  border: 1px solid var(--vm-line-neutral);
+  border-radius: var(--vm-radius-card);
+}
+#welcome-overlay .vm-welcome-setting { justify-content: space-between; }
+#welcome-overlay .vm-welcome-setting select { min-width: 0; max-width: 100%; }
+#welcome-overlay .vm-welcome-footer { flex-direction: column; align-items: stretch; }
+#welcome-overlay .vm-welcome-indicators { display: flex; justify-content: center; gap: var(--vm-space-1-half); }
+#welcome-overlay .vm-welcome-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--vm-space-2); }
+
+#vm-settings-changelog .vm-changelog-list { display: grid; gap: var(--vm-space-3); min-width: 0; }
+#vm-settings-changelog .vm-changelog-release {
+  min-width: 0;
+  padding: var(--vm-space-3);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--vm-line-neutral);
+  border-radius: var(--vm-radius-card);
+  background: var(--vm-surface-raised);
+}
+#vm-settings-changelog a[data-changelog-url] {
+  scroll-margin-block: var(--vm-space-2);
+  overflow-wrap: anywhere;
+}
+#vm-settings-changelog a[data-changelog-url]:focus-visible { outline: 2px solid var(--vm-accent); outline-offset: 2px; }
+
+:root body > :is(#power-plan-conflict-toast, #updated-toast) {
+  gap: var(--vm-space-3);
+  padding: var(--vm-space-3);
+  border: 1px solid var(--vm-line-strong);
+  border-radius: var(--vm-radius-panel);
+  background: var(--vm-surface-neutral);
+  overflow-wrap: anywhere;
+}
+:is(#power-plan-conflict-toast, #updated-toast) button:focus-visible {
+  outline: 2px solid var(--vm-accent);
+  outline-offset: 2px;
+}
+:is(#power-plan-conflict-toast, #updated-toast) :is(.plan-conflict-toast__close, #updated-toast-close) {
+  flex: 0 0 auto;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
+}
+@media (max-height: 520px) {
+  .vm-overlay-frame:is(#welcome-overlay, #setup-overlay, #extra-plans-overlay, #update-modal-overlay,
+                       #channel-warn-overlay, #manual-override-overlay) { --vm-overlay-gutter: var(--vm-space-2); }
+  .vm-overlay-frame :is(.vm-dialog-header, .vm-dialog-body, .vm-dialog-footer) { padding: var(--vm-space-3) var(--vm-space-4); }
+}
+@media (max-width: 450px) {
+  #welcome-overlay .vm-welcome-features { grid-template-columns: 1fr; }
+  #welcome-overlay .welcome-theme-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #updated-toast { animation: none; }
+}

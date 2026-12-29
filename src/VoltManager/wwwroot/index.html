@@ -15,6 +15,7 @@
 <link href="css/sections/automations.css" rel="stylesheet"/>
 <link href="css/sections/settings.css" rel="stylesheet"/>
 <link href="css/theme.css" rel="stylesheet"/>
+<link href="css/overlays.css" rel="stylesheet"/>
 <script src="js/theme.js"></script>
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex flex-col overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
@@ -1005,7 +1006,7 @@
                     </div>
                     <div id="vm-settings-changelog" class="vm-stack">
                       <p class="text-label-md text-on-surface-variant mb-md hidden vm-legacy-embedded" id="changelog-status"></p>
-                      <div class="glass-panel rounded-xl p-lg flex-1 overflow-y-auto changelog-scroll vm-legacy-embedded" id="changelog-list">
+                      <div class="vm-changelog-list vm-legacy-embedded" id="changelog-list">
                         <p class="text-body-md text-on-surface-variant opacity-70" data-i18n="changelog_loading">Caricamento…</p>
                       </div>
                     </div>
@@ -1039,110 +1040,112 @@
 </main>
 
 <!-- ============ CHANNEL RISK WARNING MODAL ============ -->
-<div class="fixed inset-0 bg-black/60 hidden items-center justify-center" id="channel-warn-overlay">
-  <div class="w-full max-w-md mx-4 glass-modal rounded-2xl overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="channel-warn-title">
-    <div class="px-6 py-5 border-b border-white/5 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 channel-warn-icon-box">
+<div class="vm-overlay-frame fixed inset-0 bg-black/60 hidden items-center justify-center" id="channel-warn-overlay">
+  <div class="vm-dialog-shell glass-modal" role="dialog" aria-modal="true" aria-labelledby="channel-warn-title" aria-describedby="channel-warn-body">
+    <header class="vm-dialog-header">
+      <div class="vm-dialog-icon channel-warn-icon-box" aria-hidden="true">
         <span class="material-symbols-outlined text-2xl channel-warn-icon">warning</span>
       </div>
       <h2 class="text-title-lg text-on-surface font-bold" id="channel-warn-title">Attenzione</h2>
-    </div>
-    <div class="px-6 py-5">
+    </header>
+    <div class="vm-dialog-body">
       <p class="text-body-md text-on-surface-variant leading-relaxed" id="channel-warn-body"></p>
     </div>
-    <div class="px-6 py-4 border-t border-white/5 flex justify-end gap-3">
+    <footer class="vm-dialog-footer">
       <button type="button" id="channel-warn-cancel" class="btn-ghost rounded-lg py-2.5 px-5 text-label-md">Annulla</button>
       <button type="button" id="channel-warn-confirm"
               class="btn-glow bg-secondary-container text-on-secondary-container font-bold rounded-lg py-2.5 px-6 text-label-md cursor-pointer border-0">
         Continua
       </button>
-    </div>
+    </footer>
   </div>
 </div>
 
 <!-- ============ UPDATE MODAL ============ -->
-<div class="fixed inset-0 z-[110] bg-black/60 hidden items-center justify-center" id="update-modal-overlay">
-  <div class="w-full max-w-lg mx-4 glass-modal rounded-2xl overflow-hidden" id="update-modal">
+<div class="vm-overlay-frame fixed inset-0 z-[110] bg-black/60 hidden items-center justify-center" id="update-modal-overlay">
+  <div class="vm-dialog-shell glass-modal" id="update-modal" role="dialog" aria-labelledby="update-modal-title">
     <!-- Header -->
-    <div class="px-6 py-5 border-b border-white/5 flex items-center justify-between">
+    <header class="vm-dialog-header update-modal-header">
       <div class="flex items-center gap-3">
-        <span class="material-symbols-outlined text-secondary-container text-2xl">system_update_alt</span>
-        <h2 class="text-title-lg text-on-surface font-bold" data-i18n="upd_modal_title">Aggiornamento disponibile</h2>
+        <span class="vm-dialog-icon material-symbols-outlined" aria-hidden="true">system_update_alt</span>
+        <h2 class="text-title-lg text-on-surface font-bold" id="update-modal-title" data-i18n="upd_modal_title">Aggiornamento disponibile</h2>
       </div>
-      <button id="upd-modal-btn-close"
+      <button id="upd-modal-btn-close" type="button"
               class="w-8 h-8 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-white/10 transition-colors cursor-pointer text-lg border-0 bg-transparent">✕</button>
-    </div>
-    <!-- Version badges -->
-    <div class="px-6 pt-5 flex items-center gap-4">
-      <div class="flex flex-col items-center px-4 py-2 bg-surface-container rounded-lg border border-white/5">
-        <span class="text-label-sm text-on-surface-variant mb-1" data-i18n="upd_modal_cur">Versione attuale</span>
-        <span class="text-title-md font-mono text-on-surface-variant" id="upd-modal-cur-ver">v?</span>
+    </header>
+    <div class="vm-dialog-body">
+      <!-- Version badges -->
+      <div class="update-modal-versions">
+        <div class="update-modal-version-card flex flex-col items-center bg-surface-container rounded-lg border border-white/5">
+          <span class="text-label-sm text-on-surface-variant mb-1" data-i18n="upd_modal_cur">Versione attuale</span>
+          <span class="text-title-md font-mono text-on-surface-variant" id="upd-modal-cur-ver">v?</span>
+        </div>
+        <span class="material-symbols-outlined text-secondary-container text-2xl" aria-hidden="true">arrow_forward</span>
+        <div class="update-modal-version-card flex flex-col items-center bg-secondary-container/10 rounded-lg border border-secondary-container/30">
+          <span class="text-label-sm text-secondary-container mb-1" data-i18n="upd_modal_new">Nuova versione</span>
+          <span class="text-title-md font-mono text-secondary-container font-bold" id="upd-modal-new-ver">v?</span>
+        </div>
       </div>
-      <span class="material-symbols-outlined text-secondary-container text-2xl">arrow_forward</span>
-      <div class="flex flex-col items-center px-4 py-2 bg-secondary-container/10 rounded-lg border border-secondary-container/30">
-        <span class="text-label-sm text-secondary-container mb-1" data-i18n="upd_modal_new">Nuova versione</span>
-        <span class="text-title-md font-mono text-secondary-container font-bold" id="upd-modal-new-ver">v?</span>
+      <!-- Release notes -->
+      <div id="upd-modal-notes">
+        <p class="text-label-md text-on-surface-variant" data-i18n="set_changelog_empty">Caricamento note di rilascio…</p>
       </div>
-    </div>
-    <!-- Release notes -->
-    <div class="px-6 pt-4 pb-2 max-h-40 overflow-y-auto" id="upd-modal-notes">
-      <p class="text-label-md text-on-surface-variant opacity-60" data-i18n="set_changelog_empty">Caricamento note di rilascio…</p>
-    </div>
-    <!-- Progress bar (hidden until download starts) -->
-    <div class="px-6 pb-2 hidden" id="upd-modal-progress-wrap">
-      <div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden mt-2">
-        <div class="h-full bg-secondary-container rounded-full transition-all duration-300" id="upd-modal-bar"></div>
+      <!-- Progress bar (hidden until download starts) -->
+      <div class="hidden" id="upd-modal-progress-wrap">
+        <div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden mt-2">
+          <div class="h-full bg-secondary-container rounded-full transition-all duration-300" id="upd-modal-bar"></div>
+        </div>
+        <div class="flex justify-between mt-1">
+          <span class="text-label-sm text-on-surface-variant" id="upd-modal-prog-label">0%</span>
+        </div>
       </div>
-      <div class="flex justify-between mt-1">
-        <span class="text-label-sm text-on-surface-variant" id="upd-modal-prog-label">0%</span>
+      <p class="vm-dialog-status text-label-md hidden" id="upd-modal-state-msg" data-i18n="upd_modal_installing">Installazione in corso, l'app si riavvierà…</p>
+    </div>
+    <footer class="vm-dialog-footer update-modal-footer">
+      <div class="update-modal-actions" id="upd-modal-actions">
+        <button id="upd-modal-btn-dismiss"
+                class="btn-ghost rounded-lg py-2.5 px-5 text-label-md" data-i18n="upd_banner_later">Più tardi</button>
+        <button id="upd-modal-btn-install"
+                class="btn-glow bg-secondary-container text-on-secondary-container font-bold rounded-lg py-2.5 px-6 text-label-md flex items-center gap-2 cursor-pointer border-0"
+                data-i18n="upd_modal_btn_install">
+          <span class="material-symbols-outlined text-[16px]">download</span>
+          Scarica e installa
+        </button>
       </div>
-    </div>
-    <p class="px-6 pb-2 text-label-md text-secondary-container hidden" id="upd-modal-state-msg" data-i18n="upd_modal_installing">Installazione in corso, l'app si riavvierà…</p>
-    <!-- Footer -->
-    <div class="px-6 py-4 border-t border-white/5 flex justify-end gap-3">
-      <button id="upd-modal-btn-dismiss"
-              class="btn-ghost rounded-lg py-2.5 px-5 text-label-md" data-i18n="upd_banner_later">Più tardi</button>
-      <button id="upd-modal-btn-install"
-              class="btn-glow bg-secondary-container text-on-secondary-container font-bold rounded-lg py-2.5 px-6 text-label-md flex items-center gap-2 cursor-pointer border-0"
-              data-i18n="upd_modal_btn_install">
-        <span class="material-symbols-outlined text-[16px]">download</span>
-        Scarica e installa
-      </button>
-    </div>
+    </footer>
   </div>
 </div>
 
 <!-- ============ MANUAL OVERRIDE MODAL ============ -->
-<div class="fixed inset-0 z-[100] vm-scrim hidden items-center justify-center" id="manual-override-overlay">
-  <main class="w-full max-w-md px-lg z-10">
-    <div class="glass-modal rounded-3xl p-xl flex flex-col">
-      <div class="flex items-center gap-3 mb-md">
-        <div class="w-10 h-10 rounded-lg bg-secondary-container/20 flex items-center justify-center border border-secondary-container/30">
+<div class="vm-overlay-frame fixed inset-0 z-[100] vm-scrim hidden items-center justify-center" id="manual-override-overlay">
+  <div class="vm-dialog-shell glass-modal" role="dialog" aria-labelledby="manual-override-title">
+      <header class="vm-dialog-header">
+        <div class="vm-dialog-icon" aria-hidden="true">
           <span class="material-symbols-outlined text-secondary-container icon-fill">lock</span>
         </div>
-        <h1 class="text-headline-md text-on-surface" data-i18n="override_title">Per quanto tempo mantenere questo piano?</h1>
+        <h1 class="text-headline-md text-on-surface" id="manual-override-title" data-i18n="override_title">Per quanto tempo mantenere questo piano?</h1>
+      </header>
+      <div class="vm-dialog-body">
+        <p class="text-body-md text-on-surface-variant" id="manual-override-plan"></p>
+        <div class="vm-override-choices">
+          <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-hours="1" type="button" data-i18n="override_1h">1 ora</button>
+          <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-hours="10" type="button" data-i18n="override_10h">10 ore</button>
+          <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-hours="12" type="button" data-i18n="override_12h">12 ore</button>
+          <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-forever="true" type="button" data-i18n="override_forever">Sempre</button>
+        </div>
+        <p class="hidden text-body-md text-on-surface-variant mt-md" id="manual-override-warning" data-i18n="override_forever_warning">L'app non cambiera piu il piano automaticamente finche non annulli.</p>
       </div>
-      <p class="text-body-md text-on-surface-variant mb-lg" id="manual-override-plan"></p>
-      <div class="grid grid-cols-1 gap-sm">
-        <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-hours="1" type="button" data-i18n="override_1h">1 ora</button>
-        <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-hours="10" type="button" data-i18n="override_10h">10 ore</button>
-        <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-hours="12" type="button" data-i18n="override_12h">12 ore</button>
-        <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-forever="true" type="button" data-i18n="override_forever">Sempre</button>
-      </div>
-      <p class="hidden text-body-md text-on-surface-variant mt-md" id="manual-override-warning" data-i18n="override_forever_warning">L'app non cambiera piu il piano automaticamente finche non annulli.</p>
-      <div class="flex justify-end gap-md mt-lg">
+      <footer class="vm-dialog-footer">
         <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="btn-manual-override-cancel" type="button" data-i18n="override_cancel">Annulla</button>
         <button class="btn-primary rounded-lg py-3 px-4 text-label-md hidden" id="btn-manual-override-confirm" type="button" data-i18n="override_confirm">Conferma</button>
-      </div>
-    </div>
-  </main>
+      </footer>
+  </div>
 </div>
 
 <!-- ============ WELCOME / ONBOARDING OVERLAY ============ -->
-<div class="fixed inset-0 z-[120] bg-background hidden items-center justify-center" id="welcome-overlay">
-  <div class="ambient-glow"></div>
-  <main class="w-full max-w-lg px-lg z-10">
-    <div class="glass-modal rounded-3xl p-xl flex flex-col">
+<div class="vm-overlay-frame fixed inset-0 z-[120] bg-background hidden items-center justify-center" id="welcome-overlay">
+  <div class="vm-dialog-shell glass-modal" role="dialog" aria-labelledby="welcome-title">
+    <div class="vm-dialog-body vm-welcome-body">
 
       <!-- Step 0: Intro -->
       <section class="welcome-step flex flex-col items-center text-center" data-step="0">
@@ -1150,7 +1153,7 @@
           <div class="absolute inset-0 rounded-full theme-accent-shadow-lg"></div>
           <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-16 h-16 object-cover rounded-full relative z-10" />
         </div>
-        <h1 class="text-headline-md text-on-surface mb-sm" data-i18n="welcome_title">Benvenuto in VOLT MANAGER</h1>
+        <h1 class="text-headline-md text-on-surface mb-sm" id="welcome-title" data-i18n="welcome_title">Benvenuto in VOLT MANAGER</h1>
         <p class="text-body-md text-on-surface-variant mb-xl max-w-[320px]" data-i18n="welcome_intro_sub">Domina l'energia. Sblocca la potenza.</p>
       </section>
 
@@ -1176,29 +1179,29 @@
       <!-- Step 2: Features -->
       <section class="welcome-step hidden flex-col gap-lg" data-step="2">
         <h2 class="text-headline-sm text-on-surface mb-sm text-center" data-i18n="welcome_features_title">Cosa puoi fare</h2>
-        <div class="flex flex-col gap-md">
-          <div class="flex items-center gap-md glass-card rounded-xl p-md">
+        <div class="vm-welcome-features">
+          <div class="vm-welcome-feature">
             <span class="material-symbols-outlined text-secondary-container text-[28px]">monitoring</span>
             <div>
               <p class="text-body-md text-on-surface font-medium" data-i18n="welcome_feat_monitor_title">Monitoraggio hardware</p>
               <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_feat_monitor_sub">CPU, GPU, RAM e disco in tempo reale</p>
             </div>
           </div>
-          <div class="flex items-center gap-md glass-card rounded-xl p-md">
+          <div class="vm-welcome-feature">
             <span class="material-symbols-outlined text-secondary-container text-[28px]">bolt</span>
             <div>
               <p class="text-body-md text-on-surface font-medium" data-i18n="welcome_feat_auto_title">Switch automatico piani</p>
               <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_feat_auto_sub">Piani energetici adattati al carico</p>
             </div>
           </div>
-          <div class="flex items-center gap-md glass-card rounded-xl p-md">
+          <div class="vm-welcome-feature">
             <span class="material-symbols-outlined text-secondary-container text-[28px]">app_shortcut</span>
             <div>
               <p class="text-body-md text-on-surface font-medium" data-i18n="welcome_feat_apps_title">Profili per-app</p>
               <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_feat_apps_sub">Piano dedicato per ogni applicazione</p>
             </div>
           </div>
-          <div class="flex items-center gap-md glass-card rounded-xl p-md">
+          <div class="vm-welcome-feature">
             <span class="material-symbols-outlined text-secondary-container text-[28px]">memory</span>
             <div>
               <p class="text-body-md text-on-surface font-medium" data-i18n="welcome_feat_ram_title">Stato della memoria</p>
@@ -1213,7 +1216,7 @@
         <h2 class="text-headline-sm text-on-surface text-center" data-i18n="welcome_prefs_title">Imposta le preferenze</h2>
 
         <!-- Language -->
-        <div class="flex items-center justify-between gap-md">
+        <div class="vm-welcome-setting">
           <div>
             <label class="text-body-md text-on-surface font-medium block cursor-pointer" for="welcome-lang-select" data-i18n="set_pref_lang">Lingua</label>
             <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_lang_sub">Lingua dell'interfaccia</p>
@@ -1227,7 +1230,7 @@
         </div>
 
         <!-- Auto-switch -->
-        <div class="flex items-center justify-between gap-md">
+        <div class="vm-welcome-setting">
           <div class="flex-1">
             <p class="text-body-md text-on-surface font-medium" data-i18n="power_master_title">Attiva Gestione Automatica in Background</p>
             <p class="text-label-sm text-on-surface-variant" data-i18n="welcome_autoswitch_sub">Switch automatico dei piani energetici</p>
@@ -1241,7 +1244,7 @@
         </div>
 
         <!-- Silent auto updates -->
-        <div class="flex items-center justify-between gap-md">
+        <div class="vm-welcome-setting">
           <div class="flex-1">
             <p class="text-body-md text-on-surface font-medium" data-i18n="set_pref_silent_updates">Aggiornamenti automatici silenziosi</p>
             <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_silent_updates_sub">Installa le nuove versioni in automatico e avvisa al riavvio.</p>
@@ -1255,8 +1258,9 @@
         </div>
       </section>
 
-      <!-- Dot indicator -->
-      <div class="flex items-center justify-center gap-xs mt-lg">
+    </div>
+    <footer class="vm-dialog-footer vm-welcome-footer">
+      <div class="vm-welcome-indicators">
         <span class="welcome-dot" data-go="0"></span>
         <span class="welcome-dot" data-go="1"></span>
         <span class="welcome-dot" data-go="2"></span>
@@ -1264,7 +1268,7 @@
       </div>
 
       <!-- Navigation -->
-      <div class="flex items-center justify-between gap-md mt-lg">
+      <div class="vm-welcome-actions">
         <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="welcome-btn-skip" type="button" data-i18n="welcome_skip">Salta</button>
         <div class="flex items-center gap-sm">
           <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="welcome-btn-back" type="button" data-i18n="welcome_back">Indietro</button>
@@ -1272,12 +1276,12 @@
           <button class="btn-primary rounded-lg py-3 px-4 text-label-md hidden" id="welcome-btn-start" type="button" data-i18n="welcome_start">Inizia</button>
         </div>
       </div>
-    </div>
-  </main>
+    </footer>
+  </div>
 </div>
 
 <!-- ============ SETUP MODAL OVERLAY ============ -->
-<div class="fixed inset-0 z-[100] bg-background hidden items-center justify-center" id="setup-overlay">
+<div class="vm-overlay-frame fixed inset-0 z-[100] bg-background hidden items-center justify-center" id="setup-overlay">
   <main class="vm-dialog-shell vm-setup-dialog glass-modal" id="setup-modal" role="dialog" aria-modal="true"
         aria-labelledby="setup-title" aria-describedby="setup-message" tabindex="-1">
     <header class="vm-dialog-header">
@@ -1309,7 +1313,7 @@
 </div>
 
 <!-- ============ EXTRA POWER PLANS CLEANUP OVERLAY ============ -->
-<div class="fixed inset-0 z-[115] bg-black/60 hidden items-center justify-center" id="extra-plans-overlay">
+<div class="vm-overlay-frame fixed inset-0 z-[115] bg-black/60 hidden items-center justify-center" id="extra-plans-overlay">
   <div class="vm-dialog-shell vm-extra-plans-dialog glass-modal" id="extra-plans-modal"
        role="dialog" aria-modal="true" aria-labelledby="extra-plans-title" aria-describedby="extra-plans-description" tabindex="-1">
     <header class="vm-dialog-header">
