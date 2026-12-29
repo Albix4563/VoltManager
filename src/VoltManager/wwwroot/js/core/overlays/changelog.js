@@ -36,9 +36,6 @@ function releaseHtml(rel) {
     const badges =
         (rel.isCurrent ? '<span class="text-label-sm px-2 py-1 rounded bg-secondary-container/10 text-secondary-container border border-secondary-container/20">' + esc(I18n.t('changelog_current')) + '</span>' : '') +
         (rel.prerelease ? '<span class="text-label-sm px-2 py-1 rounded bg-white/5 text-on-surface-variant border border-white/10">' + esc(I18n.t('changelog_prerelease')) + '</span>' : '');
-    const dotClass = rel.isCurrent
-        ? 'bg-secondary-container theme-accent-shadow'
-        : 'bg-surface-variant border-2 border-background';
     const title = rel.name && rel.name.trim() && rel.name.trim() !== formatVersion(rel.version)
         ? esc(rel.name) : '';
     const link = rel.htmlUrl
@@ -46,31 +43,29 @@ function releaseHtml(rel) {
         : '';
     const notes = rel.notes && rel.notes.trim()
         ? '<div class="text-body-md text-on-surface-variant mt-sm whitespace-pre-line">' + esc(rel.notes) + '</div>'
-        : '<p class="text-body-md text-on-surface-variant opacity-60 mt-sm">' + esc(I18n.t('changelog_empty')) + '</p>';
-    return '<div class="relative pl-6 pb-lg border-l border-surface-variant/50 last:border-l-transparent">' +
-        '<div class="absolute left-0 top-1 w-3 h-3 rounded-full -translate-x-[6.5px] ' + dotClass + '"></div>' +
+        : '<p class="text-body-md text-on-surface-variant mt-sm">' + esc(I18n.t('changelog_empty')) + '</p>';
+    return '<article class="vm-changelog-release">' +
         '<div class="flex items-center gap-sm flex-wrap mb-xs">' +
         '<h4 class="text-title-lg text-on-surface">' + esc(formatVersion(rel.version)) + '</h4>' +
         badges +
-        (rel.date ? '<span class="text-label-sm text-on-surface-variant opacity-70 ml-auto">' + esc(fmtDate(rel.date)) + '</span>' : '') +
+        (rel.date ? '<span class="text-label-sm text-on-surface-variant ml-auto">' + esc(fmtDate(rel.date)) + '</span>' : '') +
         '</div>' +
         (title ? '<p class="text-body-md text-on-surface mb-xs">' + title + '</p>' : '') +
         notes +
         link +
-        '</div>';
+        '</article>';
 }
 
 function commitsHtml(commits) {
-    return '<div class="relative pl-6 border-l border-surface-variant/50">' +
-        '<div class="absolute left-0 top-1 w-3 h-3 rounded-full bg-surface-variant -translate-x-[6.5px] border-2 border-background"></div>' +
-        '<h4 class="text-title-lg text-on-surface opacity-80 mb-xs">' + esc(I18n.t('msg_latest_commits')) + '</h4>' +
+    return '<article class="vm-changelog-release">' +
+        '<h4 class="text-title-lg text-on-surface mb-xs">' + esc(I18n.t('msg_latest_commits')) + '</h4>' +
         '<ul class="text-body-md text-on-surface-variant space-y-2 mt-sm list-disc pl-4 marker:text-secondary-container/50">' +
         commits.map(c =>
             '<li><span class="text-secondary-fixed-dim font-mono text-label-md">' + esc(c.sha) + '</span> ' +
             esc(c.message) +
-            ' <span class="opacity-60 text-label-sm">— ' + esc(c.author) + ', ' + esc(fmtDate(c.date)) + '</span></li>'
+            ' <span class="text-label-sm">— ' + esc(c.author) + ', ' + esc(fmtDate(c.date)) + '</span></li>'
         ).join('') +
-        '</ul></div>';
+        '</ul></article>';
 }
 
 export function initChangelog() {
@@ -105,12 +100,12 @@ export function initChangelog() {
             setStatus(data.message || '', false);
             listEl.innerHTML = (data.commits && data.commits.length)
                 ? commitsHtml(data.commits)
-                : '<p class="text-body-md text-on-surface-variant opacity-70">' + esc(I18n.t('changelog_empty')) + '</p>';
+                : '<p class="text-body-md text-on-surface-variant">' + esc(I18n.t('changelog_empty')) + '</p>';
             return;
         }
         const msg = errorMessage(data);
         setStatus(msg, true);
-        listEl.innerHTML = '<p class="text-body-md text-on-surface-variant opacity-70">' + esc(msg) + '</p>';
+        listEl.innerHTML = '<p class="text-body-md text-on-surface-variant">' + esc(msg) + '</p>';
     }
 
     async function load(force) {
@@ -119,7 +114,7 @@ export function initChangelog() {
         if (!force && (lastData?.status === 'ok' || lastData?.status === 'norelease')) return;
         loading = true;
         lastData = null;
-        listEl.innerHTML = '<p class="text-body-md text-on-surface-variant opacity-70">' + esc(I18n.t('changelog_loading')) + '</p>';
+        listEl.innerHTML = '<p class="text-body-md text-on-surface-variant">' + esc(I18n.t('changelog_loading')) + '</p>';
         setStatus('', false);
         try {
             const data = await Host.call('getReleaseHistory');
@@ -127,7 +122,7 @@ export function initChangelog() {
             lastData = data;
         } catch (err) {
             setStatus(I18n.t('changelog_error') + ' ' + err.message, true);
-            listEl.innerHTML = '<p class="text-body-md text-on-surface-variant opacity-70">' + esc(I18n.t('changelog_error')) + '</p>';
+            listEl.innerHTML = '<p class="text-body-md text-on-surface-variant">' + esc(I18n.t('changelog_error')) + '</p>';
         } finally {
             loading = false;
         }

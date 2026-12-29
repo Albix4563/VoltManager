@@ -38,37 +38,6 @@ export function setDownloadButtonVisible(visible) {
     btnDownload.classList.toggle('flex', visible);
 }
 
-function applyUpdateModalLayout() {
-    const modal = document.getElementById('update-modal');
-    const notesEl = document.getElementById('upd-modal-notes');
-    const dismiss = document.getElementById('upd-modal-btn-dismiss');
-    const footer = dismiss?.parentElement;
-    const versionsRow = document.getElementById('upd-modal-cur-ver')?.closest('.px-6');
-    const header = dismiss?.closest('#update-modal')?.firstElementChild;
-    if (modal) modal.classList.add('update-modal-shell');
-    if (header) header.classList.add('update-modal-header');
-    if (versionsRow) {
-        versionsRow.classList.add('update-modal-versions');
-        Array.from(versionsRow.children).forEach(child => {
-            if (child.id !== 'upd-modal-cur-ver' && child.id !== 'upd-modal-new-ver' && child.tagName !== 'SPAN')
-                child.classList.add('update-modal-version-card');
-        });
-    }
-    if (notesEl) notesEl.classList.add('update-modal-notes');
-    if (!footer) return;
-    footer.classList.add('update-modal-footer');
-    if (!document.getElementById('upd-modal-actions')) {
-        const actions = document.createElement('div');
-        actions.id = 'upd-modal-actions';
-        actions.className = 'update-modal-actions';
-        ['upd-modal-btn-skip', 'upd-modal-btn-dismiss', 'upd-modal-btn-install'].forEach(id => {
-            const button = document.getElementById(id);
-            if (button) actions.appendChild(button);
-        });
-        footer.appendChild(actions);
-    }
-}
-
 export function refreshLabels() {
     const map = {
         'upd-modal-snooze-label': lt('snoozeFor'), 'upd-modal-btn-snooze': lt('snooze'),
@@ -79,13 +48,13 @@ export function refreshLabels() {
 }
 
 function mountUpdateModalActions() {
-    if (modalActionsMounted) { applyUpdateModalLayout(); return; }
+    if (modalActionsMounted) return;
     const dismiss = document.getElementById('upd-modal-btn-dismiss');
-    const footer = dismiss?.parentElement;
+    const footer = dismiss?.closest('.update-modal-footer');
     if (!footer) return;
     footer.insertAdjacentHTML('afterbegin',
         '<div id="upd-modal-snooze-wrap"><span class="text-label-md text-on-surface-variant" id="upd-modal-snooze-label"></span>' +
-        '<select id="upd-modal-snooze-minutes" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-label-md focus:outline-none focus:border-secondary-container">' +
+        '<select id="upd-modal-snooze-minutes" aria-labelledby="upd-modal-snooze-label" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-3 text-label-md focus:outline-none focus:border-secondary-container">' +
         '<option value="15" id="upd-modal-snooze-15"></option><option value="30" selected id="upd-modal-snooze-30"></option>' +
         '<option value="60" id="upd-modal-snooze-60"></option><option value="120" id="upd-modal-snooze-120"></option></select>' +
         '<button id="upd-modal-btn-snooze" class="btn-ghost rounded-lg py-2.5 px-4 text-label-md" type="button"></button></div>');
@@ -94,7 +63,6 @@ function mountUpdateModalActions() {
     document.getElementById('upd-modal-btn-snooze')?.addEventListener('click', snoozeUpdateFromModal);
     document.getElementById('upd-modal-btn-skip')?.addEventListener('click', skipUpdateFromModal);
     modalActionsMounted = true;
-    applyUpdateModalLayout();
     refreshLabels();
 }
 
@@ -109,8 +77,8 @@ export function openUpdateModal(info) {
     downloadUrl = info && info.downloadUrl ? info.downloadUrl : downloadUrl;
     const overlay = document.getElementById('update-modal-overlay');
     if (!overlay) return;
+    const opening = overlay.classList.contains('hidden');
     mountUpdateModalActions();
-    applyUpdateModalLayout();
     refreshLabels();
 
     const curBadge = document.getElementById('upd-modal-cur-ver');
@@ -164,11 +132,12 @@ export function openUpdateModal(info) {
             });
             html += '</ul>';
         }
-        notesEl.innerHTML = html || '<p class="text-label-md text-on-surface-variant opacity-60">' + esc(tr('msg_no_info', lt('noInfo'))) + '</p>';
+        notesEl.innerHTML = html || '<p class="text-label-md text-on-surface-variant">' + esc(tr('msg_no_info', lt('noInfo'))) + '</p>';
     }
 
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
+    if (opening && notesEl) notesEl.scrollTop = 0;
 }
 
 export function openUpdateModalAfterWelcome(info) {
