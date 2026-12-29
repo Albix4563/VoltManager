@@ -1,84 +1,86 @@
 <UserControl x:Class="VoltManager.Setup.Pages.UninstallConfirmPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Style="{StaticResource PageEntrance}" VerticalAlignment="Center">
-        <StackPanel>
-            <!-- Header compatto con icona trash -->
-            <Grid Margin="0,0,0,18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Border Width="36" Height="36" CornerRadius="6"
-                        Background="{StaticResource DangerSoftBrush}"
-                        BorderBrush="{StaticResource DangerBrush}"
-                        BorderThickness="1"
-                        VerticalAlignment="Top"
-                        Margin="0,2,14,0">
-                    <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Trash}"
-                          Stroke="{StaticResource DangerTextBrush}"
-                          Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="TitleText" Style="{StaticResource H2}"/>
-                    <TextBlock x:Name="SubText" Style="{StaticResource Body}" Margin="0,3,0,0"/>
-                </StackPanel>
-            </Grid>
-
-            <!-- Elenco elementi rimossi -->
-            <Border Style="{StaticResource Card}" Padding="16,2" Margin="0,0,0,12">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,10">
-                        <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Trash}"
-                              Stroke="{StaticResource TextMutedBrush}"
-                              Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <TextBlock x:Name="Item1" FontSize="12.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <Border Height="1" Background="{StaticResource BorderBrush}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10">
-                        <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Trash}"
-                              Stroke="{StaticResource TextMutedBrush}"
-                              Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <TextBlock x:Name="Item2" FontSize="12.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <Border Height="1" Background="{StaticResource BorderBrush}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10">
-                        <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Power}"
-                              Stroke="{StaticResource TextMutedBrush}"
-                              Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <TextBlock x:Name="Item3" FontSize="12.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Opzione elimina impostazioni -->
-            <Border Style="{StaticResource Card}" Padding="16,10" Margin="0,0,0,12">
-                <CheckBox x:Name="ChkPurge" Style="{StaticResource OptionSwitch}" IsChecked="False"/>
-            </Border>
-
-            <!-- Banner avviso ambra -->
-            <Border Background="{StaticResource WarningSoftBrush}"
-                    BorderBrush="{StaticResource WarningBrush}"
-                    BorderThickness="3,1,1,1"
-                    CornerRadius="4"
-                    Padding="14,10">
-                <Grid>
+    <ScrollViewer Style="{StaticResource WizardScroll}">
+        <Grid Style="{StaticResource PageEntrance}" Margin="2,6,6,10">
+            <StackPanel>
+                <!-- Header compatto con icona trash -->
+                <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Warning}"
-                          Stroke="{StaticResource WarningTextBrush}"
-                          Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,10,0"/>
-                    <TextBlock Grid.Column="1" x:Name="WarnText"
-                               FontSize="11.5" LineHeight="17"
-                               Foreground="{StaticResource WarningTextBrush}"
-                               TextWrapping="Wrap"/>
+                    <Border Width="42" Height="42" CornerRadius="9"
+                            Background="{StaticResource DangerSoftBrush}"
+                            BorderBrush="{StaticResource DangerBrush}"
+                            BorderThickness="1"
+                            VerticalAlignment="Top"
+                            Margin="0,2,14,0">
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Trash}"
+                              Stroke="{StaticResource DangerTextBrush}"
+                              Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="TitleText" Style="{StaticResource H2}"/>
+                        <TextBlock x:Name="SubText" Style="{StaticResource Body}" Margin="0,3,0,0"/>
+                    </StackPanel>
                 </Grid>
-            </Border>
-        </StackPanel>
-    </Grid>
+
+                <!-- Elenco elementi rimossi -->
+                <Border Style="{StaticResource Card}" Padding="18,4" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,12">
+                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Trash}"
+                                  Stroke="{StaticResource TextMutedBrush}"
+                                  Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="Item1" FontSize="13" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource BorderBrush}"/>
+                        <DockPanel Margin="0,12">
+                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Trash}"
+                                  Stroke="{StaticResource TextMutedBrush}"
+                                  Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="Item2" FontSize="13" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource BorderBrush}"/>
+                        <DockPanel Margin="0,12">
+                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Power}"
+                                  Stroke="{StaticResource TextMutedBrush}"
+                                  Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="Item3" FontSize="13" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Opzione elimina impostazioni -->
+                <Border Style="{StaticResource Card}" Padding="16,10" Margin="0,0,0,12">
+                    <CheckBox x:Name="ChkPurge" Style="{StaticResource OptionSwitch}" IsChecked="False"/>
+                </Border>
+
+                <!-- Banner avviso ambra -->
+                <Border Background="{StaticResource WarningSoftBrush}"
+                        BorderBrush="{StaticResource WarningBrush}"
+                        BorderThickness="3,1,1,1"
+                        CornerRadius="4"
+                        Padding="14,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Warning}"
+                              Stroke="{StaticResource WarningTextBrush}"
+                              Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                        <TextBlock Grid.Column="1" x:Name="WarnText"
+                                   FontSize="11.5" LineHeight="17"
+                                   Foreground="{StaticResource WarningTextBrush}"
+                                   TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </UserControl>

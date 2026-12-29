@@ -24,9 +24,9 @@ namespace VoltManager.Setup.Pages
             if (success)
             {
                 IconPath.Data    = (Geometry)FindResource("Icon.CheckCircle");
-                IconPath.Stroke  = (Brush)FindResource("SuccessTextBrush");
-                Ring.Background  = (Brush)FindResource("SuccessSoftBrush");
-                Ring.BorderBrush = (Brush)FindResource("SuccessBrush");
+                IconPath.Stroke  = (Brush)FindResource("AccentDimBrush");
+                Ring.Background  = (Brush)FindResource("AccentSoftBrush");
+                Ring.BorderBrush = (Brush)FindResource("AccentBrush");
                 TitleText.Text   = uninstall ? I18n.T("uninst_done") : I18n.T("done_title");
                 SubText.Text     = uninstall ? string.Empty : I18n.T("done_sub");
 

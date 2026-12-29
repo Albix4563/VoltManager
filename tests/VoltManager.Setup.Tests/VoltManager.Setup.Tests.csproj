@@ -15,12 +15,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Use the real theme but never instantiate the installer entry point. -->
+    <EmbeddedResource Include="..\..\src\VoltManager.Setup\App.xaml" LogicalName="SetupThemeSource.xaml" />
     <ProjectReference Include="..\..\src\VoltManager.Setup\VoltManager.Setup.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="PresentationFramework" />
     <Reference Include="PresentationCore" />
     <Reference Include="WindowsBase" />

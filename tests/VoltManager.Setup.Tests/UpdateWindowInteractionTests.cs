@@ -1,12 +1,11 @@
 using System;
 using System.IO;
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -20,8 +19,13 @@ namespace VoltManager.Setup.Tests
     /// Exercises the real updater/setup controls on a synthetic STA host: resources are
     /// loaded from App.xaml, windows are created without Show() and no install engine runs.
     /// </summary>
+    [Collection(SetupUiCollection.Name)]
     public sealed class UpdateWindowInteractionTests
     {
+        private readonly WpfSetupHost _host;
+
+        public UpdateWindowInteractionTests(WpfSetupHost host) => _host = host;
+
         private const int GwlStyle = -16;
         private const uint WsMaximizeBox = 0x00010000;
         private const uint WsMinimizeBox = 0x00020000;
@@ -41,9 +45,30 @@ namespace VoltManager.Setup.Tests
         private static extern int GetWindowLong(IntPtr windowHandle, int index);
 
         [Fact]
+        public void Test_host_loads_setup_theme_without_running_the_installer_application()
+        {
+            _host.Run(() =>
+            {
+                var app = Assert.IsType<Application>(Application.Current);
+                Assert.IsType<SolidColorBrush>(app.FindResource("AccentBrush"));
+                Assert.Same(app.FindResource("PrimaryBtn"), ((Style)app.FindResource("DangerBtn")).BasedOn);
+                Assert.IsAssignableFrom<Geometry>(app.FindResource("Icon.Bolt"));
+            });
+        }
+
+        [Fact]
+        public void Dispatcher_failure_reaches_the_caller_unchanged()
+        {
+            var expected = new InvalidOperationException("synthetic dispatcher failure");
+            var actual = Assert.Throws<InvalidOperationException>(() =>
+                _host.Run(() => throw expected));
+            Assert.Same(expected, actual);
+        }
+
+        [Fact]
         public void Initial_state_blocks_close_and_keeps_only_minimize()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -70,7 +95,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Waiting_for_proceed_allows_the_cancel_and_reports_one_abort()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -92,7 +117,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Started_update_relocks_close_and_drops_the_cancel_action()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -122,7 +147,7 @@ namespace VoltManager.Setup.Tests
                 File.WriteAllText(setupLog, "2026-11-24 10:00:00.000 [INFO] setup line 1\n");
                 File.WriteAllText(appLog, "2026-11-24 10:00:01.000 [INFO] app line 1\n");
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(setupLog, appLog));
                     var logPanel = (Border)window.FindName("LogPanel");
@@ -177,7 +202,7 @@ namespace VoltManager.Setup.Tests
                 string emptyAppLog = Path.Combine(tempDir, "voltmanager.log");
                 File.WriteAllText(emptyAppLog, string.Empty);
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(missingSetupLog, emptyAppLog));
                     var logButton = (Button)window.FindName("LogButton");
@@ -212,7 +237,7 @@ namespace VoltManager.Setup.Tests
                 string appLog = Path.Combine(tempDir, "voltmanager.log");
                 File.WriteAllText(setupLog, "2026-11-24 10:00:00.000 [INFO] hidden check\n");
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(setupLog, appLog));
                     FieldInfo timerField = typeof(UpdateWindow).GetField(
@@ -249,7 +274,7 @@ namespace VoltManager.Setup.Tests
                 string appLog = Path.Combine(tempDir, "voltmanager.log");
                 File.WriteAllText(setupLog, "line 1\nline 2\nline 3\nline 4\nline 5\n");
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(setupLog, appLog));
                     ((Button)window.FindName("LogButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -279,7 +304,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Failure_state_shows_the_error_and_allows_exit()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -302,7 +327,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Retry_relocks_close_while_the_relaunch_is_pending()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -322,7 +347,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Finished_retry_unlocks_the_exit_actions_again()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -342,7 +367,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Update_and_setup_windows_use_fixed_midnight_blue_fluent_compact_palette()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow updateWindow = CreateWindow();
                 SetupWindow setupWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
@@ -368,18 +393,18 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Setup_window_loads_horizontal_steps_for_install_and_uninstall_modes()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var installWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
-                var installSteps = (StackPanel)installWindow.FindName("StepPanel");
-                Assert.Equal(Orientation.Horizontal, installSteps.Orientation);
+                var installSteps = (UniformGrid)installWindow.FindName("StepPanel");
+                Assert.Equal(1, installSteps.Rows);
                 Assert.Equal(4, installSteps.Children.Count);
                 Assert.IsType<WelcomePage>(((ContentControl)installWindow.FindName("PageHost")).Content);
                 Assert.True(CloseAndReport(installWindow));
 
                 var uninstallWindow = new SetupWindow(SetupArgs.Parse(new[] { "/uninstall" }));
-                var uninstallSteps = (StackPanel)uninstallWindow.FindName("StepPanel");
-                Assert.Equal(Orientation.Horizontal, uninstallSteps.Orientation);
+                var uninstallSteps = (UniformGrid)uninstallWindow.FindName("StepPanel");
+                Assert.Equal(1, uninstallSteps.Rows);
                 Assert.Equal(3, uninstallSteps.Children.Count);
                 Assert.IsType<UninstallConfirmPage>(((ContentControl)uninstallWindow.FindName("PageHost")).Content);
                 Assert.True(CloseAndReport(uninstallWindow));
@@ -389,7 +414,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Height_limited_content_scrolls_without_clipping_the_footer()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 window.ShowFailure(new InvalidOperationException(new string('x', 600)),
@@ -414,7 +439,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Setup_window_close_control_follows_the_operation_guard()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var window = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
                 var close = (Button)window.FindName("BtnClose");
@@ -436,7 +461,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Progress_and_result_pages_load_with_the_shared_resources()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var progress = new VoltManager.Setup.Pages.ProgressPage();
                 progress.SetStatus("Synthetic step", 42);
@@ -488,80 +513,5 @@ namespace VoltManager.Setup.Tests
 
         private static Color ColorOf(Brush brush)
             => ((SolidColorBrush)brush).Color;
-    }
-
-    /// <summary>
-    /// Single STA host for the setup UI tests: one Application per AppDomain, and every
-    /// action runs on its dispatcher so failures surface on the calling xUnit thread.
-    /// </summary>
-    internal static class WpfSetupHost
-    {
-        private static readonly object Gate = new object();
-        private static Dispatcher? _dispatcher;
-        private static Exception? _startupFailure;
-
-        public static void Run(Action action)
-        {
-            Dispatcher dispatcher = GetDispatcher();
-            Exception? failure = null;
-            dispatcher.Invoke(new Action(() =>
-            {
-                try
-                {
-                    action();
-                }
-                catch (Exception ex)
-                {
-                    failure = ex;
-                }
-            }));
-            if (failure != null)
-                ExceptionDispatchInfo.Capture(failure).Throw();
-        }
-
-        private static Dispatcher GetDispatcher()
-        {
-            lock (Gate)
-            {
-                if (_dispatcher != null) return _dispatcher;
-                if (_startupFailure != null) ExceptionDispatchInfo.Capture(_startupFailure).Throw();
-
-                using var ready = new ManualResetEventSlim(false);
-                var thread = new Thread(() =>
-                {
-                    try
-                    {
-                        var application = new App();
-                        application.InitializeComponent();
-                        application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                        I18n.Initialize("en");
-                        _dispatcher = Dispatcher.CurrentDispatcher;
-                    }
-                    catch (Exception ex)
-                    {
-                        _startupFailure = ex;
-                    }
-                    finally
-                    {
-                        ready.Set();
-                    }
-
-                    if (_startupFailure == null)
-                        Dispatcher.Run();
-                })
-                {
-                    IsBackground = true,
-                    Name = "VoltManager setup UI tests"
-                };
-                thread.SetApartmentState(ApartmentState.STA);
-                thread.Start();
-
-                ready.Wait(TimeSpan.FromSeconds(30));
-                if (_startupFailure != null) ExceptionDispatchInfo.Capture(_startupFailure).Throw();
-                if (_dispatcher == null)
-                    throw new InvalidOperationException("The WPF test host did not start.");
-                return _dispatcher;
-            }
-        }
     }
 }

@@ -78,7 +78,7 @@ namespace VoltManager.Setup.Windows
         {
             _logReader = logReader ?? throw new ArgumentNullException(nameof(logReader));
             InitializeComponent();
-            MaxHeight = Math.Max(320, SystemParameters.WorkArea.Height - 28);
+            WindowWorkArea.Attach(this);
             // The handle can already exist when the host sets the waiting state,
             // so the native guard is applied again on source initialization.
             SourceInitialized += (_, __) => ApplyWindowCommandState();
@@ -186,8 +186,8 @@ namespace VoltManager.Setup.Windows
                 bool active = i == stage;
                 if (done)
                 {
-                    _stageMarkers[i].Background = (Brush)FindResource("SuccessSoftBrush");
-                    _stageMarkers[i].BorderBrush = (Brush)FindResource("SuccessBrush");
+                    _stageMarkers[i].Background = (Brush)FindResource("AccentSoftBrush");
+                    _stageMarkers[i].BorderBrush = (Brush)FindResource("AccentBrush");
                     _stageLabels[i].Foreground = (Brush)FindResource("TextSecondaryBrush");
                     _stageLabels[i].FontWeight = FontWeights.Normal;
                 }
@@ -210,7 +210,7 @@ namespace VoltManager.Setup.Windows
                 {
                     number.Text = done ? "✓" : (i + 1).ToString();
                     number.Foreground = done
-                        ? (Brush)FindResource("SuccessTextBrush")
+                        ? (Brush)FindResource("AccentDimBrush")
                         : active
                             ? (Brush)FindResource("OnAccentBrush")
                             : (Brush)FindResource("TextMutedBrush");
