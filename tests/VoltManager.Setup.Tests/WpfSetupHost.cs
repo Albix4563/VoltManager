@@ -12,21 +12,31 @@ using VoltManager.Setup.Engine;
 
 namespace VoltManager.Setup.Tests
 {
-    internal static class WpfSetupHost
+    // Localization is process-wide: do not run the STA collection alongside other tests.
+    [CollectionDefinition(SetupUiCollection.Name, DisableParallelization = true)]
+    public sealed class SetupUiCollection : ICollectionFixture<WpfSetupHost>
     {
-        private static readonly Lazy<Task<Dispatcher>> Host = new Lazy<Task<Dispatcher>>(Start);
-        private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
-        private static string? _timedOut;
+        public const string Name = "Setup UI";
+    }
 
-        public static void Run(Action action, [CallerMemberName] string caller = "")
+    public sealed class WpfSetupHost : IDisposable
+    {
+        private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
+        private readonly Lazy<(Thread Thread, Task<Application> Startup)> _host =
+            new Lazy<(Thread, Task<Application>)>(Start);
+        private string? _timedOut;
+        private bool _disposed;
+
+        public void Run(Action action, [CallerMemberName] string caller = "")
         {
+            if (_disposed) throw new ObjectDisposedException(nameof(WpfSetupHost));
             string? previous = Volatile.Read(ref _timedOut);
             if (previous != null)
                 throw new InvalidOperationException($"Cannot run {caller}: the setup UI host timed out during {previous}.");
 
-            var startup = Host.Value;
+            var startup = _host.Value.Startup;
             Wait(startup, $"{caller}: STA initialization");
-            var operation = startup.GetAwaiter().GetResult().InvokeAsync(action);
+            var operation = startup.GetAwaiter().GetResult().Dispatcher.InvokeAsync(action);
             try
             {
                 Wait(operation.Task, $"{caller}: dispatcher action");
@@ -39,7 +49,39 @@ namespace VoltManager.Setup.Tests
             operation.Task.GetAwaiter().GetResult(); // Preserve the original test exception.
         }
 
-        private static void Wait(Task task, string context)
+        public void Dispose()
+        {
+            if (_disposed) return;
+            if (!_host.IsValueCreated)
+            {
+                _disposed = true;
+                return;
+            }
+
+            var (thread, startup) = _host.Value;
+            if (Thread.CurrentThread == thread)
+                throw new InvalidOperationException("The setup UI host must be disposed off its STA thread.");
+            _disposed = true;
+
+            // Arrange cleanup even if a timed-out startup completes after disposal begins.
+            var shutdown = startup.ContinueWith(completed =>
+            {
+                // Run reports startup failures; Start handles any partially initialized app.
+                if (completed.Status != TaskStatus.RanToCompletion) return Task.CompletedTask;
+                var application = completed.GetAwaiter().GetResult();
+                return application.Dispatcher.InvokeAsync(() => StopDispatcher(application)).Task;
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
+            if (!thread.Join(Limit))
+            {
+                // Prefer a concrete dispatcher failure over a secondary teardown timeout.
+                if (shutdown.IsFaulted) shutdown.GetAwaiter().GetResult();
+                throw new TimeoutException($"The setup UI STA thread did not exit within {Limit.TotalSeconds}s.");
+            }
+            Wait(shutdown, "STA shutdown request");
+            shutdown.GetAwaiter().GetResult();
+        }
+
+        private void Wait(Task task, string context)
         {
             // Dispatcher.Invoke's timeout does not bound an action once it has started.
             using var timer = new CancellationTokenSource();
@@ -51,28 +93,43 @@ namespace VoltManager.Setup.Tests
             timer.Cancel();
         }
 
-        private static Task<Dispatcher> Start()
+        private static (Thread, Task<Application>) Start()
         {
-            var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ready = new TaskCompletionSource<Application>(TaskCreationOptions.RunContinuationsAsynchronously);
             var thread = new Thread(() =>
             {
+                Application? application = null;
                 try
                 {
                     // App's constructor queues its real installer OnStartup when the dispatcher runs.
-                    _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = LoadTheme() };
+                    application = new Application();
+                    application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                    application.Resources = LoadTheme();
                     I18n.Initialize("en");
-                    ready.SetResult(Dispatcher.CurrentDispatcher);
+                    ready.SetResult(application);
                 }
                 catch (Exception ex)
                 {
                     ready.SetException(ex);
-                    return;
+                    if (application == null) return;
+                    StopDispatcher(application);
                 }
                 Dispatcher.Run();
             }) { IsBackground = true, Name = "VoltManager setup UI tests" };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            return ready.Task;
+            return (thread, ready.Task);
+        }
+
+        private static void StopDispatcher(Application application)
+        {
+            try { application.Shutdown(); }
+            finally
+            {
+                // App.Shutdown queues application cleanup at Normal. Enqueue exit
+                // behind it at the same priority to stop our separate Dispatcher.Run loop.
+                application.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+            }
         }
 
         private static ResourceDictionary LoadTheme()

@@ -19,8 +19,13 @@ namespace VoltManager.Setup.Tests
     /// Exercises the real updater/setup controls on a synthetic STA host: resources are
     /// loaded from App.xaml, windows are created without Show() and no install engine runs.
     /// </summary>
+    [Collection(SetupUiCollection.Name)]
     public sealed class UpdateWindowInteractionTests
     {
+        private readonly WpfSetupHost _host;
+
+        public UpdateWindowInteractionTests(WpfSetupHost host) => _host = host;
+
         private const int GwlStyle = -16;
         private const uint WsMaximizeBox = 0x00010000;
         private const uint WsMinimizeBox = 0x00020000;
@@ -42,7 +47,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Test_host_loads_setup_theme_without_running_the_installer_application()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var app = Assert.IsType<Application>(Application.Current);
                 Assert.IsType<SolidColorBrush>(app.FindResource("AccentBrush"));
@@ -56,14 +61,14 @@ namespace VoltManager.Setup.Tests
         {
             var expected = new InvalidOperationException("synthetic dispatcher failure");
             var actual = Assert.Throws<InvalidOperationException>(() =>
-                WpfSetupHost.Run(() => throw expected));
+                _host.Run(() => throw expected));
             Assert.Same(expected, actual);
         }
 
         [Fact]
         public void Initial_state_blocks_close_and_keeps_only_minimize()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -90,7 +95,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Waiting_for_proceed_allows_the_cancel_and_reports_one_abort()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -112,7 +117,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Started_update_relocks_close_and_drops_the_cancel_action()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -142,7 +147,7 @@ namespace VoltManager.Setup.Tests
                 File.WriteAllText(setupLog, "2026-11-24 10:00:00.000 [INFO] setup line 1\n");
                 File.WriteAllText(appLog, "2026-11-24 10:00:01.000 [INFO] app line 1\n");
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(setupLog, appLog));
                     var logPanel = (Border)window.FindName("LogPanel");
@@ -197,7 +202,7 @@ namespace VoltManager.Setup.Tests
                 string emptyAppLog = Path.Combine(tempDir, "voltmanager.log");
                 File.WriteAllText(emptyAppLog, string.Empty);
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(missingSetupLog, emptyAppLog));
                     var logButton = (Button)window.FindName("LogButton");
@@ -232,7 +237,7 @@ namespace VoltManager.Setup.Tests
                 string appLog = Path.Combine(tempDir, "voltmanager.log");
                 File.WriteAllText(setupLog, "2026-11-24 10:00:00.000 [INFO] hidden check\n");
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(setupLog, appLog));
                     FieldInfo timerField = typeof(UpdateWindow).GetField(
@@ -269,7 +274,7 @@ namespace VoltManager.Setup.Tests
                 string appLog = Path.Combine(tempDir, "voltmanager.log");
                 File.WriteAllText(setupLog, "line 1\nline 2\nline 3\nline 4\nline 5\n");
 
-                WpfSetupHost.Run(() =>
+                _host.Run(() =>
                 {
                     UpdateWindow window = CreateWindow(new SetupLogReader(setupLog, appLog));
                     ((Button)window.FindName("LogButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -299,7 +304,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Failure_state_shows_the_error_and_allows_exit()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -322,7 +327,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Retry_relocks_close_while_the_relaunch_is_pending()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -342,7 +347,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Finished_retry_unlocks_the_exit_actions_again()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 IntPtr handle = Handle(window);
@@ -362,7 +367,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Update_and_setup_windows_use_fixed_midnight_blue_fluent_compact_palette()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow updateWindow = CreateWindow();
                 SetupWindow setupWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
@@ -388,7 +393,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Setup_window_loads_horizontal_steps_for_install_and_uninstall_modes()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var installWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
                 var installSteps = (UniformGrid)installWindow.FindName("StepPanel");
@@ -409,7 +414,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Height_limited_content_scrolls_without_clipping_the_footer()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 UpdateWindow window = CreateWindow();
                 window.ShowFailure(new InvalidOperationException(new string('x', 600)),
@@ -434,7 +439,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Setup_window_close_control_follows_the_operation_guard()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var window = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
                 var close = (Button)window.FindName("BtnClose");
@@ -456,7 +461,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Progress_and_result_pages_load_with_the_shared_resources()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var progress = new VoltManager.Setup.Pages.ProgressPage();
                 progress.SetStatus("Synthetic step", 42);

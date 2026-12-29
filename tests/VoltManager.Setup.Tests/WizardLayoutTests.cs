@@ -11,13 +11,13 @@ using VoltManager.Setup.Windows;
 
 namespace VoltManager.Setup.Tests
 {
-    // Localization is process-wide. Other test classes must not change it mid-measure.
-    [CollectionDefinition("Localized setup layout", DisableParallelization = true)]
-    public sealed class LocalizedSetupLayoutCollection { }
-
-    [Collection("Localized setup layout")]
+    [Collection(SetupUiCollection.Name)]
     public sealed class WizardLayoutTests
     {
+        private readonly WpfSetupHost _host;
+
+        public WizardLayoutTests(WpfSetupHost host) => _host = host;
+
         public static IEnumerable<object[]> Viewports()
         {
             foreach (var size in new[] { new Size(680, 460), new Size(900, 600),
@@ -31,7 +31,7 @@ namespace VoltManager.Setup.Tests
         public void Pages_fit_the_logical_work_area_and_keep_commands_reachable(
             double pixelsWide, double pixelsHigh, double scale)
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 try
                 {
@@ -129,7 +129,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Constrained_wizard_recovers_its_preferred_size_and_updater_keeps_auto_height()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 // A plain detached Window exercises the sizing policy without an HWND or installer.
                 var fixedSize = new Window { Width = 840, Height = 630, MinWidth = 640, MinHeight = 500 };
@@ -174,7 +174,7 @@ namespace VoltManager.Setup.Tests
         public void Updater_keeps_status_steps_and_failure_commands_reachable(
             double width, double height, double scale, string language)
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 I18n.Initialize(language);
                 var updater = new UpdateWindow();
@@ -219,7 +219,7 @@ namespace VoltManager.Setup.Tests
         [Fact]
         public void Result_keeps_completion_warning_and_failure_distinct()
         {
-            WpfSetupHost.Run(() =>
+            _host.Run(() =>
             {
                 var done = new DonePage(null);
                 var warning = new DonePage(null, true, warningMsg: "Synthetic note");
