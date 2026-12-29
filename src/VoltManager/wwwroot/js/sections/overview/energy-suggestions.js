@@ -165,7 +165,7 @@ function mount() {
     if (mounted && card) return true;
     const grid = document.querySelector('#view-overview .vm-overview-grid');
     if (!byId('view-overview') || !grid) return false;
-    card = createEl('section', 'vm-ui-panel vm-section-card vm-suggestions-card');
+    card = createEl('section', 'vm-ui-panel vm-section-card vm-row-panel vm-suggestions-card');
     card.id = 'vm-energy-suggestions';
     card.setAttribute('aria-labelledby', 'vm-suggestions-title');
     const header = createEl('div', 'vm-section-title-row');

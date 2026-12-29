@@ -80,12 +80,12 @@
 
     <!-- ============ VIEW: OVERVIEW ============ -->
     <section class="view vm-reorg-view flex-1 flex-col hidden" id="view-overview" data-vm-view="overview" aria-hidden="true">
-      <div class="vm-view-heading"><div class="vm-ui-group">
+      <div class="vm-view-heading vm-page-heading"><div class="vm-ui-group">
         <h2 class="vm-view-title text-on-surface" data-vm-i18n="overview_title"></h2>
         <p class="vm-view-subtitle text-on-surface-variant" data-vm-i18n="overview_subtitle"></p>
       </div></div>
       <div class="vm-overview-grid">
-        <section class="vm-ui-panel vm-section-card vm-overview-controls">
+        <section class="vm-ui-panel vm-section-card vm-row-panel vm-overview-controls">
           <div class="vm-overview-status">
             <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="overview_current_state"></span></h3>
             <div class="vm-status-grid">
@@ -109,12 +109,12 @@
             </div>
           </div>
         </section>
-        <section class="vm-ui-panel vm-section-card vm-overview-readings">
+        <section class="vm-ui-panel vm-section-card vm-row-panel vm-overview-readings">
           <div class="vm-section-title-row">
             <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">memory</span><span data-vm-i18n="overview_metrics"></span></h3>
             <button type="button" class="btn-ghost vm-ui-control vm-section-action" data-vm-go="monitoring"><span data-vm-i18n="open_monitoring"></span></button>
           </div>
-          <div class="vm-compact-metrics">
+          <div class="vm-compact-metrics vm-row-list">
             <article class="vm-compact-metric"><div class="vm-compact-metric__top"><span class="material-symbols-outlined" aria-hidden="true">developer_board</span><span data-vm-i18n="metric_cpu"></span><strong id="ov-metric-cpu">--</strong></div><div class="vm-meter"><span id="ov-meter-cpu"></span></div></article>
             <article class="vm-compact-metric"><div class="vm-compact-metric__top"><span class="material-symbols-outlined" aria-hidden="true">dns</span><span data-vm-i18n="metric_gpu"></span><strong id="ov-metric-gpu">--</strong></div><div class="vm-meter"><span id="ov-meter-gpu"></span></div></article>
             <article class="vm-compact-metric"><div class="vm-compact-metric__top"><span class="material-symbols-outlined" aria-hidden="true">memory_alt</span><span data-vm-i18n="metric_ram"></span><strong id="ov-metric-ram">--</strong></div><div class="vm-meter"><span id="ov-meter-ram"></span></div></article>
@@ -122,7 +122,7 @@
           </div>
         </section>
       </div>
-      <section id="vm-brightness-card" class="vm-ui-panel vm-section-card" data-vm-brightness-only data-vm-laptop-only>
+      <section id="vm-brightness-card" class="vm-ui-panel vm-section-card vm-row-panel" data-vm-brightness-only data-vm-laptop-only>
         <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">brightness_6</span><span data-vm-i18n="brightness_title"></span></h3>
         <p class="vm-brightness-sub" data-vm-i18n="brightness_sub"></p>
         <div class="vm-brightness-controls">
@@ -132,7 +132,7 @@
           <output id="vm-brightness-value" for="vm-brightness-range">--%</output>
         </div>
       </section>
-      <section class="vm-ui-panel vm-section-card">
+      <section class="vm-ui-panel vm-section-card vm-row-panel">
         <div class="vm-section-title-row">
           <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span data-vm-i18n="overview_automation"></span></h3>
           <button type="button" class="btn-ghost vm-ui-control vm-section-action" data-vm-go="automations"><span data-vm-i18n="open_automations"></span></button>
