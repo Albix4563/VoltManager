@@ -1,78 +1,66 @@
 /**
- * Preset and custom color theme chooser modal with focus trap and live host preview.
+ * Inline 3-theme segmented selector (Midnight Blue, Black, White) and host sync.
  */
 import { Host } from '../../core/bridge.js';
 import { currentSettings } from '../../core/state.js';
 import { publish } from '../../core/host-globals.js';
 import { tr } from './core.js';
 
+const themeOrder = ['blue', 'black', 'white'];
 const themeLabelKeys = {
-    blue: ['set_theme_blue', 'Blu'],
-    red: ['set_theme_red', 'Rosso'],
-    green: ['set_theme_green', 'Verde'],
-    orange: ['set_theme_orange', 'Arancione'],
-    purple: ['set_theme_purple', 'Viola'],
-    pink: ['set_theme_pink', 'Rosa'],
-    gray: ['set_theme_gray', 'Grigio'],
-    custom: ['set_theme_custom', 'Personalizzato'],
+    blue: ['set_theme_blue', 'Blu notte'],
+    black: ['set_theme_black', 'Nero'],
+    white: ['set_theme_white', 'Bianco'],
 };
 
-const themeChooserState = {
-    open: false,
-    original: null,
-    selection: null,
-    lastFocused: null,
-    previewSequence: 0,
-    saving: false,
-};
+let applySequence = 0;
+const inFlightBySeq = new Map();
+let lastConfirmedState = null;
+
+function normalizeThemeKey(value) {
+    return window.VoltTheme && typeof window.VoltTheme.normalize === 'function'
+        ? window.VoltTheme.normalize(value)
+        : (themeOrder.includes(String(value || '').trim().toLowerCase())
+            ? String(value).trim().toLowerCase()
+            : 'blue');
+}
 
 export function normalizeThemeColor(settings) {
-    const custom = window.VoltTheme && VoltTheme.normalizeCustomColor
-        ? VoltTheme.normalizeCustomColor(settings.customThemeColor)
-        : null;
-    if (custom) {
-        settings.customThemeColor = custom;
-        settings.themeColor = 'custom';
-        return 'custom';
-    }
-
-    settings.customThemeColor = null;
-    const preset = window.VoltTheme && VoltTheme.normalize
-        ? VoltTheme.normalize(settings.themeColor)
-        : 'blue';
+    if (!settings) return 'blue';
+    if ('customThemeColor' in settings) delete settings.customThemeColor;
+    const preset = normalizeThemeKey(settings.themeColor);
     settings.themeColor = preset;
     return preset;
 }
 
-export function themeLabel(themeColor, customColor) {
-    const entry = themeLabelKeys[themeColor] || themeLabelKeys.blue;
-    const label = tr(entry[0], entry[1]);
-    return themeColor === 'custom' && customColor ? label + ' · ' + customColor : label;
+export function themeLabel(themeColor) {
+    const key = normalizeThemeKey(themeColor);
+    const entry = themeLabelKeys[key] || themeLabelKeys.blue;
+    return tr(entry[0], entry[1]);
 }
 
-export function setThemeUi(themeColor, palette, customColor) {
-    const normalized = window.VoltTheme && VoltTheme.apply
-        ? VoltTheme.apply(themeColor, palette)
-        : 'blue';
-    const resolvedPalette = palette
-        || (window.__voltThemeCatalog && window.__voltThemeCatalog[normalized])
-        || null;
-    const swatch = document.getElementById('theme-current-swatch');
-    if (swatch && resolvedPalette && resolvedPalette.primary) {
-        swatch.style.background = resolvedPalette.primary;
-    }
-    const label = document.getElementById('theme-current-label');
-    if (label) label.textContent = themeLabel(normalized, customColor);
+function syncSelectorButtons(themeColor) {
+    const selectedTheme = normalizeThemeKey(themeColor);
+    const buttons = document.querySelectorAll('[data-theme-choice]');
+    buttons.forEach(button => {
+        const selected = button.dataset.themeChoice === selectedTheme;
+        button.setAttribute('aria-checked', selected ? 'true' : 'false');
+        button.tabIndex = selected ? 0 : -1;
+    });
+}
+
+export function setThemeUi(themeColor, palette) {
+    const normalized = window.VoltTheme && typeof window.VoltTheme.apply === 'function'
+        ? window.VoltTheme.apply(themeColor, palette)
+        : normalizeThemeKey(themeColor);
+    syncSelectorButtons(normalized);
     return normalized;
 }
 
 function cloneThemeState(state) {
     if (!state || !state.palette) return null;
     return {
-        themeColor: state.themeColor === 'custom'
-            ? 'custom'
-            : (window.VoltTheme && VoltTheme.normalize ? VoltTheme.normalize(state.themeColor) : 'blue'),
-        customColor: state.customColor || null,
+        themeColor: normalizeThemeKey(state.themeColor),
         palette: Object.assign({}, state.palette),
     };
 }
@@ -83,259 +71,126 @@ export function currentThemeState(settings) {
 
     const themeColor = normalizeThemeColor(settings);
     const palette = window.__voltThemeCatalog && window.__voltThemeCatalog[themeColor];
-    return palette ? { themeColor, customColor: settings.customThemeColor || null, palette: Object.assign({}, palette) } : null;
+    return palette ? { themeColor, palette: Object.assign({}, palette) } : null;
 }
 
-function setThemeChooserValidation(valid, normalized, message) {
-    const input = document.getElementById('theme-custom-input');
-    const status = document.getElementById('theme-custom-status');
-    if (input) input.setAttribute('aria-invalid', valid ? 'false' : 'true');
-    if (status) {
-        status.classList.toggle('is-valid', !!valid);
-        status.textContent = message || (valid && normalized
-            ? tr('theme_picker_hex_valid', 'Normalizzato: {color}').replace('{color}', normalized)
-            : '');
-    }
-}
+function selectTheme(settings, nextTheme) {
+    const targetTheme = normalizeThemeKey(nextTheme);
+    const previousState = cloneThemeState(lastConfirmedState) || currentThemeState(settings);
+    if (!lastConfirmedState && previousState) lastConfirmedState = cloneThemeState(previousState);
+    const requestId = ++applySequence;
+    const localPalette = window.__voltThemeCatalog && window.__voltThemeCatalog[targetTheme];
 
-function syncThemeChooserSelection() {
-    const selection = themeChooserState.selection || { themeColor: 'blue', customColor: null };
-    document.querySelectorAll('[data-theme-choice]').forEach(button => {
-        const selected = selection.themeColor !== 'custom'
-            && button.dataset.themeChoice === selection.themeColor;
-        button.setAttribute('aria-checked', selected ? 'true' : 'false');
-    });
-    const customPanel = document.getElementById('theme-custom-panel');
-    if (customPanel) customPanel.dataset.selected = selection.themeColor === 'custom' ? 'true' : 'false';
-    const customSwatch = document.getElementById('theme-custom-swatch');
-    if (customSwatch && selection.customColor) customSwatch.style.background = selection.customColor;
-    const apply = document.getElementById('theme-chooser-apply');
-    if (apply) apply.disabled = selection.themeColor === 'custom' && !selection.customColor;
-}
+    setThemeUi(targetTheme, localPalette);
+    if (settings) settings.themeColor = targetTheme;
 
-function previewThemeSelection(selection) {
-    if (themeChooserState.saving || !Host.available) return;
-    themeChooserState.selection = selection;
-    syncThemeChooserSelection();
-    const requestId = ++themeChooserState.previewSequence;
-
-    if (selection.themeColor !== 'custom') {
-        const localPalette = window.__voltThemeCatalog && window.__voltThemeCatalog[selection.themeColor];
-        if (localPalette) setThemeUi(selection.themeColor, localPalette, null);
-    }
-
-    const payload = selection.themeColor === 'custom'
-        ? { themeColor: 'custom', customColor: selection.customColor }
-        : { themeColor: selection.themeColor };
-    Host.call('previewThemeColor', payload)
-        .then(data => {
-            if (!themeChooserState.open || requestId !== themeChooserState.previewSequence) return;
-            if (!data || !data.themeColor || !data.palette) return;
-            themeChooserState.selection = {
-                themeColor: data.themeColor,
-                customColor: data.customColor || null,
-            };
-            setThemeUi(data.themeColor, data.palette, data.customColor || null);
-            syncThemeChooserSelection();
-        })
-        .catch(error => {
-            if (!themeChooserState.open || requestId !== themeChooserState.previewSequence) return;
-            console.error('previewThemeColor failed', error);
-            if (selection.themeColor === 'custom') {
-                setThemeChooserValidation(false, null, tr('theme_picker_preview_error', 'Impossibile mostrare l’anteprima.'));
-            }
-        });
-}
-
-function choosePresetTheme(themeColor) {
-    if (themeChooserState.saving) return;
-    const normalized = window.VoltTheme && VoltTheme.normalize
-        ? VoltTheme.normalize(themeColor)
-        : 'blue';
-    setThemeChooserValidation(true, null, '');
-    previewThemeSelection({ themeColor: normalized, customColor: null });
-}
-
-function handleCustomThemeInput() {
-    if (themeChooserState.saving) return;
-    const input = document.getElementById('theme-custom-input');
-    if (!input) return;
-    const normalized = window.VoltTheme && VoltTheme.normalizeCustomColor
-        ? VoltTheme.normalizeCustomColor(input.value)
-        : null;
-    themeChooserState.selection = { themeColor: 'custom', customColor: normalized };
-    syncThemeChooserSelection();
-    if (!normalized) {
-        themeChooserState.previewSequence++;
-        const original = themeChooserState.original;
-        if (original) setThemeUi(original.themeColor, original.palette, original.customColor);
-        setThemeChooserValidation(false, null, tr('theme_picker_hex_invalid', 'Usa #RGB, #RGBA o #RRGGBB.'));
-        return;
-    }
-
-    setThemeChooserValidation(true, normalized);
-    previewThemeSelection({ themeColor: 'custom', customColor: normalized });
-}
-
-export function closeThemeChooser(restorePreview) {
-    const overlay = document.getElementById('theme-chooser-overlay');
-    if (!overlay || !themeChooserState.open) return;
-    if (restorePreview && themeChooserState.saving) return;
-    themeChooserState.open = false;
-    themeChooserState.previewSequence++;
-
-    if (restorePreview && themeChooserState.original) {
-        const original = themeChooserState.original;
-        setThemeUi(original.themeColor, original.palette, original.customColor);
-    }
-
-    overlay.classList.remove('is-open');
-    overlay.hidden = true;
-    const focusTarget = themeChooserState.lastFocused;
-    themeChooserState.original = null;
-    themeChooserState.selection = null;
-    themeChooserState.lastFocused = null;
-    if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
-}
-
-export function openThemeChooser(settings) {
-    const overlay = document.getElementById('theme-chooser-overlay');
-    if (!overlay || themeChooserState.open) return;
-    const state = currentThemeState(settings);
-    if (!state) return;
-
-    themeChooserState.open = true;
-    themeChooserState.original = cloneThemeState(state);
-    themeChooserState.selection = {
-        themeColor: state.themeColor,
-        customColor: state.customColor || null,
-    };
-    themeChooserState.lastFocused = document.activeElement;
-
-    const input = document.getElementById('theme-custom-input');
-    if (input) input.value = state.customColor || settings.customThemeColor || '';
-    setThemeChooserValidation(true, state.customColor || null, '');
-    syncThemeChooserSelection();
-    overlay.hidden = false;
-    overlay.classList.add('is-open');
-
-    const focusTarget = state.themeColor === 'custom'
-        ? input
-        : overlay.querySelector('[data-theme-choice="' + state.themeColor + '"]');
-    (focusTarget || overlay.querySelector('.theme-chooser-close'))?.focus();
-}
-
-export function applyThemeChooser(settings) {
-    if (themeChooserState.saving || !Host.available) return;
-    const selection = themeChooserState.selection;
-    if (!selection) return;
-    if (selection.themeColor === 'custom' && !selection.customColor) {
-        setThemeChooserValidation(false, null, tr('theme_picker_hex_invalid', 'Usa #RGB, #RGBA o #RRGGBB.'));
-        return;
-    }
-
-    const apply = document.getElementById('theme-chooser-apply');
-    themeChooserState.saving = true;
-    if (apply) apply.disabled = true;
-    const payload = selection.themeColor === 'custom'
-        ? { themeColor: 'custom', customColor: selection.customColor }
-        : { themeColor: selection.themeColor };
-    Host.call('setThemeColor', payload)
+    if (!Host.available) return;
+    inFlightBySeq.set(requestId, targetTheme);
+    Host.call('setThemeColor', { themeColor: targetTheme })
         .then(data => {
             if (!data || !data.themeColor || !data.palette) return;
-            publish('__voltThemeState', data);
-            if (data.themeColor !== 'custom') {
-                const catalog = window.__voltThemeCatalog || {};
-                catalog[data.themeColor] = data.palette;
-                publish('__voltThemeCatalog', catalog);
+            const confirmedTheme = normalizeThemeKey(data.themeColor);
+            const normalizedState = { themeColor: confirmedTheme, palette: Object.assign({}, data.palette) };
+            lastConfirmedState = cloneThemeState(normalizedState);
+            const catalog = window.__voltThemeCatalog || {};
+            catalog[confirmedTheme] = normalizedState.palette;
+            publish('__voltThemeCatalog', catalog);
+            if (requestId !== applySequence) return;
+            publish('__voltThemeState', normalizedState);
+            if (settings) {
+                settings.themeColor = confirmedTheme;
+                if ('customThemeColor' in settings) delete settings.customThemeColor;
             }
-            settings.themeColor = data.themeColor;
-            settings.customThemeColor = data.customColor || null;
-            setThemeUi(data.themeColor, data.palette, data.customColor || null);
-            themeChooserState.saving = false;
-            closeThemeChooser(false);
+            setThemeUi(confirmedTheme, normalizedState.palette);
         })
         .catch(error => {
+            if (requestId !== applySequence) return;
             console.error('setThemeColor failed', error);
-            setThemeChooserValidation(false, null, tr('theme_picker_apply_error', 'Impossibile applicare il tema.'));
+            const rollbackState = cloneThemeState(lastConfirmedState) || previousState;
+            if (rollbackState) {
+                if (settings) settings.themeColor = rollbackState.themeColor;
+                setThemeUi(rollbackState.themeColor, rollbackState.palette);
+            }
         })
         .finally(() => {
-            themeChooserState.saving = false;
-            if (apply && themeChooserState.open) apply.disabled = false;
+            inFlightBySeq.delete(requestId);
         });
 }
 
-function trapThemeChooserFocus(event) {
-    if (!themeChooserState.open) return;
-    if (event.key === 'Escape') {
-        event.preventDefault();
-        closeThemeChooser(true);
-        return;
+function handleRadioKeydown(event, settings) {
+    const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    const selector = document.getElementById('theme-selector');
+    if (!selector) return;
+    const buttons = Array.from(selector.querySelectorAll('[data-theme-choice]'));
+    if (!buttons.length) return;
+    const activeIndex = Math.max(0, buttons.indexOf(event.target));
+    let nextIndex = activeIndex;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        nextIndex = (activeIndex + 1) % buttons.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        nextIndex = (activeIndex - 1 + buttons.length) % buttons.length;
+    } else if (event.key === 'Home') {
+        nextIndex = 0;
+    } else if (event.key === 'End') {
+        nextIndex = buttons.length - 1;
     }
-    if (event.key !== 'Tab') return;
-    const overlay = document.getElementById('theme-chooser-overlay');
-    if (!overlay) return;
-    const focusable = Array.from(overlay.querySelectorAll(
-        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'))
-        .filter(element => !element.hidden && element.getAttribute('aria-hidden') !== 'true');
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!overlay.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-        return;
-    }
-    if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-    }
+    event.preventDefault();
+    const targetButton = buttons[nextIndex];
+    if (targetButton && typeof targetButton.focus === 'function') targetButton.focus();
+    if (targetButton && targetButton.dataset) selectTheme(settings, targetButton.dataset.themeChoice);
 }
 
 export function wireThemeChooser(settings) {
-    const trigger = document.getElementById('theme-chooser-open');
-    const overlay = document.getElementById('theme-chooser-overlay');
-    if (!trigger || !overlay) return;
+    const selector = document.getElementById('theme-selector');
+    if (!selector) return;
 
     const state = currentThemeState(settings);
-    if (state) setThemeUi(state.themeColor, state.palette, state.customColor);
-    if (trigger.dataset.wired === 'true') return;
-    trigger.dataset.wired = 'true';
+    if (state) setThemeUi(state.themeColor, state.palette);
+    else syncSelectorButtons(normalizeThemeColor(settings));
 
-    trigger.addEventListener('click', () => openThemeChooser(settings));
-    overlay.querySelectorAll('[data-theme-cancel]').forEach(button =>
-        button.addEventListener('click', () => closeThemeChooser(true)));
-    overlay.querySelectorAll('[data-theme-choice]').forEach(button =>
-        button.addEventListener('click', () => choosePresetTheme(button.dataset.themeChoice)));
-    document.getElementById('theme-custom-input')?.addEventListener('input', handleCustomThemeInput);
-    document.getElementById('theme-chooser-apply')?.addEventListener('click', () => applyThemeChooser(settings));
-    overlay.addEventListener('click', event => {
-        if (event.target === overlay) closeThemeChooser(true);
+    if (selector.dataset.wired === 'true') return;
+    selector.dataset.wired = 'true';
+
+    selector.querySelectorAll('[data-theme-choice]').forEach(button => {
+        button.addEventListener('click', () => selectTheme(settings, button.dataset.themeChoice));
     });
-    overlay.addEventListener('keydown', trapThemeChooserFocus);
+    selector.addEventListener('keydown', event => handleRadioKeydown(event, settings));
 }
 
 export function refreshForLang(settings) {
     const state = currentThemeState(settings);
-    if (state) setThemeUi(state.themeColor, state.palette, state.customColor);
+    if (state) setThemeUi(state.themeColor, state.palette);
+    else syncSelectorButtons(normalizeThemeColor(settings));
+}
+
+function isSupersededInFlightEcho(themeColor) {
+    for (const [seq, target] of inFlightBySeq.entries()) {
+        if (seq < applySequence && target === themeColor) return true;
+    }
+    return false;
 }
 
 export function initThemeChooser() {
+    applySequence = 0;
+    inFlightBySeq.clear();
+    lastConfirmedState = cloneThemeState(window.__voltThemeState);
     if (!Host.on) return;
     Host.on('themeChanged', (data) => {
         if (!data || !data.themeColor || !data.palette) return;
-        publish('__voltThemeState', data);
+        const confirmedTheme = normalizeThemeKey(data.themeColor);
+        const normalizedState = { themeColor: confirmedTheme, palette: Object.assign({}, data.palette) };
+        lastConfirmedState = cloneThemeState(normalizedState);
         const catalog = window.__voltThemeCatalog || {};
-        if (data.themeColor !== 'custom') catalog[data.themeColor] = data.palette;
+        catalog[confirmedTheme] = normalizedState.palette;
         publish('__voltThemeCatalog', catalog);
+        if (isSupersededInFlightEcho(confirmedTheme)) return;
+        publish('__voltThemeState', normalizedState);
         const current = currentSettings();
         if (current) {
-            current.themeColor = data.themeColor;
-            current.customThemeColor = data.customColor || null;
+            current.themeColor = confirmedTheme;
+            if ('customThemeColor' in current) delete current.customThemeColor;
         }
-        setThemeUi(data.themeColor, data.palette, data.customColor || null);
+        setThemeUi(confirmedTheme, normalizedState.palette);
     });
 }

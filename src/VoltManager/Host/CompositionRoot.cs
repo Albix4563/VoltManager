@@ -100,7 +100,7 @@ public partial class App
         Loc = new LocalizationService();
         Loc.Initialize(Settings.ReadSnapshot);
         Theme = new ThemeService();
-        Theme.SetTheme(Settings.ReadSnapshot.ThemeColor, Settings.ReadSnapshot.CustomThemeColor);
+        Theme.SetTheme(Settings.ReadSnapshot.ThemeColor);
         Power = new PowerPlanService(Settings);
         PowerPlanParameters = new PowerPlanParameterService(Power);
         Awake = new PowerAwakeService(Settings);

@@ -118,7 +118,7 @@ internal static partial class BridgeHandlerFactory
 
     internal static string GetUpdatePalette(App app)
     {
-        ThemeWebPalette palette = app.Theme.GetWebTheme().Palette;
+        ThemeWebPalette palette = ThemeService.CreateWebTheme(AppThemeColor.Blue).Palette;
         return UpdateSessionProtocol.EncodePalette(
         [
             palette.Background,

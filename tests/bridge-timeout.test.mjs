@@ -58,9 +58,9 @@ test('bridge event subscriptions stop receiving events after unsubscribe', (t) =
   const received = [];
   const unsubscribe = bridge.window.Host.on('themeChanged', data => received.push(data.themeColor));
 
-  bridge.respond({ event: 'themeChanged', data: { themeColor: 'red' } });
+  bridge.respond({ event: 'themeChanged', data: { themeColor: 'black' } });
   unsubscribe();
-  bridge.respond({ event: 'themeChanged', data: { themeColor: 'green' } });
+  bridge.respond({ event: 'themeChanged', data: { themeColor: 'white' } });
 
-  assert.deepEqual(received, ['red']);
+  assert.deepEqual(received, ['black']);
 });

@@ -54,36 +54,36 @@
 }
 
 :root {
-  /* Semantic palette tokens (neutral anthracite defaults; overridden by theme.js) */
-  --vm-bg: #1c1d20;
-  --vm-bg-deep: #18191c;
-  --vm-surface: #23252a;
-  --vm-surface-low: #23252a;
-  --vm-surface-high: #2a2d33;
-  --vm-panel: #23252a;
-  --vm-card: #23252a;
-  --vm-border: #2e3138;
-  --vm-border-strong: #3e424b;
-  --vm-text: #f2f3f5;
-  --vm-muted: #b4b9c4;
-  --vm-muted-soft: #8e95a3;
+  /* Semantic palette tokens (Midnight Blue default; overridden by theme.js) */
+  --vm-bg: #0B1220;
+  --vm-bg-deep: #0B1220;
+  --vm-surface: #111B2E;
+  --vm-surface-low: #111B2E;
+  --vm-surface-high: #1A2742;
+  --vm-panel: #111B2E;
+  --vm-card: #1A2742;
+  --vm-border: #253759;
+  --vm-border-strong: #60A5FA;
+  --vm-text: #F2F5FA;
+  --vm-muted: #B0C0D8;
+  --vm-muted-soft: #B0C0D8;
   --vm-nav-section-color: var(--vm-muted);
   --vm-nav-group-divider: color-mix(in srgb, var(--vm-text) 14%, transparent);
-  --vm-accent: #2e8cff;
-  --vm-accent-dim: #72b4ff;
-  --vm-accent-hover: #1b69d1;
-  --vm-accent-text: #0f172a;
-  --vm-on-accent: #0f172a;
-  --vm-accent-rgb: 46 140 255;
+  --vm-accent: #2563EB;
+  --vm-accent-dim: #60A5FA;
+  --vm-accent-hover: #1D4ED8;
+  --vm-accent-text: #FFFFFF;
+  --vm-on-accent: #FFFFFF;
+  --vm-accent-rgb: 37 99 235;
 
-  /* Derived neutral anthracite surfaces & hairlines harmonized subtly with active theme */
-  --vm-bg-neutral: color-mix(in srgb, var(--vm-bg) 18%, #1c1d20 82%);
-  --vm-chrome-neutral: color-mix(in srgb, var(--vm-surface) 14%, #18191c 86%);
-  --vm-track-neutral: color-mix(in srgb, var(--vm-bg) 16%, #151619 84%);
-  --vm-surface-neutral: color-mix(in srgb, var(--vm-surface) 16%, #23252a 84%);
-  --vm-surface-raised: color-mix(in srgb, var(--vm-surface-high) 18%, #2a2d33 82%);
-  --vm-line-neutral: color-mix(in srgb, var(--vm-border) 18%, #2e3138 82%);
-  --vm-line-strong: color-mix(in srgb, var(--vm-border-strong) 22%, #3e424b 78%);
+  /* Derived surfaces & hairlines directly tracking the active theme palette */
+  --vm-bg-neutral: var(--vm-bg);
+  --vm-chrome-neutral: var(--vm-surface);
+  --vm-track-neutral: color-mix(in srgb, var(--vm-bg) 72%, var(--vm-surface) 28%);
+  --vm-surface-neutral: var(--vm-surface);
+  --vm-surface-raised: var(--vm-surface-high);
+  --vm-line-neutral: var(--vm-border);
+  --vm-line-strong: color-mix(in srgb, var(--vm-border) 55%, var(--vm-border-strong) 45%);
   --vm-control-shell-bg: color-mix(in srgb, var(--vm-surface) 76%, transparent);
   --vm-control-shell-border: color-mix(in srgb, var(--vm-border) 78%, transparent);
   --vm-control-text-muted: var(--vm-muted);
@@ -94,6 +94,22 @@
   --vm-pm-subnav-bg: color-mix(in srgb, var(--vm-surface-high) 92%, transparent);
   --vm-pm-subnav-border: color-mix(in srgb, var(--vm-border) 72%, transparent);
   --vm-scrim-bg: color-mix(in srgb, var(--vm-bg) 84%, transparent);
+
+  /* Semantic status & elevation tokens (dark defaults) */
+  --vm-danger: #ffb4ab;
+  --vm-danger-text: #ffd8d3;
+  --vm-danger-border: rgba(255, 180, 171, .35);
+  --vm-danger-bg: rgba(255, 180, 171, .08);
+  --vm-danger-solid: #ff6b6b;
+  --vm-warning: #ffc857;
+  --vm-warning-text: #fcd34d;
+  --vm-warning-bg: rgba(251, 191, 36, .16);
+  --vm-warning-border: rgba(251, 191, 36, .40);
+  --vm-alpha-text: #f87171;
+  --vm-alpha-bg: rgba(239, 68, 68, .16);
+  --vm-alpha-border: rgba(239, 68, 68, .40);
+  --vm-modal-shadow: 0 20px 48px rgba(0, 0, 0, .5);
+  --vm-toast-shadow: 0 8px 24px rgba(0, 0, 0, .4);
 
   /* Compatibility aliases resolved through active theme */
   --md-sys-color-background: var(--vm-bg);
@@ -144,6 +160,40 @@
   --vm-ease-exit: cubic-bezier(.35,0,.25,1);
 
   color-scheme: dark;
+}
+
+html[data-theme-color="black"] {
+  color-scheme: dark;
+}
+
+html[data-theme-color="white"] {
+  color-scheme: light;
+  --vm-bg-neutral: var(--vm-bg);
+  --vm-chrome-neutral: var(--vm-surface);
+  --vm-track-neutral: var(--vm-surface-high);
+  --vm-surface-neutral: var(--vm-surface);
+  --vm-surface-raised: var(--vm-surface-high);
+  --vm-line-neutral: var(--vm-border);
+  --vm-line-strong: #94A3B8;
+  --vm-control-shell-bg: var(--vm-surface);
+  --vm-control-shell-border: var(--vm-border);
+  --vm-pm-subnav-bg: var(--vm-surface-high);
+  --vm-pm-subnav-border: var(--vm-border);
+  --vm-scrim-bg: color-mix(in srgb, #0F172A 42%, transparent);
+  --vm-danger: #B91C1C;
+  --vm-danger-text: #991B1B;
+  --vm-danger-border: rgba(185, 28, 28, .35);
+  --vm-danger-bg: rgba(185, 28, 28, .08);
+  --vm-danger-solid: #DC2626;
+  --vm-warning: #92400E;
+  --vm-warning-text: #92400E;
+  --vm-warning-bg: rgba(217, 119, 6, .12);
+  --vm-warning-border: rgba(180, 83, 9, .38);
+  --vm-alpha-text: #B91C1C;
+  --vm-alpha-bg: rgba(220, 38, 38, .10);
+  --vm-alpha-border: rgba(185, 28, 28, .36);
+  --vm-modal-shadow: 0 18px 44px rgba(15, 23, 42, .16);
+  --vm-toast-shadow: 0 10px 28px rgba(15, 23, 42, .14);
 }
 
 html[data-anim="low"] {

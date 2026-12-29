@@ -832,14 +832,23 @@
               <div id="vm-settings-appearance" class="vm-settings-list">
                 <div class="flex items-center justify-between group vm-legacy-embedded vm-settings-row" id="pref-theme">
                   <div>
-                    <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_theme">Colore tema</p>
-                    <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_theme_sub">Colore principale dell'interfaccia</p>
+                    <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" data-i18n="set_pref_theme">Tema</p>
+                    <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_theme_sub">Aspetto dell'interfaccia</p>
                   </div>
-                  <button id="theme-chooser-open" type="button" class="theme-picker-trigger" aria-haspopup="dialog" aria-controls="theme-chooser-overlay" data-i18n-aria-label="theme_picker_open">
-                    <span id="theme-current-swatch" class="theme-picker-trigger__swatch" aria-hidden="true"></span>
-                    <span id="theme-current-label" class="theme-picker-trigger__label">Blu</span>
-                    <span class="material-symbols-outlined theme-picker-trigger__icon" aria-hidden="true">palette</span>
-                  </button>
+                  <div id="theme-selector" class="theme-segmented" role="radiogroup" data-i18n-aria-label="set_pref_theme" aria-label="Tema">
+                    <button type="button" class="theme-segmented__option" data-theme-choice="blue" role="radio" aria-checked="true" tabindex="0">
+                      <span class="theme-segmented__swatch theme-segmented__swatch--blue" aria-hidden="true"></span>
+                      <span data-i18n="set_theme_blue">Blu notte</span>
+                    </button>
+                    <button type="button" class="theme-segmented__option" data-theme-choice="black" role="radio" aria-checked="false" tabindex="-1">
+                      <span class="theme-segmented__swatch theme-segmented__swatch--black" aria-hidden="true"></span>
+                      <span data-i18n="set_theme_black">Nero</span>
+                    </button>
+                    <button type="button" class="theme-segmented__option" data-theme-choice="white" role="radio" aria-checked="false" tabindex="-1">
+                      <span class="theme-segmented__swatch theme-segmented__swatch--white" aria-hidden="true"></span>
+                      <span data-i18n="set_theme_white">Bianco</span>
+                    </button>
+                  </div>
                 </div>
                 <div class="flex items-center justify-between group vm-legacy-embedded vm-settings-row" id="pref-lang">
                   <div>
@@ -847,10 +856,10 @@
                     <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_lang_sub">Lingua dell'interfaccia</p>
                   </div>
                   <select id="lang-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
-                    <option value="it" class="bg-[#0A1128] text-white">Italiano</option>
-                    <option value="en" class="bg-[#0A1128] text-white">English</option>
-                    <option value="es" class="bg-[#0A1128] text-white">Español</option>
-                    <option value="zh" class="bg-[#0A1128] text-white">简体中文</option>
+                    <option value="it">Italiano</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="zh">简体中文</option>
                   </select>
                 </div>
                 <div class="flex items-center justify-between group vm-legacy-embedded vm-settings-row" id="pref-font">
@@ -859,10 +868,10 @@
                     <p class="text-label-sm text-on-surface-variant" data-i18n="set_pref_font_sub">Tipo di carattere dell'interfaccia</p>
                   </div>
                   <select id="font-select" class="bg-surface-container-low/50 text-secondary-container font-medium border border-white/10 rounded-lg py-2 px-4 pr-10 text-body-md focus:outline-none focus:border-secondary-container transition-all duration-300 cursor-pointer hover:bg-white/10 shadow-lg">
-                    <option value="inter" class="bg-[#0A1128] text-white">Inter</option>
-                    <option value="segoe-ui" class="bg-[#0A1128] text-white">Segoe UI</option>
-                    <option value="verdana" class="bg-[#0A1128] text-white">Verdana</option>
-                    <option value="consolas" class="bg-[#0A1128] text-white">Consolas</option>
+                    <option value="inter">Inter</option>
+                    <option value="segoe-ui">Segoe UI</option>
+                    <option value="verdana">Verdana</option>
+                    <option value="consolas">Consolas</option>
                   </select>
                 </div>
                 <div class="specimen-preview vm-legacy-embedded vm-settings-row" id="font-specimen-preview">
@@ -1148,33 +1157,21 @@
         <p class="text-body-md text-on-surface-variant mb-xl max-w-[320px]" data-i18n="welcome_intro_sub">Domina l'energia. Sblocca la potenza.</p>
       </section>
 
-      <!-- Step 1: Theme color choice -->
+      <!-- Step 1: Theme choice -->
       <section class="welcome-step hidden flex-col gap-lg" data-step="1">
         <div class="text-center">
-          <h2 class="text-headline-sm text-on-surface mb-sm" data-i18n="welcome_theme_title">Scegli il colore del tema</h2>
+          <h2 class="text-headline-sm text-on-surface mb-sm" data-i18n="welcome_theme_title">Scegli il tema</h2>
           <p class="text-body-md text-on-surface-variant max-w-[360px] mx-auto" data-i18n="welcome_theme_intro">Puoi cambiarlo in qualsiasi momento dalle impostazioni.</p>
         </div>
-        <div class="welcome-theme-grid" role="group" aria-label="Colore tema" data-i18n-aria-label="set_pref_theme">
+        <div class="welcome-theme-grid" role="group" aria-label="Tema" data-i18n-aria-label="set_pref_theme">
           <button class="welcome-theme-card" data-welcome-theme="blue" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu</span><span class="welcome-theme-check material-symbols-outlined">check</span>
+            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu notte</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="red" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_red">Rosso</span><span class="welcome-theme-check material-symbols-outlined">check</span>
+          <button class="welcome-theme-card" data-welcome-theme="black" type="button" aria-pressed="false">
+            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_black">Nero</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
-          <button class="welcome-theme-card" data-welcome-theme="green" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_green">Verde</span><span class="welcome-theme-check material-symbols-outlined">check</span>
-          </button>
-          <button class="welcome-theme-card" data-welcome-theme="orange" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_orange">Arancione</span><span class="welcome-theme-check material-symbols-outlined">check</span>
-          </button>
-          <button class="welcome-theme-card" data-welcome-theme="purple" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_purple">Viola</span><span class="welcome-theme-check material-symbols-outlined">check</span>
-          </button>
-          <button class="welcome-theme-card" data-welcome-theme="pink" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_pink">Rosa</span><span class="welcome-theme-check material-symbols-outlined">check</span>
-          </button>
-          <button class="welcome-theme-card" data-welcome-theme="gray" type="button" aria-pressed="false">
-            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_gray">Grigio</span><span class="welcome-theme-check material-symbols-outlined">check</span>
+          <button class="welcome-theme-card" data-welcome-theme="white" type="button" aria-pressed="false">
+            <span class="welcome-theme-swatch" aria-hidden="true"></span><span data-i18n="set_theme_white">Bianco</span><span class="welcome-theme-check material-symbols-outlined">check</span>
           </button>
         </div>
       </section>
@@ -1346,81 +1343,6 @@
       <button class="vm-tertiary-action" id="btn-extra-plans-dismiss" type="button" data-i18n="extra_plans_dismiss">Non ricordarmelo per queste copie</button>
     </footer>
   </div>
-</div>
-
-<div id="theme-chooser-overlay" class="theme-chooser-overlay" hidden>
-  <section class="theme-chooser-dialog" role="dialog" aria-modal="true"
-           aria-labelledby="theme-chooser-title" aria-describedby="theme-chooser-subtitle">
-    <header class="theme-chooser-header">
-      <div>
-        <p class="theme-chooser-eyebrow" data-i18n="set_pref_theme">Colore tema</p>
-        <h2 id="theme-chooser-title" data-i18n="theme_picker_title">Scegli il tuo tema</h2>
-        <p id="theme-chooser-subtitle" data-i18n="theme_picker_subtitle">Anteprima immediata su sfondo, superfici e accento.</p>
-      </div>
-      <button type="button" class="theme-chooser-close" data-theme-cancel
-              data-i18n-aria-label="theme_picker_close" aria-label="Chiudi">
-        <span class="material-symbols-outlined" aria-hidden="true">close</span>
-      </button>
-    </header>
-
-    <div class="theme-chooser-content">
-      <div class="theme-chooser-section">
-        <div class="theme-chooser-section__heading">
-          <h3 data-i18n="theme_picker_presets">Colori predefiniti</h3>
-          <p data-i18n="theme_picker_presets_sub">Scegli una palette ottimizzata per l'interfaccia scura.</p>
-        </div>
-        <div class="theme-choice-grid" role="radiogroup" data-i18n-aria-label="theme_picker_presets">
-          <button type="button" class="theme-choice" data-theme-choice="blue" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_blue">Blu</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-          <button type="button" class="theme-choice" data-theme-choice="red" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_red">Rosso</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-          <button type="button" class="theme-choice" data-theme-choice="green" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_green">Verde</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-          <button type="button" class="theme-choice" data-theme-choice="orange" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_orange">Arancione</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-          <button type="button" class="theme-choice" data-theme-choice="purple" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_purple">Viola</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-          <button type="button" class="theme-choice" data-theme-choice="pink" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_pink">Rosa</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-          <button type="button" class="theme-choice" data-theme-choice="gray" role="radio" aria-checked="false">
-            <span class="theme-choice__swatch" aria-hidden="true"></span><span data-i18n="set_theme_gray">Grigio</span><span class="material-symbols-outlined theme-choice__check" aria-hidden="true">check</span>
-          </button>
-        </div>
-      </div>
-
-      <div id="theme-custom-panel" class="theme-custom-panel" data-selected="false">
-        <div class="theme-custom-panel__copy">
-          <div class="theme-custom-panel__title-row">
-            <span class="material-symbols-outlined" aria-hidden="true">colorize</span>
-            <h3 data-i18n="set_theme_custom">Personalizzato</h3>
-          </div>
-          <p data-i18n="theme_picker_custom_sub">Inserisci un colore CSS esadecimale. I valori con alpha vengono composti sulla base scura del tema.</p>
-        </div>
-        <div class="theme-custom-field">
-          <label for="theme-custom-input" data-i18n="theme_picker_hex_label">Colore esadecimale</label>
-          <div class="theme-custom-input-wrap">
-            <span id="theme-custom-swatch" class="theme-custom-swatch" aria-hidden="true"></span>
-            <input id="theme-custom-input" type="text" autocomplete="off" spellcheck="false"
-                   maxlength="7" placeholder="#3B82F6"
-                   aria-describedby="theme-custom-help theme-custom-status">
-          </div>
-          <p id="theme-custom-help" class="theme-custom-help" data-i18n="theme_picker_hex_help">Formati supportati: #RGB, #RGBA, #RRGGBB.</p>
-          <p id="theme-custom-status" class="theme-custom-status" aria-live="polite"></p>
-        </div>
-      </div>
-    </div>
-
-    <footer class="theme-chooser-footer">
-      <button type="button" class="theme-chooser-button theme-chooser-button--ghost" data-theme-cancel data-i18n="theme_picker_cancel">Annulla</button>
-      <button type="button" id="theme-chooser-apply" class="theme-chooser-button theme-chooser-button--primary" data-i18n="theme_picker_apply">Applica</button>
-    </footer>
-  </section>
 </div>
 
 <script type="module" src="js/main.js"></script>

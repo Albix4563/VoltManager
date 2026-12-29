@@ -118,7 +118,7 @@ public partial class MainWindow : Window
         _app.PowerRequests.ActivePlanChanged += _ => Dispatcher.BeginInvoke(RefreshTrayTooltip);
         _app.Settings.SnapshotChanged += s => Dispatcher.BeginInvoke(() =>
         {
-            _app.Theme.SetTheme(s.ThemeColor, s.CustomThemeColor);
+            _app.Theme.SetTheme(s.ThemeColor);
             // Keep the main WebView font in sync with disk (import/other writers).
             _bridge?.PushEvent(BridgeEventNames.FontChanged, new { font = s.Font });
             BindGlobalHotkeys();

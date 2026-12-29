@@ -123,7 +123,7 @@ export default {
     "welcome_feat_ram_title": "内存状态",
     "welcome_feat_ram_sub": "查看使用中、备用和空闲的内存",
     "welcome_prefs_title": "设置首选项",
-    "welcome_theme_title": "选择主题颜色",
+    "welcome_theme_title": "选择主题",
     "welcome_theme_intro": "之后可随时在设置中更改。",
     "welcome_autoswitch_sub": "自动切换电源计划",
     "welcome_next": "下一步",

@@ -5,88 +5,141 @@
         Icon="/VoltManagerSetup;component/Assets/voltmanager.ico"
         MinWidth="480" MaxWidth="680"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="{StaticResource WindowBgGradient}" Foreground="{StaticResource TextPrimaryBrush}"
+        Background="{StaticResource BgBrush}" Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         ContentRendered="UpdateWindow_ContentRendered" Closing="UpdateWindow_Closing">
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" x:Name="ContentScroll" VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="32,26,32,24">
+        <!-- Barra superiore Fluent Compact -->
+        <Border Grid.Row="0"
+                Background="{StaticResource ChromeBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="24,10">
             <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" Text="VoltManager" FontSize="13.5" FontWeight="SemiBold"
-                           VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"/>
-                <TextBlock x:Name="ModeText" DockPanel.Dock="Right" Style="{StaticResource Caption}"
-                           VerticalAlignment="Center"/>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="18" Height="18" CornerRadius="4"
+                            Background="{StaticResource SurfaceHighBrush}"
+                            Margin="0,0,8,0"
+                            RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image Source="/VoltManagerSetup;component/Assets/voltmanager.ico"
+                               Stretch="Uniform"/>
+                    </Border>
+                    <TextBlock Text="VoltManager" FontSize="13" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"/>
+                </StackPanel>
+                <Border DockPanel.Dock="Right"
+                        CornerRadius="4"
+                        Background="{StaticResource SurfaceHighBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        Padding="8,2"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="ModeText"
+                               FontSize="11" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                </Border>
             </DockPanel>
+        </Border>
 
-            <TextBlock x:Name="HeadingText" Style="{StaticResource H2}" Margin="0,18,0,0"/>
-            <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
-            <TextBlock x:Name="DescriptionText" Style="{StaticResource Body}" Margin="0,10,0,0"/>
+        <!-- Contenuto scorrevole -->
+        <ScrollViewer Grid.Row="1" x:Name="ContentScroll"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="28,18,28,16">
+                <TextBlock x:Name="HeadingText" Style="{StaticResource H2}"/>
+                <TextBlock x:Name="VersionText"
+                           FontFamily="Consolas" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{StaticResource AccentDimBrush}"
+                           Margin="0,3,0,0"/>
+                <TextBlock x:Name="DescriptionText" Style="{StaticResource Body}" Margin="0,8,0,0"/>
 
-            <ProgressBar x:Name="BusyIndicator" IsIndeterminate="True" Margin="0,22,0,0"
-                         Style="{StaticResource UpdateMarquee}"/>
-            <TextBlock x:Name="CurrentStatusText" FontSize="14.5" FontWeight="SemiBold" LineHeight="22"
-                       TextWrapping="Wrap" Margin="0,10,0,0"
-                       Foreground="{StaticResource TextPrimaryBrush}"
-                       AutomationProperties.LiveSetting="Polite"/>
-            <TextBlock x:Name="MinimizeHintText" Style="{StaticResource Caption}" Margin="0,6,0,0"/>
+                <ProgressBar x:Name="BusyIndicator" IsIndeterminate="True" Margin="0,16,0,0"
+                             Style="{StaticResource UpdateMarquee}"/>
+                <TextBlock x:Name="CurrentStatusText"
+                           FontSize="13.5" FontWeight="SemiBold" LineHeight="20"
+                           TextWrapping="Wrap" Margin="0,10,0,0"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="MinimizeHintText" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
 
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          MaxHeight="210" Margin="0,20,0,0" Focusable="False">
-                <StackPanel x:Name="StagesPanel" VerticalAlignment="Top"/>
-            </ScrollViewer>
+                <!-- Card flat stadi -->
+                <Border Style="{StaticResource Card}" Padding="14,4" Margin="0,16,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  MaxHeight="200" Focusable="False">
+                        <StackPanel x:Name="StagesPanel" VerticalAlignment="Top"/>
+                    </ScrollViewer>
+                </Border>
 
-            <StackPanel x:Name="ErrorPanel" Margin="0,14,0,0" Visibility="Collapsed">
-                <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                    <TextBlock x:Name="ErrorText" FontSize="14" LineHeight="21" TextWrapping="Wrap"
-                               Foreground="{StaticResource DangerBrush}"
-                               AutomationProperties.LiveSetting="Assertive"/>
-                </ScrollViewer>
+                <!-- Errore -->
+                <Border x:Name="ErrorPanel" Margin="0,12,0,0"
+                        Background="{StaticResource DangerSoftBrush}"
+                        BorderBrush="{StaticResource DangerBrush}"
+                        BorderThickness="3,1,1,1"
+                        CornerRadius="4"
+                        Padding="12,9"
+                        Visibility="Collapsed">
+                    <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <TextBlock x:Name="ErrorText" FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
+                                   Foreground="{StaticResource DangerTextBrush}"
+                                   AutomationProperties.LiveSetting="Assertive"/>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Pannello log monospace -->
+                <Border x:Name="LogPanel" Margin="0,14,0,0" Padding="12" CornerRadius="6"
+                        Background="{StaticResource SurfaceBrush}"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                                <RadioButton x:Name="LogUpdateRadio" GroupName="UpdateLogSource"
+                                             Style="{StaticResource CompactRadio}" Margin="0,0,14,0"
+                                             Checked="LogSource_Checked"/>
+                                <RadioButton x:Name="LogAppRadio" GroupName="UpdateLogSource"
+                                             Style="{StaticResource CompactRadio}"
+                                             Checked="LogSource_Checked"/>
+                            </StackPanel>
+                            <Button x:Name="LogRefreshButton" DockPanel.Dock="Right"
+                                    Style="{StaticResource GhostBtn}" FontSize="11.5"
+                                    Padding="10,0" MinHeight="28"
+                                    Click="LogRefreshButton_Click"/>
+                        </DockPanel>
+                        <TextBox x:Name="LogContentBox" Grid.Row="1" Height="148"
+                                 Background="{StaticResource BgBrush}"
+                                 FontFamily="Consolas" FontSize="11.5" FontWeight="Normal"
+                                 Padding="10,8"
+                                 VerticalContentAlignment="Stretch"
+                                 IsReadOnly="True" IsReadOnlyCaretVisible="True"
+                                 AcceptsReturn="True" TextWrapping="Wrap"
+                                 TextAlignment="Left"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"/>
+                    </Grid>
+                </Border>
             </StackPanel>
-
-            <Border x:Name="LogPanel" Margin="0,16,0,0" Padding="12" CornerRadius="8"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                    Visibility="Collapsed">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                            <RadioButton x:Name="LogUpdateRadio" GroupName="UpdateLogSource"
-                                         Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,14,0"
-                                         Checked="LogSource_Checked"/>
-                            <RadioButton x:Name="LogAppRadio" GroupName="UpdateLogSource"
-                                         Foreground="{StaticResource TextPrimaryBrush}"
-                                         Checked="LogSource_Checked"/>
-                        </StackPanel>
-                        <Button x:Name="LogRefreshButton" DockPanel.Dock="Right"
-                                Style="{StaticResource GhostBtn}" FontSize="12" Padding="10,4" MinHeight="28" Click="LogRefreshButton_Click"/>
-                    </DockPanel>
-                    <TextBox x:Name="LogContentBox" Grid.Row="1" Height="152"
-                             FontFamily="Consolas" FontSize="12" FontWeight="Normal" Padding="10,8"
-                             VerticalContentAlignment="Stretch"
-                             IsReadOnly="True" IsReadOnlyCaretVisible="True"
-                             AcceptsReturn="True" TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             HorizontalScrollBarVisibility="Disabled"/>
-                </Grid>
-            </Border>
-        </StackPanel>
         </ScrollViewer>
 
-        <Border x:Name="Footer" Grid.Row="1" Background="{StaticResource SurfaceBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="32,12">
+        <!-- Footer -->
+        <Border x:Name="Footer" Grid.Row="2"
+                Background="{StaticResource ChromeBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="24,10">
             <DockPanel LastChildFill="False">
                 <Button x:Name="LogButton" DockPanel.Dock="Left"
                         Style="{StaticResource GhostBtn}" Click="LogButton_Click"/>

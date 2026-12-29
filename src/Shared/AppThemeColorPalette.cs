@@ -1,5 +1,3 @@
-using System;
-
 namespace VoltManager.Models
 {
     public sealed class AppThemeColorPaletteDefinition
@@ -7,40 +5,97 @@ namespace VoltManager.Models
         internal AppThemeColorPaletteDefinition(
             AppThemeColor themeColor,
             string key,
+            string background,
+            string surface,
+            string surfaceElevated,
             string primary,
             string secondary,
-            string hover)
+            string hover,
+            string text,
+            string mutedText,
+            string border,
+            string onPrimary,
+            bool isLight)
         {
             ThemeColor = themeColor;
             Key = key;
+            Background = background;
+            Surface = surface;
+            SurfaceElevated = surfaceElevated;
             Primary = primary;
             Secondary = secondary;
             Hover = hover;
+            Text = text;
+            MutedText = mutedText;
+            Border = border;
+            OnPrimary = onPrimary;
+            IsLight = isLight;
         }
 
         public AppThemeColor ThemeColor { get; }
         public string Key { get; }
+        public string Background { get; }
+        public string Surface { get; }
+        public string SurfaceElevated { get; }
         public string Primary { get; }
         public string Secondary { get; }
         public string Hover { get; }
+        public string Text { get; }
+        public string MutedText { get; }
+        public string Border { get; }
+        public string OnPrimary { get; }
+        public bool IsLight { get; }
     }
 
     public static class AppThemeColorPalette
     {
         private static readonly AppThemeColorPaletteDefinition Blue =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Blue, "blue", "#3B82F6", "#60A5FA", "#2563EB");
-        private static readonly AppThemeColorPaletteDefinition Red =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Red, "red", "#EF4444", "#F87171", "#DC2626");
-        private static readonly AppThemeColorPaletteDefinition Green =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Green, "green", "#22C55E", "#4ADE80", "#16A34A");
-        private static readonly AppThemeColorPaletteDefinition Orange =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Orange, "orange", "#F97316", "#FB923C", "#EA580C");
-        private static readonly AppThemeColorPaletteDefinition Purple =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Purple, "purple", "#A855F7", "#C084FC", "#9333EA");
-        private static readonly AppThemeColorPaletteDefinition Pink =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Pink, "pink", "#EC4899", "#F472B6", "#DB2777");
-        private static readonly AppThemeColorPaletteDefinition Gray =
-            new AppThemeColorPaletteDefinition(AppThemeColor.Gray, "gray", "#94A3B8", "#CBD5E1", "#64748B");
+            new AppThemeColorPaletteDefinition(
+                AppThemeColor.Blue,
+                "blue",
+                background: "#0B1220",
+                surface: "#111B2E",
+                surfaceElevated: "#1A2742",
+                primary: "#2563EB",
+                secondary: "#60A5FA",
+                hover: "#1D4ED8",
+                text: "#F2F5FA",
+                mutedText: "#B0C0D8",
+                border: "#253759",
+                onPrimary: "#FFFFFF",
+                isLight: false);
+
+        private static readonly AppThemeColorPaletteDefinition Black =
+            new AppThemeColorPaletteDefinition(
+                AppThemeColor.Black,
+                "black",
+                background: "#0A0B0E",
+                surface: "#121418",
+                surfaceElevated: "#1B1E24",
+                primary: "#2563EB",
+                secondary: "#60A5FA",
+                hover: "#1D4ED8",
+                text: "#F4F5F7",
+                mutedText: "#B0B6C2",
+                border: "#2A2E37",
+                onPrimary: "#FFFFFF",
+                isLight: false);
+
+        private static readonly AppThemeColorPaletteDefinition White =
+            new AppThemeColorPaletteDefinition(
+                AppThemeColor.White,
+                "white",
+                background: "#F4F6F9",
+                surface: "#FFFFFF",
+                surfaceElevated: "#EBF0F6",
+                primary: "#2563EB",
+                secondary: "#1D4ED8",
+                hover: "#1D4ED8",
+                text: "#0F172A",
+                mutedText: "#475569",
+                border: "#CBD5E1",
+                onPrimary: "#FFFFFF",
+                isLight: true);
 
         public static bool TryParseKey(string value, out AppThemeColor themeColor)
         {
@@ -49,23 +104,11 @@ namespace VoltManager.Models
                 case "blue":
                     themeColor = AppThemeColor.Blue;
                     return true;
-                case "red":
-                    themeColor = AppThemeColor.Red;
+                case "black":
+                    themeColor = AppThemeColor.Black;
                     return true;
-                case "green":
-                    themeColor = AppThemeColor.Green;
-                    return true;
-                case "orange":
-                    themeColor = AppThemeColor.Orange;
-                    return true;
-                case "purple":
-                    themeColor = AppThemeColor.Purple;
-                    return true;
-                case "pink":
-                    themeColor = AppThemeColor.Pink;
-                    return true;
-                case "gray":
-                    themeColor = AppThemeColor.Gray;
+                case "white":
+                    themeColor = AppThemeColor.White;
                     return true;
                 default:
                     themeColor = AppThemeColor.Blue;
@@ -77,18 +120,10 @@ namespace VoltManager.Models
         {
             switch (themeColor)
             {
-                case AppThemeColor.Red:
-                    return Red;
-                case AppThemeColor.Green:
-                    return Green;
-                case AppThemeColor.Orange:
-                    return Orange;
-                case AppThemeColor.Purple:
-                    return Purple;
-                case AppThemeColor.Pink:
-                    return Pink;
-                case AppThemeColor.Gray:
-                    return Gray;
+                case AppThemeColor.Black:
+                    return Black;
+                case AppThemeColor.White:
+                    return White;
                 default:
                     return Blue;
             }

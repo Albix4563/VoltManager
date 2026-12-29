@@ -5,15 +5,15 @@
              Startup="OnUninstallLifecycleStartup"
              Exit="OnUninstallLifecycleExit">
     <Application.Resources>
-        <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#0F1A31" />
-        <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#162540" />
-        <SolidColorBrush x:Key="ThemeSurfaceElevatedBrush" Color="#233759" />
-        <SolidColorBrush x:Key="ThemePrimaryBrush" Color="#3B82F6" />
+        <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#0B1220" />
+        <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#111B2E" />
+        <SolidColorBrush x:Key="ThemeSurfaceElevatedBrush" Color="#1A2742" />
+        <SolidColorBrush x:Key="ThemePrimaryBrush" Color="#2563EB" />
         <SolidColorBrush x:Key="ThemeSecondaryBrush" Color="#60A5FA" />
-        <SolidColorBrush x:Key="ThemeHoverBrush" Color="#60A5FA" />
-        <SolidColorBrush x:Key="ThemeTextBrush" Color="#F8FAFC" />
-        <SolidColorBrush x:Key="ThemeMutedTextBrush" Color="#CBD5E1" />
-        <SolidColorBrush x:Key="ThemeBorderBrush" Color="#2F5BA4" />
-        <SolidColorBrush x:Key="ThemeOnPrimaryBrush" Color="#0F172A" />
+        <SolidColorBrush x:Key="ThemeHoverBrush" Color="#1D4ED8" />
+        <SolidColorBrush x:Key="ThemeTextBrush" Color="#F2F5FA" />
+        <SolidColorBrush x:Key="ThemeMutedTextBrush" Color="#B0C0D8" />
+        <SolidColorBrush x:Key="ThemeBorderBrush" Color="#253759" />
+        <SolidColorBrush x:Key="ThemeOnPrimaryBrush" Color="#FFFFFF" />
     </Application.Resources>
 </Application>

@@ -165,7 +165,8 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             return true;
 
         var root = document.RootElement;
-        bool hasLegacyTheme = root.TryGetProperty("theme", out _);
+        bool hasLegacyTheme = root.TryGetProperty("theme", out _)
+            || root.TryGetProperty("customThemeColor", out _);
         bool hasThemeColor = root.TryGetProperty("themeColor", out var themeColorElement);
         bool validThemeColor = hasThemeColor
             && themeColorElement.ValueKind == JsonValueKind.String

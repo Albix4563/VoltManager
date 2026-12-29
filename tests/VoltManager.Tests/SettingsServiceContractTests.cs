@@ -151,18 +151,25 @@ public sealed class SettingsServiceContractTests
     }
 
     [Fact]
-    public void CustomThemeColor_IsNormalizedAndPersistsAcrossReload()
+    public void LegacyRemovedThemeColorsAndCustomThemeColor_MigrateToBlueDefault()
     {
         var settings = TestSettings.Create(out string path);
         try
         {
-            settings.Update(state => state.CustomThemeColor = "#F008");
+            settings.Update(state => state.ThemeColor = AppThemeColor.Black);
+            Assert.Equal(AppThemeColor.Black, new SettingsService(path).Current.ThemeColor);
 
-            Assert.Equal("#8D080F", settings.Current.CustomThemeColor);
-            Assert.Equal("#8D080F", new SettingsService(path).Current.CustomThemeColor);
+            settings.Update(state => state.ThemeColor = AppThemeColor.White);
+            Assert.Equal(AppThemeColor.White, new SettingsService(path).Current.ThemeColor);
 
-            settings.Update(state => state.CustomThemeColor = "#invalid");
-            Assert.Null(settings.Current.CustomThemeColor);
+            File.WriteAllText(path, "{\"themeColor\":\"red\",\"customThemeColor\":\"#FF00AA\",\"language\":\"it\"}");
+            var migrated = new SettingsService(path).Current;
+
+            Assert.Equal(AppThemeColor.Blue, migrated.ThemeColor);
+            Assert.Equal("it", migrated.Language);
+            string persistedJson = File.ReadAllText(path);
+            Assert.Contains("\"themeColor\": \"blue\"", persistedJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("\"customThemeColor\"", persistedJson, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

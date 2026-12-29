@@ -128,7 +128,7 @@ public sealed class NewCodeCoverageTests
         string root = Path.GetDirectoryName(settingsPath)!;
         try
         {
-            settings.Update(state => state.ThemeColor = AppThemeColor.Red);
+            settings.Update(state => state.ThemeColor = AppThemeColor.Black);
             var handler = new SettingsRpcHandler(
                 settings,
                 new LocalizationService(),

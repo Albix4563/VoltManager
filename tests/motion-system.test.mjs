@@ -5,7 +5,7 @@ import * as fx from '../src/VoltManager/wwwroot/js/core/effects.js';
 import { initPerfGuard, effective } from '../src/VoltManager/wwwroot/js/core/perf-guard.js';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { openThemeChooser, closeThemeChooser } from '../src/VoltManager/wwwroot/js/sections/settings/theme-chooser.js';
+import { wireThemeChooser, initThemeChooser } from '../src/VoltManager/wwwroot/js/sections/settings/theme-chooser.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -126,7 +126,7 @@ test('responsive sidebar retains both accessible glyphs and the collapsed label 
   assert.match(polish, /scrollbar-gutter:\s*stable\s+both-edges/);
 });
 
-test('opening then cancelling the theme chooser in one task cannot refocus or reopen it on a later frame', async (t) => {
+test('inline theme selector updates aria-checked, applies immediately, supports arrow keys, and syncs host events', async (t) => {
   const env = installBrowser({ timers: false });
   t.after(env.restore);
   const { window, document, localStorage, CustomEvent } = env;
@@ -141,33 +141,66 @@ test('opening then cancelling the theme chooser in one task cannot refocus or re
   });
   await i18n.ready;
 
-  const opener = { focus() { document.activeElement = opener; } };
-  const swatch = { focus() { document.activeElement = swatch; } };
-  const classes = new Set();
-  const overlay = {
-    hidden: true,
-    querySelector: () => swatch,
-    classList: { add: c => classes.add(c), remove: c => classes.delete(c) },
+  const makeButton = (choice) => {
+    const attrs = { 'aria-checked': choice === 'blue' ? 'true' : 'false' };
+    const listeners = new Map();
+    return {
+      dataset: { themeChoice: choice },
+      tabIndex: choice === 'blue' ? 0 : -1,
+      setAttribute(name, value) { attrs[name] = value; },
+      getAttribute(name) { return attrs[name]; },
+      addEventListener(type, fn) { listeners.set(type, fn); },
+      click() { listeners.get('click')?.(); },
+      focus() { document.activeElement = this; },
+    };
   };
-  document.activeElement = opener;
-  document.registerId(Object.assign(overlay, { id: 'theme-chooser-overlay' }));
-  window.__voltThemeState = { themeColor: 'blue', customColor: null, palette: { primary: '#3b82f6' } };
-  window.__voltThemeCatalog = { blue: { primary: '#3b82f6' } };
-  window.VoltTheme = {
-    normalize: v => v || 'blue',
-    normalizeCustomColor: () => null,
-    apply: () => 'blue',
-  };
-  const frameQueue = [];
-  window.requestAnimationFrame = fn => frameQueue.push(fn);
 
-  openThemeChooser({ themeColor: 'blue', customThemeColor: null });
-  assert.equal(overlay.hidden, false);
-  assert.ok(classes.has('is-open'));
-  assert.equal(document.activeElement, swatch);
-  closeThemeChooser(true);
-  frameQueue.forEach(fn => fn());
-  assert.equal(overlay.hidden, true);
-  assert.ok(!classes.has('is-open'));
-  assert.equal(document.activeElement, opener);
+  const buttons = [makeButton('blue'), makeButton('black'), makeButton('white')];
+  const selectorListeners = new Map();
+  const selector = {
+    id: 'theme-selector',
+    dataset: {},
+    querySelectorAll: () => buttons,
+    addEventListener(type, fn) { selectorListeners.set(type, fn); },
+  };
+  document.registerId(selector);
+  const origQueryAll = document.querySelectorAll;
+  document.querySelectorAll = (sel) => sel === '[data-theme-choice]' ? buttons : origQueryAll.call(document, sel);
+  t.after(() => { document.querySelectorAll = origQueryAll; });
+
+  const applied = [];
+  window.__voltThemeCatalog = {
+    blue: { primary: '#2563EB' },
+    black: { primary: '#2563EB' },
+    white: { primary: '#2563EB' },
+  };
+  window.__voltThemeState = { themeColor: 'blue', palette: { primary: '#2563EB' } };
+  window.VoltTheme = {
+    normalize: v => (['blue', 'black', 'white'].includes(v) ? v : 'blue'),
+    apply: (themeColor) => { applied.push(themeColor); return ['blue', 'black', 'white'].includes(themeColor) ? themeColor : 'blue'; },
+  };
+
+  const settings = { themeColor: 'blue' };
+  initThemeChooser();
+  wireThemeChooser(settings);
+  assert.equal(buttons[0].getAttribute('aria-checked'), 'true');
+  assert.equal(buttons[1].getAttribute('aria-checked'), 'false');
+
+  buttons[2].click();
+  assert.equal(settings.themeColor, 'white');
+  assert.equal(buttons[2].getAttribute('aria-checked'), 'true');
+  assert.equal(buttons[2].tabIndex, 0);
+  assert.equal(buttons[0].tabIndex, -1);
+  assert.equal(env.sent.at(-1).method, 'setThemeColor');
+  assert.deepEqual(env.sent.at(-1).payload, { themeColor: 'white' });
+  env.respond({ id: env.sent.at(-1).id, ok: true, result: { themeColor: 'white', palette: { primary: '#2563EB' } } });
+
+  selectorListeners.get('keydown')({ key: 'ArrowLeft', target: buttons[2], preventDefault() {} });
+  assert.equal(document.activeElement, buttons[1]);
+  assert.equal(settings.themeColor, 'black');
+  assert.equal(buttons[1].getAttribute('aria-checked'), 'true');
+
+  env.respond({ event: 'themeChanged', data: { themeColor: 'blue', palette: { primary: '#2563EB' } } });
+  assert.equal(buttons[0].getAttribute('aria-checked'), 'true');
+  assert.ok(applied.includes('white') && applied.includes('black') && applied.includes('blue'));
 });

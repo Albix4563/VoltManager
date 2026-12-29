@@ -20,7 +20,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
 {
     private static readonly string[] RegisteredMethods =
     [
-        "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
+        "getSettings", "setThemeColor", "saveSettings", "setLanguage",
         "setStartWithWindows", "setStartMaximized", "setCloseToTray", "exportSettings", "importSettings",
     ];
 
@@ -59,22 +59,12 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                     resolvedLocale = _loc.CurrentCulture.Name,
                 };
 
-            case "previewThemeColor":
-            {
-                var selection = ReadThemeSelection(payload);
-                return ThemeService.CreateWebTheme(selection.ThemeColor, selection.CustomColor);
-            }
-
             case "setThemeColor":
             {
-                var selection = ReadThemeSelection(payload);
-                _settings.Update(state =>
-                {
-                    state.ThemeColor = selection.ThemeColor;
-                    state.CustomThemeColor = selection.CustomColor;
-                });
+                var themeColor = ReadThemeSelection(payload);
+                _settings.Update(state => state.ThemeColor = themeColor);
                 AppSettings saved = _settings.Current;
-                return ThemeService.CreateWebTheme(saved.ThemeColor, saved.CustomThemeColor);
+                return ThemeService.CreateWebTheme(saved.ThemeColor);
             }
 
             case "saveSettings":
@@ -137,7 +127,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         }
     }
 
-    private (AppThemeColor ThemeColor, string? CustomColor) ReadThemeSelection(JsonElement payload)
+    private static AppThemeColor ReadThemeSelection(JsonElement payload)
     {
         string? requested = payload.ValueKind == JsonValueKind.Object
             && payload.TryGetProperty("themeColor", out JsonElement themeColorElement)
@@ -145,22 +135,9 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                 ? themeColorElement.GetString()
                 : null;
 
-        if (string.Equals(requested, "custom", StringComparison.OrdinalIgnoreCase))
-        {
-            string? customColor = payload.ValueKind == JsonValueKind.Object
-                && payload.TryGetProperty("customColor", out JsonElement customColorElement)
-                && customColorElement.ValueKind == JsonValueKind.String
-                    ? customColorElement.GetString()
-                    : null;
-            if (!ThemeService.TryNormalizeCustomColor(customColor, out string normalizedCustom))
-                throw new ArgumentException("Invalid custom theme color");
-
-            return (_settings.ReadSnapshot.ThemeColor, normalizedCustom);
-        }
-
         return AppThemeColorExtensions.TryParse(requested, out AppThemeColor themeColor)
-            ? (themeColor, null)
-            : (AppThemeColor.Blue, null);
+            ? themeColor
+            : AppThemeColor.Blue;
     }
 
     private async Task<object> ExportSettingsAsync(CancellationToken cancellationToken)

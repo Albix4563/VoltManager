@@ -1,6 +1,5 @@
 (function () {
-    const allowedThemeColors = ['blue', 'red', 'green', 'orange', 'purple', 'pink', 'gray'];
-    const customCompositeBase = [11, 17, 32]; // #0B1120, shared with ThemeService.BaseBackground.
+    const allowedThemeColors = ['blue', 'black', 'white'];
     const paletteKeys = [
         'background', 'surface', 'surfaceElevated', 'primary', 'secondary',
         'hover', 'text', 'mutedText', 'border', 'onPrimary',
@@ -11,38 +10,6 @@
         return allowedThemeColors.includes(value) ? value : 'blue';
     }
 
-    function normalizeCustomColor(input) {
-        const value = typeof input === 'string' ? input.trim() : '';
-        if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6})$/i.test(value)) return null;
-
-        const hex = value.slice(1);
-        let r;
-        let g;
-        let b;
-        let a = 255;
-        if (hex.length === 3 || hex.length === 4) {
-            r = Number.parseInt(hex[0] + hex[0], 16);
-            g = Number.parseInt(hex[1] + hex[1], 16);
-            b = Number.parseInt(hex[2] + hex[2], 16);
-            if (hex.length === 4) a = Number.parseInt(hex[3] + hex[3], 16);
-        } else {
-            r = Number.parseInt(hex.slice(0, 2), 16);
-            g = Number.parseInt(hex.slice(2, 4), 16);
-            b = Number.parseInt(hex.slice(4, 6), 16);
-        }
-
-        if (a < 255) {
-            const weight = a / 255;
-            r = Math.round(r * weight + customCompositeBase[0] * (1 - weight));
-            g = Math.round(g * weight + customCompositeBase[1] * (1 - weight));
-            b = Math.round(b * weight + customCompositeBase[2] * (1 - weight));
-        }
-
-        return '#' + [r, g, b]
-            .map(channel => channel.toString(16).padStart(2, '0').toUpperCase())
-            .join('');
-    }
-
     function isSafePalette(palette) {
         return !!palette && paletteKeys.every(key =>
             typeof palette[key] === 'string' && /^#[0-9a-f]{6}$/i.test(palette[key]));
@@ -50,7 +17,7 @@
 
     function toRgbChannels(hex) {
         const value = String(hex || '').replace('#', '');
-        if (!/^[0-9a-f]{6}$/i.test(value)) return '59 130 246';
+        if (!/^[0-9a-f]{6}$/i.test(value)) return '37 99 235';
         return [0, 2, 4]
             .map(index => Number.parseInt(value.slice(index, index + 2), 16))
             .join(' ');
@@ -80,8 +47,7 @@
         root.setProperty('--vm-accent-rgb', toRgbChannels(palette.primary));
 
         // Legacy Material-style tokens are still consumed by the reorganized UI.
-        // Keep them explicitly synchronized so no component can fall back to the
-        // old navy/cyan prototype palette when a non-blue theme is selected.
+        // Keep them explicitly synchronized across Midnight Blue, Black, and White.
         root.setProperty('--md-sys-color-background', palette.background);
         root.setProperty('--md-sys-color-surface', palette.surface);
         root.setProperty('--md-sys-color-surface-container-lowest', palette.background);
@@ -100,20 +66,21 @@
     }
 
     function apply(themeColor, palette) {
-        const requested = typeof themeColor === 'string' ? themeColor.trim().toLowerCase() : '';
-        const isCustom = requested === 'custom';
-        const normalized = isCustom ? 'custom' : normalize(requested);
+        const normalized = normalize(themeColor);
         const catalog = window.__voltThemeCatalog || {};
-        let resolvedPalette = palette || (!isCustom ? catalog[normalized] : null);
+        let resolvedPalette = palette || catalog[normalized];
         let appliedTheme = normalized;
 
         if (!isSafePalette(resolvedPalette)) {
-            appliedTheme = isCustom ? 'blue' : normalized;
-            resolvedPalette = catalog[appliedTheme] || catalog.blue;
+            appliedTheme = 'blue';
+            resolvedPalette = catalog.blue;
         }
 
         if (isSafePalette(resolvedPalette)) {
             document.documentElement.dataset.themeColor = appliedTheme;
+            if (document.documentElement.style) {
+                document.documentElement.style.colorScheme = appliedTheme === 'white' ? 'light' : 'dark';
+            }
             applyPalette(resolvedPalette);
         }
         return appliedTheme;
@@ -121,7 +88,6 @@
 
     window.VoltTheme = {
         normalize,
-        normalizeCustomColor,
         isSafePalette,
         apply,
     };

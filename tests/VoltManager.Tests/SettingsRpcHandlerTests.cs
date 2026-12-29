@@ -52,7 +52,7 @@ public class SettingsRpcHandlerTests
         var handler = CreateHandler(TestSettings.Create());
         string[] expected =
         [
-            "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
+            "getSettings", "setThemeColor", "saveSettings", "setLanguage",
             "setStartWithWindows", "setStartMaximized", "setCloseToTray", "exportSettings", "importSettings",
         ];
 
@@ -60,46 +60,34 @@ public class SettingsRpcHandlerTests
     }
 
     [Fact]
-    public async Task CustomTheme_preview_is_non_persistent_and_apply_persists_normalized_color()
+    public async Task SetThemeColor_persists_supported_themes_and_falls_back_to_blue_for_removed_colors()
     {
         SettingsService settings = TestSettings.Create();
-        settings.Update(state => state.ThemeColor = AppThemeColor.Red);
         var handler = CreateHandler(settings);
 
-        object? preview = await handler.HandleAsync(
-            "previewThemeColor",
-            Payload(new { themeColor = "custom", customColor = "#F008" }),
+        object? blackResult = await handler.HandleAsync(
+            "setThemeColor",
+            Payload(new { themeColor = "black" }),
             CancellationToken.None);
+        Assert.Equal(AppThemeColor.Black, settings.Current.ThemeColor);
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(blackResult, BridgeRpc.JsonOpts)))
+            Assert.Equal("black", doc.RootElement.GetProperty("themeColor").GetString());
 
-        Assert.Null(settings.Current.CustomThemeColor);
-        using (var previewDoc = JsonDocument.Parse(JsonSerializer.Serialize(preview, BridgeRpc.JsonOpts)))
-        {
-            Assert.Equal("custom", previewDoc.RootElement.GetProperty("themeColor").GetString());
-            Assert.Equal("#8D080F", previewDoc.RootElement.GetProperty("customColor").GetString());
-        }
+        object? whiteResult = await handler.HandleAsync(
+            "setThemeColor",
+            Payload(new { themeColor = "white" }),
+            CancellationToken.None);
+        Assert.Equal(AppThemeColor.White, settings.Current.ThemeColor);
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(whiteResult, BridgeRpc.JsonOpts)))
+            Assert.Equal("white", doc.RootElement.GetProperty("themeColor").GetString());
 
-        object? applied = await handler.HandleAsync(
+        object? legacyFallback = await handler.HandleAsync(
             "setThemeColor",
             Payload(new { themeColor = "custom", customColor = "#F008" }),
             CancellationToken.None);
-
-        Assert.Equal(AppThemeColor.Red, settings.Current.ThemeColor);
-        Assert.Equal("#8D080F", settings.Current.CustomThemeColor);
-        using var appliedDoc = JsonDocument.Parse(JsonSerializer.Serialize(applied, BridgeRpc.JsonOpts));
-        Assert.Equal("custom", appliedDoc.RootElement.GetProperty("themeColor").GetString());
-        Assert.Equal("#8D080F", appliedDoc.RootElement.GetProperty("customColor").GetString());
-    }
-
-    [Fact]
-    public async Task CustomTheme_rejects_invalid_hex()
-    {
-        var handler = CreateHandler(TestSettings.Create());
-
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            handler.HandleAsync(
-                "setThemeColor",
-                Payload(new { themeColor = "custom", customColor = "#12" }),
-                CancellationToken.None));
+        Assert.Equal(AppThemeColor.Blue, settings.Current.ThemeColor);
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(legacyFallback, BridgeRpc.JsonOpts)))
+            Assert.Equal("blue", doc.RootElement.GetProperty("themeColor").GetString());
     }
 
     [Fact]

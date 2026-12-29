@@ -123,7 +123,7 @@ export default {
     "welcome_feat_ram_title": "Estado de la memoria",
     "welcome_feat_ram_sub": "Consulta la RAM en uso, en espera y libre",
     "welcome_prefs_title": "Configura tus preferencias",
-    "welcome_theme_title": "Elige el color del tema",
+    "welcome_theme_title": "Elige tu tema",
     "welcome_theme_intro": "Puedes cambiarlo en cualquier momento desde Configuración.",
     "welcome_autoswitch_sub": "Cambio automático de planes de energía",
     "welcome_next": "Siguiente",

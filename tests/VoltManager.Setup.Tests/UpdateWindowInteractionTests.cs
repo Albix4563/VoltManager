@@ -11,9 +11,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using VoltManager.Setup.Engine;
+using VoltManager.Setup.Pages;
 using VoltManager.Setup.Windows;
-using VoltManager;
-using VoltManager.Features.Updates;
 
 namespace VoltManager.Setup.Tests
 {
@@ -31,16 +30,6 @@ namespace VoltManager.Setup.Tests
         private const uint ScClose = 0xF060;
         private const uint ScMaximize = 0xF030;
         private const uint ScMinimize = 0xF020;
-
-        private static readonly string[] DarkHostPalette = {
-            "#0B1120", "#111827", "#1E293B", "#123456", "#567890",
-            "#ABCDEF", "#F8FAFC", "#CBD5E1", "#434343", "#FFFFFF"
-        };
-
-        private static readonly string[] LightHostPalette = {
-            "#FFFFFF", "#F1F5F9", "#E2E8F0", "#1D4ED8", "#3B82F6",
-            "#1E40AF", "#0F172A", "#334155", "#CBD5E1", "#000000"
-        };
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetSystemMenu(IntPtr windowHandle, bool revert);
@@ -351,31 +340,49 @@ namespace VoltManager.Setup.Tests
         }
 
         [Fact]
-        public void Host_snapshot_palette_wins_over_the_restyle_defaults()
+        public void Update_and_setup_windows_use_fixed_midnight_blue_fluent_compact_palette()
         {
             WpfSetupHost.Run(() =>
             {
-                ApplyHostPalette(DarkHostPalette);
+                UpdateWindow updateWindow = CreateWindow();
+                SetupWindow setupWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
 
-                UpdateWindow darkWindow = CreateWindow();
-                Assert.Equal(Color.FromRgb(0x12, 0x34, 0x56), ColorOf(ResourceBrush("AccentBrush")));
-                Assert.Equal(Color.FromRgb(0xF8, 0xFA, 0xFC),
-                    ColorOf(((TextBlock)darkWindow.FindName("HeadingText")).Foreground));
-                Assert.Equal(Color.FromRgb(0x0B, 0x11, 0x20), ColorOf(darkWindow.Background));
-                Assert.Equal(Color.FromRgb(0x11, 0x18, 0x27),
-                    ColorOf(((Border)darkWindow.FindName("Footer")).Background));
-                Assert.Equal(Color.FromRgb(0x1E, 0x29, 0x3B), ColorOf(ResourceBrush("InsetBrush")));
+                Assert.Equal(Color.FromRgb(0x0B, 0x12, 0x20), ColorOf(updateWindow.Background));
+                Assert.Equal(Color.FromRgb(0x0E, 0x16, 0x27),
+                    ColorOf(((Border)updateWindow.FindName("Footer")).Background));
+                Assert.Equal(Color.FromRgb(0x25, 0x63, 0xEB), ColorOf(ResourceBrush("AccentBrush")));
+                Assert.Equal(Color.FromRgb(0xF2, 0xF5, 0xFA),
+                    ColorOf(((TextBlock)updateWindow.FindName("HeadingText")).Foreground));
 
-                ApplyHostPalette(LightHostPalette);
+                Assert.Equal(Color.FromRgb(0x0B, 0x12, 0x20), ColorOf(setupWindow.Background));
+                Assert.Equal(Color.FromRgb(0x0E, 0x16, 0x27), ColorOf(ResourceBrush("ChromeBrush")));
+                Assert.Equal(Color.FromRgb(0xF2, 0xF5, 0xFA), ColorOf(ResourceBrush("TextPrimaryBrush")));
+                Assert.Equal(Color.FromRgb(0x25, 0x63, 0xEB), ColorOf(ResourceBrush("AccentBrush")));
 
-                UpdateWindow lightWindow = CreateWindow();
-                Assert.Equal(Color.FromRgb(0x1D, 0x4E, 0xD8), ColorOf(ResourceBrush("AccentBrush")));
-                Assert.Equal(Color.FromRgb(0x0F, 0x17, 0x2A),
-                    ColorOf(((TextBlock)lightWindow.FindName("HeadingText")).Foreground));
-                Assert.Equal(Color.FromRgb(0xFF, 0xFF, 0xFF), ColorOf(lightWindow.Background));
-                Assert.Equal(Color.FromRgb(0xF1, 0xF5, 0xF9),
-                    ColorOf(((Border)lightWindow.FindName("Footer")).Background));
-                Assert.Equal(Color.FromRgb(0xE2, 0xE8, 0xF0), ColorOf(ResourceBrush("InsetBrush")));
+                Assert.True(CloseAndReport(setupWindow));
+                updateWindow.SetWaitingForProceed();
+                Assert.True(CloseAndReport(updateWindow));
+            });
+        }
+
+        [Fact]
+        public void Setup_window_loads_horizontal_steps_for_install_and_uninstall_modes()
+        {
+            WpfSetupHost.Run(() =>
+            {
+                var installWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
+                var installSteps = (StackPanel)installWindow.FindName("StepPanel");
+                Assert.Equal(Orientation.Horizontal, installSteps.Orientation);
+                Assert.Equal(4, installSteps.Children.Count);
+                Assert.IsType<WelcomePage>(((ContentControl)installWindow.FindName("PageHost")).Content);
+                Assert.True(CloseAndReport(installWindow));
+
+                var uninstallWindow = new SetupWindow(SetupArgs.Parse(new[] { "/uninstall" }));
+                var uninstallSteps = (StackPanel)uninstallWindow.FindName("StepPanel");
+                Assert.Equal(Orientation.Horizontal, uninstallSteps.Orientation);
+                Assert.Equal(3, uninstallSteps.Children.Count);
+                Assert.IsType<UninstallConfirmPage>(((ContentControl)uninstallWindow.FindName("PageHost")).Content);
+                Assert.True(CloseAndReport(uninstallWindow));
             });
         }
 
@@ -474,14 +481,6 @@ namespace VoltManager.Setup.Tests
             uint state = GetMenuState(menu, command, MfByCommand);
             Assert.NotEqual(uint.MaxValue, state);
             return (state & MfGrayed) != 0;
-        }
-
-        private static void ApplyHostPalette(string[] colors)
-        {
-            MethodInfo apply = typeof(App).GetMethod(
-                "ApplyUpdatePalette", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(apply);
-            apply!.Invoke(Application.Current, new object[] { UpdateSessionProtocol.EncodePalette(colors) });
         }
 
         private static Brush ResourceBrush(string key)

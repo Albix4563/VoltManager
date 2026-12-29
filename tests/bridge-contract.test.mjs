@@ -79,8 +79,8 @@ test('every frontend RPC method is registered by a native bridge handler', () =>
 
 test('native RPC inventory is unique, non-empty and includes the bridge health probes', () => {
   const methods = registeredMethods();
-  assert.equal(methods.length, 67, '65 feature methods plus 2 bridge probes');
-  for (const retired of ['openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings',
+  assert.equal(methods.length, 66, '64 feature methods plus 2 bridge probes');
+  for (const retired of ['previewThemeColor', 'openStorageTool', 'getThermalGuardState', 'setThermalGuardEnabled', 'setThermalGuardSettings',
     'getIdlePowerGuardState', 'setIdlePowerGuardEnabled', 'setIdlePowerGuardSettings']) {
     assert.ok(!methods.includes(retired), `retired method still registered: ${retired}`);
   }

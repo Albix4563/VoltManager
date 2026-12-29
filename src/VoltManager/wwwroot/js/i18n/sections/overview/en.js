@@ -123,7 +123,7 @@ export default {
     "welcome_feat_ram_title": "Memory status",
     "welcome_feat_ram_sub": "See RAM in use, on standby and free",
     "welcome_prefs_title": "Set your preferences",
-    "welcome_theme_title": "Choose the theme color",
+    "welcome_theme_title": "Choose your theme",
     "welcome_theme_intro": "You can change it at any time from Settings.",
     "welcome_autoswitch_sub": "Automatic power plan switching",
     "welcome_next": "Next",

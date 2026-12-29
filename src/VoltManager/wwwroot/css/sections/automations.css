@@ -54,7 +54,7 @@
   border: 1px solid var(--vm-border); background: transparent; color: var(--vm-muted);
 }
 .app-profile-icon-btn:hover { border-color: var(--vm-accent); color: var(--vm-accent-dim); background: rgb(var(--vm-accent-rgb) / .08); }
-.app-profile-missing { color: #ffb4ab; }
+.app-profile-missing { color: var(--vm-danger); }
 @media (max-width: 960px) { .app-profile-row { grid-template-columns: 1fr 1fr 34px 34px 34px; } }
 
 #vm-automation-profiles .vm-profile-header { display: flex; flex-flow: row wrap; align-items: start; gap: 10px 14px; }
@@ -148,7 +148,7 @@
 .vm-gaming-stack .heavy-rule-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .vm-gaming-stack .heavy-rules-list { margin-top: 6px; }
 .vm-gaming-stack .heavy-rules-list:has(.heavy-rule-row) { margin-top: 8px; }
-.vm-gaming-stack .gaming-error { color: #ffb4ab; font-size: 12px; overflow-wrap: anywhere; margin: 4px 0; }
+.vm-gaming-stack .gaming-error { color: var(--vm-danger); font-size: 12px; overflow-wrap: anywhere; margin: 4px 0; }
 .vm-gaming-stack .gaming-error:empty { display: none; }
 @container (max-width: 340px) {
   .vm-gaming-stack .gaming-reading { margin-left: 0; }
@@ -179,7 +179,7 @@
 }
 #keep-awake-panel #keep-awake-badge { width: 7px; height: 7px; flex: none; align-self: flex-start; margin-top: .48em; border-radius: 50%; border: 1px solid currentColor; }
 #keep-awake-panel #keep-awake-status[data-active="true"] #keep-awake-badge { background: var(--vm-accent); border-color: var(--vm-accent); }
-#keep-awake-panel .vm-awake-error { margin-top: 4px; color: #ef9b8e; font-size: 12.5px; }
+#keep-awake-panel .vm-awake-error { margin-top: 4px; color: var(--vm-danger); font-size: 12.5px; }
 
 /* Scheduled power actions */
 .schedule-mode-tabs {
@@ -246,7 +246,7 @@
 #schedule-panel #schedule-custom-fields { margin-top: 8px; }
 #schedule-panel #schedule-custom-fields label { width: 5.2rem; }
 #schedule-panel #scheduled-power-time { width: 9.5rem; }
-#schedule-panel #schedule-inputs [aria-invalid="true"] { border-color: #ffb4ab; }
+#schedule-panel #schedule-inputs [aria-invalid="true"] { border-color: var(--vm-danger); }
 #schedule-panel .schedule-primary {
   min-height: 32px; padding: 5px 14px; border: 1px solid var(--vm-accent); border-radius: var(--vm-radius-control);
   background: var(--vm-accent); color: var(--vm-on-accent); font-weight: 600;
@@ -265,7 +265,7 @@
 #schedule-panel .schedule-feedback-row { order: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 #schedule-panel .schedule-feedback-row:has(#schedule-feedback:empty):has(#btn-check-schedule.hidden) { display: none; }
 #schedule-panel #schedule-feedback { color: var(--vm-muted); overflow-wrap: anywhere; }
-#schedule-panel #schedule-feedback.err { color: #ffb4ab; }
+#schedule-panel #schedule-feedback.err { color: var(--vm-danger); }
 #schedule-panel #schedule-immediate {
   order: 3; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px;
   margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--vm-border);

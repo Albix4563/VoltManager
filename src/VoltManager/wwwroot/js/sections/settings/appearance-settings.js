@@ -57,7 +57,7 @@ function refreshAnimationLevelUi() {
     if (!note) return;
     const hwTier = animationHardwareTier();
     const exceeds = !!hwTier && exceedsHardwareLimit(setting, hwTier);
-    note.style.color = exceeds ? '#ffc857' : '';
+    note.style.color = exceeds ? 'var(--vm-warning, #ffc857)' : '';
     note.textContent = exceeds ? animText('set_animation_over')
         : animationLevelText(resolveLevel(setting, hwTier));
 }

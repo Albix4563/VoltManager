@@ -22,7 +22,7 @@ public sealed class BridgeContractInventoryTests
             "getActivePlan", "getActivePlanReason", "getPlanHistory", "clearPlanHistory",
             "listPowerPlans", "getKeepAwakeState", "setKeepAwake", "setKeepAwakeSafety",
             "getCpuAutomationState", "setManualOverride", "clearManualOverride", "getGamingMode",
-            "setGamingMode", "getSettings", "previewThemeColor", "setThemeColor", "saveSettings", "setLanguage",
+            "setGamingMode", "getSettings", "setThemeColor", "saveSettings", "setLanguage",
             "setStartWithWindows", "setStartMaximized", "setCloseToTray", "setAutoUpdateChecks", "setSilentAutoUpdates",
             "setUpdateChannel", "snoozeUpdate", "skipUpdateVersion", "getHeavyAppStatus",
             "refreshHeavyAppDetection", "getAppPowerProfileStatus", "getPowerSourcePlanState",
@@ -46,7 +46,7 @@ public sealed class BridgeContractInventoryTests
             .. ApplicationRpcHandler.MethodNames,
         ];
 
-        Assert.Equal(65, actual.Length);
+        Assert.Equal(64, actual.Length);
         Assert.Equal(actual.Length, actual.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
     }

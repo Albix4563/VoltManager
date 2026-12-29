@@ -117,24 +117,46 @@ namespace VoltManager.Setup.Windows
 
             for (int index = 0; index < stages.Length; index++)
             {
-                var row = new Grid { Margin = new Thickness(0, 4, 0, 6) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+                if (index > 0)
+                {
+                    StagesPanel.Children.Add(new Border
+                    {
+                        Height = 1,
+                        Background = (Brush)FindResource("BorderBrush"),
+                        SnapsToDevicePixels = true
+                    });
+                }
+
+                var row = new Grid { Margin = new Thickness(0, 8, 0, 8) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var badge = new Border {
-                    Height = 24, Width = 24, CornerRadius = new CornerRadius(12),
+                var badge = new Border
+                {
+                    Height = 20,
+                    Width = 20,
+                    CornerRadius = new CornerRadius(4),
                     BorderThickness = new Thickness(1),
                     BorderBrush = (Brush)FindResource("BorderBrush"),
-                    Background = (Brush)FindResource("SurfaceBrush")
+                    Background = (Brush)FindResource("SurfaceHighBrush"),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    SnapsToDevicePixels = true
                 };
-                badge.Child = new TextBlock {
-                    Text = (index + 1).ToString(), FontSize = 11.5,
+                badge.Child = new TextBlock
+                {
+                    Text = (index + 1).ToString(),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                     Foreground = (Brush)FindResource("TextMutedBrush")
                 };
                 _stageMarkers[index] = badge;
-                var label = new TextBlock {
-                    Text = stages[index], FontSize = 13.5,
+                var label = new TextBlock
+                {
+                    Text = stages[index],
+                    FontSize = 12.5,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = (Brush)FindResource("TextMutedBrush")
@@ -162,18 +184,36 @@ namespace VoltManager.Setup.Windows
             {
                 bool done = i < stage;
                 bool active = i == stage;
-                _stageMarkers[i].Background = done
-                    ? (Brush)FindResource("SuccessBrush")
-                    : active ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("SurfaceBrush");
-                _stageLabels[i].Foreground = active
-                    ? (Brush)FindResource("TextPrimaryBrush")
-                    : done ? (Brush)FindResource("TextSecondaryBrush") : (Brush)FindResource("TextMutedBrush");
+                if (done)
+                {
+                    _stageMarkers[i].Background = (Brush)FindResource("SuccessSoftBrush");
+                    _stageMarkers[i].BorderBrush = (Brush)FindResource("SuccessBrush");
+                    _stageLabels[i].Foreground = (Brush)FindResource("TextSecondaryBrush");
+                    _stageLabels[i].FontWeight = FontWeights.Normal;
+                }
+                else if (active)
+                {
+                    _stageMarkers[i].Background = (Brush)FindResource("AccentBrush");
+                    _stageMarkers[i].BorderBrush = (Brush)FindResource("AccentBrush");
+                    _stageLabels[i].Foreground = (Brush)FindResource("TextPrimaryBrush");
+                    _stageLabels[i].FontWeight = FontWeights.SemiBold;
+                }
+                else
+                {
+                    _stageMarkers[i].Background = (Brush)FindResource("SurfaceHighBrush");
+                    _stageMarkers[i].BorderBrush = (Brush)FindResource("BorderBrush");
+                    _stageLabels[i].Foreground = (Brush)FindResource("TextMutedBrush");
+                    _stageLabels[i].FontWeight = FontWeights.Normal;
+                }
+
                 if (_stageMarkers[i].Child is TextBlock number)
                 {
                     number.Text = done ? "✓" : (i + 1).ToString();
-                    number.Foreground = done || active
-                        ? ContrastOn(((SolidColorBrush)_stageMarkers[i].Background).Color)
-                        : (Brush)FindResource("TextMutedBrush");
+                    number.Foreground = done
+                        ? (Brush)FindResource("SuccessTextBrush")
+                        : active
+                            ? (Brush)FindResource("OnAccentBrush")
+                            : (Brush)FindResource("TextMutedBrush");
                 }
             }
 
@@ -243,11 +283,6 @@ namespace VoltManager.Setup.Windows
                 (IsCloseBlocked ? MfGrayed | MfDisabled : MfEnabled));
             DrawMenuBar(handle);
         }
-
-        private static SolidColorBrush ContrastOn(Color background)
-            => background.R * 0.299 + background.G * 0.587 + background.B * 0.114 > 150
-                ? Brushes.Black
-                : Brushes.White;
 
         private void LogButton_Click(object sender, RoutedEventArgs e)
         {

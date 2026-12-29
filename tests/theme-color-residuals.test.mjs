@@ -7,6 +7,10 @@ const themeCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/theme.css', import.meta.url),
   'utf8'
 );
+const tokensCss = readFileSync(
+  new URL('../src/VoltManager/wwwroot/css/tokens.css', import.meta.url),
+  'utf8'
+);
 const polishCss = readFileSync(
   new URL('../src/VoltManager/wwwroot/css/components.css', import.meta.url),
   'utf8'
@@ -23,7 +27,7 @@ const themeScript = readFileSync(
 function expectThemeOwned(selector, requiredTokens) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = themeCss.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, 's'));
-  assert.ok(match, `${selector} must be explicitly owned by theme-colors.css`);
+  assert.ok(match, `${selector} must be explicitly owned by theme.css`);
   for (const token of requiredTokens) {
     assert.match(match[1], token, `${selector} must resolve through ${token}`);
   }
@@ -51,66 +55,58 @@ test('shared modal glow and changelog scrollbar follow the selected accent', () 
   assert.match(baseCss, /\.changelog-scroll::\-webkit-scrollbar-thumb\s*\{[^}]*--vm-border/s);
 });
 
-test('applying a theme updates the document state and live CSS variables', () => {
+test('light mode and inline theme switcher rules exist without custom chooser leftovers', () => {
+  assert.match(tokensCss, /html\[data-theme-color="white"\]\s*\{[^}]*color-scheme:\s*light/s);
+  assert.doesNotMatch(tokensCss, /#1c1d20/i);
+  assert.match(themeCss, /\.theme-segmented\s*\{/);
+  assert.match(themeCss, /\.theme-segmented__option\[aria-checked="true"\]\s*\{/);
+  assert.doesNotMatch(themeCss, /#theme-chooser-overlay|\.theme-custom-|data-theme-color="custom"/);
+});
+
+test('applying black and white themes updates the document state, colorScheme, and live CSS variables', () => {
   const properties = new Map();
   const document = {
     documentElement: {
       dataset: { themeColor: 'blue' },
-      style: { setProperty: (name, value) => properties.set(name, value) },
+      style: { colorScheme: '', setProperty: (name, value) => properties.set(name, value) },
     },
   };
   const window = {};
   vm.runInContext(themeScript, vm.createContext({ window, document }));
-  const palette = {
-    background: '#101010', surface: '#202020', surfaceElevated: '#303030', border: '#404040',
-    text: '#ffffff', mutedText: '#aaaaaa', primary: '#ff0000', secondary: '#cc0000',
-    hover: '#ee0000', onPrimary: '#000000',
+  const whitePalette = {
+    background: '#F4F6F9', surface: '#FFFFFF', surfaceElevated: '#EBF0F6', border: '#CBD5E1',
+    text: '#0F172A', mutedText: '#475569', primary: '#2563EB', secondary: '#1D4ED8',
+    hover: '#1D4ED8', onPrimary: '#FFFFFF',
   };
 
-  const applied = window.VoltTheme.apply(' RED ', palette);
+  const applied = window.VoltTheme.apply(' WHITE ', whitePalette);
 
-  assert.equal(applied, 'red');
-  assert.equal(document.documentElement.dataset.themeColor, 'red');
-  assert.equal(properties.get('--vm-accent'), '#ff0000');
-  assert.equal(properties.get('--vm-bg'), '#101010');
-  assert.equal(properties.get('--md-sys-color-secondary-container'), '#ff0000');
-  assert.equal(properties.get('--vm-accent-rgb'), '255 0 0');
+  assert.equal(applied, 'white');
+  assert.equal(document.documentElement.dataset.themeColor, 'white');
+  assert.equal(document.documentElement.style.colorScheme, 'light');
+  assert.equal(properties.get('--vm-accent'), '#2563EB');
+  assert.equal(properties.get('--vm-bg'), '#F4F6F9');
+  assert.equal(properties.get('--md-sys-color-secondary-container'), '#2563EB');
+  assert.equal(properties.get('--vm-accent-rgb'), '37 99 235');
 });
 
-test('custom CSS hex colors normalize like the native theme service', () => {
-  const document = {
-    documentElement: {
-      dataset: { themeColor: 'blue' },
-      style: { setProperty() {} },
-    },
-  };
-  const window = {};
-  vm.runInContext(themeScript, vm.createContext({ window, document }));
-
-  assert.equal(window.VoltTheme.normalizeCustomColor('#abc'), '#AABBCC');
-  assert.equal(window.VoltTheme.normalizeCustomColor(' #123456 '), '#123456');
-  assert.equal(window.VoltTheme.normalizeCustomColor('#F008'), '#8D080F');
-  assert.equal(window.VoltTheme.normalizeCustomColor('#12'), null);
-  assert.equal(window.VoltTheme.normalizeCustomColor('#GGG'), null);
-});
-
-test('custom palette application rejects unsafe CSS values', () => {
+test('unsafe palette application rejects unsafe CSS values without mutating tokens', () => {
   const properties = new Map();
   const document = {
     documentElement: {
       dataset: { themeColor: 'blue' },
-      style: { setProperty: (name, value) => properties.set(name, value) },
+      style: { colorScheme: '', setProperty: (name, value) => properties.set(name, value) },
     },
   };
   const window = {};
   vm.runInContext(themeScript, vm.createContext({ window, document }));
 
   const unsafe = {
-    background: '#101010', surface: '#202020', surfaceElevated: '#303030', border: '#404040',
-    text: '#ffffff', mutedText: '#aaaaaa', primary: 'url(javascript:bad)', secondary: '#cc0000',
-    hover: '#ee0000', onPrimary: '#000000',
+    background: '#0A0B0E', surface: '#121418', surfaceElevated: '#1B1E24', border: '#2A2E37',
+    text: '#F4F5F7', mutedText: '#B0B6C2', primary: 'url(javascript:bad)', secondary: '#60A5FA',
+    hover: '#1D4ED8', onPrimary: '#FFFFFF',
   };
-  const applied = window.VoltTheme.apply('custom', unsafe);
+  const applied = window.VoltTheme.apply('black', unsafe);
 
   assert.equal(applied, 'blue');
   assert.equal(properties.size, 0);

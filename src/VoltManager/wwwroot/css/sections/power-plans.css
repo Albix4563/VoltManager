@@ -72,7 +72,7 @@
 .plan-history-entry-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
 .plan-history-time { font-size: 12px; color: var(--vm-muted); font-variant-numeric: tabular-nums; }
 .plan-history-outcome { font-size: 12px; font-weight: 600; color: var(--vm-accent-dim); text-align: right; }
-.plan-history-outcome[data-problem="true"] { color: #ffb4ab; }
+.plan-history-outcome[data-problem="true"] { color: var(--vm-danger); }
 .plan-history-explanation { font-size: 13px; line-height: 1.4; color: var(--vm-text); }
 .plan-history-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
 .plan-history-plan { min-width: 0; border-left: 2px solid var(--vm-border); padding-left: 8px; }
@@ -132,7 +132,7 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 .power-timeout-side-label { display: flex; align-items: center; gap: 6px; color: var(--vm-muted); font-size: 12px; font-weight: 600; }
 .power-timeout-status { min-height: 16px; font-size: 12px; color: var(--vm-muted); }
 .power-timeout-status.is-ok { color: var(--vm-accent-dim); }
-.power-timeout-status.is-error { color: #ff8585; }
+.power-timeout-status.is-error { color: var(--vm-danger); }
 
 :root[data-vm-has-battery="true"] #vm-detail-panel-source-screen { container: vm-screen-controls / inline-size; }
 @container vm-screen-controls (width < 594px) {
@@ -177,7 +177,7 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 .adv-col-dc { background: color-mix(in srgb, var(--vm-muted) 10%, transparent); color: var(--vm-muted); border: 1px solid var(--vm-border); }
 .adv-status-bar { height: 3px; border-radius: 999px; margin-top: 5px; }
 .adv-status-ok { background: var(--vm-accent); opacity: 1; }
-.adv-status-err { background: #ff6b6b; opacity: 1; }
+.adv-status-err { background: var(--vm-danger-solid); opacity: 1; }
 .adv-toolbar, .power-timeout-toolbar {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
   padding: 10px 12px; border: 1px solid var(--vm-border); border-radius: var(--vm-radius-card);
@@ -203,7 +203,7 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
 #power-plan-conflict-toast {
   position: fixed; right: 18px; bottom: 18px; z-index: 9999; max-width: min(380px, calc(100vw - 36px));
   border: 1px solid rgb(var(--vm-accent-rgb) / .4); border-radius: var(--vm-radius-card); padding: 12px 14px;
-  box-shadow: 0 12px 28px rgba(0,0,0,.45);
+  box-shadow: var(--vm-toast-shadow);
   display: flex; gap: 10px; align-items: flex-start;
 }
 .plan-conflict-toast__icon { font-size: 20px; line-height: 1; }

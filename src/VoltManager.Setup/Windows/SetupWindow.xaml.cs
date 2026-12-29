@@ -3,8 +3,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Pages;
@@ -22,7 +22,7 @@ namespace VoltManager.Setup.Windows
         private DonePage? _done;
         private enum Step { Welcome, Options, Progress, Done }
         private Step _current;
-        private bool _isUninstall;
+        private readonly bool _isUninstall;
         private UninstallConfirmPage? _uninstallConfirm;
         // Closing mid-operation would leave a half-removed install with no uninstaller.
         private bool _operationRunning;
@@ -65,115 +65,130 @@ namespace VoltManager.Setup.Windows
                 : new[] { I18n.T("welcome_title"), I18n.T("options_title"), I18n.T("progress_title"), I18n.T("done_title") };
             StepPanel.Children.Clear();
             for (int i = 0; i < _stepLabels.Length; i++)
-            {
-                bool last = i == _stepLabels.Length - 1;
-                StepPanel.Children.Add(BuildStepRow(i, _stepLabels[i], last));
-            }
+                StepPanel.Children.Add(BuildStepTab(i, _stepLabels[i]));
         }
 
-        private Grid BuildStepRow(int idx, string text, bool isLast)
+        private Grid BuildStepTab(int idx, string text)
         {
-            var row = new Grid { Height = 56, Tag = idx };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var line = new Border
+            var tab = new Grid
             {
-                Width = 2, Height = 30,
-                CornerRadius = new CornerRadius(1),
-                Background = (Brush)FindResource("BorderBrush"),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, -15),
-                Visibility = isLast ? Visibility.Collapsed : Visibility.Visible,
+                Height = 46,
+                MaxWidth = _isUninstall ? 168 : 132,
+                Margin = new Thickness(0, 0, 4, 0),
+                Tag = idx
             };
-            Grid.SetColumn(line, 0);
-            Panel.SetZIndex(line, 0);
+
+            var content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 6, 0)
+            };
 
             var badge = new Border
             {
-                Width = 28, Height = 28,
-                CornerRadius = new CornerRadius(14),
-                Background = (Brush)FindResource("SurfaceBrush"),
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
+                Background = (Brush)FindResource("SurfaceHighBrush"),
                 BorderBrush = (Brush)FindResource("BorderBrush"),
                 BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Center,
+                SnapsToDevicePixels = true
             };
-            Panel.SetZIndex(badge, 1);
 
             var num = new TextBlock
             {
                 Text = (idx + 1).ToString(),
-                FontSize = 11, FontWeight = FontWeights.SemiBold,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
                 FontFamily = new FontFamily("Consolas"),
                 Foreground = (Brush)FindResource("TextMutedBrush"),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
             badge.Child = num;
-            Grid.SetColumn(badge, 0);
 
             var lbl = new TextBlock
             {
                 Text = text,
-                FontSize = 12,
+                FontSize = 11,
                 Foreground = (Brush)FindResource("TextMutedBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(12, 0, 0, 0),
+                MaxWidth = _isUninstall ? 124 : 92,
+                Margin = new Thickness(5, 0, 0, 0)
             };
-            Grid.SetColumn(lbl, 1);
 
-            row.Children.Add(line);
-            row.Children.Add(badge);
-            row.Children.Add(lbl);
-            return row;
+            content.Children.Add(badge);
+            content.Children.Add(lbl);
+
+            var underline = new Border
+            {
+                Height = 2,
+                Background = Brushes.Transparent,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                SnapsToDevicePixels = true
+            };
+
+            tab.Children.Add(content);
+            tab.Children.Add(underline);
+            return tab;
         }
 
         private void HighlightStep(int stepIdx)
         {
             for (int i = 0; i < StepPanel.Children.Count; i++)
             {
-                var row = (Grid)StepPanel.Children[i];
-                var line = (Border)row.Children[0];
-                var badge = (Border)row.Children[1];
+                var tab = (Grid)StepPanel.Children[i];
+                var content = (StackPanel)tab.Children[0];
+                var badge = (Border)content.Children[0];
                 var num = (TextBlock)badge.Child;
-                var lbl = (TextBlock)row.Children[2];
+                var lbl = (TextBlock)content.Children[1];
+                var underline = (Border)tab.Children[1];
                 bool active = i == stepIdx;
                 bool done = i < stepIdx;
+                bool dangerActive = active && _isUninstall && stepIdx == 0;
 
-                if (active)
+                if (dangerActive)
+                {
+                    badge.Background = (Brush)FindResource("DangerBrush");
+                    badge.BorderBrush = (Brush)FindResource("DangerBrush");
+                    num.Text = (i + 1).ToString();
+                    num.Foreground = (Brush)FindResource("OnAccentBrush");
+                    lbl.Foreground = (Brush)FindResource("TextPrimaryBrush");
+                    lbl.FontWeight = FontWeights.SemiBold;
+                    underline.Background = (Brush)FindResource("DangerBrush");
+                }
+                else if (active)
                 {
                     badge.Background = (Brush)FindResource("AccentBrush");
                     badge.BorderBrush = (Brush)FindResource("AccentBrush");
-                    badge.BorderThickness = new Thickness(1);
                     num.Text = (i + 1).ToString();
-                    num.Foreground = new SolidColorBrush(Color.FromRgb(0x03, 0x10, 0x18));
+                    num.Foreground = (Brush)FindResource("OnAccentBrush");
                     lbl.Foreground = (Brush)FindResource("TextPrimaryBrush");
                     lbl.FontWeight = FontWeights.SemiBold;
-                    line.Background = (Brush)FindResource("BorderBrush");
+                    underline.Background = (Brush)FindResource("AccentDimBrush");
                 }
                 else if (done)
                 {
-                    badge.Background = (Brush)FindResource("AccentSelectionBrush");
+                    badge.Background = (Brush)FindResource("AccentSoftBrush");
                     badge.BorderBrush = (Brush)FindResource("AccentBrush");
-                    badge.BorderThickness = new Thickness(1);
                     num.Text = "✓";
-                    num.Foreground = (Brush)FindResource("AccentBrush");
+                    num.Foreground = (Brush)FindResource("AccentDimBrush");
                     lbl.Foreground = (Brush)FindResource("TextSecondaryBrush");
                     lbl.FontWeight = FontWeights.Normal;
-                    line.Background = (Brush)FindResource("AccentDimBrush");
+                    underline.Background = Brushes.Transparent;
                 }
                 else
                 {
-                    badge.Background = (Brush)FindResource("SurfaceBrush");
+                    badge.Background = (Brush)FindResource("SurfaceHighBrush");
                     badge.BorderBrush = (Brush)FindResource("BorderBrush");
-                    badge.BorderThickness = new Thickness(1);
                     num.Text = (i + 1).ToString();
                     num.Foreground = (Brush)FindResource("TextMutedBrush");
                     lbl.Foreground = (Brush)FindResource("TextMutedBrush");
                     lbl.FontWeight = FontWeights.Normal;
-                    line.Background = (Brush)FindResource("BorderBrush");
+                    underline.Background = Brushes.Transparent;
                 }
             }
 
@@ -423,9 +438,19 @@ namespace VoltManager.Setup.Windows
         private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
         private void BtnMin_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
-        private void TitleBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed) DragMove();
+            if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
+            {
+                try
+                {
+                    DragMove();
+                }
+                catch (InvalidOperationException)
+                {
+                    // Ignore when mouse button is released before DragMove takes capture.
+                }
+            }
         }
     }
 }

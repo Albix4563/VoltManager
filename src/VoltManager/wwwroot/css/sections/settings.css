@@ -97,10 +97,10 @@
 
 .update-channel-badge-icon { font-size: 14px; }
 .update-channel-field { display: flex; flex-direction: column; gap: 4px; }
-#update-channel-risk-note { color: #ffc857; line-height: 1.35; }
+#update-channel-risk-note { color: var(--vm-warning); line-height: 1.35; }
 #channel-warn-overlay { z-index: 200; }
-.channel-warn-icon-box { background: color-mix(in srgb, #ffc857 12%, transparent); border: 1px solid color-mix(in srgb, #ffc857 30%, transparent); }
-.channel-warn-icon { color: #ffc857; }
+.channel-warn-icon-box { background: color-mix(in srgb, var(--vm-warning) 12%, transparent); border: 1px solid color-mix(in srgb, var(--vm-warning) 30%, transparent); }
+.channel-warn-icon { color: var(--vm-warning); }
 
 /* Changelog disclosure & Info card */
 #vm-settings-changelog #changelog-list { max-height: none; overflow: visible; }
@@ -150,15 +150,15 @@
   #update-modal .update-modal-actions button, #upd-modal-btn-snooze, #upd-modal-btn-install, #upd-modal-btn-dismiss, #upd-modal-btn-skip { flex: 1 1 120px; max-width: none; }
 }
 .upd-channel-tag { margin-top: 3px; padding: 2px 7px; border-radius: var(--vm-radius-control); font-size: 11px; font-weight: 600; }
-.upd-channel-tag--alpha { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
-.upd-channel-tag--beta { background: rgba(251,191,36,0.16); color: #fcd34d; border: 1px solid rgba(251,191,36,0.4); }
+.upd-channel-tag--alpha { background: var(--vm-alpha-bg); color: var(--vm-alpha-text); border: 1px solid var(--vm-alpha-border); }
+.upd-channel-tag--beta { background: var(--vm-warning-bg); color: var(--vm-warning-text); border: 1px solid var(--vm-warning-border); }
 
 @keyframes slideInRight { from { transform: translateX(110%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 #updated-toast {
   position: fixed; bottom: 16px; right: 16px; z-index: 2000; border-radius: var(--vm-radius-card); padding: 11px 14px;
   font-size: 12.5px; display: flex; align-items: flex-start; gap: 10px; max-width: min(380px, calc(100vw - 32px));
   overflow-wrap: anywhere; animation: slideInRight .35s var(--vm-ease-emphasized);
-  background: var(--vm-card); border: 1px solid var(--vm-border-strong); box-shadow: 0 8px 24px rgba(0,0,0,0.4); color: var(--vm-text);
+  background: var(--vm-card); border: 1px solid var(--vm-border-strong); box-shadow: var(--vm-toast-shadow); color: var(--vm-text);
 }
 #updated-toast .toast-icon { font-size: 18px; margin-top: 1px; color: var(--vm-accent-dim); }
 #updated-toast .updated-toast-content { display: flex; flex-direction: column; gap: 5px; min-width: 0; }

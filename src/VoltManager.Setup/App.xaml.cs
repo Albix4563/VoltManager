@@ -1,15 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Windows;
-using System.Windows.Media;
 using System.IO;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Threading;
-using VoltManager.Models;
+using System.Threading.Tasks;
+using System.Windows;
+using VoltManager.Features.Updates;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Windows;
-using VoltManager.Features.Updates;
 
 namespace VoltManager.Setup
 {
@@ -19,9 +16,6 @@ namespace VoltManager.Setup
         {
             base.OnStartup(e);
             var args = SetupArgs.Parse(e.Args);
-            ApplyThemeFromSettings();
-            if (args.Mode == SetupMode.Update)
-                ApplyUpdatePalette(args.UpdatePalette);
             var savedLang = I18n.TryReadSavedLanguage();
             I18n.Initialize(args.Language, savedLang);
 
@@ -254,27 +248,6 @@ namespace VoltManager.Setup
             }
         }
 
-        private void ApplyUpdatePalette(string? paletteArgument)
-        {
-            if (!UpdateSessionProtocol.TryDecodePalette(paletteArgument!, out string[] colors))
-                return;
-
-            Resources["WindowBgGradient"] = Brush(colors[0]);
-            Resources["SidebarGradient"] = Brush(colors[1]);
-            Resources["SurfaceBrush"] = Brush(colors[1]);
-            Resources["InsetBrush"] = Brush(colors[2]);
-            Resources["C.Accent"] = ParseColor(colors[3]);
-            Resources["C.Accent.Dim"] = ParseColor(colors[4]);
-            Resources["C.Accent.Glow"] = ParseColor(colors[4]);
-            Resources["C.Accent.Deep"] = ParseColor(colors[5]);
-            Resources["AccentBrush"] = Brush(colors[3]);
-            Resources["AccentDimBrush"] = Brush(colors[4]);
-            Resources["TextPrimaryBrush"] = Brush(colors[6]);
-            Resources["TextSecondaryBrush"] = Brush(colors[7]);
-            Resources["TextMutedBrush"] = Brush(colors[7]);
-            Resources["BorderBrush"] = Brush(colors[8]);
-        }
-
         private static void RedirectUninstallLogToRunDirectory()
         {
             string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
@@ -343,77 +316,5 @@ namespace VoltManager.Setup
             var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
             return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
         }
-
-        private void ApplyThemeFromSettings()
-        {
-            var palette = AppThemeColorPalette.Get(ReadSavedThemeColor());
-            var primary = ParseColor(palette.Primary);
-
-            Resources["C.Accent"] = primary;
-            Resources["C.Accent.Dim"] = ParseColor(palette.Secondary);
-            Resources["C.Accent.Glow"] = ParseColor(palette.Secondary);
-            Resources["C.Accent.Deep"] = ParseColor(palette.Hover);
-            Resources["C.Accent.Alpha40"] = WithAlpha(primary, 0x40);
-            Resources["C.Accent.Alpha20"] = WithAlpha(primary, 0x20);
-            Resources["C.Accent.Transparent"] = WithAlpha(primary, 0x00);
-
-            Resources["SurfaceBrush"] = Brush("#223247");
-            Resources["MutedBrush"] = Brush("#BBC8D8");
-            Resources["FaintBrush"] = Brush("#93A5BA");
-            Resources["AccentBrush"] = Brush(palette.Primary);
-            Resources["DangerBrush"] = Brush("#FF9B9B");
-            Resources["WarningBrush"] = Brush("#F5B042");
-        }
-
-        private static AppThemeColor ReadSavedThemeColor()
-        {
-            try
-            {
-                var path = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "VoltManager", "settings.json");
-                if (!File.Exists(path)) return AppThemeColor.Blue;
-
-                return ParseSavedThemeColor(File.ReadAllText(path));
-            }
-            catch
-            {
-                return AppThemeColor.Blue;
-            }
-        }
-
-        internal static AppThemeColor ParseSavedThemeColor(string json)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(json)) return AppThemeColor.Blue;
-
-                // Timeout esplicito per limitare la scansione su settings.json anomali (S6444).
-                var match = Regex.Match(
-                    json,
-                    "\"themeColor\"\\s*:\\s*\"(?<themeColor>[^\"]*)\"",
-                    RegexOptions.IgnoreCase,
-                    TimeSpan.FromSeconds(1));
-                if (!match.Success) return AppThemeColor.Blue;
-
-                return AppThemeColorPalette.TryParseKey(match.Groups["themeColor"].Value, out var parsed)
-                    ? parsed
-                    : AppThemeColor.Blue;
-            }
-            catch
-            {
-                return AppThemeColor.Blue;
-            }
-        }
-
-        private static Color ParseColor(string value)
-            => (Color)ColorConverter.ConvertFromString(value);
-
-        private static Color WithAlpha(Color color, byte alpha)
-            => Color.FromArgb(alpha, color.R, color.G, color.B);
-
-        private static SolidColorBrush Brush(string color)
-            => new(ParseColor(color));
-
     }
 }

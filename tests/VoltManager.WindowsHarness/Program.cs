@@ -265,7 +265,7 @@ internal static partial class Program
                 text:'#ffffff', mutedText:'#aaaaaa', primary:'#ff0000', secondary:'#cc0000',
                 hover:'#ee0000', onPrimary:'#000000'
               };
-              const applied = window.VoltTheme.apply('red', palette);
+              const applied = window.VoltTheme.apply('black', palette);
               return {
                 applied,
                 theme: document.documentElement.dataset.themeColor,
@@ -277,7 +277,7 @@ internal static partial class Program
         string json = await surface.ExecuteAsync(probeScript).WaitAsync(TimeSpan.FromSeconds(10));
         var probe = JsonSerializer.Deserialize<UiSmokeProbe>(json, CaseInsensitiveJsonOptions);
         bool passed = probe is not null
-            && probe.Applied == "red" && probe.Theme == "red" && probe.Accent == "#ff0000"
+            && probe.Applied == "black" && probe.Theme == "black" && probe.Accent == "#ff0000"
             && probe.Errors.Length == 0;
         report.Checks.Add(new HarnessCheck("ui_smoke_webview", passed ? "passed" : "failed",
             probe is null

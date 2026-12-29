@@ -1,122 +1,138 @@
 <UserControl x:Class="VoltManager.Setup.Pages.OptionsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <UserControl.Resources>
-        <!-- Radio in stile compatto: pallino circolare coerente con le checkbox della pagina -->
-        <Style x:Key="ChannelRadio" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="box" Width="24" Height="24" CornerRadius="12"
-                                    Background="{StaticResource InsetBrush}"
-                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1.5"
-                                    VerticalAlignment="Center">
-                                <Ellipse x:Name="dot" Width="12" Height="12"
-                                         Fill="{DynamicResource AccentBrush}" Opacity="0"/>
-                            </Border>
-                            <ContentPresenter VerticalAlignment="Center" Margin="12,0,0,0"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="dot" Property="Opacity" Value="1"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentDimBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="box" Property="BorderThickness" Value="2"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled"
                   PanningMode="VerticalOnly">
-        <Grid Style="{StaticResource PageEntrance}" Margin="0,4,8,4">
-            <Grid.RenderTransform><TranslateTransform Y="12"/></Grid.RenderTransform>
+        <Grid Style="{StaticResource PageEntrance}" VerticalAlignment="Center">
             <StackPanel>
-                <TextBlock x:Name="TitleText" Style="{StaticResource H2}" Margin="0,0,0,18"/>
+                <TextBlock x:Name="TitleText" Style="{StaticResource H2}" Margin="0,0,0,14"/>
 
                 <TextBlock x:Name="LabelChannel" FontSize="11.5" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMutedBrush}" Margin="2,0,0,8"/>
-                <Border Style="{StaticResource Card}" Padding="16,2" Margin="0,0,0,18">
+                           Foreground="{StaticResource TextMutedBrush}" Margin="2,0,0,6"/>
+                <Border Style="{StaticResource Card}" Padding="14,2" Margin="0,0,0,14">
                     <StackPanel>
-                        <Grid Margin="0,10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Shield}" Stroke="{StaticResource TextMutedBrush}"
-                                  Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                <RadioButton x:Name="RbnStable" Style="{StaticResource ChannelRadio}" GroupName="UpdateChannel"/>
-                                <TextBlock x:Name="DescStable" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,1,48,0"/>
+                        <Grid Margin="0,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="26" Height="26" CornerRadius="4"
+                                    Background="{StaticResource SurfaceHighBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Shield}"
+                                      Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <RadioButton x:Name="RbnStable" Style="{StaticResource CompactRadio}" GroupName="UpdateChannel"/>
+                                <TextBlock x:Name="DescStable" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                           TextWrapping="Wrap" Margin="24,2,0,0"/>
                             </StackPanel>
                         </Grid>
+
                         <Border Height="1" Background="{StaticResource BorderBrush}"/>
 
-                        <Grid Margin="0,10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Sparkles}" Stroke="{StaticResource TextMutedBrush}"
-                                  Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                <RadioButton x:Name="RbnPreview" Style="{StaticResource ChannelRadio}" GroupName="UpdateChannel"/>
-                                <TextBlock x:Name="DescPreview" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,1,48,0"/>
+                        <Grid Margin="0,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="26" Height="26" CornerRadius="4"
+                                    Background="{StaticResource SurfaceHighBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Sparkles}"
+                                      Stroke="{StaticResource TextMutedBrush}"
+                                      Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <RadioButton x:Name="RbnPreview" Style="{StaticResource CompactRadio}" GroupName="UpdateChannel"/>
+                                <TextBlock x:Name="DescPreview" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                           TextWrapping="Wrap" Margin="24,2,0,0"/>
                             </StackPanel>
                         </Grid>
                     </StackPanel>
                 </Border>
 
                 <TextBlock x:Name="LabelFolder" FontSize="11.5" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextMutedBrush}" Margin="2,0,0,8"/>
-                <Grid Margin="0,0,0,18">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="TxtDir" MinHeight="42" Height="42" Margin="0,0,10,0" FontFamily="Consolas" FontSize="11.5"
+                           Foreground="{StaticResource TextMutedBrush}" Margin="2,0,0,6"/>
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="TxtDir" Height="36" Margin="0,0,8,0"
+                             FontFamily="Consolas" FontSize="11.5"
                              ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                    <Button Grid.Column="1" x:Name="BtnBrowse" Style="{StaticResource GhostBtn}" Height="42"
-                            Padding="16,0" Click="BtnBrowse_Click"/>
+                    <Button Grid.Column="1" x:Name="BtnBrowse"
+                            Style="{StaticResource GhostBtn}" Height="36"
+                            Padding="14,0" Click="BtnBrowse_Click"/>
                 </Grid>
 
-                <Border Style="{StaticResource Card}" Padding="16,2">
+                <Border Style="{StaticResource Card}" Padding="14,2">
                     <StackPanel>
-                        <Grid Margin="0,10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Monitor}" Stroke="{StaticResource TextMutedBrush}"
-                                  Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="26" Height="26" CornerRadius="4"
+                                    Background="{StaticResource SurfaceHighBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Monitor}"
+                                      Stroke="{StaticResource TextMutedBrush}"
+                                      Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                 <CheckBox x:Name="ChkDesktop" Style="{StaticResource OptionSwitch}"/>
-                                <TextBlock x:Name="DescDesktop" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,1,48,0"/>
+                                <TextBlock x:Name="DescDesktop" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                           TextWrapping="Wrap" Margin="0,1,48,0"/>
                             </StackPanel>
                         </Grid>
+
                         <Border Height="1" Background="{StaticResource BorderBrush}"/>
 
-                        <Grid Margin="0,10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Power}" Stroke="{StaticResource TextMutedBrush}"
-                                  Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="26" Height="26" CornerRadius="4"
+                                    Background="{StaticResource SurfaceHighBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Power}"
+                                      Stroke="{StaticResource TextMutedBrush}"
+                                      Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                 <CheckBox x:Name="ChkStartup" Style="{StaticResource OptionSwitch}"/>
-                                <TextBlock x:Name="DescStartup" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,1,48,0"/>
+                                <TextBlock x:Name="DescStartup" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                           TextWrapping="Wrap" Margin="0,1,48,0"/>
                             </StackPanel>
                         </Grid>
+
                         <Border Height="1" Background="{StaticResource BorderBrush}"/>
 
-                        <Grid Margin="0,10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Play}" Stroke="{StaticResource TextMutedBrush}"
-                                  Width="17" Height="17" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="26" Height="26" CornerRadius="4"
+                                    Background="{StaticResource SurfaceHighBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" VerticalAlignment="Center">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource Icon.Play}"
+                                      Stroke="{StaticResource TextMutedBrush}"
+                                      Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                 <CheckBox x:Name="ChkLaunch" Style="{StaticResource OptionSwitch}"/>
-                                <TextBlock x:Name="DescLaunch" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,1,48,0"/>
+                                <TextBlock x:Name="DescLaunch" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                           TextWrapping="Wrap" Margin="0,1,48,0"/>
                             </StackPanel>
                         </Grid>
                     </StackPanel>

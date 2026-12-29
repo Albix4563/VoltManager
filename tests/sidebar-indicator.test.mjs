@@ -69,7 +69,7 @@ test('la topbar orizzontale comprime etichette senza spazio laterale o pannelli 
         new URL('../src/VoltManager/wwwroot/css/tokens.css', import.meta.url), 'utf8');
     assert.match(tokensCss, /--vm-topbar-h:\s*44px;/);
     assert.match(tokensCss, /--vm-topbar-h-compact:\s*40px;/);
-    assert.match(tokensCss, /--vm-bg-neutral:\s*color-mix\(/);
+    assert.match(tokensCss, /--vm-bg-neutral:\s*var\(--vm-bg\);/);
     const bar = rule(sidebarCss, '.side-nav');
     assert.match(bar, /width:\s*100%;/);
     assert.match(bar, /flex-direction:\s*row;/);
@@ -244,6 +244,6 @@ test('layout compatto 664x420/680x460 fa wrapping subnav e mantiene motivo piano
     assert.match(indexHtml, /<button[^>]*id="btn-monitoring-toggle"/);
     assert.match(indexHtml, /id="ov-plan-reason"/);
     assert.match(statusJs, /set\('ov-plan-reason'/);
-    assert.equal([...indexHtml.matchAll(/data-theme-choice="([^"]+)"/g)].length, 7);
+    assert.equal([...indexHtml.matchAll(/data-theme-choice="([^"]+)"/g)].length, 3);
     assert.match(readFileSync(new URL('../src/VoltManager/wwwroot/js/core/router.js', import.meta.url), 'utf8'), /setAttribute\('aria-current',\s*'page'\)/);
 });

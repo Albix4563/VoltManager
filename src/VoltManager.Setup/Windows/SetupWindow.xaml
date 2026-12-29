@@ -1,12 +1,13 @@
 <Window x:Class="VoltManager.Setup.Windows.SetupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="VoltManager Setup"
-        Width="800" Height="600"
-        MinWidth="800" MinHeight="600"
+        Icon="/VoltManagerSetup;component/Assets/voltmanager.ico"
+        Width="800" Height="560"
+        MinWidth="800" MinHeight="560"
         WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
+        Background="{StaticResource BgBrush}"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
         FontFamily="Segoe UI"
@@ -15,83 +16,134 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
 
-    <Border Background="{StaticResource WindowBgGradient}" CornerRadius="14"
-            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="46"
+                            GlassFrameThickness="0"
+                            ResizeBorderThickness="0"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
 
-        <Grid ClipToBounds="True">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="212"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+    <Border Background="{StaticResource BgBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="47"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="56"/>
+            </Grid.RowDefinitions>
 
-            <Border Grid.Column="0" Background="{StaticResource SidebarGradient}"
-                    CornerRadius="14,0,0,14" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
-                <Grid Margin="24,26,20,22">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
+            <!-- Topbar orizzontale Fluent Compact -->
+            <Border Grid.Row="0"
+                    Background="{StaticResource ChromeBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1">
+                <Grid x:Name="TitleBar"
+                      Background="Transparent"
+                      MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Row="0" Margin="0,0,0,30">
-                        <Grid Width="48" Height="48" HorizontalAlignment="Left">
-                            <Ellipse Width="48" Height="48" Fill="{StaticResource InsetBrush}"
-                                     Stroke="{StaticResource BorderLightBrush}" StrokeThickness="1"/>
-                            <Ellipse Width="38" Height="38" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                     RenderOptions.BitmapScalingMode="HighQuality">
-                                <Ellipse.Fill>
+                    <!-- Brand + versione + separatore hairline -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <Border Width="22" Height="22" CornerRadius="4"
+                                Background="{StaticResource SurfaceHighBrush}"
+                                RenderOptions.BitmapScalingMode="HighQuality"
+                                VerticalAlignment="Center">
+                            <Border CornerRadius="4" Margin="1">
+                                <Border.Background>
                                     <ImageBrush x:Name="LogoBrush" Stretch="Uniform"/>
-                                </Ellipse.Fill>
-                            </Ellipse>
-                        </Grid>
-                        <TextBlock Text="VoltManager" FontSize="16" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="0,12,0,0"/>
-                        <TextBlock x:Name="VersionText" FontFamily="Consolas" FontSize="11"
-                                   Foreground="{StaticResource TextMutedBrush}" Margin="0,3,0,0"/>
+                                </Border.Background>
+                            </Border>
+                        </Border>
+                        <TextBlock Text="VoltManager"
+                                   FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="7,0,0,0"/>
+                        <Border CornerRadius="4"
+                                Background="{StaticResource SurfaceHighBrush}"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                Padding="5,1"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="VersionText"
+                                       FontFamily="Consolas" FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"/>
+                        </Border>
+                        <Border Width="1" Height="18"
+                                Background="{StaticResource BorderBrush}"
+                                Margin="10,0,6,0"
+                                VerticalAlignment="Center"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Row="1" x:Name="StepPanel" VerticalAlignment="Top"/>
-                </Grid>
-            </Border>
+                    <!-- Step wizard orizzontali -->
+                    <StackPanel Grid.Column="1"
+                                x:Name="StepPanel"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Stretch"
+                                HorizontalAlignment="Left"/>
 
-            <Grid Grid.Column="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="48"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="68"/>
-                </Grid.RowDefinitions>
-
-                <Grid Grid.Row="0" x:Name="TitleBar" Background="Transparent"
-                      MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                    <TextBlock x:Name="HeaderText" VerticalAlignment="Center" Margin="36,0,0,0"
-                               FontSize="12" FontWeight="SemiBold"
-                               Foreground="{StaticResource TextMutedBrush}"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,10,0">
-                        <Button x:Name="BtnMin" Style="{StaticResource MinBtn}" Content="—"
+                    <!-- Caption buttons stile Windows 11 -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                        <Button x:Name="BtnMin"
+                                Style="{StaticResource MinBtn}"
+                                Content="—"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                 Click="BtnMin_Click"/>
-                        <Button x:Name="BtnClose" Style="{StaticResource CloseBtn}" Content="✕"
+                        <Button x:Name="BtnClose"
+                                Style="{StaticResource CloseBtn}"
+                                Content="✕"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                 Click="BtnClose_Click"/>
                     </StackPanel>
                 </Grid>
+            </Border>
 
-                <ContentControl Grid.Row="1" x:Name="PageHost" Margin="36,4,36,8"
-                                VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
+            <!-- Corpo centrale -->
+            <ContentControl Grid.Row="1"
+                            x:Name="PageHost"
+                            Margin="32,20,32,16"
+                            VerticalContentAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"/>
 
-                <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,1,0,0" Padding="36,0">
-                    <Grid>
-                        <Button x:Name="BtnBack" Style="{StaticResource GhostBtn}"
-                                HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"
+            <!-- Footer orizzontale -->
+            <Border Grid.Row="2"
+                    Background="{StaticResource ChromeBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="32,0">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Button x:Name="BtnBack"
+                                Style="{StaticResource GhostBtn}"
+                                Margin="0,0,12,0"
+                                Visibility="Collapsed"
                                 Click="BtnBack_Click"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button x:Name="BtnCancel" Style="{StaticResource GhostBtn}"
-                                    Margin="0,0,10,0" Click="BtnCancel_Click"/>
-                            <Button x:Name="BtnNext" Style="{StaticResource PrimaryBtn}"
-                                    Click="BtnNext_Click"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
+                        <TextBlock x:Name="HeaderText"
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="320"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="BtnCancel"
+                                Style="{StaticResource GhostBtn}"
+                                Margin="0,0,8,0"
+                                Click="BtnCancel_Click"/>
+                        <Button x:Name="BtnNext"
+                                Style="{StaticResource PrimaryBtn}"
+                                Click="BtnNext_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </Window>
