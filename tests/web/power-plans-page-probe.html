@@ -84,7 +84,7 @@ try {
   check(!shown('power-timeout-fields') && !shown('vm-detail-panel-source-screen'), 'Late screen reply cannot expose it on Battery');
   presence(false);
   check(shown('vm-detail-panel-source-screen') && !shown('vm-detail-panel-source-battery'), 'Battery removal selects Screen');
-  refreshPlans();
+  // Reentry with a warm catalog must read without a synthetic plan-change event.
   await reply('getPlanTimeouts', null);
   check(shown('power-timeout-read-error') && !shown('power-timeout-fields'), 'Timeout read error');
   by('power-timeout-retry').click();

@@ -218,23 +218,25 @@ function wireTimeoutUi() {
     timeoutWired = true;
 }
 
+function syncTimeoutCatalog(plans, activeGuid) {
+    const next = timeoutFollowActive && activeGuid ? activeGuid
+        : catalog.isListed(timeoutGuid) ? timeoutGuid : activeGuid || plans[0]?.guid || null;
+    if (timeoutGuid !== next) {
+        timeoutGuid = next;
+        timeoutFollowActive = timeoutGuid === activeGuid;
+        if (!timeoutActive && timeoutMounted) invalidateTimeoutRead(timeoutGuid);
+    }
+    for (const lane of timeoutWrites.values()) if (!catalog.isListed(lane.latest.planGuid)) lane.removed = true;
+    catalog.fillPlanSelect('power-timeout-plan-select', timeoutGuid || activeGuid, timeoutParams);
+    if (timeoutActive) void loadTimeoutParams(timeoutGuid);
+}
+
 export function initTimeouts() {
     if (!Host.available) return;
 
     catalog.registerConsumer(CONSUMER_ID, {
         onRefreshStart() { if (timeoutActive) invalidateTimeoutRead(timeoutGuid); },
-        onCatalogReady(plans, activeGuid) {
-            const next = timeoutFollowActive && activeGuid ? activeGuid
-                : catalog.isListed(timeoutGuid) ? timeoutGuid : activeGuid || plans[0]?.guid || null;
-            if (timeoutGuid !== next) {
-                timeoutGuid = next;
-                timeoutFollowActive = timeoutGuid === activeGuid;
-                if (!timeoutActive && timeoutMounted) invalidateTimeoutRead(timeoutGuid);
-            }
-            for (const lane of timeoutWrites.values()) if (!catalog.isListed(lane.latest.planGuid)) lane.removed = true;
-            catalog.fillPlanSelect('power-timeout-plan-select', timeoutGuid || activeGuid, timeoutParams);
-            if (timeoutActive) void loadTimeoutParams(timeoutGuid);
-        },
+        onCatalogReady: syncTimeoutCatalog,
         onCatalogError() { if (timeoutActive) setTimeoutReadState('error'); },
     });
 
@@ -248,7 +250,10 @@ export function initTimeouts() {
             catalog.setConsumerActive(CONSUMER_ID, true);
             mountTimeoutUi();
             wireTimeoutUi();
-            void catalog.refreshIfDirty();
+            // A clean cached catalog will not broadcast onCatalogReady again.
+            if (catalog.isDirty()) void catalog.refresh();
+            else if (catalog.isReady()) syncTimeoutCatalog(catalog.getPlans(), catalog.getActiveGuid());
+            else invalidateTimeoutRead(timeoutGuid); // The pending catalog will notify onCatalogReady.
         },
         deactivate() { timeoutActive = false; catalog.setConsumerActive(CONSUMER_ID, false); ++timeoutRead; },
         dispose() {
