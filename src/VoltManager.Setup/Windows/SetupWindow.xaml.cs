@@ -33,6 +33,7 @@ namespace VoltManager.Setup.Windows
             _args = args;
             _isUninstall = args.Mode == SetupMode.Uninstall;
             InitializeComponent();
+            WindowWorkArea.Attach(this);
             Closing += (_, e) => e.Cancel = _operationRunning;
             AutomationProperties.SetName(BtnMin, I18n.T("btn_minimize"));
             AutomationProperties.SetName(BtnClose, I18n.T("btn_close"));

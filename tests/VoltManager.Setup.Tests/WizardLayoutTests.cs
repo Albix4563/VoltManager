@@ -21,7 +21,7 @@ namespace VoltManager.Setup.Tests
         public static IEnumerable<object[]> Viewports()
         {
             foreach (var size in new[] { new Size(680, 460), new Size(900, 600),
-                new Size(1366, 768), new Size(1440, 900), new Size(1920, 1080) })
+                new Size(1366, 720), new Size(1366, 768), new Size(1440, 900), new Size(1920, 1080) })
             foreach (var factor in new[] { 1.0, 1.5 })
                 yield return new object[] { size.Width, size.Height, factor };
         }
@@ -104,11 +104,73 @@ namespace VoltManager.Setup.Tests
             });
         }
 
+        [Fact]
+        public void Monitor_limits_follow_the_selected_screen_and_its_scale()
+        {
+            // Secondary is left of the 100% primary; only its own taskbar-free bounds count.
+            var primary = WindowWorkArea.ToDips(0, 0, 1920, 1040, 1, 1);
+            var secondary = WindowWorkArea.ToDips(-1366, -72, 1366, 720, 1.5, 1.5);
+            Assert.Equal(1920, primary.Width);
+            Assert.Equal(910, secondary.Width);
+            Assert.Equal(480, secondary.Height);
+            Assert.Equal(-48, secondary.Top);
+
+            var window = new Size(840, 480);
+            var centered = WindowWorkArea.Place(secondary, window, new Point(), center: true);
+            Assert.Equal(secondary.Left + 35, centered.X, 6);
+            Assert.Equal(secondary.Top, centered.Y);
+            var overflow = WindowWorkArea.Place(secondary, window, new Point(500, 300), center: false);
+            Assert.Equal(secondary.Right - 840, overflow.X, 6);
+            Assert.Equal(secondary.Top, overflow.Y);
+            var chosen = new Point(40, 50);
+            Assert.Equal(chosen, WindowWorkArea.Place(primary, window, chosen, center: false));
+        }
+
+        [Fact]
+        public void Constrained_wizard_recovers_its_preferred_size_and_updater_keeps_auto_height()
+        {
+            WpfSetupHost.Run(() =>
+            {
+                // A plain detached Window exercises the sizing policy without an HWND or installer.
+                var fixedSize = new Window { Width = 840, Height = 630, MinWidth = 640, MinHeight = 500 };
+                var autoHeight = new Window { Width = 596, SizeToContent = SizeToContent.Height };
+                try
+                {
+                    var resize = WindowWorkArea.CapturePreferredSize(fixedSize);
+                    resize(new Size(580, 480));
+                    Assert.Equal(580, fixedSize.MinWidth);
+                    Assert.Equal(480, fixedSize.Height);
+                    Assert.Equal(480, fixedSize.MaxHeight);
+                    resize(new Size(1920, 1040));
+                    Assert.Equal(640, fixedSize.MinWidth);
+                    Assert.Equal(500, fixedSize.MinHeight);
+                    Assert.Equal(840, fixedSize.Width);
+                    Assert.Equal(630, fixedSize.Height);
+                    WindowWorkArea.CapturePreferredSize(autoHeight)(new Size(910, 480));
+                    Assert.Equal(596, autoHeight.Width);
+                    Assert.Equal(480, autoHeight.MaxHeight);
+                    Assert.True(double.IsNaN(autoHeight.Height));
+                    Assert.Equal(SizeToContent.Height, autoHeight.SizeToContent);
+                }
+                finally { fixedSize.Close(); autoHeight.Close(); }
+            });
+        }
+
+        [Theory]
+        [InlineData(0, 720, 1.0)]
+        [InlineData(1366, 0, 1.5)]
+        [InlineData(1366, 720, 0.0)]
+        [InlineData(1366, 720, double.NaN)]
+        [InlineData(1366, 720, double.PositiveInfinity)]
+        public void Unavailable_work_area_is_not_applied(int width, int height, double scale)
+            => Assert.True(WindowWorkArea.ToDips(0, 0, width, height, scale, scale).IsEmpty);
+
         [Theory]
         [InlineData(680, 460, 1.0, "it")]
         [InlineData(680, 460, 1.5, "es")]
         [InlineData(900, 600, 1.5, "zh")]
         [InlineData(1366, 768, 1.5, "en")]
+        [InlineData(1366, 720, 1.5, "es")]
         public void Updater_keeps_status_steps_and_failure_commands_reachable(
             double width, double height, double scale, string language)
         {

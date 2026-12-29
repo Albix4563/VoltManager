@@ -5,8 +5,6 @@
         Title="VoltManager Setup"
         Icon="/VoltManagerSetup;component/Assets/voltmanager.ico"
         Width="840" Height="630"
-        MaxWidth="{Binding Width, Source={x:Static SystemParameters.WorkArea}}"
-        MaxHeight="{Binding Height, Source={x:Static SystemParameters.WorkArea}}"
         WindowStyle="None"
         Background="{StaticResource BgBrush}"
         WindowStartupLocation="CenterScreen"

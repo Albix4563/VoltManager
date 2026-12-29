@@ -3,7 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VoltManager Update" Width="596" SizeToContent="Height"
         Icon="/VoltManagerSetup;component/Assets/voltmanager.ico"
-        MaxWidth="{Binding Width, Source={x:Static SystemParameters.WorkArea}}"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display"

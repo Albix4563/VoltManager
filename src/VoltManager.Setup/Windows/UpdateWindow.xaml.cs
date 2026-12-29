@@ -78,7 +78,7 @@ namespace VoltManager.Setup.Windows
         {
             _logReader = logReader ?? throw new ArgumentNullException(nameof(logReader));
             InitializeComponent();
-            MaxHeight = SystemParameters.WorkArea.Height;
+            WindowWorkArea.Attach(this);
             // The handle can already exist when the host sets the waiting state,
             // so the native guard is applied again on source initialization.
             SourceInitialized += (_, __) => ApplyWindowCommandState();
