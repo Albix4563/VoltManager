@@ -32,8 +32,10 @@
   display: flex;
   align-items: center;
   gap: var(--vm-space-2);
-  padding-block: var(--vm-space-4);
+  padding: var(--vm-space-4) 0;
+  border: 0;
   border-block-end: 1px solid var(--vm-line-neutral);
+  background: transparent;
   font-weight: 600;
 }
 .vm-rules-summary .material-symbols-outlined, .vm-rules-summary strong { color: var(--vm-accent-dim); }
