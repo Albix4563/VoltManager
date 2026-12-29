@@ -36,7 +36,7 @@ public sealed class BoundaryRulesTests
         var layout = DashboardPixelLayout.For(1280);
         Assert.True(g.TryMap(layout, out var nav, out var title, out int barBand));
         Assert.Equal(new DashboardPixelRect(10, 5, 335, 45), nav);
-        Assert.Equal(new DashboardPixelRect(30, 96, 332, 37), title);
+        Assert.Equal(new DashboardPixelRect(30, 96, 332, 33), title);
         Assert.Equal(6, barBand);
         Assert.False((g with { ViewY = 25, ViewHeight = 1175 }).TryMap(layout, out _, out _, out _));
         Assert.False((g with { ViewX = 89, ViewWidth = 1511 }).TryMap(layout, out _, out _, out _));
@@ -134,11 +134,11 @@ public sealed class BoundaryRulesTests
         Assert.False(Read884(Nav(l884.Nav, false, barH: 2, barY: l884.Nav.Height - DashboardPixelLayout.BarBandDip), Title(l884.Title, 29, 153, 10)).Structured);
         Assert.False(Read884(Nav(l884.Nav, false, split: true), Title(l884.Title, 29, 153, 10)).Structured);
 
-        // Regression: subtitle ascenders at y=113 sit below Title (81..109) and must not widen ink bounds,
+        // Regression: subtitle ascenders at y=109 sit below Title (81..106) and must not widen ink bounds,
         // while real stray ink inside Title still fails At(hardware)/HardwareChangeFrom.
-        Assert.True(l884.Title.Y + l884.Title.Height <= 110);
+        Assert.True(l884.Title.Y + l884.Title.Height <= 107);
         var strayTitle = Title(l884.Title, 11, 106, 7);
-        strayTitle[(l884.Title.Height - 1) * l884.Title.Width + 177] = unchecked((int)0xfff8fafc); // x=193 inside Title
+        strayTitle[(l884.Title.Height - 1) * l884.Title.Width + 177] = unchecked((int)0xfff8fafc); // stray ink inside the title crop
         Assert.False(Read884(Nav(l884.Nav, true), strayTitle).HardwareChangeFrom(ov, new DashboardRouteLandmarks(58, 84, 35, 130)));
 
         // Compact 680x460 layout (<=720px).

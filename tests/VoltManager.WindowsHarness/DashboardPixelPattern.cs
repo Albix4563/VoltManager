@@ -13,10 +13,10 @@ internal readonly record struct DashboardPixelLayout(DashboardPixelRect Nav, Das
         // A left-anchored menu below the native caption, with no brand column or
         // centered page cap. Keep the header crop above the next line of text.
         if (clientDipWidth <= 720)
-            return new(new(4, 6, 180, 34), new(12, 75, 266, 29));
+            return new(new(4, 6, 180, 34), new(12, 75, 266, 27));
         return clientDipWidth <= 960
-            ? new(new(4, 8, 180, 36), new(24, 81, 266, 29))
-            : new(new(8, 8, 268, 36), new(24, 81, 266, 29));
+            ? new(new(4, 8, 180, 36), new(24, 81, 266, 26))
+            : new(new(8, 8, 268, 36), new(24, 81, 266, 26));
     }
 }
 
