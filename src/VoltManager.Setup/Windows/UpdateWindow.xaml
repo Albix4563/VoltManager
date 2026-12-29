@@ -85,7 +85,7 @@
                         Padding="12,9"
                         Visibility="Collapsed">
                     <TextBlock x:Name="ErrorText" FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
-                                   Foreground="{StaticResource DangerTextBrush}"
+                               Foreground="{StaticResource DangerTextBrush}"
                                AutomationProperties.LiveSetting="Assertive"/>
                 </Border>
 
@@ -100,12 +100,12 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <WrapPanel Grid.Row="0" Margin="0,0,0,6" VerticalAlignment="Center">
-                                <RadioButton x:Name="LogUpdateRadio" GroupName="UpdateLogSource"
-                                             Style="{StaticResource CompactRadio}" Margin="0,0,14,0"
-                                             Checked="LogSource_Checked"/>
-                                <RadioButton x:Name="LogAppRadio" GroupName="UpdateLogSource"
-                                             Style="{StaticResource CompactRadio}"
-                                             Checked="LogSource_Checked"/>
+                            <RadioButton x:Name="LogUpdateRadio" GroupName="UpdateLogSource"
+                                         Style="{StaticResource CompactRadio}" Margin="0,0,14,0"
+                                         Checked="LogSource_Checked"/>
+                            <RadioButton x:Name="LogAppRadio" GroupName="UpdateLogSource"
+                                         Style="{StaticResource CompactRadio}"
+                                         Checked="LogSource_Checked"/>
                             <Button x:Name="LogRefreshButton" Margin="12,0,0,0"
                                     Style="{StaticResource GhostBtn}" FontSize="11.5"
                                     Padding="10,0" MinHeight="28"
@@ -132,16 +132,14 @@
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="22,12">
-            <DockPanel LastChildFill="False">
-                <Button x:Name="LogButton" DockPanel.Dock="Left"
-                        Style="{StaticResource GhostBtn}" Click="LogButton_Click"/>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <Button x:Name="RetryLaunchButton" Visibility="Collapsed" Margin="0,0,8,0"
-                            Style="{StaticResource GhostBtn}" Click="RetryLaunchButton_Click"/>
-                    <Button x:Name="CloseButton" Visibility="Collapsed"
-                            Style="{StaticResource PrimaryBtn}" Click="CloseButton_Click"/>
-                </StackPanel>
-            </DockPanel>
+            <WrapPanel HorizontalAlignment="Right">
+                <Button x:Name="LogButton" Margin="4,2" Style="{StaticResource GhostBtn}"
+                        Click="LogButton_Click"/>
+                <Button x:Name="RetryLaunchButton" Margin="4,2" Visibility="Collapsed"
+                        Style="{StaticResource GhostBtn}" Click="RetryLaunchButton_Click"/>
+                <Button x:Name="CloseButton" Margin="4,2" Visibility="Collapsed"
+                        Style="{StaticResource PrimaryBtn}" Click="CloseButton_Click"/>
+            </WrapPanel>
         </Border>
     </Grid>
 </Window>
