@@ -72,18 +72,19 @@ namespace VoltManager.Setup.Windows
         {
             var tab = new Grid
             {
-                Height = 46,
-                MaxWidth = _isUninstall ? 168 : 132,
+                MinHeight = 38,
                 Margin = new Thickness(0, 0, 4, 0),
                 Tag = idx
             };
 
-            var content = new StackPanel
+            var content = new Grid
             {
-                Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 6, 0)
+                Margin = new Thickness(8, 6, 8, 8)
             };
+
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var badge = new Border
             {
@@ -115,12 +116,12 @@ namespace VoltManager.Setup.Windows
                 FontSize = 11,
                 Foreground = (Brush)FindResource("TextMutedBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = _isUninstall ? 124 : 92,
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(5, 0, 0, 0)
             };
 
             content.Children.Add(badge);
+            Grid.SetColumn(lbl, 1);
             content.Children.Add(lbl);
 
             var underline = new Border
@@ -141,17 +142,19 @@ namespace VoltManager.Setup.Windows
             for (int i = 0; i < StepPanel.Children.Count; i++)
             {
                 var tab = (Grid)StepPanel.Children[i];
-                var content = (StackPanel)tab.Children[0];
+                var content = (Grid)tab.Children[0];
                 var badge = (Border)content.Children[0];
                 var num = (TextBlock)badge.Child;
                 var lbl = (TextBlock)content.Children[1];
                 var underline = (Border)tab.Children[1];
                 bool active = i == stepIdx;
                 bool done = i < stepIdx;
+                tab.Background = active ? (Brush)FindResource("AccentSoftBrush") : Brushes.Transparent;
                 bool dangerActive = active && _isUninstall && stepIdx == 0;
 
                 if (dangerActive)
                 {
+                    tab.Background = (Brush)FindResource("DangerSoftBrush");
                     badge.Background = (Brush)FindResource("DangerBrush");
                     badge.BorderBrush = (Brush)FindResource("DangerBrush");
                     num.Text = (i + 1).ToString();

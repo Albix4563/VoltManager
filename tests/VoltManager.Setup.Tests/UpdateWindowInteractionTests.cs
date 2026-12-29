@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -371,15 +372,15 @@ namespace VoltManager.Setup.Tests
             WpfSetupHost.Run(() =>
             {
                 var installWindow = new SetupWindow(SetupArgs.Parse(Array.Empty<string>()));
-                var installSteps = (StackPanel)installWindow.FindName("StepPanel");
-                Assert.Equal(Orientation.Horizontal, installSteps.Orientation);
+                var installSteps = (UniformGrid)installWindow.FindName("StepPanel");
+                Assert.Equal(1, installSteps.Rows);
                 Assert.Equal(4, installSteps.Children.Count);
                 Assert.IsType<WelcomePage>(((ContentControl)installWindow.FindName("PageHost")).Content);
                 Assert.True(CloseAndReport(installWindow));
 
                 var uninstallWindow = new SetupWindow(SetupArgs.Parse(new[] { "/uninstall" }));
-                var uninstallSteps = (StackPanel)uninstallWindow.FindName("StepPanel");
-                Assert.Equal(Orientation.Horizontal, uninstallSteps.Orientation);
+                var uninstallSteps = (UniformGrid)uninstallWindow.FindName("StepPanel");
+                Assert.Equal(1, uninstallSteps.Rows);
                 Assert.Equal(3, uninstallSteps.Children.Count);
                 Assert.IsType<UninstallConfirmPage>(((ContentControl)uninstallWindow.FindName("PageHost")).Content);
                 Assert.True(CloseAndReport(uninstallWindow));
