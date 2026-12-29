@@ -69,6 +69,10 @@ test('la topbar orizzontale comprime etichette senza spazio laterale o pannelli 
         new URL('../src/VoltManager/wwwroot/css/tokens.css', import.meta.url), 'utf8');
     assert.match(tokensCss, /--vm-topbar-h:\s*44px;/);
     assert.match(tokensCss, /--vm-topbar-h-compact:\s*40px;/);
+    for (const [role, size] of Object.entries({caption: 12, ui: 13, body: 14, subheading: 16, icon: 18, heading: 20})) {
+        assert.ok(tokensCss.includes(`--vm-type-${role}: ${size}px;`), role);
+    }
+    assert.doesNotMatch(sidebarCss, /font-size:\s*[\d.]+px/);
     assert.match(tokensCss, /--vm-bg-neutral:\s*var\(--vm-bg\);/);
     const bar = rule(sidebarCss, '.side-nav');
     assert.match(bar, /width:\s*100%;/);

@@ -341,7 +341,7 @@ internal static partial class Program
               const nav = document.getElementById('side-nav');
               const main = document.getElementById('app-main');
               const navWrap = nav?.querySelector('.vm-nav-wrap');
-              const brand = nav?.querySelector('.side-nav__brand');
+              const rail = nav?.querySelector('#vm-top-status');
               const actions = nav?.querySelector('.side-nav__actions');
               if (!nav || !main || !navWrap || !actions) {
                 return { error: 'missing shell elements', nav: !!nav, main: !!main, navWrap: !!navWrap, actions: !!actions };
@@ -417,10 +417,26 @@ internal static partial class Program
                 && actionBounds.every((r, i) => i === 0 || r.left >= actionBounds[i - 1].right - 1);
               const actionsReachable = actionsNonOverlapping && actionStatus.every(a => a.ok);
 
-              const brandVisible = !!brand && brand.getClientRects().length > 0 && isVisibleEl(brand);
-              const brandOk = innerWidth <= 720
-                ? !brandVisible
-                : (brandVisible && brand.getBoundingClientRect().right <= navWrapRect.left + 1);
+              const centerY = r => (r.top + r.bottom) / 2;
+              const centered = links.every(el => {
+                const icon = el.querySelector('.material-symbols-outlined');
+                const label = el.querySelector('.nav-item__label');
+                const nearCenter = n => Math.abs(centerY(n.getBoundingClientRect()) - centerY(navRect)) <= 1;
+                return isVisibleEl(icon) && nearCenter(icon) && nearCenter(el)
+                  && !!label?.textContent.trim() && (isSrOnly(label) || nearCenter(label));
+              });
+              const rightHandSide = [...actions.querySelectorAll('button, .vm-status-item')].filter(isVisibleEl);
+              const rowOk = !!rail && rail.contains(document.getElementById('vm-top-plan'))
+                && rail.contains(document.getElementById('vm-top-automation'))
+                && !nav.querySelector('.side-nav__brand')
+                && rightHandSide.every((el, i) => {
+                    const r = el.getBoundingClientRect();
+                    return inBox(r, navRect) && Math.abs(centerY(r) - centerY(navRect)) <= 1
+                      && (!i || r.left >= rightHandSide[i-1].getBoundingClientRect().right - 1);
+                });
+              const current = main.querySelector('.vm-reorg-view[aria-hidden="false"]');
+              const viewWidth = current?.getBoundingClientRect().width || 0;
+              const fluid = viewWidth > 0 && (innerWidth < 1920 || viewWidth >= innerWidth * .9);
 
               const noNavOverflow = nav.scrollHeight <= nav.clientHeight + 1
                 && nav.scrollWidth <= nav.clientWidth + 1
@@ -437,7 +453,7 @@ internal static partial class Program
                 width: innerWidth, height: innerHeight, navHeight: Math.round(navRect.height * 10) / 10,
                 horizontal, mainBelowNav, visibleViews, visibleSectionLabels,
                 nonOverlapping, linksInsideNav, linksReachable, blankLinks, activeAriaCurrent,
-                actionsReachable, actionsNonOverlapping, actionStatus, brandOk, brandVisible,
+                actionsReachable, actionsNonOverlapping, actionStatus, centered, rowOk, viewWidth, fluid,
                 noNavOverflow, noOverflow, collapsed, expanded,
                 navScrollW: nav.scrollWidth, navClientW: nav.clientWidth,
                 navWrapScrollW: navWrap.scrollWidth, navWrapClientW: navWrap.clientWidth,
@@ -466,14 +482,16 @@ internal static partial class Program
             && layout.GetProperty("blankLinks").GetArrayLength() == 0
             && layout.GetProperty("activeAriaCurrent").GetBoolean()
             && layout.GetProperty("actionsReachable").GetBoolean()
-            && layout.GetProperty("brandOk").GetBoolean()
+            && layout.GetProperty("rowOk").GetBoolean()
+            && layout.GetProperty("centered").GetBoolean()
+            && layout.GetProperty("fluid").GetBoolean()
             && layout.GetProperty("noNavOverflow").GetBoolean()
             && layout.GetProperty("noOverflow").GetBoolean()
             && layout.GetProperty(expectCollapsed ? "collapsed" : "expanded").GetBoolean();
         }
 
         // Check minimum window inner size (680x460 outer -> 664x420 inner), default (900x600 -> 884x560), mid, and wide.
-        foreach (var (width, height) in new[] { (664, 420), (884, 560), (1100, 700), (1440, 900) })
+        foreach (var (width, height) in new[] { (664, 420), (680, 460), (884, 560), (900, 600), (1100, 700), (1440, 900), (1920, 1080) })
         {
             await surface.SetViewportAsync(width, height).WaitAsync(TimeSpan.FromSeconds(10));
             string initJson = await surface.ExecuteAsync(

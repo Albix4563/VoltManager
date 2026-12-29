@@ -57,12 +57,12 @@ public class UiReorganizationContractTests
         string css = LocateWebAsset("css", "layout.css");
 
         Assert.Matches(@"\.vm-view-title\s*\{[^}]*font-size:\s*var\(--vm-type-heading\);[^}]*line-height:\s*24px;", css);
-        Assert.Matches(@"\.vm-view-subtitle\s*\{[^}]*font-size:\s*12\.5px;[^}]*line-height:\s*17px;", css);
-        Assert.Matches(@"\.vm-reorg-view \.text-title-lg\s*\{[^}]*font-size:\s*15px;[^}]*line-height:\s*1\.35;", css);
-        Assert.Matches(@"\.vm-section-title\s*\{[^}]*font-size:\s*13\.5px;[^}]*line-height:\s*1\.35;", css);
-        Assert.Matches(@"\.vm-detail-heading\s*\{[^}]*font-size:\s*14px;[^}]*line-height:\s*20px;", css);
-        Assert.Matches(@"\.vm-reorg-view :is\(\.text-body-md, \.text-label-md\)\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.4;", css);
-        Assert.Matches(@"\.vm-empty-state small\s*\{[^}]*font-size:\s*12px;[^}]*line-height:\s*16px;", css);
+        Assert.Matches(@"\.vm-view-subtitle\s*\{[^}]*font-size:\s*var\(--vm-type-ui\);[^}]*line-height:\s*17px;", css);
+        Assert.Matches(@"\.vm-reorg-view \.text-title-lg\s*\{[^}]*font-size:\s*var\(--vm-type-subheading\);[^}]*line-height:\s*1\.35;", css);
+        Assert.Matches(@"\.vm-section-title\s*\{[^}]*font-size:\s*var\(--vm-type-body\);[^}]*line-height:\s*1\.35;", css);
+        Assert.Matches(@"\.vm-detail-heading\s*\{[^}]*font-size:\s*var\(--vm-type-body\);[^}]*line-height:\s*20px;", css);
+        Assert.Matches(@"\.vm-reorg-view :is\(\.text-body-md, \.text-label-md\)\s*\{[^}]*font-size:\s*var\(--vm-type-ui\);[^}]*line-height:\s*1\.4;", css);
+        Assert.Matches(@"\.vm-empty-state small\s*\{[^}]*font-size:\s*var\(--vm-type-caption\);[^}]*line-height:\s*16px;", css);
         Assert.Matches(@"\.vm-dense-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);", css);
         Assert.Matches(@"\.vm-subnav\s*\{[^}]*flex-direction:\s*row;[^}]*overflow-x:\s*auto;", css);
         Assert.DoesNotContain("grid-template-columns: 220px minmax(0, 1fr);", css);

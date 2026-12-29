@@ -140,7 +140,9 @@
   --vm-space-6: 24px;
   --vm-space-7: 32px;
   --vm-type-caption: 12px;
+  --vm-type-ui: 13px;
   --vm-type-body: 14px;
+  --vm-type-subheading: 16px;
   --vm-type-heading: 20px;
   --vm-type-icon: 18px;
   --vm-section-gap: var(--vm-space-3);
