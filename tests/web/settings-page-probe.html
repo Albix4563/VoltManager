@@ -18,6 +18,18 @@ try {
   const doc = frame.contentDocument;
   const byId = id => doc.getElementById(id);
   const css = element => win.getComputedStyle(element);
+  // Chromium snaps a 1 CSS px border to physical pixels at fractional Windows scaling.
+  const reference = doc.createElement('span');
+  reference.style.borderTop = '1px solid transparent';
+  doc.body.append(reference);
+  const singleDivider = css(reference).borderTopWidth;
+  reference.remove();
+  check(parseFloat(singleDivider) > 0, 'Reference divider has a measurable width');
+  function hasExpectedDivider(element, index) {
+    const style = css(element);
+    return style.borderTopWidth === (index === 0 ? '0px' : singleDivider) &&
+      style.borderBottomWidth === '0px';
+  }
   const key = (el, key) => el.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   for (let i = 0; i < 120 && !win.__voltUiReorganizationLoaded; i++) await nextPaint();
   check(win.__voltUiReorganizationLoaded && !win.Host?.available, 'Router loaded without a native host');
@@ -38,7 +50,7 @@ try {
     const panel = byId(first.getAttribute('aria-controls'));
     check(!panel.hidden && first.getAttribute('aria-selected') === 'true', 'Home returns to the first panel');
     const rows = [...byId('vm-settings-window').children];
-    check(rows.every((r,i) => css(r).borderTopWidth === (i ? '1px' : '0px') && css(r).borderBottomWidth === '0px'), 'One divider per boundary');
+    check(rows.every(hasExpectedDivider), 'One divider per boundary');
     const span = byId('toggle-autostart').getBoundingClientRect().right - byId('autostart-label').getBoundingClientRect().left;
     check(span > 0 && span <= 58 * parseFloat(css(doc.documentElement).fontSize) + 1, 'Readable distance to the switch');
     check(panel.scrollWidth <= panel.clientWidth + 1, 'No panel overflow');
@@ -70,7 +82,7 @@ try {
   await installed;
   const fields = [...byId('vm-settings-shortcuts').querySelectorAll('label:has([data-hotkey-field])')];
   check(fields.length === 5 && fields.every((l,i) => l.textContent.trim() && l.control?.value &&
-    css(l).borderTopWidth === (i ? '1px' : '0px') && css(l).borderBottomWidth === '0px'),
+    hasExpectedDivider(l, i)),
     'Five labelled, populated shortcut controls; no doubled borders');
   result.textContent = 'PASS: ' + geometry.join(', ') + '; shortcuts: ' + fields.length;
 } catch (error) {
