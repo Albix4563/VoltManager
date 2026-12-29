@@ -366,13 +366,13 @@
 
     <!-- ============ VIEW: POWER PLANS ============ -->
     <section class="view vm-reorg-view flex-1 flex-col hidden" id="view-power-plans" data-vm-view="power-plans" aria-hidden="true">
-      <div class="vm-view-heading"><div class="vm-ui-group">
+      <div class="vm-view-heading vm-page-heading"><div class="vm-ui-group">
         <h2 class="vm-view-title text-on-surface" data-vm-i18n="power_title"></h2>
         <p class="vm-view-subtitle text-on-surface-variant" data-vm-i18n="power_subtitle"></p>
       </div></div>
       <div class="vm-dense-shell vm-ui-group" data-vm-dense="power-plans">
         <aside class="vm-dense-shell__rail">
-          <div class="vm-subnav" role="tablist" data-vm-subnav="power-plans">
+          <div class="vm-subnav vm-page-tabs" role="tablist" data-vm-subnav="power-plans">
             <button type="button" class="vm-subnav__item active" id="vm-tab-power-plans-active" aria-controls="vm-panel-power-plans-active" data-vm-subnav-group="power-plans" data-vm-subnav-target="active" role="tab" aria-selected="true" tabindex="0"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span data-vm-i18n="tab_active_plan"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-power-plans-source" aria-controls="vm-panel-power-plans-source" data-vm-subnav-group="power-plans" data-vm-subnav-target="source" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">power</span><span data-vm-i18n="tab_power_source"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-power-plans-keep-awake" aria-controls="vm-panel-power-plans-keep-awake" data-vm-subnav-group="power-plans" data-vm-subnav-target="keep-awake" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">bedtime_off</span><span data-vm-i18n="tab_keep_awake"></span></button>
@@ -381,7 +381,7 @@
         </aside>
         <div class="vm-subview-stack vm-dense-shell__content vm-ui-group">
           <div class="vm-subview vm-ui-group active" id="vm-panel-power-plans-active" data-vm-panel-group="power-plans" data-vm-panel="active" role="tabpanel" aria-labelledby="vm-tab-power-plans-active">
-            <section class="vm-ui-panel vm-section-card">
+            <section class="vm-section-card vm-row-panel">
               <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="active_plan_hint"></p>
               <div id="vm-power-active" class="vm-power-module">
                 <div class="segmented-control-bg p-1 rounded-xl flex items-center relative w-full max-w-md vm-legacy-embedded" id="plan-control">
@@ -411,16 +411,16 @@
                 </div>
               </div>
             </section>
-            <section class="vm-ui-panel vm-section-card vm-plan-history-card">
-              <details class="vm-disclosure" id="vm-power-history-disclosure">
+            <section class="vm-section-card vm-plan-history-card">
+              <details class="vm-disclosure vm-row-panel" id="vm-power-history-disclosure">
                 <summary><span class="material-symbols-outlined" aria-hidden="true">history</span><span data-vm-i18n="tab_plan_history"></span></summary>
                 <div class="vm-disclosure__body"><div id="vm-power-history"></div></div>
               </details>
             </section>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-power-plans-source" data-vm-panel-group="power-plans" data-vm-panel="source" role="tabpanel" aria-labelledby="vm-tab-power-plans-source">
-            <section class="vm-ui-panel vm-section-card">
-              <div class="vm-detail-index" data-vm-detail-group="source">
+            <section class="vm-section-card">
+              <div class="vm-detail-index vm-page-index" data-vm-detail-group="source">
                 <div class="vm-detail-nav" data-vm-laptop-only>
                   <p class="vm-detail-caption" id="vm-detail-caption-source" data-vm-i18n="detail_index"></p>
                   <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="source" aria-labelledby="vm-tab-power-plans-source vm-detail-caption-source" aria-orientation="horizontal">
@@ -428,18 +428,18 @@
                     <button type="button" role="tab" id="vm-detail-tab-source-battery" data-vm-detail-tab="battery" aria-controls="vm-detail-panel-source-battery" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span data-vm-i18n="detail_battery"></span></button>
                   </div>
                 </div>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-source-screen" data-vm-detail-panel="screen" aria-labelledby="vm-detail-tab-source-screen"><div id="power-timeouts-mount"></div></section>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-source-battery" data-vm-detail-panel="battery" aria-labelledby="vm-detail-tab-source-battery" hidden>
+                <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-source-screen" data-vm-detail-panel="screen" aria-labelledby="vm-detail-tab-source-screen"><div id="power-timeouts-mount"></div></section>
+                <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-source-battery" data-vm-detail-panel="battery" aria-labelledby="vm-detail-tab-source-battery" hidden>
                   <h3 class="vm-section-title"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span data-vm-i18n="power_source_behavior_title"></span></h3>
-                  <div id="vm-power-source" class="vm-stack">
-                    <div class="mt-4 w-full max-w-md flex items-center justify-between gap-md px-4 py-3 rounded-lg bg-surface-container-low/50 border border-white/10 cursor-pointer group vm-legacy-embedded" id="pref-power-source-plan-home" data-vm-laptop-only>
+                  <div id="vm-power-source" class="vm-row-list">
+                    <div class="vm-power-setting-row cursor-pointer group vm-legacy-embedded" id="pref-power-source-plan-home" data-vm-laptop-only>
                       <div class="min-w-0">
                         <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" id="power-source-plan-home-label" data-i18n="dash_power_source_title">Auto boost corrente</p>
                         <p class="text-label-sm text-on-surface-variant" id="power-source-plan-home-description" data-i18n="dash_power_source_sub">Prestazioni quando collegato, ripristino quando staccato</p>
                       </div>
                       <button type="button" class="mini-toggle flex-shrink-0" data-on="true" id="toggle-power-source-plan-home" role="switch" aria-checked="true" aria-labelledby="power-source-plan-home-label" aria-describedby="power-source-plan-home-description"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
                     </div>
-                    <div class="mt-3 w-full max-w-md flex items-center justify-between gap-md px-4 py-3 rounded-lg bg-surface-container-low/50 border border-white/10 vm-legacy-embedded" id="pref-low-battery-threshold-home" data-vm-laptop-only>
+                    <div class="vm-power-setting-row vm-legacy-embedded" id="pref-low-battery-threshold-home" data-vm-laptop-only>
                       <div class="min-w-0">
                         <label class="text-body-md text-on-surface" for="low-battery-threshold-input" data-i18n="low_battery_threshold_title">Low battery protection</label>
                         <p class="text-label-sm text-on-surface-variant" data-i18n="low_battery_threshold_sub">Switch to Power Saver below this charge level</p>
@@ -455,13 +455,13 @@
             </section>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-power-plans-keep-awake" data-vm-panel-group="power-plans" data-vm-panel="keep-awake" role="tabpanel" aria-labelledby="vm-tab-power-plans-keep-awake">
-            <section class="vm-ui-panel vm-section-card">
+            <section class="vm-section-card vm-row-panel">
               <div id="vm-keep-awake"></div>
             </section>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-power-plans-advanced" data-vm-panel-group="power-plans" data-vm-panel="advanced" role="tabpanel" aria-labelledby="vm-tab-power-plans-advanced">
-            <section class="vm-ui-panel vm-section-card">
-              <div class="vm-detail-index" data-vm-detail-group="advanced">
+            <section class="vm-section-card">
+              <div class="vm-detail-index vm-page-index" data-vm-detail-group="advanced">
                 <div class="vm-detail-nav">
                   <p class="vm-detail-caption" id="vm-detail-caption-advanced" data-vm-i18n="detail_index"></p>
                   <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="advanced" aria-labelledby="vm-tab-power-plans-advanced vm-detail-caption-advanced" aria-orientation="horizontal">
@@ -470,7 +470,7 @@
                     <button type="button" role="tab" id="vm-detail-tab-advanced-cleanup" data-vm-detail-tab="cleanup" aria-controls="vm-detail-panel-advanced-cleanup" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span><span data-vm-i18n="detail_cleanup"></span></button>
                   </div>
                 </div>
-                <div class="vm-detail-pane">
+                <div class="vm-detail-pane vm-row-panel">
                   <div id="vm-advanced-editor">
                     <div class="vm-advanced-warning"><span class="material-symbols-outlined" aria-hidden="true">info</span><span data-vm-i18n="advanced_hint"></span></div>
                     <div id="vm-power-advanced"><div class="hidden" id="adv-rows">
