@@ -10,6 +10,9 @@
 .vm-settings-row > :last-child { min-width: 0; max-width: 100%; flex: 0 1 auto; }
 .vm-settings-row > :last-child.flex { flex-wrap: wrap; justify-content: flex-end; }
 #view-settings .vm-settings-row .text-body-md { font-weight: 600; }
+#view-settings .vm-row-panel .text-label-sm { font-weight: 400; letter-spacing: normal; }
+#view-settings .mini-toggle { border-radius: var(--vm-radius-pill); }
+#view-settings .mini-toggle[data-on="true"] { background: var(--vm-accent); border-color: var(--vm-accent); }
 #vm-panel-settings-appearance .vm-panel-hint { margin-block: 0 var(--vm-space-2); }
 #vm-settings-appearance #font-specimen-preview {
   margin: 0; border: 0; border-block-start: 1px solid var(--vm-line-neutral);
