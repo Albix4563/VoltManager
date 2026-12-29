@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>VoltManager Power Plans probe</title>
+<!-- Serve the repository root over loopback. This fixture never uses a native host. -->
+<h1>Power Plans probe</h1><pre id="result">Running…</pre>
+<iframe id="app" title="Isolated application under test" width="900" height="600"></iframe>
+<script type="module">
+const frame = document.querySelector('#app'), result = document.querySelector('#result');
+const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function check(ok, label) { if (!ok) throw Error(label); }
+async function until(fn, label) {
+  for (let i = 0; i < 120; i++) { if (fn()) return; await paint(); }
+  throw Error(label);
+}
+try {
+  const app = new URL('../../src/VoltManager/wwwroot/', location.href);
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, {once:true}));
+  frame.src = new URL('index.html', app);
+  await loaded;
+  const w = frame.contentWindow, d = frame.contentDocument, by = id => d.getElementById(id);
+  await until(() => w.__voltUiReorganizationLoaded, 'Router startup');
+  await d.fonts.ready;
+  check(!w.Host.available, 'Never substitute a real native host');
+  const box = el => el.getBoundingClientRect();
+  const shown = id => !!by(id)?.checkVisibility();
+  const tab = name => by('vm-tab-power-plans-' + name);
+  const detail = (group, name) => by('vm-detail-tab-' + group + '-' + name);
+  const presence = yes => d.dispatchEvent(new w.CustomEvent('systeminfoloaded', {detail:{hasBattery:yes}}));
+  const pending = new Map(), writes = [], planChanged = new Set();
+  const guid = 'a1b2c3d4-0000-4000-8000-000000000000', name = 'Synthetic plan';
+  const timeouts = {planGuid:guid, displayTimeoutAc:300, displayTimeoutDc:180, sleepTimeoutAc:600, sleepTimeoutDc:300};
+  const subscribe = w.Host.on.bind(w.Host);
+  const refreshPlans = () => planChanged.forEach(listener => listener());
+  Object.assign(w.Host, {available:true, on(event, listener) {
+    if (event !== 'activePlanChanged') return subscribe(event, listener);
+    planChanged.add(listener);
+    return () => planChanged.delete(listener);
+  }, call(method) {
+    if (method === 'listPowerPlans') return Promise.resolve([{guid, name, isActive:true}]);
+    if (/^(set|clear|switch|delete)/.test(method)) writes.push(method);
+    if (!['getPlanHistory','getPlanTimeouts','getPlanParameters','getKeepAwakeState'].includes(method)) return Promise.resolve(null);
+    return new Promise(resolve => {
+      if (!pending.has(method)) pending.set(method, []);
+      pending.get(method).push(resolve);
+    });
+  }});
+  async function requested(method) { await until(() => pending.get(method)?.length, 'Requested ' + method); }
+  async function reply(method, value) { await requested(method); pending.get(method).shift()(value); await paint(); }
+  function key(button, value) {
+    button.focus();
+    button.dispatchEvent(new w.KeyboardEvent('keydown', {key:value, bubbles:true, cancelable:true}));
+  }
+  // The production initializer intentionally skips history without a native host.
+  const init = d.createElement('script');
+  init.type = 'module';
+  init.src = new URL('power-plans-probe-init.mjs', location.href);
+  await new Promise((resolve, reject) => {
+    init.onload = resolve;
+    init.onerror = () => reject(Error('History fixture initializer'));
+    d.head.append(init);
+  });
+  d.querySelector('#nav-list [data-view="power-plans"]').click();
+  check(d.querySelectorAll('#plan-control [data-plan]').length === 3, 'Three plan controls');
+  check(!by('vm-power-history-disclosure').open && !pending.has('getPlanHistory'), 'History deferred while closed');
+  by('open-plan-history').click();
+  await reply('getPlanHistory', null);
+  check(shown('plan-history-retry'), 'History read error');
+  by('plan-history-retry').click();
+  await reply('getPlanHistory', {revision:0, entries:[]});
+  check(by('plan-history-state').textContent && !shown('plan-history-retry'), 'History empty, not error');
+  by('vm-power-history-disclosure').open = false;
+
+  key(tab('active'), 'ArrowRight');
+  check(d.activeElement === tab('source') && tab('source').ariaSelected === 'true', 'Outer tab arrow, selection and focus');
+  await requested('getPlanTimeouts');
+  check(!detail('source','battery').checkVisibility(), 'Unknown battery stays gated');
+  presence(false);
+  const screen = by('vm-detail-panel-source-screen'), layout = screen.parentElement;
+  check(Math.abs(box(screen).width - box(layout).width) <= 1, 'Desktop screen uses whole area');
+  presence(true);
+  const sourceList = detail('source','screen').parentElement;
+  key(detail('source','screen'), sourceList.ariaOrientation === 'vertical' ? 'ArrowDown' : 'ArrowRight');
+  check(d.activeElement === detail('source','battery') && shown('pref-low-battery-threshold-home'), 'Laptop battery detail with keyboard');
+  await reply('getPlanTimeouts', timeouts);
+  check(!shown('power-timeout-fields') && !shown('vm-detail-panel-source-screen'), 'Late screen reply cannot expose it on Battery');
+  presence(false);
+  check(shown('vm-detail-panel-source-screen') && !shown('vm-detail-panel-source-battery'), 'Battery removal selects Screen');
+  refreshPlans();
+  await reply('getPlanTimeouts', null);
+  check(shown('power-timeout-read-error') && !shown('power-timeout-fields'), 'Timeout read error');
+  by('power-timeout-retry').click();
+  await reply('getPlanTimeouts', timeouts);
+  check(shown('power-timeout-fields') && by('power-timeout-display-ac').value === '300' && !shown('power-timeout-display-dc'), 'Timeouts load and DC stays gated');
+
+  key(tab('source'), 'ArrowRight');
+  const keepAwake = {enabled:true, applied:true, autoDisableOnBattery:true, maxMinutes:60, remainingSeconds:1800, lastChangedUtc:'2026-01-01T10:00:00Z'};
+  await reply('getKeepAwakeState', keepAwake);
+  check(by('keep-awake-status').dataset.active === 'true' && by('toggle-keep-awake-toggle').ariaChecked === 'true', 'Keep-awake confirmed state only');
+
+  key(tab('keep-awake'), 'ArrowRight');
+  await until(() => by('adv-plan-select'), 'Advanced editor mounted');
+  refreshPlans();
+  await reply('getPlanParameters', {planGuid:guid, processorMinAc:5, processorMinDc:10, processorMaxAc:75, processorMaxDc:50, pcieLinkStateAc:1, pcieLinkStateDc:2});
+  check(shown('adv-processorMax-ac') && by('adv-processorMax-ac').value === '75', 'CPU dynamic content');
+  const advList = detail('advanced','cpu').parentElement;
+  const next = advList.ariaOrientation === 'vertical' ? 'ArrowDown' : 'ArrowRight';
+  key(detail('advanced','cpu'), next);
+  check(shown('adv-pcieLinkState-ac') && !shown('adv-processorMax-ac'), 'Devices dynamic content, CPU hidden');
+  key(detail('advanced','devices'), next);
+  check(shown('btn-clean-extra-plans') && !shown('adv-pcieLinkState-ac'), 'Cleanup separate and devices hidden');
+  check(writes.length === 0, 'No native action or synthetic write attempted');
+  for (const width of [664, 680, 900, 1440, 1920]) {
+    frame.width = width;
+    tab('active').click();
+    await paint();
+    const [plan, history] = [...by('vm-panel-power-plans-active').children].map(box);
+    check(width < 1120 ? history.top >= plan.bottom : Math.abs(history.top - plan.top) < 1 && history.left >= plan.right,
+      'Active plan and history stack or align at ' + width);
+  }
+  result.textContent = 'PASS active plan, lazy history and retry, desktop/laptop and late timeout, Keep Awake, CPU/devices/cleanup, keyboard and five widths';
+} catch(error) { result.textContent = 'FAIL ' + error.message; }
+</script></html>
