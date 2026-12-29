@@ -500,13 +500,13 @@
 
     <!-- ============ VIEW: AUTOMATIONS ============ -->
     <section class="view vm-reorg-view flex-1 flex-col hidden" id="view-automations" data-vm-view="automations" aria-hidden="true">
-      <div class="vm-view-heading"><div class="vm-ui-group">
+      <div class="vm-view-heading vm-page-heading"><div class="vm-ui-group">
         <h2 class="vm-view-title text-on-surface" data-vm-i18n="automations_title"></h2>
         <p class="vm-view-subtitle text-on-surface-variant" data-vm-i18n="automations_subtitle"></p>
       </div></div>
       <div class="vm-dense-shell vm-ui-group" data-vm-dense="automations">
         <aside class="vm-dense-shell__rail">
-          <div class="vm-subnav" id="pm-subnav" role="tablist" data-vm-subnav="automations">
+          <div class="vm-subnav vm-page-tabs" id="pm-subnav" role="tablist" data-vm-subnav="automations">
             <button type="button" class="vm-subnav__item active" id="vm-tab-automations-rules" aria-controls="vm-panel-automations-rules" data-vm-subnav-group="automations" data-vm-subnav-target="rules" role="tab" aria-selected="true" tabindex="0"><span class="material-symbols-outlined" aria-hidden="true">tune</span><span data-vm-i18n="tab_cpu_rules"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-automations-profiles" aria-controls="vm-panel-automations-profiles" data-vm-subnav-group="automations" data-vm-subnav-target="profiles" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">app_shortcut</span><span data-vm-i18n="tab_app_profiles"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-automations-gaming" aria-controls="vm-panel-automations-gaming" data-vm-subnav-group="automations" data-vm-subnav-target="gaming" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">sports_esports</span><span data-vm-i18n="tab_gaming"></span></button>
@@ -515,9 +515,9 @@
         </aside>
         <div class="vm-subview-stack vm-dense-shell__content vm-ui-group">
           <div class="vm-subview vm-ui-group active" id="vm-panel-automations-rules" data-vm-panel-group="automations" data-vm-panel="rules" role="tabpanel" aria-labelledby="vm-tab-automations-rules">
-            <section class="vm-ui-panel vm-section-card">
-              <div id="vm-automation-master" class="vm-automation-master">
-                <div class="flex flex-col sm:flex-row items-center justify-between gap-md bg-surface-container-low/50 p-lg rounded-2xl mb-md vm-legacy-embedded">
+            <div class="vm-automation-rules-layout">
+              <div id="vm-automation-master" class="vm-row-panel">
+                <div class="vm-automation-master-row">
                   <div>
                     <h3 class="text-headline-md text-on-surface" id="automation-master-label" data-i18n="power_master_title">Attiva Gestione Automatica in Background</h3>
                     <p class="text-body-md text-on-surface-variant mt-1" data-i18n="power_master_sub">Lascia che VOLT MANAGER applichi le regole in modo silenzioso.</p>
@@ -530,71 +530,73 @@
                   </div>
                 </div>
               </div>
-              <div class="vm-ui-section vm-rules-summary">
-                <span class="material-symbols-outlined" aria-hidden="true">rule</span><span data-vm-i18n="rules_summary"></span><strong id="vm-rules-count">--</strong>
-              </div>
-              <div id="vm-automation-rules" class="vm-ui-group">
-                <div class="space-y-md vm-legacy-embedded">
-                  <div class="glass-panel p-lg rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-md group hover:border-white/20 transition-all duration-300 vm-rule-row">
-                    <div class="flex items-center gap-md flex-1">
-                      <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center group-hover:bg-surface-container transition-colors shrink-0">
-                        <span class="material-symbols-outlined text-secondary-fixed-dim">battery_saver</span>
+              <div class="vm-row-panel vm-row-panel--rows">
+                <div class="vm-rules-summary">
+                  <span class="material-symbols-outlined" aria-hidden="true">rule</span><span data-vm-i18n="rules_summary"></span><strong id="vm-rules-count">--</strong>
+                </div>
+                <div id="vm-automation-rules" class="vm-ui-group">
+                  <div class="vm-row-list">
+                    <div class="vm-rule-row">
+                      <div class="flex items-center gap-md flex-1">
+                        <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center group-hover:bg-surface-container transition-colors shrink-0">
+                          <span class="material-symbols-outlined text-secondary-fixed-dim">battery_saver</span>
+                        </div>
+                        <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
+                          <span id="rule-saver-if" data-i18n="power_rule_if">Se CPU &lt;</span>
+                          <input aria-labelledby="rule-saver-target rule-saver-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="thresholdPct" id="rule-saver-threshold" max="99" min="1" type="number" value="10"/>
+                          <span data-i18n="power_rule_for">% per</span>
+                          <input aria-labelledby="rule-saver-target rule-saver-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="durationMinutes" id="rule-saver-minutes" max="60" min="1" type="number" value="1"/>
+                          <span id="rule-saver-min" data-i18n="power_rule_min">minuto</span>
+                          <span class="vm-rule-target"><span class="text-on-surface-variant">→</span><span class="text-on-surface font-medium" id="rule-saver-target" data-i18n="power_rule_saver">Risparmio Energetico</span></span>
+                        </div>
                       </div>
-                      <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                        <span id="rule-saver-if" data-i18n="power_rule_if">Se CPU &lt;</span>
-                        <input aria-labelledby="rule-saver-target rule-saver-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="thresholdPct" id="rule-saver-threshold" max="99" min="1" type="number" value="10"/>
-                        <span data-i18n="power_rule_for">% per</span>
-                        <input aria-labelledby="rule-saver-target rule-saver-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="saver" data-field="durationMinutes" id="rule-saver-minutes" max="60" min="1" type="number" value="1"/>
-                        <span id="rule-saver-min" data-i18n="power_rule_min">minuto</span>
-                        <span class="vm-rule-target"><span class="text-on-surface-variant">→</span><span class="text-tertiary-fixed font-medium" id="rule-saver-target" data-i18n="power_rule_saver">Risparmio Energetico</span></span>
-                      </div>
-                    </div>
-                    <div class="flex items-center justify-end">
-                      <div class="relative inline-block w-12 h-6 align-middle select-none transition duration-200 ease-in">
-                        <input checked class="toggle-checkbox" data-rule="saver" id="rule-saver-toggle" aria-labelledby="rule-saver-target" type="checkbox"/>
-                        <label class="toggle-label cursor-pointer" for="rule-saver-toggle"><span class="sr-only">Attiva regola risparmio energetico</span></label>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="glass-panel p-lg rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-md group hover:border-white/20 transition-all duration-300 vm-rule-row">
-                    <div class="flex items-center gap-md flex-1">
-                      <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center group-hover:bg-surface-container transition-colors shrink-0">
-                        <span class="material-symbols-outlined text-secondary-fixed-dim">balance</span>
-                      </div>
-                      <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                        <span id="rule-balanced-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
-                        <input aria-labelledby="rule-balanced-target rule-balanced-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="thresholdPct" id="rule-balanced-threshold" max="99" min="1" type="number" value="10"/>
-                        <span data-i18n="power_rule_for">% per</span>
-                        <input aria-labelledby="rule-balanced-target rule-balanced-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="durationMinutes" id="rule-balanced-minutes" max="60" min="1" type="number" value="1"/>
-                        <span id="rule-balanced-min" data-i18n="power_rule_min">minuto</span>
-                        <span class="vm-rule-target"><span class="text-on-surface-variant">→</span><span class="text-tertiary-fixed font-medium" id="rule-balanced-target" data-i18n="power_rule_balanced">Balanced</span></span>
+                      <div class="flex items-center justify-end">
+                        <div class="relative inline-block w-12 h-6 align-middle select-none transition duration-200 ease-in">
+                          <input checked class="toggle-checkbox" data-rule="saver" id="rule-saver-toggle" aria-labelledby="rule-saver-target" type="checkbox"/>
+                          <label class="toggle-label cursor-pointer" for="rule-saver-toggle"><span class="sr-only">Attiva regola risparmio energetico</span></label>
+                        </div>
                       </div>
                     </div>
-                    <div class="flex items-center justify-end">
-                      <div class="relative inline-block w-12 h-6 align-middle select-none transition duration-200 ease-in">
-                        <input checked class="toggle-checkbox" data-rule="balanced" id="rule-balanced-toggle" aria-labelledby="rule-balanced-target" type="checkbox"/>
-                        <label class="toggle-label cursor-pointer" for="rule-balanced-toggle"><span class="sr-only">Attiva regola balanced</span></label>
+                    <div class="vm-rule-row">
+                      <div class="flex items-center gap-md flex-1">
+                        <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center group-hover:bg-surface-container transition-colors shrink-0">
+                          <span class="material-symbols-outlined text-secondary-fixed-dim">balance</span>
+                        </div>
+                        <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
+                          <span id="rule-balanced-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
+                          <input aria-labelledby="rule-balanced-target rule-balanced-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="thresholdPct" id="rule-balanced-threshold" max="99" min="1" type="number" value="10"/>
+                          <span data-i18n="power_rule_for">% per</span>
+                          <input aria-labelledby="rule-balanced-target rule-balanced-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="balanced" data-field="durationMinutes" id="rule-balanced-minutes" max="60" min="1" type="number" value="1"/>
+                          <span id="rule-balanced-min" data-i18n="power_rule_min">minuto</span>
+                          <span class="vm-rule-target"><span class="text-on-surface-variant">→</span><span class="text-on-surface font-medium" id="rule-balanced-target" data-i18n="power_rule_balanced">Balanced</span></span>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-end">
+                        <div class="relative inline-block w-12 h-6 align-middle select-none transition duration-200 ease-in">
+                          <input checked class="toggle-checkbox" data-rule="balanced" id="rule-balanced-toggle" aria-labelledby="rule-balanced-target" type="checkbox"/>
+                          <label class="toggle-label cursor-pointer" for="rule-balanced-toggle"><span class="sr-only">Attiva regola balanced</span></label>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div class="glass-panel p-lg rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-md group hover:border-white/20 transition-all duration-300 vm-rule-row">
-                    <div class="flex items-center gap-md flex-1">
-                      <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center group-hover:bg-surface-container transition-colors shrink-0">
-                        <span class="material-symbols-outlined text-secondary-fixed-dim">speed</span>
+                    <div class="vm-rule-row">
+                      <div class="flex items-center gap-md flex-1">
+                        <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center group-hover:bg-surface-container transition-colors shrink-0">
+                          <span class="material-symbols-outlined text-secondary-fixed-dim">speed</span>
+                        </div>
+                        <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
+                          <span id="rule-performance-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
+                          <input aria-labelledby="rule-performance-target rule-performance-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="thresholdPct" id="rule-performance-threshold" max="99" min="1" type="number" value="50"/>
+                          <span data-i18n="power_rule_for">% per</span>
+                          <input aria-labelledby="rule-performance-target rule-performance-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="durationMinutes" id="rule-performance-minutes" max="60" min="1" type="number" value="1"/>
+                          <span id="rule-performance-min" data-i18n="power_rule_min">minuto</span>
+                          <span class="vm-rule-target"><span class="text-on-surface-variant">→</span><span class="text-on-surface font-medium" id="rule-performance-target" data-i18n="power_rule_performance">Performance</span></span>
+                        </div>
                       </div>
-                      <div class="flex-1 flex flex-wrap items-center gap-x-xs gap-y-2 text-body-md text-on-surface">
-                        <span id="rule-performance-if" data-i18n="power_rule_if_gt">Se CPU &gt;</span>
-                        <input aria-labelledby="rule-performance-target rule-performance-if" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="thresholdPct" id="rule-performance-threshold" max="99" min="1" type="number" value="50"/>
-                        <span data-i18n="power_rule_for">% per</span>
-                        <input aria-labelledby="rule-performance-target rule-performance-min" class="w-12 h-8 bg-surface-container-lowest border-b border-white/20 rounded text-center text-body-md text-secondary-container input-glow transition-all" data-rule="performance" data-field="durationMinutes" id="rule-performance-minutes" max="60" min="1" type="number" value="1"/>
-                        <span id="rule-performance-min" data-i18n="power_rule_min">minuto</span>
-                        <span class="vm-rule-target"><span class="text-on-surface-variant">→</span><span class="text-tertiary-fixed font-medium" id="rule-performance-target" data-i18n="power_rule_performance">Performance</span></span>
-                      </div>
-                    </div>
-                    <div class="flex items-center justify-end">
-                      <div class="relative inline-block w-12 h-6 align-middle select-none transition duration-200 ease-in">
-                        <input checked class="toggle-checkbox" data-rule="performance" id="rule-performance-toggle" aria-labelledby="rule-performance-target" type="checkbox"/>
-                        <label class="toggle-label cursor-pointer" for="rule-performance-toggle"><span class="sr-only">Attiva regola performance</span></label>
+                      <div class="flex items-center justify-end">
+                        <div class="relative inline-block w-12 h-6 align-middle select-none transition duration-200 ease-in">
+                          <input checked class="toggle-checkbox" data-rule="performance" id="rule-performance-toggle" aria-labelledby="rule-performance-target" type="checkbox"/>
+                          <label class="toggle-label cursor-pointer" for="rule-performance-toggle"><span class="sr-only">Attiva regola performance</span></label>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -603,7 +605,7 @@
               <details class="vm-disclosure vm-disclosure--secondary" id="vm-rules-sampling">
                 <summary><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span data-vm-i18n="rules_sampling_details"></span></summary>
                 <div class="vm-disclosure__body" id="vm-automation-sampling">
-                  <div class="glass-panel p-lg rounded-xl mb-md vm-legacy-embedded">
+                  <div class="vm-automation-sampling-body">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-md">
                       <div class="flex items-center gap-md">
                         <div class="w-12 h-12 rounded-lg bg-surface-container-lowest border border-white/5 flex items-center justify-center shrink-0">
@@ -622,31 +624,33 @@
                   </div>
                 </div>
               </details>
-            </section>
+            </div>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-automations-profiles" data-vm-panel-group="automations" data-vm-panel="profiles" role="tabpanel" aria-labelledby="vm-tab-automations-profiles">
-            <section class="vm-ui-panel vm-section-card"><div id="vm-automation-profiles" class="vm-ui-group"></div></section>
+            <div id="vm-automation-profiles" class="vm-row-panel vm-ui-group"></div>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-automations-gaming" data-vm-panel-group="automations" data-vm-panel="gaming" role="tabpanel" aria-labelledby="vm-tab-automations-gaming">
-            <section class="vm-ui-panel vm-section-card vm-gaming-stack">
-              <div id="vm-automation-gaming">
-                <div class="heavy-app-option cursor-pointer vm-legacy-embedded" id="pref-gaming-mode-home">
-                  <div class="flex items-center gap-md">
-                    <div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center">
-                      <span class="material-symbols-outlined text-secondary-container" aria-hidden="true">sports_esports</span>
+            <section class="vm-gaming-stack">
+              <div class="vm-automation-gaming-controls">
+                <div id="vm-automation-gaming" class="vm-row-panel">
+                  <div class="heavy-app-option cursor-pointer vm-legacy-embedded" id="pref-gaming-mode-home">
+                    <div class="flex items-center gap-md">
+                      <div class="w-11 h-11 rounded-xl bg-surface-container-lowest border border-white/5 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-secondary-container" aria-hidden="true">sports_esports</span>
+                      </div>
+                      <div class="min-w-0">
+                        <p class="text-body-md text-on-surface" id="gaming-home-title" data-i18n="dash_gaming_title">Modalità gaming manuale</p>
+                        <p class="text-label-sm text-on-surface-variant" id="gaming-home-sub" data-i18n="dash_gaming_sub">Mantiene il piano Prestazioni e avvisa quando la CPU torna a riposo.</p>
+                      </div>
                     </div>
-                    <div class="min-w-0">
-                      <p class="text-body-md text-on-surface" id="gaming-home-title" data-i18n="dash_gaming_title">Modalità gaming manuale</p>
-                      <p class="text-label-sm text-on-surface-variant" id="gaming-home-sub" data-i18n="dash_gaming_sub">Mantiene il piano Prestazioni e avvisa quando la CPU torna a riposo.</p>
-                    </div>
+                    <button type="button" class="mini-toggle flex-shrink-0" data-on="false" id="toggle-gaming-mode-home" role="switch" aria-checked="false" aria-labelledby="gaming-home-title" aria-describedby="gaming-home-sub">
+                      <span class="mini-toggle-knob"></span>
+                    </button>
                   </div>
-                  <button type="button" class="mini-toggle flex-shrink-0" data-on="false" id="toggle-gaming-mode-home" role="switch" aria-checked="false" aria-labelledby="gaming-home-title" aria-describedby="gaming-home-sub">
-                    <span class="mini-toggle-knob"></span>
-                  </button>
                 </div>
+                <div id="vm-automation-detection" class="vm-row-panel"></div>
               </div>
-              <div id="vm-automation-detection"></div>
-              <div class="vm-detail-index" data-vm-detail-group="gaming">
+              <div class="vm-detail-index vm-page-index" data-vm-detail-group="gaming">
                 <div class="vm-detail-nav">
                   <p class="vm-detail-caption" id="vm-detail-caption-gaming" data-vm-i18n="detail_index"></p>
                   <div class="vm-detail-tabs" role="tablist" data-vm-detail-list="gaming" aria-labelledby="vm-tab-automations-gaming vm-detail-caption-gaming" aria-orientation="horizontal">
@@ -654,72 +658,73 @@
                     <button type="button" role="tab" id="vm-detail-tab-gaming-rules" data-vm-detail-tab="rules" aria-controls="vm-detail-panel-gaming-rules" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">rule</span><span data-vm-i18n="detail_rules"></span></button>
                   </div>
                 </div>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-gaming-detection" data-vm-detail-panel="detection" aria-labelledby="vm-detail-tab-gaming-detection"><div id="vm-gaming-detection-settings"></div></section>
-                <section class="vm-detail-pane" role="tabpanel" id="vm-detail-panel-gaming-rules" data-vm-detail-panel="rules" aria-labelledby="vm-detail-tab-gaming-rules" hidden><div id="vm-gaming-app-rules"></div></section>
+                <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-gaming-detection" data-vm-detail-panel="detection" aria-labelledby="vm-detail-tab-gaming-detection"><div id="vm-gaming-detection-settings"></div></section>
+                <section class="vm-detail-pane vm-row-panel" role="tabpanel" id="vm-detail-panel-gaming-rules" data-vm-detail-panel="rules" aria-labelledby="vm-detail-tab-gaming-rules" hidden><div id="vm-gaming-app-rules"></div></section>
               </div>
             </section>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-automations-scheduled" data-vm-panel-group="automations" data-vm-panel="scheduled" role="tabpanel" aria-labelledby="vm-tab-automations-scheduled">
-            <section class="vm-ui-panel vm-section-card">
-              <div id="vm-system-scheduled" class="vm-ui-group">
-                <section class="glass-panel rounded-xl p-lg vm-legacy-embedded" id="schedule-panel">
+            <div id="vm-system-scheduled" class="vm-ui-group">
+                <section id="schedule-panel">
                   <h3 class="text-title-lg system-schedule-title"></h3>
                   <div class="schedule-feedback-row">
                     <p id="schedule-feedback" role="status" aria-atomic="true"></p>
                     <button id="btn-check-schedule" type="button" class="hidden schedule-secondary" data-schedule-label="checkSchedule"></button>
                   </div>
-                  <div id="schedule-active" class="hidden">
-                    <span class="material-symbols-outlined schedule-state-icon" aria-hidden="true">schedule</span>
-                    <div class="schedule-active-body">
-                      <p id="schedule-active-label" class="schedule-label"></p>
-                      <h4 id="schedule-active-text"></h4>
-                      <p id="schedule-active-when"></p>
-                      <p id="schedule-active-countdown" aria-live="off"></p>
+                  <div class="vm-row-panel vm-schedule-planning">
+                    <div id="schedule-active" class="hidden">
+                      <span class="material-symbols-outlined schedule-state-icon" aria-hidden="true">schedule</span>
+                      <div class="schedule-active-body">
+                        <p id="schedule-active-label" class="schedule-label"></p>
+                        <h4 id="schedule-active-text"></h4>
+                        <p id="schedule-active-when"></p>
+                        <p id="schedule-active-countdown" aria-live="off"></p>
+                      </div>
+                      <div class="schedule-actions">
+                        <button id="btn-edit-schedule" type="button" class="schedule-secondary" data-schedule-label="editSchedule"></button>
+                        <button id="btn-cancel-schedule" type="button" class="schedule-quiet" data-schedule-label="cancelSchedule"></button>
+                      </div>
                     </div>
-                    <div class="schedule-actions">
-                      <button id="btn-edit-schedule" type="button" class="schedule-secondary" data-schedule-label="editSchedule"></button>
-                      <button id="btn-cancel-schedule" type="button" class="schedule-quiet" data-schedule-label="cancelSchedule"></button>
-                    </div>
+                    <form id="schedule-editor" novalidate>
+                      <fieldset id="schedule-inputs">
+                        <label class="schedule-field"><span class="schedule-label system-action"></span>
+                          <select id="scheduled-power-action" required>
+                            <option value="" hidden data-schedule-label="chooseAction"></option>
+                            <option value="shutdown" selected class="sys-opt-shutdown"></option>
+                            <option value="restart" class="sys-opt-restart" hidden disabled></option>
+                            <option value="sleep" class="sys-opt-sleep"></option>
+                          </select>
+                        </label>
+                        <div class="schedule-mode-tabs" id="schedule-mode-tabs" role="tablist">
+                          <button type="button" class="schedule-mode-tab schedule-mode-relative" id="schedule-tab-relative" data-mode="relative" role="tab" aria-controls="schedule-relative-content" aria-selected="true"></button>
+                          <button type="button" class="schedule-mode-tab schedule-mode-daily" id="schedule-tab-daily" data-mode="daily" role="tab" aria-controls="schedule-daily-content" aria-selected="false" tabindex="-1"></button>
+                        </div>
+                        <div id="schedule-relative-content" role="tabpanel" aria-labelledby="schedule-tab-relative">
+                          <span class="schedule-label" id="schedule-duration-label" data-schedule-label="duration"></span>
+                          <div id="schedule-presets" role="group" aria-labelledby="schedule-duration-label">
+                            <button type="button" data-minutes="30" data-schedule-label="preset30" aria-pressed="true"></button>
+                            <button type="button" data-minutes="45" data-schedule-label="preset45" aria-pressed="false"></button>
+                            <button type="button" data-minutes="60" data-schedule-label="preset1h" aria-pressed="false"></button>
+                            <button type="button" data-minutes="120" data-schedule-label="preset2h" aria-pressed="false"></button>
+                            <button type="button" data-minutes="240" data-schedule-label="preset4h" aria-pressed="false"></button>
+                            <button type="button" data-minutes="custom" data-schedule-label="custom" aria-pressed="false"></button>
+                          </div>
+                          <div id="schedule-custom-fields" class="hidden">
+                            <label><span class="schedule-label schedule-hours"></span><input id="schedule-custom-hours" type="number" inputmode="numeric" min="0" max="168" step="1" value="0"></label>
+                            <label><span class="schedule-label schedule-minutes"></span><input id="schedule-custom-minutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="30"></label>
+                          </div>
+                        </div>
+                        <div id="schedule-daily-content" role="tabpanel" aria-labelledby="schedule-tab-daily" class="hidden">
+                          <label class="schedule-field"><span class="schedule-label" data-schedule-label="localTime"></span><input id="scheduled-power-time" type="time" step="60" value="23:00"></label>
+                        </div>
+                        <div class="schedule-actions schedule-submit-row">
+                          <button id="btn-schedule-action" type="submit" class="schedule-primary"></button>
+                          <button id="btn-discard-schedule" type="button" class="schedule-quiet hidden" data-schedule-label="discardSchedule"></button>
+                        </div>
+                      </fieldset>
+                    </form>
                   </div>
-                  <form id="schedule-editor" novalidate>
-                    <fieldset id="schedule-inputs">
-                      <label class="schedule-field"><span class="schedule-label system-action"></span>
-                        <select id="scheduled-power-action" required>
-                          <option value="" hidden data-schedule-label="chooseAction"></option>
-                          <option value="shutdown" selected class="sys-opt-shutdown"></option>
-                          <option value="restart" class="sys-opt-restart" hidden disabled></option>
-                          <option value="sleep" class="sys-opt-sleep"></option>
-                        </select>
-                      </label>
-                      <div class="schedule-mode-tabs" id="schedule-mode-tabs" role="tablist">
-                        <button type="button" class="schedule-mode-tab schedule-mode-relative" id="schedule-tab-relative" data-mode="relative" role="tab" aria-controls="schedule-relative-content" aria-selected="true"></button>
-                        <button type="button" class="schedule-mode-tab schedule-mode-daily" id="schedule-tab-daily" data-mode="daily" role="tab" aria-controls="schedule-daily-content" aria-selected="false" tabindex="-1"></button>
-                      </div>
-                      <div id="schedule-relative-content" role="tabpanel" aria-labelledby="schedule-tab-relative">
-                        <span class="schedule-label" id="schedule-duration-label" data-schedule-label="duration"></span>
-                        <div id="schedule-presets" role="group" aria-labelledby="schedule-duration-label">
-                          <button type="button" data-minutes="30" data-schedule-label="preset30" aria-pressed="true"></button>
-                          <button type="button" data-minutes="45" data-schedule-label="preset45" aria-pressed="false"></button>
-                          <button type="button" data-minutes="60" data-schedule-label="preset1h" aria-pressed="false"></button>
-                          <button type="button" data-minutes="120" data-schedule-label="preset2h" aria-pressed="false"></button>
-                          <button type="button" data-minutes="240" data-schedule-label="preset4h" aria-pressed="false"></button>
-                          <button type="button" data-minutes="custom" data-schedule-label="custom" aria-pressed="false"></button>
-                        </div>
-                        <div id="schedule-custom-fields" class="hidden">
-                          <label><span class="schedule-label schedule-hours"></span><input id="schedule-custom-hours" type="number" inputmode="numeric" min="0" max="168" step="1" value="0"></label>
-                          <label><span class="schedule-label schedule-minutes"></span><input id="schedule-custom-minutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="30"></label>
-                        </div>
-                      </div>
-                      <div id="schedule-daily-content" role="tabpanel" aria-labelledby="schedule-tab-daily" class="hidden">
-                        <label class="schedule-field"><span class="schedule-label" data-schedule-label="localTime"></span><input id="scheduled-power-time" type="time" step="60" value="23:00"></label>
-                      </div>
-                      <div class="schedule-actions schedule-submit-row">
-                        <button id="btn-schedule-action" type="submit" class="schedule-primary"></button>
-                        <button id="btn-discard-schedule" type="button" class="schedule-quiet hidden" data-schedule-label="discardSchedule"></button>
-                      </div>
-                    </fieldset>
-                  </form>
-                  <footer id="schedule-immediate">
+                  <footer class="vm-row-panel" id="schedule-immediate">
                     <h4 class="schedule-label system-immediate-title"></h4>
                     <div class="schedule-actions">
                       <button type="button" data-power-action="shutdown" class="schedule-immediate-button system-shutdown-now"><span class="material-symbols-outlined" aria-hidden="true">power_settings_new</span><span data-schedule-label="shutdownNow"></span></button>
@@ -728,8 +733,7 @@
                   </footer>
                   <p class="text-label-md text-on-surface-variant hidden" id="system-status"></p>
                 </section>
-              </div>
-            </section>
+            </div>
           </div>
         </div>
       </div>
