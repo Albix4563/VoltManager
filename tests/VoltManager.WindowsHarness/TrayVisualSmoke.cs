@@ -68,6 +68,7 @@ internal sealed partial class TrayLifecycleSmoke
         var clock = Stopwatch.StartNew();
         TimeSpan? steady = null;
         DashboardClientPattern? previous = null;
+        DashboardClientPattern? lastSample = null;
         string? unavailable = null;
         // Passive samples only: never re-show, resize, focus, demand rendering, or run WebView script here.
         while (clock.Elapsed < TimeSpan.FromSeconds(15))
@@ -77,6 +78,7 @@ internal sealed partial class TrayLifecycleSmoke
             observeSample?.Invoke(current);
             if (current != null)
             {
+                lastSample = current;
                 evidence.EligibleSamples++;
                 evidence.SidebarCells = current.Sidebar.Count;
                 evidence.ContentCells = current.Content.Count;
@@ -109,7 +111,8 @@ internal sealed partial class TrayLifecycleSmoke
             throw new DesktopNotVerified(stage + ": no stable unobstructed hosted desktop: " + (unavailable ?? "insufficient samples"));
         if (firstLaunch) throw new DesktopNotVerified("Could not establish the first-launch Overview screen reference.");
         evidence.Verdict = "eligible-mismatch";
-        throw new VisualMismatch(stage + ": the eligible owned screen did not show both expected route landmarks.");
+        string detail = lastSample == null ? "" : " (" + lastSample.Describe() + ")";
+        throw new VisualMismatch(stage + ": the eligible owned screen did not show both expected route landmarks." + detail);
     }
 
     private static async Task<DashboardRouteLandmarks> RouteLandmarksAsync(CoreWebView2 core, string route)

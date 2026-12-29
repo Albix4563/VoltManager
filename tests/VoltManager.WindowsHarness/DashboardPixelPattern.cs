@@ -14,8 +14,8 @@ internal readonly record struct DashboardPixelLayout(DashboardPixelRect Nav, Das
             return new(new(40, 6, 250, 34), new(8, 74, 266, 29));
         int offset = clientDipWidth > 1172 ? (int)Math.Round((clientDipWidth - 1172) / 2d) : 0;
         return clientDipWidth > 960
-            ? new(new(156, 8, 268, 36), new(16 + offset, 80, 266, 34))
-            : new(new(152, 8, 256, 36), new(16, 80, 266, 34));
+            ? new(new(156, 8, 268, 36), new(16 + offset, 81, 266, 29))
+            : new(new(152, 8, 256, 36), new(16, 81, 266, 29));
     }
 }
 
@@ -143,4 +143,6 @@ internal sealed record DashboardClientPattern(DashboardPixelPattern Sidebar, Das
         Layout == overview.Layout && overview.OverviewSlot && At(hardware) &&
         BarLeft - overview.BarRight is >= 14 and <= 26 &&
         !Content.Matches(overview.Content);
+    internal string Describe() => FormattableString.Invariant(
+        $"nav={Sidebar.Count}/{(Sidebar.Structured ? 1 : 0)} title={Content.Count}/{(Content.Structured ? 1 : 0)} bar=[{BarLeft:F1},{BarRight:F1}] h={BarHeight:F1} ink=[{Left:F1},{Right:F1}] struct={(Structured ? 1 : 0)} ov={(OverviewSlot ? 1 : 0)}");
 }
