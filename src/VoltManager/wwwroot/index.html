@@ -148,13 +148,13 @@
 
     <!-- ============ VIEW: MONITORING ============ -->
     <section class="view vm-reorg-view flex-1 flex-col hidden" id="view-monitoring" data-vm-view="monitoring" aria-hidden="true">
-      <div class="vm-view-heading"><div class="vm-ui-group">
+      <div class="vm-view-heading vm-page-heading"><div class="vm-ui-group">
         <h2 class="vm-view-title text-on-surface" data-vm-i18n="monitoring_title"></h2>
         <p class="vm-view-subtitle text-on-surface-variant" data-vm-i18n="monitoring_subtitle"></p>
       </div></div>
       <div class="vm-dense-shell vm-ui-group" data-vm-dense="monitoring">
         <aside class="vm-dense-shell__rail">
-          <div class="vm-subnav" role="tablist" data-vm-subnav="monitoring">
+          <div class="vm-subnav vm-page-tabs" role="tablist" data-vm-subnav="monitoring">
             <button type="button" class="vm-subnav__item active" id="vm-tab-monitoring-hardware" aria-controls="vm-panel-monitoring-hardware" data-vm-subnav-group="monitoring" data-vm-subnav-target="hardware" role="tab" aria-selected="true" tabindex="0"><span class="material-symbols-outlined" aria-hidden="true">memory</span><span data-vm-i18n="tab_hardware"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-monitoring-processes" aria-controls="vm-panel-monitoring-processes" data-vm-subnav-group="monitoring" data-vm-subnav-target="processes" role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">process_chart</span><span data-vm-i18n="tab_processes"></span></button>
             <button type="button" class="vm-subnav__item" id="vm-tab-monitoring-battery" aria-controls="vm-panel-monitoring-battery" data-vm-subnav-group="monitoring" data-vm-subnav-target="battery" data-vm-laptop-only role="tab" aria-selected="false" tabindex="-1"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span data-vm-i18n="tab_battery"></span></button>
@@ -162,79 +162,79 @@
         </aside>
         <div class="vm-subview-stack vm-dense-shell__content vm-ui-group">
           <div class="vm-subview vm-ui-group active" id="vm-panel-monitoring-hardware" data-vm-panel-group="monitoring" data-vm-panel="hardware" role="tabpanel" aria-labelledby="vm-tab-monitoring-hardware">
-            <section class="vm-ui-panel vm-section-card">
+            <section class="vm-ui-group">
               <div id="vm-monitoring-hardware" class="vm-ui-group">
                 <section class="vm-legacy-embedded" id="dash-taskmanager">
                   <h3 class="text-title-lg text-on-surface mb-4 flex items-center gap-2">
                     <span class="material-symbols-outlined text-secondary-container" aria-hidden="true">memory</span>
                     <span data-i18n="dash_task_manager">Task Manager</span>
                   </h3>
-                  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+                  <div class="vm-hardware-grid">
                     <!-- CPU Card (Circular) -->
-                    <div class="glass-card fx-metric rounded-xl p-6 flex flex-col items-center justify-center relative overflow-hidden group">
-                      <div class="absolute top-4 left-4 flex items-center gap-2">
+                    <div class="vm-row-panel vm-hardware-tile vm-hardware-tile--dial">
+                      <div class="vm-sensor-label">
                         <span class="material-symbols-outlined text-secondary-container text-sm transition-transform duration-300" aria-hidden="true">developer_board</span>
                         <span class="text-label-md text-on-surface uppercase" data-i18n="dash_cpu_core">CPU Core</span>
                       </div>
-                      <div class="w-32 h-32 relative mt-6 transition-transform duration-500">
+                      <div class="vm-sensor-dial">
                         <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                          <circle cx="50" cy="50" fill="transparent" r="40" stroke="#1E2A4A" stroke-width="8"></circle>
+                          <circle cx="50" cy="50" fill="transparent" r="40" stroke="var(--vm-line-strong)" stroke-width="8"></circle>
                           <circle class="progress-glow" cx="50" cy="50" fill="transparent" id="cpu-ring" r="40" stroke="var(--vm-accent)" stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round" stroke-width="8"></circle>
                         </svg>
                         <div class="absolute inset-0 flex items-center justify-center flex-col">
-                          <span class="text-headline-md font-bold text-on-surface" id="cpu-pct">--%</span>
+                          <span class="vm-sensor-value" id="cpu-pct">--%</span>
                         </div>
                       </div>
-                      <p class="text-label-sm text-on-surface-variant mt-4 text-center" id="cpu-name">Rilevamento CPU…</p>
-                      <p class="text-label-sm font-mono text-secondary-fixed-dim mt-1 text-center hidden" id="cpu-clock">-- MHz</p>
+                      <p class="vm-sensor-detail" id="cpu-name">Rilevamento CPU…</p>
+                      <p class="vm-sensor-clock hidden" id="cpu-clock">-- MHz</p>
                     </div>
                     <!-- GPU Card (Circular) -->
-                    <div class="glass-card fx-metric rounded-xl p-6 flex flex-col items-center justify-center relative overflow-hidden group">
-                      <div class="absolute top-4 left-4 flex items-center gap-2">
+                    <div class="vm-row-panel vm-hardware-tile vm-hardware-tile--dial">
+                      <div class="vm-sensor-label">
                         <span class="material-symbols-outlined text-secondary-container text-sm transition-transform duration-300" aria-hidden="true">dns</span>
                         <span class="text-label-md text-on-surface uppercase" data-i18n="dash_gpu_load">GPU Load</span>
                       </div>
-                      <div class="w-32 h-32 relative mt-6 transition-transform duration-500">
+                      <div class="vm-sensor-dial">
                         <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                          <circle cx="50" cy="50" fill="transparent" r="40" stroke="#1E2A4A" stroke-width="8"></circle>
+                          <circle cx="50" cy="50" fill="transparent" r="40" stroke="var(--vm-line-strong)" stroke-width="8"></circle>
                           <circle class="progress-glow" cx="50" cy="50" fill="transparent" id="gpu-ring" r="40" stroke="var(--vm-accent)" stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round" stroke-width="8"></circle>
                         </svg>
                         <div class="absolute inset-0 flex items-center justify-center flex-col">
-                          <span class="text-headline-md font-bold text-on-surface" id="gpu-pct">--%</span>
+                          <span class="vm-sensor-value" id="gpu-pct">--%</span>
                         </div>
                       </div>
-                      <p class="text-label-sm text-on-surface-variant mt-4 text-center" id="gpu-name">Rilevamento GPU…</p>
+                      <p class="vm-sensor-detail" id="gpu-name">Rilevamento GPU…</p>
                     </div>
                     <!-- RAM Card (Linear) -->
-                    <div class="glass-card rounded-xl p-6 flex flex-col justify-between relative overflow-hidden group">
+                    <div class="vm-row-panel vm-hardware-tile vm-hardware-tile--linear">
                       <div>
                         <div class="flex items-center justify-between mb-2">
                           <div class="flex items-center gap-2">
                             <span class="material-symbols-outlined text-secondary-container text-sm transition-transform duration-300" aria-hidden="true">memory_alt</span>
                             <span class="text-label-md text-on-surface uppercase" data-i18n="dash_memory">Memory</span>
                           </div>
-                          <span class="text-title-lg font-bold text-on-surface transition-colors duration-300 group-hover:text-secondary-container" id="ram-pct">--%</span>
+                          <span class="vm-sensor-value" id="ram-pct">--%</span>
                         </div>
                         <p class="text-label-sm text-on-surface-variant mb-1" id="ram-detail">-- GB / -- GB In Use</p>
-                        <p class="text-label-sm font-mono text-secondary-fixed-dim mb-4 hidden" id="ram-clock">-- MHz</p>
+                        <p class="vm-sensor-clock hidden" id="ram-clock">-- MHz</p>
                       </div>
-                      <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
+                      <div class="vm-monitor-track">
                         <div class="theme-progress-fill h-full rounded-full progress-glow" id="ram-bar"></div>
                       </div>
                     </div>
                     <!-- Disk Card (Linear) -->
-                    <div class="glass-card rounded-xl p-6 flex flex-col justify-between relative overflow-hidden group">
+                    <div class="vm-row-panel vm-hardware-tile vm-hardware-tile--linear">
                       <div>
                         <div class="flex items-center justify-between mb-2">
                           <div class="flex items-center gap-2">
                             <span class="material-symbols-outlined text-secondary-container text-sm transition-transform duration-300" aria-hidden="true">hard_drive</span>
                             <span class="text-label-md text-on-surface uppercase" data-i18n="dash_disk">Disk I/O</span>
                           </div>
-                          <span class="text-title-lg font-bold text-on-surface transition-colors duration-300 group-hover:text-secondary-container" id="disk-pct">--%</span>
+                          <span class="vm-sensor-value" id="disk-pct">--%</span>
                         </div>
                         <p class="text-label-sm text-on-surface-variant mb-6" data-i18n="dash_disk_sub">Attività disco totale</p>
                       </div>
-                      <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
+                      <div class="vm-monitor-track">
                         <div class="theme-progress-fill h-full rounded-full progress-glow" id="disk-bar"></div>
                       </div>
                     </div>
@@ -244,14 +244,14 @@
             </section>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-monitoring-processes" data-vm-panel-group="monitoring" data-vm-panel="processes" role="tabpanel" aria-labelledby="vm-tab-monitoring-processes">
-            <section class="vm-ui-panel vm-section-card">
+            <section class="vm-ui-group">
               <div id="vm-monitoring-processes" class="vm-ui-group">
                 <section class="vm-legacy-embedded" id="processes-section">
                   <h3 class="text-title-lg text-on-surface mb-4 flex items-center gap-2">
                     <span class="material-symbols-outlined text-secondary-container" aria-hidden="true">process_chart</span>
                     <span data-i18n="dash_processes_title">Processi principali</span>
                   </h3>
-                  <div class="glass-card processes-card rounded-xl p-6">
+                  <div class="vm-row-panel processes-card">
                     <p id="processes-status" class="vm-read-status" role="status" data-i18n="dash_proc_loading">Caricamento…</p>
                     <div id="processes-list"></div>
                   </div>
@@ -260,15 +260,15 @@
             </section>
           </div>
           <div class="vm-subview vm-ui-group hidden" id="vm-panel-monitoring-battery" data-vm-panel-group="monitoring" data-vm-panel="battery" role="tabpanel" aria-labelledby="vm-tab-monitoring-battery">
-            <section class="vm-ui-panel vm-section-card" data-vm-laptop-only>
+            <section class="vm-ui-group" data-vm-laptop-only>
               <div id="vm-monitoring-battery" class="vm-stack vm-ui-group">
                 <p id="battery-data-status" class="vm-read-status hidden" role="status"></p>
-                <section class="hidden vm-legacy-embedded" id="battery-health-section" aria-hidden="true">
+                <section class="hidden vm-legacy-embedded vm-row-panel" id="battery-health-section">
                   <h3 class="text-title-lg text-on-surface mb-4 flex items-center gap-2">
                     <span class="material-symbols-outlined text-secondary-container" aria-hidden="true">battery_horiz_075</span>
                     <span data-i18n="dash_battery_health_title">Battery Health</span>
                   </h3>
-                  <div class="glass-card rounded-xl p-6">
+                  <div class="vm-battery-reading">
                     <div class="flex items-center justify-between mb-2">
                       <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-secondary-container text-sm" aria-hidden="true">battery_charging_full</span>
@@ -277,20 +277,20 @@
                       <span class="text-title-lg font-bold text-on-surface" id="battery-health-pct">--%</span>
                     </div>
                     <p class="text-label-sm text-on-surface-variant mb-4" id="battery-health-detail">--</p>
-                    <div class="w-full h-3 bg-[#1E2A4A] rounded-full overflow-hidden">
+                    <div class="vm-monitor-track">
                       <div class="theme-progress-fill h-full rounded-full progress-glow" id="battery-health-bar"></div>
                     </div>
                   </div>
                 </section>
-                <section class="hidden vm-legacy-embedded" id="power-flow-section" aria-hidden="true">
+                <section class="hidden vm-legacy-embedded vm-row-panel" id="power-flow-section">
                   <h3 class="text-title-lg text-on-surface mb-4 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-secondary-container" id="power-flow-icon">bolt</span>
+                    <span class="material-symbols-outlined text-secondary-container" id="power-flow-icon" aria-hidden="true">bolt</span>
                     <span data-i18n="power_flow_title">Power Flow</span>
                   </h3>
-                  <div class="glass-card rounded-xl p-6">
+                  <div class="vm-battery-reading">
                     <div class="flex items-center justify-between mb-4">
                       <div class="flex items-center gap-2">
-                        <span class="material-symbols-outlined text-secondary-container text-sm" id="power-flow-status-icon">battery_full</span>
+                        <span class="material-symbols-outlined text-secondary-container text-sm" id="power-flow-status-icon" aria-hidden="true">battery_full</span>
                         <span class="text-label-md text-on-surface uppercase" id="power-flow-status">--</span>
                       </div>
                       <span class="text-title-lg font-bold text-on-surface" id="power-flow-watts">-- W</span>
@@ -312,7 +312,7 @@
                     <p class="text-label-sm text-on-surface-variant mt-4" id="power-flow-detail">--</p>
                   </div>
                 </section>
-                <section class="hidden vm-legacy-embedded" id="battery-history-section" aria-hidden="true">
+                <section class="hidden vm-legacy-embedded vm-row-panel" id="battery-history-section">
                   <div class="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <h3 class="text-title-lg text-on-surface flex items-center gap-2">
                       <span class="material-symbols-outlined text-secondary-container" aria-hidden="true">show_chart</span>
@@ -330,7 +330,7 @@
                       </button>
                     </div>
                   </div>
-                  <div class="glass-card rounded-xl p-6">
+                  <div class="vm-battery-reading">
                     <div class="flex items-center justify-between mb-4">
                       <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-secondary-container text-sm" aria-hidden="true">schedule</span>
@@ -341,13 +341,13 @@
                     <svg class="w-full h-32" viewBox="0 0 100 32" preserveAspectRatio="none">
                       <defs>
                         <linearGradient id="battery-history-fill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.35"></stop>
-                          <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"></stop>
+                          <stop offset="0%" stop-color="var(--vm-accent)" stop-opacity="0.35"></stop>
+                          <stop offset="100%" stop-color="var(--vm-accent)" stop-opacity="0"></stop>
                         </linearGradient>
                       </defs>
                       <path id="battery-history-area" fill="url(#battery-history-fill)" stroke="none" d=""></path>
-                      <path id="battery-history-line" fill="none" stroke="#00E5FF" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
-                      <path id="battery-history-watt-line" fill="none" stroke="rgba(211,222,239,.72)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
+                      <path id="battery-history-line" fill="none" stroke="var(--vm-accent)" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
+                      <path id="battery-history-watt-line" fill="none" stroke="var(--vm-muted)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
                     </svg>
                     <div class="mt-2 flex w-full h-2 rounded-full overflow-hidden bg-surface-container-lowest" id="battery-history-source-strip" aria-label="AC/DC timeline"></div>
                     <div class="mt-3 flex items-center gap-4 flex-wrap text-label-sm text-on-surface-variant">

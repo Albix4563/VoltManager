@@ -25,44 +25,84 @@
   font-weight: 600;
 }
 
-/* Compact hardware cards so all 4 fit cleanly at 884x560 */
-#dash-taskmanager > .grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+/* Use actual sensors as layout items. The dial and its text stay in normal
+   flow, so translated headings and long hardware names cannot overlap it. */
+#view-monitoring .vm-hardware-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vm-space-3);
 }
-#dash-taskmanager .glass-card {
-  padding: 12px 14px;
-  border-radius: var(--vm-radius-card);
+@media (min-width: 1080px) {
+  #view-monitoring .vm-hardware-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-#dash-taskmanager .w-32.h-32 {
-  width: 88px;
-  height: 88px;
-  margin-top: 22px;
+#view-monitoring .vm-hardware-tile {
+  display: grid;
+  gap: var(--vm-space-2);
+  align-content: start;
 }
-#dash-taskmanager .text-headline-md {
-  font-size: 20px;
+#view-monitoring .vm-hardware-tile--linear { align-content: space-between; }
+#view-monitoring .vm-sensor-label {
+  display: flex;
+  align-items: center;
+  gap: var(--vm-space-2);
+}
+#view-monitoring .vm-sensor-dial {
+  position: relative;
+  inline-size: 5rem;
+  block-size: 5rem;
+  justify-self: center;
+}
+#view-monitoring .vm-sensor-value {
+  color: var(--vm-text);
+  font-size: var(--vm-type-heading);
+  font-weight: 600;
   line-height: 1.2;
 }
-#dash-taskmanager .top-4.left-4 {
-  top: 10px;
-  left: 12px;
+#view-monitoring .vm-sensor-detail, #view-monitoring .vm-sensor-clock {
+  margin: 0;
+  color: var(--vm-muted);
+  font-size: var(--vm-type-caption);
 }
-#dash-taskmanager .mt-4 { margin-top: 8px; }
-#dash-taskmanager .mb-6 { margin-bottom: 12px; }
-#dash-taskmanager .h-3 { height: 6px; }
+#view-monitoring .vm-hardware-tile--dial :is(.vm-sensor-detail, .vm-sensor-clock) { text-align: center; }
+#view-monitoring .vm-monitor-track {
+  height: var(--vm-space-1-half);
+  overflow: hidden;
+  border-radius: var(--vm-radius-control);
+  background: var(--vm-line-strong);
+}
+#view-monitoring #dash-taskmanager svg circle:first-child { stroke: var(--vm-line-strong); }
 
-@media (max-width: 720px) {
-  #dash-taskmanager > .grid {
+/* With one response (or none), do not reserve columns for missing sensors.
+   Show all three peers on a wide window and give the history plot more room. */
+#view-monitoring #vm-monitoring-battery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--vm-space-3);
+}
+#vm-monitoring-battery > * { min-width: 0; max-width: 100%; }
+#vm-monitoring-battery > .vm-read-status { grid-column: 1 / -1; }
+@media (min-width: 960px) {
+  #view-monitoring #vm-monitoring-battery:has(> section:not(.hidden) ~ section:not(.hidden)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  #vm-monitoring-battery > section:not(.hidden) ~ section:not(.hidden) ~ #battery-history-section {
+    grid-column: 1 / -1;
+  }
 }
-
-/* Battery & Power flow */
-#vm-monitoring-battery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-#vm-monitoring-battery > * { min-width: 0; max-width: 100%; }
-#vm-monitoring-battery > #battery-history-section { grid-column: 1 / -1; }
-#vm-monitoring-battery > .vm-read-status { grid-column: 1 / -1; }
-#vm-monitoring-battery .glass-card { padding: 14px; }
+@media (min-width: 1360px) {
+  #view-monitoring #vm-monitoring-battery:has(> section:not(.hidden) ~ section:not(.hidden) ~ section:not(.hidden)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  }
+  #vm-monitoring-battery > section:not(.hidden) ~ section:not(.hidden) ~ #battery-history-section {
+    grid-column: auto;
+  }
+}
+#view-monitoring .vm-battery-reading {
+  padding-block-start: var(--vm-space-3);
+  border-block-start: 1px solid var(--vm-line-neutral);
+}
+#view-monitoring .battery-source-seg:not(.is-ac) { background: var(--vm-line-strong); }
 
 #battery-history-section .battery-history-range-btn {
   min-width: 48px;
@@ -87,7 +127,7 @@
 #processes-list { position: relative; z-index: 1; }
 #processes-status:not(.hidden) + #processes-list:has(.process-row:not(.hidden)) { margin-top: 8px; }
 
-#vm-monitoring-processes .processes-card { padding: 12px !important; }
+#vm-monitoring-processes .processes-card { padding: var(--vm-space-4) var(--vm-space-5); }
 #vm-monitoring-processes .process-table { container: vm-processes / inline-size; }
 .process-table { display: flex; flex-direction: column; gap: 0; }
 .process-head, .process-row { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(130px, 180px) minmax(130px, 180px); align-items: center; gap: 14px; }
@@ -150,10 +190,6 @@
 #vm-monitoring-processes .process-meter { margin-top: 5px; }
 .process-meter-fill { height: 100%; border-radius: 999px; transform: scaleX(0); transform-origin: left center; }
 #vm-monitoring-processes .process-meter-fill { transition: none; will-change: auto; }
-
-@media (max-width: 900px) {
-  #vm-monitoring-battery { grid-template-columns: 1fr; }
-}
 
 @media (max-width: 700px) {
   .process-head { display: none; }
