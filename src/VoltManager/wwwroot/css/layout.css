@@ -319,8 +319,7 @@ body.sidebar-collapsed .side-nav__status {
   padding: var(--vm-space-3) var(--vm-page-gutter) var(--vm-space-5);
 }
 
-#main-content .view.hidden:not(.vm-reorg-view),
-#main-content .vm-legacy-view.hidden {
+#main-content .view.hidden:not(.vm-reorg-view) {
   content-visibility: hidden;
   contain-intrinsic-size: 0 800px;
 }
@@ -427,7 +426,6 @@ body.sidebar-collapsed .side-nav__status {
 .vm-section-title-row { justify-content: space-between; margin-bottom: var(--vm-space-2-half); }
 .vm-section-title-row .vm-section-title { margin-bottom: 0; }
 .vm-stack { display: flex; flex-direction: column; gap: var(--vm-space-3); min-width: 0; }
-.vm-divider { height: 1px; margin: var(--vm-space-4) 0; background: var(--vm-border); }
 
 .vm-reorg-view .vm-status-card,
 .vm-reorg-view .vm-compact-metric,
