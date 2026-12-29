@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>VoltManager overlays probe</title>
+<!-- Serve this repository root over loopback. Never run this probe against a native host. -->
+<h1>Overlays probe</h1><pre id="result">Running…</pre>
+<iframe id="app" title="Isolated application under test" width="664" height="420"></iframe>
+<script type="module">
+const frame = document.querySelector('#app'), result = document.querySelector('#result');
+const paint = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+function check(ok,label){if(!ok) throw Error(label);}
+async function until(fn,label){for(let i=0;i<120;i++){if(fn())return; await paint();}throw Error(label);}
+try {
+  const loaded = new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+  frame.src='../../src/VoltManager/wwwroot/index.html';
+  await loaded;
+  const w = frame.contentWindow, d = frame.contentDocument, by = id=>d.getElementById(id);
+  await until(()=>w.__voltUiReorganizationLoaded && !w.Host.available,'Browser-only boot');
+  await d.fonts.ready;
+  const fixture = d.createElement('script');
+  fixture.type='module';
+  fixture.src=new URL('./overlays-page-fixture.mjs',location.href);
+  d.head.append(fixture);
+  await until(()=>w.overlaysFixture,'Mocked settings');
+  const f=w.overlaysFixture;
+  const theme = new URLSearchParams(location.search).get('theme') || 'blue';
+  const palettes = await fetch('../../src/Shared/AppThemeColorPalette.cs').then(r=>r.text());
+  const definition = [...palettes.matchAll(/"(blue|black|white)",([\s\S]*?)isLight:/g)].find(part=>part[1]===theme);
+  const palette = Object.fromEntries([...definition?.[2].matchAll(/(\w+): "(#[A-F0-9]{6})"/g) || []].map(([,key,color])=>[key,color]));
+  check(w.VoltTheme.apply(theme,palette)===theme,'Official palette applied');
+  const show=el=>el?.checkVisibility() === true;
+  const key=(name,shiftKey=false)=>d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key:name,shiftKey,bubbles:true,cancelable:true}));
+  const box=el=>el.getBoundingClientRect();
+  const inside = (a,b) => a.top>=b.top-.5 && a.left>=b.left-.5 && a.bottom<=b.bottom+.5 && a.right<=b.right+.5;
+  async function layout(id,scrolls=false){
+    await paint();
+    const overlay=by(id), shell=overlay.querySelector('.vm-dialog-shell'), body=shell.querySelector('.vm-dialog-body');
+    const header=shell.querySelector('.vm-dialog-header'), footer=shell.querySelector('.vm-dialog-footer');
+    const bounds=box(shell),viewport={top:0,left:0,bottom:w.innerHeight,right:w.innerWidth};
+    check(show(shell) && inside(bounds,viewport),'Shell in viewport '+id);
+    check((!header || inside(box(header),bounds)) && inside(box(footer),bounds),'Header/footer in shell '+id);
+    for(const control of footer.querySelectorAll('button,select')){
+      if(show(control)) check(inside(box(control),bounds),'Visible footer control '+control.id);
+    }
+    for(const el of [shell,body,footer]) check(el.scrollWidth<=el.clientWidth+1,'No horizontal overflow '+id);
+    if(scrolls){
+      const initial=body.scrollTop; body.scrollTop=body.scrollHeight; await paint();
+      check(body.scrollTop>initial&&inside(box(footer),bounds),'Body can scroll without moving footer '+id);
+      body.scrollTop=0;
+    }
+  }
+  const overlays=['welcome','setup','extra-plans','update-modal','channel-warn','manual-override'].map(x=>x+'-overlay');
+  check(overlays.every(id=>!show(by(id))),'All overlays initially hidden');
+
+  const update={currentVersion:'1.0.0',latestVersion:'1.3.0-beta',releaseNotes:f.longCopy};
+  f.openWelcome();
+  f.openUpdateModalAfterWelcome(update);
+  check(!show(by('update-modal-overlay')),'Update remains queued during welcome');
+  for(const step of [0,1,2,3]){
+    check(show(d.querySelector('.welcome-step[data-step="'+step+'"]')),'Welcome step '+step);
+    await layout('welcome-overlay');
+    if(step<3) by('welcome-btn-next').click();
+  }
+  f.closeWelcome();
+  await layout('update-modal-overlay',true);
+  const actions=by('upd-modal-actions');
+  by('upd-modal-btn-dismiss').click(); check(!show(by('update-modal-overlay')),'Update Later');
+  f.openUpdateModal(update); await layout('update-modal-overlay',true);
+  check(by('upd-modal-actions')===actions && d.querySelectorAll('.update-modal-footer').length===1
+    && d.querySelectorAll('#upd-modal-btn-snooze').length===1,'Reopen retains one footer and one control of each kind');
+  by('upd-modal-btn-close').click(); check(!show(by('update-modal-overlay')),'Update close');
+
+  const title='Synthetic warning', copy={title,body:f.longCopy,confirm:'Continue',cancel:'Back'};
+  const risk=f.showRiskConfirm(copy);
+  await layout('channel-warn-overlay',true);
+  check(d.activeElement===by('channel-warn-confirm'),'Channel initial focus preserved');
+  key('Escape'); check(await risk===false && !show(by('channel-warn-overlay')),'Channel Escape cancels');
+  const risk2=f.showRiskConfirm(copy);
+  by('channel-warn-cancel').click(); check(await risk2===false,'Channel Cancel unchanged');
+
+  f.openOverrideModal('balanced'); await layout('manual-override-overlay');
+  d.querySelector('.manual-override-option[data-forever]').click();
+  await layout('manual-override-overlay');
+  check(show(by('manual-override-warning')) && show(by('btn-manual-override-confirm')),'Forever waits for confirmation');
+  by('btn-manual-override-cancel').click(); check(!show(by('manual-override-overlay')),'Manual override cancels without applying');
+
+  const opener=d.querySelector('#nav-list [data-view="overview"]');opener.focus();
+  f.data.checkDefaultPlans={allPresent:false,missing:['PowerSaver','Balanced','Performance'],
+    installed:[{name:'Synthetic plan',guid:'synthetic-guid'}]};
+  await w.VoltSetup.recheck(); await layout('setup-overlay',true);
+  const first=by('setup-association-list').querySelector('select');
+  await until(()=>d.activeElement===first,'Setup initial select focus');
+  key('Tab',true); check(d.activeElement===by('btn-setup-install'),'Setup focus trap backward');
+  key('Tab'); check(d.activeElement===first,'Setup focus trap forward');
+  key('Escape'); check(f.calls.some(c=>c.method==='exitApp'),'Setup Escape preserves the native exit request (stubbed only)');
+  f.data.checkDefaultPlans={allPresent:true,missing:[]};
+  await w.VoltSetup.recheck();
+  check(d.activeElement===opener && !show(by('setup-overlay')),'Setup restores prior focus on successful read');
+
+  opener.focus();
+  await f.openExtraPlansCleanup(); await layout('extra-plans-overlay',true);
+  const firstExtra=by('extra-plans-list').querySelector('input');
+  check(d.activeElement===firstExtra,'Extra plans initial focus');
+  key('Tab',true); check(d.activeElement===by('btn-extra-plans-dismiss'),'Extra plans trap backward');
+  key('Tab'); check(d.activeElement===firstExtra,'Extra plans trap forward');
+  key('Escape'); check(d.activeElement===opener&&!show(by('extra-plans-overlay')),'Extra plans Escape restores prior focus');
+  await f.openExtraPlansCleanup();by('btn-extra-plans-later').click();
+  check(!show(by('extra-plans-overlay')),'Extra plans Later');
+  f.data.findExtraPlans=new w.Error('Synthetic list failure');await f.openExtraPlansCleanup();await layout('extra-plans-overlay');
+  check(by('extra-plans-status').classList.contains('is-error') && by('extra-plans-status').textContent.includes('Synthetic list failure'),'Extra plans error uses the dialog status');
+  by('btn-extra-plans-later').click();
+
+  d.querySelector('#nav-list [data-view="automations"]').click();
+  by('vm-tab-automations-gaming').click();
+  await until(()=>by('heavy-app-detection-panel'),'Gaming subscribes to conflict notifications');
+  f.emit('powerPlanConflictDetected',{expectedPlan:'balanced',suspects:[{confidence:'known',name:'Synthetic process'}]});
+  await until(()=>show(by('power-plan-conflict-toast')),'Conflict toast rendered');
+  check(inside(box(by('power-plan-conflict-toast')),{top:0,left:0,bottom:w.innerHeight,right:w.innerWidth}),'Conflict toast in viewport');
+  by('power-plan-conflict-toast').querySelector('button').click();
+  check(!by('power-plan-conflict-toast'),'Conflict toast dismissal');
+  f.emit('appUpdated',{version:'1.2.3'});
+  check(show(by('updated-toast')),'Post-update toast rendered');
+  by('updated-toast-changelog').click();
+  await until(()=>d.querySelector('.vm-changelog-release')?.checkVisibility(),'Changelog still opens in Settings history');
+  check(!by('updated-toast') && by('vm-changelog-disclosure').open,'Toast closes and opens existing disclosure');
+  f.data.getReleaseHistory={status:'norelease',commits:[{sha:'f00ba7',message:'Synthetic fallback commit',author:'Fixture'}]};
+  by('btn-refresh-changelog').click();
+  await until(()=>d.querySelector('.vm-changelog-release')?.textContent.includes('Synthetic fallback commit'),'Fallback commits share the release surface');
+  f.data.getReleaseHistory=new w.Error('Synthetic changelog failure');
+  by('btn-refresh-changelog').click();
+  await until(()=>by('changelog-status').classList.contains('err') && show(by('changelog-status')),'Changelog error stays visible');
+  check(f.calls.every(c=>!['downloadUpdate','deleteExtraPlans','restoreDefaultPlans','associateDefaultPlans','setManualOverride','schedulePowerAction','skipUpdateVersion','snoozeUpdate','openExternal'].includes(c.method)),'No update, deletion, or power write');
+  result.textContent='PASS '+theme+': six overlays, changelog, two toasts, long content, Cancel/Escape, focus and reopen';
+} catch(error){ result.textContent='FAIL '+error.message; }
+</script></html>

@@ -131,7 +131,7 @@ export function openUpdateModal(info) {
             });
             html += '</ul>';
         }
-        notesEl.innerHTML = html || '<p class="text-label-md text-on-surface-variant opacity-60">' + esc(tr('msg_no_info', lt('noInfo'))) + '</p>';
+        notesEl.innerHTML = html || '<p class="text-label-md text-on-surface-variant">' + esc(tr('msg_no_info', lt('noInfo'))) + '</p>';
     }
 
     overlay.classList.remove('hidden');

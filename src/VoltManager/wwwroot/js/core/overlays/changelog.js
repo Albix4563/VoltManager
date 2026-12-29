@@ -57,16 +57,15 @@ function releaseHtml(rel) {
 }
 
 function commitsHtml(commits) {
-    return '<div class="relative pl-6 border-l border-surface-variant/50">' +
-        '<div class="absolute left-0 top-1 w-3 h-3 rounded-full bg-surface-variant -translate-x-[6.5px] border-2 border-background"></div>' +
-        '<h4 class="text-title-lg text-on-surface opacity-80 mb-xs">' + esc(I18n.t('msg_latest_commits')) + '</h4>' +
+    return '<article class="vm-changelog-release">' +
+        '<h4 class="text-title-lg text-on-surface mb-xs">' + esc(I18n.t('msg_latest_commits')) + '</h4>' +
         '<ul class="text-body-md text-on-surface-variant space-y-2 mt-sm list-disc pl-4 marker:text-secondary-container/50">' +
         commits.map(c =>
             '<li><span class="text-secondary-fixed-dim font-mono text-label-md">' + esc(c.sha) + '</span> ' +
             esc(c.message) +
-            ' <span class="opacity-60 text-label-sm">— ' + esc(c.author) + ', ' + esc(fmtDate(c.date)) + '</span></li>'
+            ' <span class="text-label-sm">— ' + esc(c.author) + ', ' + esc(fmtDate(c.date)) + '</span></li>'
         ).join('') +
-        '</ul></div>';
+        '</ul></article>';
 }
 
 export function initChangelog() {

@@ -94,6 +94,10 @@
   border: 1px solid var(--vm-line-neutral);
 }
 #manual-override-overlay .manual-override-option:hover { border-color: var(--vm-accent); }
+#manual-override-overlay .manual-override-option.bg-white\/10 {
+  background: var(--vm-control-active-bg);
+  border-color: var(--vm-control-active-border);
+}
 
 #welcome-overlay .vm-dialog-shell { grid-template-rows: minmax(0, 1fr) auto; }
 #welcome-overlay .welcome-step { gap: var(--vm-space-3); }
@@ -132,6 +136,17 @@
   border: 1px solid var(--vm-line-neutral);
   border-radius: var(--vm-radius-card);
   background: var(--vm-surface-raised);
+}
+#vm-settings-changelog #changelog-status:not(.hidden) {
+  margin: 0;
+  padding: var(--vm-space-2) var(--vm-space-3);
+  border-inline-start: 2px solid var(--vm-accent);
+  color: var(--vm-muted);
+  overflow-wrap: anywhere;
+}
+#vm-settings-changelog #changelog-status.err {
+  color: var(--vm-danger-text);
+  border-inline-start-color: var(--vm-danger);
 }
 #vm-settings-changelog a[data-changelog-url] {
   scroll-margin-block: var(--vm-space-2);
