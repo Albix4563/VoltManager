@@ -236,3 +236,46 @@ html:not([data-vm-brightness="supported"]) [data-vm-brightness-only] { display: 
   .vm-dialog-footer > #btn-setup-install { flex: 1 1 auto; }
   .vm-setup-dialog .vm-dialog-footer { flex-wrap: wrap; }
 }
+
+/* Current Power Plans view. Legacy mounts and overlays keep their own layout. */
+#view-power-plans #vm-panel-power-plans-active.active {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 1120px) {
+  #view-power-plans #vm-panel-power-plans-active.active {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+#view-power-plans #vm-power-active { gap: var(--vm-space-3); }
+#view-power-plans :is(#active-plan-reason, #manual-override-chip) { flex-wrap: wrap; }
+#view-power-plans #active-plan-reason-text { white-space: normal; }
+#view-power-plans #vm-power-history-disclosure { padding: 0; background: var(--vm-surface-neutral); }
+#view-power-plans .plan-history-entry {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: var(--vm-space-3) 0;
+}
+#view-power-plans .plan-history-entry + .plan-history-entry {
+  border-block-start: 1px solid var(--vm-line-neutral);
+}
+#view-power-plans .vm-power-setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vm-space-2) var(--vm-space-4);
+  max-inline-size: var(--vm-row-measure);
+}
+#view-power-plans .vm-power-setting-row > :first-child { min-width: 0; flex: 1 1 12rem; }
+#view-power-plans .vm-power-setting-row > :last-child { flex: 0 0 auto; }
+#view-power-plans #keep-awake-panel { max-inline-size: var(--vm-row-measure); }
+#view-power-plans .mini-toggle { border-radius: var(--vm-radius-pill); }
+#view-power-plans .mini-toggle[data-on="true"] { background: var(--vm-accent); border-color: var(--vm-accent); }
+#view-power-plans .vm-plan-history-card summary:focus-visible {
+  outline: 2px solid var(--vm-accent);
+  outline-offset: -2px;
+}
+#view-power-plans :is(button, input, select, summary) { scroll-margin-block: var(--vm-space-2); }
