@@ -1,9 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,6 +38,27 @@ namespace VoltManager.Setup.Tests
 
         [DllImport("user32.dll")]
         private static extern int GetWindowLong(IntPtr windowHandle, int index);
+
+        [Fact]
+        public void Test_host_loads_setup_theme_without_running_the_installer_application()
+        {
+            WpfSetupHost.Run(() =>
+            {
+                var app = Assert.IsType<Application>(Application.Current);
+                Assert.IsType<SolidColorBrush>(app.FindResource("AccentBrush"));
+                Assert.Same(app.FindResource("PrimaryBtn"), ((Style)app.FindResource("DangerBtn")).BasedOn);
+                Assert.IsAssignableFrom<Geometry>(app.FindResource("Icon.Bolt"));
+            });
+        }
+
+        [Fact]
+        public void Dispatcher_failure_reaches_the_caller_unchanged()
+        {
+            var expected = new InvalidOperationException("synthetic dispatcher failure");
+            var actual = Assert.Throws<InvalidOperationException>(() =>
+                WpfSetupHost.Run(() => throw expected));
+            Assert.Same(expected, actual);
+        }
 
         [Fact]
         public void Initial_state_blocks_close_and_keeps_only_minimize()
@@ -489,80 +508,5 @@ namespace VoltManager.Setup.Tests
 
         private static Color ColorOf(Brush brush)
             => ((SolidColorBrush)brush).Color;
-    }
-
-    /// <summary>
-    /// Single STA host for the setup UI tests: one Application per AppDomain, and every
-    /// action runs on its dispatcher so failures surface on the calling xUnit thread.
-    /// </summary>
-    internal static class WpfSetupHost
-    {
-        private static readonly object Gate = new object();
-        private static Dispatcher? _dispatcher;
-        private static Exception? _startupFailure;
-
-        public static void Run(Action action)
-        {
-            Dispatcher dispatcher = GetDispatcher();
-            Exception? failure = null;
-            dispatcher.Invoke(new Action(() =>
-            {
-                try
-                {
-                    action();
-                }
-                catch (Exception ex)
-                {
-                    failure = ex;
-                }
-            }));
-            if (failure != null)
-                ExceptionDispatchInfo.Capture(failure).Throw();
-        }
-
-        private static Dispatcher GetDispatcher()
-        {
-            lock (Gate)
-            {
-                if (_dispatcher != null) return _dispatcher;
-                if (_startupFailure != null) ExceptionDispatchInfo.Capture(_startupFailure).Throw();
-
-                using var ready = new ManualResetEventSlim(false);
-                var thread = new Thread(() =>
-                {
-                    try
-                    {
-                        var application = new App();
-                        application.InitializeComponent();
-                        application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                        I18n.Initialize("en");
-                        _dispatcher = Dispatcher.CurrentDispatcher;
-                    }
-                    catch (Exception ex)
-                    {
-                        _startupFailure = ex;
-                    }
-                    finally
-                    {
-                        ready.Set();
-                    }
-
-                    if (_startupFailure == null)
-                        Dispatcher.Run();
-                })
-                {
-                    IsBackground = true,
-                    Name = "VoltManager setup UI tests"
-                };
-                thread.SetApartmentState(ApartmentState.STA);
-                thread.Start();
-
-                ready.Wait(TimeSpan.FromSeconds(30));
-                if (_startupFailure != null) ExceptionDispatchInfo.Capture(_startupFailure).Throw();
-                if (_dispatcher == null)
-                    throw new InvalidOperationException("The WPF test host did not start.");
-                return _dispatcher;
-            }
-        }
     }
 }
