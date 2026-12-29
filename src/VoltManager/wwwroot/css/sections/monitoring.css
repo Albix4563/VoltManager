@@ -115,6 +115,8 @@
 #view-monitoring .vm-monitor-legend--power { background: var(--vm-muted); }
 #view-monitoring .battery-source-seg:not(.is-ac) { background: var(--vm-line-strong); }
 
+/* Let keyboard scrolling reveal the full focus ring, not just the button box. */
+#battery-history-section button { scroll-margin-block: var(--vm-space-2); }
 #battery-history-section .battery-history-range-btn {
   min-width: 48px;
   min-height: 30px;

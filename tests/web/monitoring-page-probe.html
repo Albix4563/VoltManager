@@ -104,6 +104,22 @@ try {
         if(el.clientWidth) check(el.scrollWidth <= el.clientWidth+1, 'No overflow '+width+' '+el.id);
       }
       if (shown.length===1) check(Math.abs(bounds[0].width-parent.width)<=1,'No phantom columns '+mask);
+      if (mask === 7 && width === 900) {
+        frame.height = 600; await paint();
+        const scroller = by('main-content');
+        tab('battery').focus(); scroller.scrollTop = 0;
+        for (const button of sections[2].querySelectorAll('button')) {
+          button.focus(); await paint();
+          const style = w.getComputedStyle(button);
+          const edge = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          const r = box(button), clip = box(scroller);
+          check(d.activeElement === button && button.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2,
+            'Visible keyboard focus '+button.textContent);
+          check(r.top-edge >= Math.max(0,clip.top) && r.bottom+edge <= Math.min(w.innerHeight,clip.bottom),
+            'Entire focus outline inside scrollport at 900×600: '+button.textContent);
+        }
+        frame.height = 1080; await paint();
+      }
       if (width<960) check(bounds.every((r,i)=>!i||r.top>=bounds[i-1].bottom),'Small window stacks panels');
       if (width>=1360 && (mask & 2)) {
         const readings = [...sections[1].querySelector('.vm-power-readings').children].map(box);
