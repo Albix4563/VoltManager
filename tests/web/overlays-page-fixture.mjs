@@ -22,10 +22,12 @@ const data = {
   getScheduledPowerAction:{enabled:false},
 };
 const calls = [];
+let downloadFailure = null;
 const events = new Map();
 // Never forward even an unexpected call to native code.
 Object.assign(window.Host,{available:true,call(method,args) {
   calls.push({method,args});
+  if(method==='downloadUpdate') return new Promise((resolve,reject)=>{ downloadFailure=reject; });
   const result = data[method];
   return result instanceof Error ? Promise.reject(result) : Promise.resolve(result ?? null);
 },on(event,handler) {
@@ -36,4 +38,4 @@ Object.assign(window.Host,{available:true,call(method,args) {
 const emit = (event,data)=>events.get(event)?.forEach(handler=>handler(data));
 initRules(); initSetup(); initSetupExtraPlans(); initWelcome(); initUpdatesModal(); initUpdatesSection(); initChangelog();
 await loadSettings();
-window.overlaysFixture = {data, calls, emit, longCopy, openWelcome, closeWelcome, openUpdateModal, openUpdateModalAfterWelcome, openOverrideModal, showRiskConfirm, openExtraPlansCleanup};
+window.overlaysFixture = {data, calls, emit, longCopy, failDownload(reason) { downloadFailure?.(new Error(reason)); downloadFailure=null; }, openWelcome, closeWelcome, openUpdateModal, openUpdateModalAfterWelcome, openOverrideModal, showRiskConfirm, openExtraPlansCleanup};

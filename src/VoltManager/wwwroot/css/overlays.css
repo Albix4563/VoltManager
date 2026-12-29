@@ -73,7 +73,31 @@
   text-align: center;
 }
 #update-modal .update-modal-versions { flex-wrap: nowrap; gap: var(--vm-space-3); }
-#update-modal #upd-modal-notes { max-height: none; overflow: visible; }
+/* Release notes are the elastic region. Keep version, progress and feedback
+   in view even after scrolling a long release, including at the native minimum. */
+#update-modal .vm-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-2);
+  min-height: 0;
+  overflow: hidden;
+}
+#update-modal #upd-modal-notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+#update-modal :is(.update-modal-versions, #upd-modal-progress-wrap, #upd-modal-state-msg) { flex: 0 0 auto; }
+#update-modal #upd-modal-state-msg {
+  max-height: min(7rem, 13dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
 #update-modal-overlay #update-modal .update-modal-footer {
   padding: var(--vm-space-3) var(--vm-space-5);
   overflow: visible;

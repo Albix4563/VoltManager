@@ -77,6 +77,7 @@ export function openUpdateModal(info) {
     downloadUrl = info && info.downloadUrl ? info.downloadUrl : downloadUrl;
     const overlay = document.getElementById('update-modal-overlay');
     if (!overlay) return;
+    const opening = overlay.classList.contains('hidden');
     mountUpdateModalActions();
     refreshLabels();
 
@@ -136,6 +137,7 @@ export function openUpdateModal(info) {
 
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
+    if (opening && notesEl) notesEl.scrollTop = 0;
 }
 
 export function openUpdateModalAfterWelcome(info) {

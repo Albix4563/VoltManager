@@ -50,7 +50,7 @@ try {
   const overlays=['welcome','setup','extra-plans','update-modal','channel-warn','manual-override'].map(x=>x+'-overlay');
   check(overlays.every(id=>!show(by(id))),'All overlays initially hidden');
 
-  const update={currentVersion:'1.0.0',latestVersion:'1.3.0-beta',releaseNotes:f.longCopy};
+  const update={currentVersion:'1.0.0',latestVersion:'1.3.0-beta',downloadUrl:'https://example.invalid/synthetic-update',releaseNotes:f.longCopy};
   f.openWelcome();
   f.openUpdateModalAfterWelcome(update);
   check(!show(by('update-modal-overlay')),'Update remains queued during welcome');
@@ -60,12 +60,46 @@ try {
     if(step<3) by('welcome-btn-next').click();
   }
   f.closeWelcome();
-  await layout('update-modal-overlay',true);
-  const actions=by('upd-modal-actions');
-  by('upd-modal-btn-dismiss').click(); check(!show(by('update-modal-overlay')),'Update Later');
-  f.openUpdateModal(update); await layout('update-modal-overlay',true);
-  check(by('upd-modal-actions')===actions && d.querySelectorAll('.update-modal-footer').length===1
-    && d.querySelectorAll('#upd-modal-btn-snooze').length===1,'Reopen retains one footer and one control of each kind');
+  const actions=by('upd-modal-actions'), notes=by('upd-modal-notes'), pane=notes.closest('.vm-dialog-body');
+  function visibleInUpdate(el,label) {
+    check(show(el) && inside(box(el),box(by('update-modal'))),label);
+  }
+  for(const [width,height] of [[664,420],[680,460]]) {
+    frame.width=width; frame.height=height; await layout('update-modal-overlay');
+    notes.scrollTop=0;
+    notes.scrollTop=notes.scrollHeight;
+    await paint();
+    check(notes.scrollTop>0 && pane.scrollTop===0,'Only release notes scroll at '+width);
+    visibleInUpdate(by('upd-modal-new-ver'),'Version remains above the scroll region '+width);
+    // This click only reaches the synthetic pending RPC in the separate browser fixture.
+    const expected=f.calls.filter(c=>c.method==='downloadUpdate').length+1;
+    by('upd-modal-btn-install').click();
+    await until(()=>f.calls.filter(c=>c.method==='downloadUpdate').length===expected,'Only synthetic download stub called');
+    const beforeProgress=notes.scrollTop;
+    f.emit('updateDownloadProgress',{pct:37});
+    await paint();
+    const progress=by('upd-modal-progress-wrap'), feedback=by('upd-modal-state-msg');
+    const foot=actions.closest('.vm-dialog-footer');
+    visibleInUpdate(progress,'Progress remains visible with long notes '+width);
+    check(box(notes).bottom<=box(progress).top && box(progress).bottom<=box(foot).top,'Progress stays outside notes and footer');
+    visibleInUpdate(by('upd-modal-new-ver'),'Version remains visible in progress '+width);
+    check(by('upd-modal-prog-label').textContent.includes('37%') && notes.scrollTop===beforeProgress,'Progress keeps the release notes scroll position');
+    f.failDownload('Synthetic download error. '+f.longCopy);
+    await until(()=>!by('upd-modal-btn-install').disabled && show(by('upd-modal-state-msg')),'Error restores controls');
+    visibleInUpdate(feedback,'Long feedback bounded and visible '+width);
+    check(box(notes).bottom<=box(feedback).top && box(feedback).bottom<=box(foot).top,'Feedback stays outside notes and footer');
+    feedback.scrollTop=feedback.scrollHeight;
+    check(feedback.scrollTop>0 && pane.scrollTop===0,'Long feedback can be read without scrolling away the version');
+    visibleInUpdate(by('upd-modal-new-ver'),'Version remains visible after error '+width);
+    visibleInUpdate(actions,'All footer controls remain reachable '+width);
+    check(by('upd-modal-state-msg').textContent.includes('Synthetic line 55') && !show(by('upd-modal-progress-wrap')),'Error text is retained; progress clears');
+    notes.scrollTop=notes.scrollHeight;
+    by('upd-modal-btn-dismiss').click(); check(!show(by('update-modal-overlay')),'Update Later');
+    f.openUpdateModal({...update,latestVersion:'2.'+width+'.0'}); await layout('update-modal-overlay');
+    check(notes.scrollTop===0 && by('upd-modal-new-ver').textContent.includes('2.'+width+'.0'),'Reopen shows fresh notes and version '+width);
+    check(by('upd-modal-actions')===actions && d.querySelectorAll('.update-modal-footer').length===1
+      && d.querySelectorAll('#upd-modal-btn-snooze').length===1,'Reopen retains one footer and one control of each kind');
+  }
   by('upd-modal-btn-close').click(); check(!show(by('update-modal-overlay')),'Update close');
 
   const title='Synthetic warning', copy={title,body:f.longCopy,confirm:'Continue',cancel:'Back'};
@@ -127,7 +161,8 @@ try {
   f.data.getReleaseHistory=new w.Error('Synthetic changelog failure');
   by('btn-refresh-changelog').click();
   await until(()=>by('changelog-status').classList.contains('err') && show(by('changelog-status')),'Changelog error stays visible');
-  check(f.calls.every(c=>!['downloadUpdate','deleteExtraPlans','restoreDefaultPlans','associateDefaultPlans','setManualOverride','schedulePowerAction','skipUpdateVersion','snoozeUpdate','openExternal'].includes(c.method)),'No update, deletion, or power write');
+  check(f.calls.filter(c=>c.method==='downloadUpdate').length===2,'Exactly two calls to the isolated pending-download stub');
+  check(f.calls.every(c=>!['deleteExtraPlans','restoreDefaultPlans','associateDefaultPlans','setManualOverride','schedulePowerAction','skipUpdateVersion','snoozeUpdate','openExternal'].includes(c.method)),'No update, deletion, or power write');
   result.textContent='PASS '+theme+': six overlays, changelog, two toasts, long content, Cancel/Escape, focus and reopen';
 } catch(error){ result.textContent='FAIL '+error.message; }
 </script></html>

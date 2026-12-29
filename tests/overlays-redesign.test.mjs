@@ -24,5 +24,8 @@ test('release notes now scroll in the dialog body, never behind the update foote
   const end = html.indexOf('id="manual-override-overlay"');
   const update = html.slice(begin,end);
   assert.match(update, /vm-dialog-body[\s\S]*?id="upd-modal-notes"[\s\S]*?vm-dialog-footer/);
+  const css = read('css/overlays.css');
+  assert.match(css, /#update-modal #upd-modal-notes\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
+  assert.match(css, /#update-modal .vm-dialog-body\s*\{[^}]*overflow:\s*hidden/);
   assert.doesNotMatch(read('js/sections/settings/updates-modal.js'), /applyUpdateModalLayout/);
 });
