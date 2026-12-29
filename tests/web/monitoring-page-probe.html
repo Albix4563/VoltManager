@@ -18,6 +18,13 @@ try {
   const w = frame.contentWindow, d = frame.contentDocument, by = id => d.getElementById(id);
   await until(() => w.__voltUiReorganizationLoaded, 'Router startup');
   await d.fonts.ready;
+  // At fractional DPI Chromium snaps a CSS outline to physical pixels.
+  const reference=d.createElement('span');
+  reference.style.outline='2px solid currentColor';
+  d.body.append(reference);
+  const referenceOutline=parseFloat(w.getComputedStyle(reference).outlineWidth);
+  reference.remove();
+  check(referenceOutline>0,'Reference focus outline is measurable');
   check(!w.Host.available, 'Never substitute a real native host');
   const box = el => el.getBoundingClientRect();
   const tab = name => by('vm-tab-monitoring-' + name);
@@ -113,7 +120,7 @@ try {
           const style = w.getComputedStyle(button);
           const edge = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
           const r = box(button), clip = box(scroller);
-          check(d.activeElement === button && button.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2,
+          check(d.activeElement === button && button.matches(':focus-visible') && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= referenceOutline,
             'Visible keyboard focus '+button.textContent);
           check(r.top-edge >= Math.max(0,clip.top) && r.bottom+edge <= Math.min(w.innerHeight,clip.bottom),
             'Entire focus outline inside scrollport at 900×600: '+button.textContent);
