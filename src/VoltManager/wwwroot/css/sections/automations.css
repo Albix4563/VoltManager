@@ -61,6 +61,14 @@
   border: 0;
   overflow: visible;
 }
+#view-automations #vm-automation-profiles :is(.vm-profile-header, .heavy-app-option, .app-profile-list) {
+  max-inline-size: var(--vm-row-measure);
+}
+#view-automations #vm-automation-profiles .app-profile-list > p {
+  margin: 0;
+  color: var(--vm-muted);
+  opacity: 1;
+}
 @media (min-width: 1120px) {
   #view-automations .vm-automation-rules-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   #view-automations .vm-automation-gaming-controls:has(> #vm-automation-detection:not(:empty)) {

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>VoltManager Automations probe</title>
+<!-- Serve this repository root over loopback. Never run this probe against a native host. -->
+<h1>Automations probe</h1><pre id="result">Running…</pre>
+<iframe id="app" title="Isolated application under test" width="1920" height="1080"></iframe>
+<script type="module">
+const frame = document.querySelector('#app'), result = document.querySelector('#result');
+const paint = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+function check(ok,label){if(!ok) throw Error(label);}
+async function until(fn,label){for(let i=0;i<120;i++){if(fn())return; await paint();}throw Error(label);}
+try {
+  const loaded = new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+  frame.src='../../src/VoltManager/wwwroot/index.html';
+  await loaded;
+  const w = frame.contentWindow, d = frame.contentDocument, by = id=>d.getElementById(id);
+  const tab = name=>by('vm-tab-automations-'+name);
+  const show = el=>el.checkVisibility();
+  const box = el=>el.getBoundingClientRect();
+  const click = el=>el.click();
+  const key = (el,key)=>el.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  await until(()=>w.__voltUiReorganizationLoaded && !w.Host.available,'Browser-only boot');
+  await d.fonts.ready;
+  const fixture = d.createElement('script');
+  fixture.type='module';
+  fixture.src=new URL('./automations-page-fixture.mjs',location.href);
+  d.head.append(fixture);
+  await until(()=>w.automationFixture,'Mocked settings');
+  const f=w.automationFixture;
+  click(d.querySelector('#nav-list [data-view="automations"]'));
+  const theme = new URLSearchParams(location.search).get('theme') || 'blue';
+  const palettes = await fetch('../../src/Shared/AppThemeColorPalette.cs').then(r=>r.text());
+  const definition = [...palettes.matchAll(/"(blue|black|white)",([\s\S]*?)isLight:/g)].find(part=>part[1]===theme);
+  const palette = Object.fromEntries([...definition?.[2].matchAll(/(\w+): "(#[A-F0-9]{6})"/g) || []].map(([,key,color])=>[key,color]));
+  check(w.VoltTheme.apply(theme,palette)===theme,'Official palette applied');
+  function contrastOn(color, background) {
+    const luminance = (rgb) => rgb.match(/[\d.]+/g).slice(0,3).map(v=>{
+      const c=Number(v)/255; return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;
+    }).reduce((sum,c,i)=>sum+c*[0.2126,0.7152,0.0722][i],0);
+    const [low,high]=[luminance(color),luminance(background)].sort((a,b)=>a-b);
+    return (high+.05)/(low+.05);
+  }
+  function readable(el, surface, label) {
+    const text=w.getComputedStyle(el), ink=text.color, paint=w.getComputedStyle(surface).backgroundColor;
+    check(Number(text.opacity)===1 && contrastOn(ink,paint)>=4.5,'Readable '+label+' in '+theme);
+  }
+  const groups = {
+    rules:[d.querySelector('#vm-panel-automations-rules .vm-row-panel--rows'),by('vm-rules-sampling')],
+    gaming:[by('vm-automation-gaming'),by('vm-automation-detection')],
+    scheduled:[d.querySelector('.vm-schedule-planning'),by('schedule-immediate')],
+  };
+  const enabled = ()=>!by('btn-schedule-action').disabled;
+  const checkChoice = (names, j) => {
+    check(d.activeElement===names[j], 'Selected focus '+names[j].id);
+    check(names.every((el,i)=>el.getAttribute('aria-selected')===String(i===j) && el.tabIndex===(i===j?0:-1)), 'Selection and roving keys '+j);
+  };
+  const outer = ['rules','profiles','gaming','scheduled'].map(tab);
+  outer[0].focus(); key(outer[0],'ArrowRight'); checkChoice(outer,1);
+  check(!by('app-profile-list').querySelector('.app-profile-row') && by('app-profile-list').textContent.trim(),'Profiles empty state');
+  readable(by('app-profile-list').querySelector('p'),by('vm-automation-profiles'),'empty profiles');
+  f.settings.appPowerProfiles.rules.push({id:'fake',name:'Synthetic fixture',path:'Fixture/test-app.exe',targetPlan:'balanced',enabled:true});
+  d.dispatchEvent(new w.Event('langchanged'));
+  const row=by('app-profile-list').querySelector('.app-profile-row');
+  check(row?.textContent.includes('Synthetic fixture'),'Profiles data at the same mount');
+  key(outer[1],'ArrowRight'); checkChoice(outer,2);
+  check(['toggle-gaming-mode-home','toggle-heavy-main','heavy-app-list'].map(by).every(show),'Both Gaming surfaces and detection settings');
+  const refresh=by('btn-heavy-app-refresh');
+  click(refresh);
+  check(refresh.disabled,'Gaming refresh in flight');
+  f.pending.get('refreshHeavyAppDetection').reject(Error('Synthetic device timeout'));
+  await until(()=>!refresh.disabled,'Gaming refresh released');
+  check(by('heavy-app-error').textContent.includes('Synthetic device timeout') && show(by('heavy-app-error')),'Existing Gaming error visible on its surface');
+  readable(by('heavy-app-error'),by('vm-automation-detection'),'Gaming error');
+  const tabs=['detection','rules'].map(key=>by('vm-detail-tab-gaming-'+key));
+  tabs[0].focus(); key(tabs[0],'ArrowDown'); checkChoice(tabs,1);
+  check(show(by('heavy-rules')) && !show(by('heavy-settings')), 'Wide vertical detail index');
+  frame.width=540; frame.height=420; await paint();
+  key(tabs[1],'ArrowLeft'); checkChoice(tabs,0);
+  check(show(by('heavy-settings')) && !show(by('heavy-rules')), 'Compact horizontal detail index');
+  click(outer[3]);
+  const firstSchedule=f.readSchedule();
+  check(!enabled() && by('schedule-feedback').textContent.trim(),'Schedule read in progress');
+  readable(by('schedule-feedback'),d.body,'schedule loading');
+  f.pending.get('getScheduledPowerAction').reject(Error('Synthetic error'));
+  await firstSchedule;
+  check(!enabled() && show(by('btn-check-schedule')) && by('schedule-feedback').classList.contains('err'),'Unknown state exposes retry without submit');
+  readable(by('schedule-feedback'),d.body,'schedule error');
+  by('btn-check-schedule').focus(); click(by('btn-check-schedule'));
+  f.pending.get('getScheduledPowerAction').resolve({enabled:false});
+  await until(enabled,'Schedule editable after empty result');
+  const modes=['relative','daily'].map(key=>by('schedule-tab-'+key));
+  modes[0].focus(); key(modes[0],'ArrowRight'); checkChoice(modes,1);
+  check(show(by('scheduled-power-time')) && !show(by('schedule-presets')),'Daily editor visibility');
+  key(modes[1],'Home'); checkChoice(modes,0);
+  click(d.querySelector('[data-minutes="custom"]'));
+  check(d.activeElement===by('schedule-custom-hours') && show(by('schedule-custom-hours')), 'Custom duration focus');
+  const active=f.readSchedule();
+  f.pending.get('getScheduledPowerAction').resolve({enabled:true,mode:'daily',action:'sleep',dailyTime:'21:42'});
+  await active;
+  check(show(by('schedule-active')) && show(by('schedule-editor')),'A host update does not discard unsaved custom duration');
+  click(by('btn-discard-schedule'));
+  check(show(by('schedule-active')) && !show(by('schedule-editor')),'Discard leaves only the active schedule');
+  click(by('btn-edit-schedule'));
+  check(show(by('schedule-editor')) && d.activeElement===by('scheduled-power-action'),'Edit restores the original editor and focus');
+
+  for (const [width,height] of [[664,420],[680,460],[900,600],[1440,900],[1920,1080]]) {
+    frame.width=width; frame.height=height; await paint();
+    for (const [i,section] of ['rules','profiles','gaming','scheduled'].entries()) {
+      click(outer[i]);
+      if(section==='rules') by('vm-rules-sampling').open=true;
+      const view=by('view-automations'), panel=by('vm-panel-automations-'+section);
+      by('main-content').scrollTop=0;
+      check(show(view.querySelector('h2')) && show(panel),'Visible '+section);
+      for(const e of [d.documentElement,view,panel,...panel.querySelectorAll('button,input,select,.vm-row-panel')]) {
+        if(e.clientWidth) check(e.scrollWidth<=e.clientWidth+1,'No overflow '+width+' '+section+': '+e.id);
+      }
+      if(width===1920) check(box(view).width>=width*.9,'Full-width view');
+      if(groups[section]){
+        const [left,right]=groups[section].map(box);
+        check(width>=1120?left.right<=right.left&&Math.abs(left.top-right.top)<=1:left.bottom<=right.top,'Responsive group '+width+' '+section);
+      }
+    }
+  }
+  check(!f.calls.some(c=>['schedulePowerAction','cancelScheduledPowerAction','executePowerAction','saveSettings','setGamingMode'].includes(c.method)),'No settings or power writes');
+  result.textContent='PASS '+theme+': four tabs, two Gaming details, simulated states, wide/narrow placement, contrast and edge focus';
+} catch(error){ result.textContent='FAIL '+error.message; }
+</script></html>
