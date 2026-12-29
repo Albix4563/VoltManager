@@ -176,6 +176,8 @@ export function initOverviewStatus({
             ? api.t('state_active') : api.t('state_inactive');
 
         set('vm-top-plan', plan.label);
+        const topPlan = $('vm-top-plan');
+        if (topPlan && topPlan.title !== plan.label) topPlan.title = plan.label;
         set('vm-top-automation', automation);
 
         const battery = $('power-flow-percent')?.textContent.trim() || '';

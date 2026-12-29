@@ -12,8 +12,8 @@
   flex-direction: row;
   align-items: stretch;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px 0 14px;
+  gap: var(--vm-space-2);
+  padding-inline: var(--vm-space-3);
   background: var(--vm-chrome-neutral, var(--vm-surface));
   border-bottom: 1px solid var(--vm-line-neutral, var(--vm-border));
   overflow: hidden;
@@ -29,45 +29,9 @@
   background: var(--vm-bg-neutral, var(--vm-bg));
 }
 
-/* Brand block */
-.side-nav__header {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-  min-width: 0;
-  padding: 0 4px 0 0;
-}
-
-.side-nav__logo {
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: var(--vm-radius-control);
-  flex: 0 0 22px;
-}
-
-.side-nav__brand {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.side-nav__title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--vm-text);
-}
-
-.side-nav__subtitle {
-  display: none;
-}
-
 /* Navigation strip */
 .vm-nav-wrap {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   display: flex;
   align-items: stretch;
@@ -98,6 +62,12 @@
   min-width: 0;
 }
 
+.side-nav #nav-list > li:has(> .nav-item) {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 40px;
+}
+
 .side-nav .nav-section-label {
   display: none;
 }
@@ -115,9 +85,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--vm-space-1);
   height: 100%;
-  padding: 0 11px;
+  min-width: 40px;
+  padding-inline: var(--vm-space-2);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -131,7 +102,7 @@
 }
 
 .nav-item .material-symbols-outlined {
-  font-size: 17px;
+  font-size: var(--vm-type-icon);
   flex: 0 0 auto;
 }
 
@@ -143,14 +114,14 @@
 .side-nav .nav-item.text-secondary-container {
   color: var(--vm-text);
   font-weight: 600;
-  background: transparent !important;
+  background: color-mix(in srgb, var(--vm-accent) 9%, transparent) !important;
 }
 
 .side-nav .nav-item.text-secondary-container::after {
   content: "";
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: var(--vm-space-2);
+  right: var(--vm-space-2);
   bottom: 0;
   height: 2px;
   border-radius: 2px 2px 0 0;
@@ -165,25 +136,13 @@
   outline-offset: -3px;
 }
 
-/* Settings tab stays compact icon-only like Mockup A while keeping accessible label */
-.side-nav .nav-item[data-view="settings"] {
-  padding: 0 10px;
-}
-.side-nav .nav-item[data-view="settings"] .nav-item__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-}
-
 /* Right-side actions (monitoring toggle, version metadata, collapse toggle, tray) */
 .side-nav__actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
+  gap: var(--vm-space-1);
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .side-nav__status {
@@ -196,9 +155,10 @@
   border-radius: var(--vm-radius-control);
   background: transparent;
   color: var(--vm-muted);
-  font-size: 12px;
+  font-size: var(--vm-type-caption);
   font-weight: 500;
   white-space: nowrap;
+  flex: 0 0 auto;
   max-width: 165px;
   overflow: hidden;
   cursor: pointer;
@@ -219,7 +179,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--vm-type-caption);
   line-height: 1;
 }
 
@@ -294,20 +254,7 @@ body.sidebar-collapsed .side-nav__status {
   gap: 0;
 }
 
-/* ---------- Contextual Subpage Status Strip ---------- */
-.vm-topbar {
-  height: 28px;
-  padding: 0 20px;
-  border-bottom: 1px solid color-mix(in srgb, var(--vm-border) 55%, transparent);
-  background: color-mix(in srgb, var(--vm-bg) 92%, var(--vm-surface) 8%);
-  gap: 12px;
-}
-
-/* Hide redundant status strip when Overview Hero is active */
-#app-main:has(#view-overview:not(.hidden)) .vm-topbar {
-  display: none;
-}
-
+/* Live status values share the navigation row without resizing the routes. */
 .vm-top-status {
   display: flex;
   align-items: center;
@@ -320,7 +267,7 @@ body.sidebar-collapsed .side-nav__status {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--vm-space-2);
   min-height: 24px;
   border: 0;
   background: transparent;
@@ -330,13 +277,17 @@ body.sidebar-collapsed .side-nav__status {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 22px;
-  padding: 0 2px;
+  gap: var(--vm-space-1);
+  min-height: 24px;
+  padding-inline: var(--vm-space-2);
+  background: color-mix(in srgb, var(--vm-text) 5%, transparent);
+  border-radius: var(--vm-radius-control);
   color: var(--vm-muted);
-  font-size: 12px;
+  font-size: var(--vm-type-caption);
   white-space: nowrap;
 }
+.vm-status-item.hidden { display: none; }
+
 .vm-status-item .material-symbols-outlined {
   color: color-mix(in srgb, var(--vm-accent) 82%, var(--vm-muted));
   font-size: 15px;
@@ -346,8 +297,12 @@ body.sidebar-collapsed .side-nav__status {
   font-size: 11.5px;
 }
 .vm-status-item strong {
+  min-width: 0;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--vm-text);
-  font-size: 12px;
+  font-size: var(--vm-type-caption);
   font-weight: 600;
 }
 .vm-status-item--plan strong {
@@ -359,7 +314,7 @@ body.sidebar-collapsed .side-nav__status {
   contain: layout style;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable both-edges;
-  padding: 12px 18px 10px;
+  padding: var(--vm-space-3) var(--vm-page-gutter) var(--vm-space-5);
 }
 
 #main-content .view.hidden:not(.vm-reorg-view),
@@ -378,10 +333,10 @@ body.sidebar-collapsed .side-nav__status {
 .vm-reorg-view {
   width: 100%;
   min-width: 0;
-  max-width: 1120px;
+  max-width: none;
   margin-inline: auto;
   gap: var(--vm-section-gap);
-  font-size: 13.5px;
+  font-size: var(--vm-type-body);
   line-height: 1.45;
 }
 
@@ -394,7 +349,7 @@ body.sidebar-collapsed .side-nav__status {
   gap: 12px;
   min-width: 0;
   max-width: 100%;
-  padding-bottom: 8px;
+  padding-block: var(--vm-space-6) var(--vm-space-2);
   border-bottom: 1px solid color-mix(in srgb, var(--vm-border) 65%, transparent);
   text-align: left;
 }
@@ -404,7 +359,7 @@ body.sidebar-collapsed .side-nav__status {
 
 .vm-view-title {
   margin: 0;
-  font-size: 19px;
+  font-size: var(--vm-type-heading);
   line-height: 24px;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -693,7 +648,9 @@ body.sidebar-collapsed .side-nav__status {
 
 /* ---------- Responsive Shell Media Queries ---------- */
 @media (max-width: 1280px) {
-  .vm-status-item__label { display: none; }
+  .vm-status-item__label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .vm-status-item { padding-inline: var(--vm-space-1); }
+  .vm-status-item strong { max-width: 11ch; }
 }
 
 @media (max-width: 1100px) {
@@ -708,9 +665,13 @@ body.sidebar-collapsed .side-nav__status {
 
 /* Compact desktop window (e.g. 900x600 / inner 884x560) */
 @media (max-width: 960px) {
-  .side-nav { padding: 0 8px 0 14px; gap: 6px; }
-  .nav-item { padding: 0 9px; gap: 5px; font-size: 13px; }
-  .side-nav__status { padding: 0 8px; gap: 0; max-width: 30px; }
+  .side-nav { padding-inline: var(--vm-space-2); gap: var(--vm-space-1); }
+  .side-nav__status { padding-inline: var(--vm-space-2); gap: 0; max-width: 30px; }
+  /* Keep the selected destination named on compact windows. Other icons retain accessible names. */
+  .side-nav .nav-item:not([aria-current="page"]) .nav-item__label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .side-nav .nav-item.text-secondary-container::after { right: auto; width: 24px; }
   .side-nav #monitoring-label {
     position: absolute;
     width: 1px;
@@ -721,22 +682,14 @@ body.sidebar-collapsed .side-nav__status {
   }
 }
 
-/* Minimum desktop window (680x460 / inner 664x420): keep text labels for first 4 tabs without icons like Mockup A */
+/* Minimum desktop window (680x460 / inner 664x420). */
 @media (max-width: 720px) {
   .side-nav {
     height: var(--vm-topbar-h-compact);
     min-height: var(--vm-topbar-h-compact);
-    padding: 0 6px 0 10px;
-    gap: 4px;
+    padding-inline: var(--vm-space-2);
   }
-  .side-nav__brand { display: none; }
-  .side-nav .nav-item { padding: 0 9px; gap: 0; font-size: 12.5px; }
-  .side-nav .nav-item:not([data-view="settings"]) .material-symbols-outlined { display: none; }
-  .side-nav .nav-item[data-view="settings"] { padding: 0 9px; }
-  .side-nav .nav-item.text-secondary-container::after { left: 8px; right: 8px; }
-  .side-nav__status { padding: 0 7px; gap: 0; }
-  #main-content { padding: 10px 10px 10px !important; }
-  .vm-topbar { padding: 0 10px !important; }
+  #main-content { --vm-page-gutter: var(--vm-space-3); }
   .vm-view-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   /* Wrap subnav tabs at 664x420 / 680x460 so no tab overflows off the right edge */
   .vm-dense-shell .vm-subnav {
@@ -756,13 +709,13 @@ body.sidebar-collapsed .side-nav__status {
 
 @media (max-width: 700px) {
   .vm-reorg-view { --vm-section-gap: 10px; --vm-panel-padding: 12px; }
-  .vm-status-item--automation { display: none; }
+
 }
 
 /* Ultra-narrow fallback: auto-compress to icons */
 @media (max-width: 560px) {
   .side-nav__toggle { display: none; }
-  .side-nav .nav-item:not([data-view="settings"]) .material-symbols-outlined { display: inline-block; }
+
   .side-nav .nav-item .nav-item__label {
     position: absolute;
     width: 1px;

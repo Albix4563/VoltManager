@@ -23,8 +23,9 @@ public class UiReorganizationContractTests
             "--vm-space-4: 14px;",
             "--vm-space-5: 18px;",
             "--vm-space-6: 24px;",
-            "--vm-section-gap: 12px;",
-            "--vm-panel-padding: 16px;",
+            "--vm-section-gap: var(--vm-space-3);",
+            "--vm-panel-padding: var(--vm-space-4);",
+            "--vm-type-heading: 20px;",
         };
 
         foreach (string token in expectedTokens)
@@ -55,7 +56,7 @@ public class UiReorganizationContractTests
     {
         string css = LocateWebAsset("css", "layout.css");
 
-        Assert.Matches(@"\.vm-view-title\s*\{[^}]*font-size:\s*19px;[^}]*line-height:\s*24px;", css);
+        Assert.Matches(@"\.vm-view-title\s*\{[^}]*font-size:\s*var\(--vm-type-heading\);[^}]*line-height:\s*24px;", css);
         Assert.Matches(@"\.vm-view-subtitle\s*\{[^}]*font-size:\s*12\.5px;[^}]*line-height:\s*17px;", css);
         Assert.Matches(@"\.vm-reorg-view \.text-title-lg\s*\{[^}]*font-size:\s*15px;[^}]*line-height:\s*1\.35;", css);
         Assert.Matches(@"\.vm-section-title\s*\{[^}]*font-size:\s*13\.5px;[^}]*line-height:\s*1\.35;", css);

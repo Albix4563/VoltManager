@@ -80,13 +80,14 @@ test('la topbar orizzontale comprime etichette senza spazio laterale o pannelli 
     assert.match(collapsedLabel, /overflow:\s*hidden;/);
     assert.doesNotMatch(sidebarCss, /backdrop-filter:\s*blur\(/);
     assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*height:\s*var\(--vm-topbar-h-compact\);/);
-    assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*\.side-nav \.nav-item:not\(\[data-view="settings"\]\) \.material-symbols-outlined\s*\{\s*display:\s*none;\s*\}/);
+    assert.doesNotMatch(sidebarCss, /\.nav-item[^{}]*\.material-symbols-outlined\s*\{[^}]*display:\s*none/);
     assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*\.vm-dense-shell \.vm-subnav\s*\{[^}]*flex-wrap:\s*wrap;/);
 });
 
 test('header topbar, azioni tray/collapse e voci compatte restano raggiungibili', () => {
-    const headerHtml = indexHtml.match(/<div class="side-nav__header[^"]*">[\s\S]*?<\/div>\s*<!-- Navigation Links -->/)?.[0] || '';
-    assert.ok(headerHtml, '.side-nav__header mancante in index.html');
+    const navHtml = indexHtml.match(/<nav id="side-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+    assert.match(navHtml, /id="nav-list"[\s\S]*id="btn-monitoring-toggle"[\s\S]*id="vm-top-plan"/);
+    assert.doesNotMatch(navHtml, /<h1|side-nav__brand/);
     assert.match(indexHtml, /id="btn-sidebar-toggle"/);
     assert.match(indexHtml, /id="btn-minimize-tray"/);
     assert.match(indexHtml, /id="btn-monitoring-toggle"/);
@@ -108,10 +109,13 @@ test('header topbar, azioni tray/collapse e voci compatte restano raggiungibili'
     assert.doesNotMatch(reorgCss, /#side-nav\[data-collapsed="true"\] #nav-list \.nav-item\s*\{[^}]*justify-content:\s*center/);
 });
 
-test('il marchio usa una dimensione compatta e si nasconde su finestre strette', () => {
-    assert.match(indexHtml, /class="side-nav__title [^"]*" data-i18n="app_title">VOLT MANAGER<\/h1>/);
-    assert.match(rule(sidebarCss, '.side-nav__title'), /font-size:\s*13px;/);
-    assert.match(sidebarCss, /@media \(max-width: 720px\)\s*\{[\s\S]*\.side-nav__brand\s*\{\s*display:\s*none;\s*\}/);
+test('il titolo e i comandi finestra restano quelli nativi, senza una seconda caption HTML', () => {
+    const xaml = readFileSync(new URL('../src/VoltManager/Shell/MainWindow.xaml', import.meta.url), 'utf8');
+    assert.match(xaml, /<Window [^>]*Title="VoltManager"/s);
+    assert.doesNotMatch(xaml, /WindowStyle="None"/);
+    assert.doesNotMatch(indexHtml, /class="side-nav__title/);
+    const active = rule(sidebarCss, '.side-nav .nav-item.text-secondary-container');
+    assert.match(active, /background:\s*color-mix\(in srgb, var\(--vm-accent\)/);
 });
 
 test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su click rapidi senza transitionend', (t) => {
@@ -177,7 +181,7 @@ test('settings separator and indicator position retain their layout contract', (
     const footer = rule(sidebarCss, '.side-nav .vm-nav-footer-item');
     assert.match(footer, /margin-left:\s*2px;/);
     assert.match(footer, /border-left:\s*1px solid/);
-    assert.match(sidebarCss, /#app-main:has\(#view-overview:not\(\.hidden\)\) \.vm-topbar\s*\{\s*display:\s*none;\s*\}/);
+    assert.doesNotMatch(sidebarCss, /#app-main:has\(#view-overview:not\(\.hidden\)\) \.vm-topbar\s*\{\s*display:\s*none;\s*\}/);
 
     const parent = { getBoundingClientRect: () => ({ top: 100 }) };
     const indicator = { offsetParent: parent, style: {} };

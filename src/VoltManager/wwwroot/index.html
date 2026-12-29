@@ -19,18 +19,15 @@
 </head>
 <body class="bg-primary-container text-on-surface h-screen flex flex-col overflow-hidden selection:bg-secondary-container selection:text-on-secondary">
 
+<!-- WebView heading for assistive technology; the visible title is in the native window frame. -->
+<div class="sr-only">
+  <h1 data-i18n="app_title">VOLT MANAGER</h1>
+  <p data-i18n="app_subtitle"></p>
+</div>
+
 <!-- Top Horizontal Navigation Bar -->
 <nav id="side-nav" class="side-nav w-full border-b bg-surface-container z-50 flex flex-row items-stretch" data-collapsed="false" aria-label="Navigazione principale">
-  <!-- Header / Brand + Label-collapse toggle -->
-  <div class="side-nav__header flex items-center">
-    <div class="side-nav__logo overflow-hidden border border-secondary-container/30 flex-shrink-0">
-      <img src="images/project_logo.png" alt="VOLT MANAGER" class="w-full h-full object-cover" />
-    </div>
-    <div class="side-nav__brand min-w-0">
-      <h1 class="side-nav__title font-bold text-secondary-container" data-i18n="app_title">VOLT MANAGER</h1>
-      <p class="text-label-md text-on-surface-variant side-nav__subtitle" data-i18n="app_subtitle">BY ALBIX4563</p>
-    </div>
-  </div>
+  <!-- The native WPF caption owns the application title and window controls. -->
   <!-- Navigation Links -->
   <div class="relative vm-nav-wrap">
     <div class="nav-indicator" id="nav-indicator"></div>
@@ -54,6 +51,13 @@
       <div id="monitoring-dot" class="theme-pulse-dot w-2 h-2 rounded-full bg-secondary-container monitoring-live"></div>
       <span id="monitoring-label" class="text-label-md text-on-surface" data-i18n="nav_monitoring">Monitoring Active</span>
     </button>
+    <div id="vm-top-status" class="vm-top-status">
+      <div class="vm-status-rail">
+        <div class="vm-status-item vm-status-item--plan"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="vm-status-item__label" data-vm-i18n="top_plan"></span><strong id="vm-top-plan">--</strong></div>
+        <div class="vm-status-item vm-status-item--battery hidden" id="vm-top-battery-chip"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span class="vm-status-item__label" data-vm-i18n="top_battery"></span><strong id="vm-top-battery">--</strong></div>
+        <div class="vm-status-item vm-status-item--automation"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-item__label" data-vm-i18n="top_automation"></span><strong id="vm-top-automation">--</strong></div>
+      </div>
+    </div>
     <p class="side-nav__version text-label-sm text-on-surface-variant opacity-60" id="sidebar-version">VOLT MANAGER v1.0.0</p>
     <div class="side-nav__sponsor flex items-center opacity-70">
       <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded sponsor-logo" />
@@ -70,17 +74,6 @@
 
 <!-- Main Content Area -->
 <main id="app-main" class="app-main flex-1 min-h-0 flex flex-col relative bg-[#0A1128]">
-
-  <!-- Contextual Subpage Status Strip (hidden on Overview where Hero shows live state) -->
-  <header class="flex items-center justify-between w-full z-40 shrink-0 vm-topbar">
-    <div id="vm-top-status" class="vm-top-status">
-      <div class="vm-status-rail">
-        <div class="vm-status-item vm-status-item--plan"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="vm-status-item__label" data-vm-i18n="top_plan"></span><strong id="vm-top-plan">--</strong></div>
-        <div class="vm-status-item vm-status-item--battery hidden" id="vm-top-battery-chip"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span class="vm-status-item__label" data-vm-i18n="top_battery"></span><strong id="vm-top-battery">--</strong></div>
-        <div class="vm-status-item vm-status-item--automation"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-item__label" data-vm-i18n="top_automation"></span><strong id="vm-top-automation">--</strong></div>
-      </div>
-    </div>
-  </header>
 
   <!-- Canvas -->
   <div class="flex-1 overflow-y-auto px-lg pb-xl flex flex-col relative z-10" id="main-content">

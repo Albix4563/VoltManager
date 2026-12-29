@@ -138,8 +138,14 @@
   --vm-space-4: 14px;
   --vm-space-5: 18px;
   --vm-space-6: 24px;
-  --vm-section-gap: 12px;
-  --vm-panel-padding: 16px;
+  --vm-space-7: 32px;
+  --vm-type-caption: 12px;
+  --vm-type-body: 14px;
+  --vm-type-heading: 20px;
+  --vm-type-icon: 18px;
+  --vm-section-gap: var(--vm-space-3);
+  --vm-panel-padding: var(--vm-space-4);
+  --vm-page-gutter: var(--vm-space-6);
 
   /* Topbar geometry (legacy sidebar var names preserved for token continuity) */
   --side-nav-w: 100%;
