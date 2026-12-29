@@ -7,44 +7,49 @@
         WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/Assets/voltmanager.ico"
         Background="{DynamicResource ThemeBackgroundBrush}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Windows/NativeButtons.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
     <Grid x:Name="RootGrid" Background="{DynamicResource ThemeBackgroundBrush}">
         <!-- The dashboard controller is inserted only for an open dashboard. -->
         <Grid x:Name="DashboardStatusPanel"
               Panel.ZIndex="10"
               Background="{DynamicResource ThemeBackgroundBrush}"
               Visibility="Collapsed">
-            <Border Width="420"
-                    Padding="28"
-                    HorizontalAlignment="Center"
+            <Border MaxWidth="520" Margin="24"
+                    Padding="24"
+                    HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
                     Background="{DynamicResource ThemeSurfaceBrush}"
                     BorderBrush="{DynamicResource ThemeBorderBrush}"
                     BorderThickness="1"
-                    CornerRadius="14">
+                    CornerRadius="10">
                 <StackPanel>
                     <TextBlock x:Name="DashboardStatusTitle"
                                Text="VoltManager"
-                               FontSize="22"
+                               TextWrapping="Wrap"
+                               FontSize="24"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource ThemeTextBrush}" />
                     <TextBlock x:Name="DashboardStatusMessage"
-                               Margin="0,10,0,0"
+                               Margin="0,8,0,0"
                                Text="Caricamento dell'interfaccia…"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource ThemeMutedTextBrush}" />
                     <ProgressBar x:Name="DashboardLoadingIndicator"
-                                 Margin="0,20,0,0"
+                                 Margin="0,16,0,0"
                                  Height="4"
                                  IsIndeterminate="True"
                                  Foreground="{DynamicResource ThemePrimaryBrush}" />
                     <Button x:Name="DashboardRetryButton"
-                            Margin="0,20,0,0"
-                            Padding="16,8"
+                            Margin="0,16,0,0"
+                            Style="{StaticResource NativePrimaryButton}"
                             HorizontalAlignment="Left"
                             Content="Riprova"
-                            Background="{DynamicResource ThemePrimaryBrush}"
-                            Foreground="{DynamicResource ThemeOnPrimaryBrush}"
-                            BorderBrush="{DynamicResource ThemeBorderBrush}"
                             Visibility="Collapsed"
                             Click="DashboardRetry_Click" />
                 </StackPanel>
@@ -53,6 +58,7 @@
         <!-- Only after a genuinely slow explicit open. No card, animation, or surface while parked. -->
         <TextBlock x:Name="DashboardTrayWait" Visibility="Collapsed"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextWrapping="Wrap" TextAlignment="Center" Margin="24"
                    Foreground="{DynamicResource ThemeMutedTextBrush}" />
         <tb:TaskbarIcon x:Name="TrayIcon"
                         ToolTipText="VoltManager"
@@ -61,6 +67,9 @@
                         TrayLeftMouseUp="TrayIcon_LeftClick">
             <tb:TaskbarIcon.ContextMenu>
                 <ContextMenu Opened="TrayMenu_Opened">
+                    <ContextMenu.Resources>
+                        <ResourceDictionary Source="TrayMenuStyles.xaml" />
+                    </ContextMenu.Resources>
                     <MenuItem x:Name="TrayOpenItem" Header="Apri VoltManager" Click="TrayOpen_Click" FontWeight="Bold" />
                     <Separator />
                     <MenuItem x:Name="TrayPowerPlanCategoryItem" Header="Piano energetico">

@@ -17,8 +17,9 @@ test('scheduler handles translated strings, error feedback and keyboard without 
     assert.match(tag(schedule, 'ErrorLabel'), /TextWrapping="Wrap"/);
     assert.match(tag(schedule, 'ErrorLabel'), /AutomationProperties.LiveSetting="Polite"/);
     assert.doesNotMatch(tag(schedule, 'ErrorLabel'), /Foreground="#/);
-    for (const [name, flag] of [['CancelButton', 'IsCancel'], ['ConfirmButton','IsDefault']]) {
-        assert.match(tag(schedule, name), new RegExp(flag + '="True"'));
+    for (const name of ['CancelButton', 'ConfirmButton']) {
+        assert.match(tag(schedule, name), new RegExp('Click="' + name + '_Click"'));
+        assert.doesNotMatch(tag(schedule, name), /IsDefault="True"|IsCancel="True"/);
         assert.doesNotMatch(tag(schedule, name), /\sWidth="/);
     }
 });
