@@ -19,11 +19,11 @@ internal static class DashboardPixelControls
             Rect(p, layout.Nav, 0, layout.Nav.Height - 1, layout.Nav.Width, 1, 0x2E394B); // Topbar bottom border.
             if (barHeight > 0)
             {
-                Rect(p, layout.Nav, hardware ? 134 : 14, barY, hardware ? 108 : 98, barHeight, 0x3B82F6);
-                if (split) Rect(p, layout.Nav, 134, barY, 40, barHeight, 0x3B82F6);
+                Rect(p, layout.Nav, hardware ? 54 : 12, barY, 26, barHeight, 0x3B82F6);
+                if (split) Rect(p, layout.Nav, 54, barY, 26, barHeight, 0x3B82F6);
             }
-            foreach (int x in new[] { 15, 135 })
-                for (int dx = 0; dx < 96; dx += 8) Rect(p, layout.Nav, x + dx, 8, 3, 13, 0xD4DBE3);
+            foreach (int x in new[] { 15, 92 })
+                for (int dx = 0; dx < 80; dx += 8) Rect(p, layout.Nav, x + dx, 8, 3, 13, 0xD4DBE3);
             return p;
         }
         int[] Title(bool hardware)
@@ -42,12 +42,12 @@ internal static class DashboardPixelControls
         var nav = Nav(false); var title = Title(false);
         var hn = Nav(true); var ht = Title(true);
         var original = Read(nav, title); var changed = Read(hn, ht);
-        var hardware = new DashboardRouteLandmarks(286, 394, 27, 144);
+        var hardware = new DashboardRouteLandmarks(58, 84, 35, 152);
         if (!original.OverviewSlot || !original.Matches(Read(Nav(false), Title(false))) || !changed.HardwareChangeFrom(original, hardware) ||
             original.HardwareChangeFrom(original, hardware) || changed.Matches(original) ||
             Read(hn, title).HardwareChangeFrom(original, hardware) || Read(nav, ht).HardwareChangeFrom(original, hardware) ||
-            changed.HardwareChangeFrom(original, hardware with { TitleRight = 122 }) ||
-            changed.HardwareChangeFrom(original, hardware with { BarLeft = 296 })) return false;
+            changed.HardwareChangeFrom(original, hardware with { TitleRight = 130 }) ||
+            changed.HardwareChangeFrom(original, hardware with { BarLeft = 68 })) return false;
         // 1px line, 3px+ block, split double underline or bar touching the band edge cannot qualify.
         if (Read(Nav(false, barHeight: 1, barY: 34), title).Structured ||
             Read(Nav(false, barHeight: 3, barY: 32), title).Structured ||

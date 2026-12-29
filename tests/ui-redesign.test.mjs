@@ -55,7 +55,7 @@ test('sidebar has three groups and settings footer; views have at most four tabs
 
 test('tutte le viste condividono la stessa larghezza fluida e centrata', () => {
   assert.match(indexHtml, /class="view vm-reorg-view\b/);
-  assert.match(css, /\.vm-reorg-view\s*\{[^}]*\bwidth:\s*100%;[^}]*max-width:\s*\d+px;[^}]*margin-inline:\s*auto;/);
+  assert.match(css, /\.vm-reorg-view\s*\{[^}]*\bwidth:\s*100%;[^}]*max-width:\s*none;[^}]*margin-inline:\s*auto;/);
   assert.doesNotMatch(css, /(?:\.vm-settings-list|#vm-power-active|#vm-power-source|#vm-system-memory\s+#ram-panel|#vm-settings-info\s*>\s*\.glass-panel)[^{}]*\{[^}]*max-width:\s*\d+px/);
   assert.match(css, /#vm-power-active\s*>\s*\*\s*,\s*#vm-power-source\s*>\s*\*\s*,\s*#vm-automation-gaming\s*>\s*\*\s*\{[^}]*max-width:\s*100%;/);
 });
@@ -74,10 +74,11 @@ test('top status stays readable without boxed rails, dividers or shortcut tiles'
   assert.match(css, /\.vm-status-rail\s*\{[^}]*display\s*:\s*inline-flex[^}]*border\s*:\s*0[^}]*background\s*:\s*transparent/s);
   assert.doesNotMatch(css, /\.vm-status-item\s*\+\s*\.vm-status-item\s*\{[^}]*border-inline-start\s*:/s);
   assert.match(css, /\.vm-status-item--plan\s+strong\s*\{[^}]*color\s*:\s*var\(--vm-accent-dim\)/s);
-  assert.doesNotMatch(css, /\.vm-status-item\s+strong\s*\{[^}]*max-width\s*:/s);
-  assert.doesNotMatch(css, /\.vm-status-item\s+strong\s*\{[^}]*text-overflow\s*:\s*ellipsis/s);
-  assert.match(css, /@media\s*\(max-width:\s*1280px\)[\s\S]*\.vm-status-item__label\s*\{[^}]*display\s*:\s*none/s);
-  assert.match(css, /@media\s*\(max-width:\s*700px\)[\s\S]*\.vm-status-item--automation\s*\{[^}]*display\s*:\s*none/s);
+  assert.match(css, /\.vm-status-item--plan\s+strong\s*\{[^}]*min-width\s*:\s*6ch;[^}]*max-width\s*:[^}]*text-overflow\s*:\s*ellipsis/s);
+  assert.match(css, /@media\s*\(max-width:\s*1440px\)[\s\S]*\.vm-status-item__label\s*\{[^}]*clip-path\s*:\s*inset\(50%\)/);
+  assert.match(css, /\.vm-status-item:not\(\.vm-status-item--plan\)\s*\{[^}]*flex:\s*none/);
+  assert.doesNotMatch(css, /\.vm-status-item--automation\s*\{[^}]*display\s*:\s*none/);
+  assert.match(css, /\.vm-status-item\.hidden\s*\{\s*display:\s*none/);
 });
 
 test('Power Plans exposes Keep Awake as its own persisted subview', (t) => {
