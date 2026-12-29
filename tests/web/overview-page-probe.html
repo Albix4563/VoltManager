@@ -26,7 +26,7 @@ try {
     await paint();
     const [main,left,right]=[grid,controls,readings].map(e=>e.getBoundingClientRect());
     check(view.querySelector('h2').checkVisibility() && view.querySelector('.vm-view-subtitle').checkVisibility(), 'Visible title and subtitle');
-    check(left.width>0 && right.width>0 && (w<1100 ? left.bottom<=right.top : left.right<=right.left && Math.abs(left.top-right.top)<1),'Columns: '+w);
+    check(left.width>0 && right.width>0 && (w<1120 ? left.bottom<=right.top : left.right<=right.left && Math.abs(left.top-right.top)<1),'Columns: '+w);
     if(w===1920) check(main.width>=.9*w,'Full-width dashboard');
     for (const e of [doc.documentElement,view,grid,...view.querySelectorAll('button,strong,.vm-summary-row,.vm-compact-metric')]) {
       if(e.clientWidth) check(e.scrollWidth<=e.clientWidth+1,'Overflow: '+w+' '+(e.id||e.className));

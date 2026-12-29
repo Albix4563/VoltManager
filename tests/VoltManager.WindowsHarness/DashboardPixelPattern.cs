@@ -1,7 +1,7 @@
 namespace VoltManager.WindowsHarness;
 
 // Only registered, non-personal fixture landmarks: the first two topbar nav items (and 2px underline)
-// and the visible heading text (active plan on Overview, view title on Monitoring).
+// and the visible view title on Overview and Monitoring. The DOM gate separately requires a real active plan.
 // CSS coordinates relative to the hosted WebView client; one layout is pinned throughout a case.
 internal readonly record struct DashboardPixelRect(int X, int Y, int Width, int Height);
 internal readonly record struct DashboardPixelLayout(DashboardPixelRect Nav, DashboardPixelRect Title)
