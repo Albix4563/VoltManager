@@ -13,16 +13,17 @@ public sealed class RemoteCommandService : IDisposable
     private readonly object _gate = new();
     private readonly Func<string, ICommandSignal> _openSignal;
     private List<Registration> _waits = new();
+    private readonly List<Registration> _pendingRelease = new();
     private bool _disposed;
 
     internal interface ICommandSignal : IDisposable
     {
-        Action Register(Action callback);
+        Func<bool> Register(Action callback);
     }
 
     private sealed class NativeCommandSignal(EventWaitHandle signal) : ICommandSignal
     {
-        public Action Register(Action callback)
+        public Func<bool> Register(Action callback)
         {
             var wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => callback(), null, -1, false);
             return () => wait.Unregister(null);
@@ -34,7 +35,7 @@ public sealed class RemoteCommandService : IDisposable
     private sealed class Registration(ICommandSignal signal)
     {
         public ICommandSignal Signal { get; } = signal;
-        public Action? Unregister { get; set; }
+        public Func<bool>? Unregister { get; set; }
     }
 
     public RemoteCommandService() : this(OpenSignal) { }
@@ -50,6 +51,8 @@ public sealed class RemoteCommandService : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_waits.Count != 0) return;
+            if (!ReleasePending())
+                throw new InvalidOperationException("Previous remote command listeners could not be released; no new listeners were started.");
 
             // The batch is both the set of owned handles and the identity checked by callbacks.
             var pending = new List<Registration>(RemoteCommandProtocol.AllKeys.Length);
@@ -65,7 +68,8 @@ public sealed class RemoteCommandService : IDisposable
             }
             catch
             {
-                Release(pending);
+                _pendingRelease.AddRange(pending);
+                ReleasePending();
                 throw;
             }
         }
@@ -123,27 +127,41 @@ public sealed class RemoteCommandService : IDisposable
         lock (_gate)
         {
             if (dispose) _disposed = true;
-            if (_waits.Count == 0) return;
+            if (_waits.Count != 0)
+            {
+                _pendingRelease.AddRange(_waits);
+                _waits = new();
+            }
 
-            var registrations = _waits;
-            _waits = new();
             // Serialize teardown with Start so a new batch cannot open the same names
             // while old waits can still consume signals. Unregister(null) does not drain callbacks.
-            Release(registrations);
+            ReleasePending();
         }
     }
 
-    private static void Release(List<Registration> registrations)
+    private bool ReleasePending()
     {
-        foreach (var registration in registrations)
+        foreach (var registration in _pendingRelease)
         {
-            try { registration.Unregister?.Invoke(); }
-            catch { /* Continue releasing the other registrations. */ }
+            if (registration.Unregister is not { } unregister) continue;
+            try
+            {
+                if (unregister()) registration.Unregister = null;
+            }
+            catch { /* Keep an unconfirmed wait pending and continue with the other registrations. */ }
         }
-        foreach (var registration in registrations)
+
+        _pendingRelease.RemoveAll(static registration =>
         {
-            try { registration.Signal.Dispose(); }
-            catch { /* Continue cleanup and preserve the original Start failure. */ }
-        }
+            // Closing the wrapper does not certify that the wait was disarmed.
+            if (registration.Unregister != null) return false;
+            try
+            {
+                registration.Signal.Dispose();
+                return true;
+            }
+            catch { return false; }
+        });
+        return _pendingRelease.Count == 0;
     }
 }

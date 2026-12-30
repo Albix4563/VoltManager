@@ -68,24 +68,150 @@ public sealed class RemoteCommandServiceTests
         using var remote = new RemoteCommandService(native.Open);
         native.OnRegister = signal =>
         {
-            if (signal.Key == RemoteCommandProtocol.AllKeys[2]) throw expected;
+            if (signal.Key == RemoteCommandProtocol.AllKeys[3]) throw expected;
         };
-        native.OnUnregister = _ => throw new InvalidOperationException("synthetic unregister failure");
-        native.OnClose = _ => throw new InvalidOperationException("synthetic close failure");
+        native.OnUnregister = signal => signal.Key == RemoteCommandProtocol.AllKeys[0]
+            ? throw new InvalidOperationException("synthetic unregister failure")
+            : true;
+        native.OnClose = signal =>
+        {
+            if (signal.Key == RemoteCommandProtocol.AllKeys[1])
+                throw new InvalidOperationException("synthetic close failure");
+        };
 
         Assert.Same(expected, Assert.Throws<InvalidOperationException>(remote.Start));
-        Assert.Collection(native.Opened,
-            signal => AssertReleased(signal, waitWasRegistered: true),
-            signal => AssertReleased(signal, waitWasRegistered: true),
-            signal => AssertReleased(signal, waitWasRegistered: false));
-        Assert.Equal(new[] { "unregister", "unregister", "close", "close", "close" },
-            native.Released.Select(item => item.Operation));
+        var stillArmed = Assert.Single(native.Active);
+        Assert.Same(native.Opened[0], stillArmed);
+        Assert.Equal(1, stillArmed.UnregisterAttempts);
+        Assert.Equal(0, stillArmed.CloseAttempts);
+        Assert.Equal(1, native.Opened[1].Unregistered);
+        Assert.Equal(1, native.Opened[1].CloseAttempts);
+        Assert.Equal(0, native.Opened[1].Closed);
+        AssertReleased(native.Opened[2], waitWasRegistered: true);
+        AssertReleased(native.Opened[3], waitWasRegistered: false);
 
         native.OnRegister = null;
         native.OnUnregister = null;
         native.OnClose = null;
         remote.Start();
-        Assert.Equal(RemoteCommandProtocol.AllKeys, native.Opened.Skip(3).Select(signal => signal.Key));
+        Assert.Equal(RemoteCommandProtocol.AllKeys, native.Active.Select(signal => signal.Key));
+        AssertReleased(stillArmed, waitWasRegistered: true);
+        AssertReleased(native.Opened[1], waitWasRegistered: true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unconfirmed_wait_blocks_retry_until_disarm_is_confirmed(bool throws)
+    {
+        var native = new FakeSignals();
+        var received = new List<string>();
+        var startupFailure = new InvalidOperationException("synthetic second registration failure");
+        using var remote = new RemoteCommandService(native.Open);
+        remote.CommandReceived += received.Add;
+        native.OnRegister = signal =>
+        {
+            if (signal.Key == RemoteCommandProtocol.AllKeys[1]) throw startupFailure;
+        };
+        native.OnUnregister = _ => throws
+            ? throw new InvalidOperationException("synthetic wait is still armed")
+            : false;
+        Assert.Same(startupFailure, Assert.Throws<InvalidOperationException>(remote.Start));
+
+        var stillArmed = Assert.Single(native.Active);
+        Assert.Same(native.Opened[0], stillArmed);
+        Assert.Equal(1, stillArmed.UnregisterAttempts);
+        Assert.Equal(0, stillArmed.CloseAttempts);
+        AssertReleased(native.Opened[1], waitWasRegistered: false);
+
+        native.OnRegister = null;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var blocked = Assert.Throws<InvalidOperationException>(remote.Start);
+            Assert.Contains("no new listeners were started", blocked.Message, StringComparison.Ordinal);
+            Assert.Equal(2, native.Opened.Count);
+            Assert.Same(stillArmed, Assert.Single(native.Active));
+            stillArmed.Raise();
+            Assert.Empty(received);
+        }
+        Assert.Equal(3, stillArmed.UnregisterAttempts);
+        Assert.Equal(0, stillArmed.Unregistered);
+
+        native.OnUnregister = null;
+        remote.Start();
+        remote.Start();
+
+        Assert.Equal(RemoteCommandProtocol.AllKeys, native.Active.Select(signal => signal.Key));
+        Assert.Equal(4, stillArmed.UnregisterAttempts);
+        AssertReleased(stillArmed, waitWasRegistered: true);
+        stillArmed.Raise();
+        Assert.Empty(received);
+        foreach (var signal in native.Active) signal.Raise();
+        Assert.Equal(RemoteCommandProtocol.AllKeys, received);
+    }
+
+    [Fact]
+    public void A_pending_close_is_retried_without_repeating_the_already_confirmed_disarm()
+    {
+        var native = new FakeSignals();
+        using var remote = new RemoteCommandService(native.Open);
+        remote.Start();
+        var firstBatch = native.Opened.ToArray();
+        var first = firstBatch[0];
+        native.OnClose = signal =>
+        {
+            if (ReferenceEquals(signal, first)) throw new InvalidOperationException("synthetic close failure");
+        };
+
+        remote.Stop();
+        Assert.Empty(native.Active);
+        Assert.All(firstBatch.Skip(1), signal => AssertReleased(signal, waitWasRegistered: true));
+        Assert.Equal(1, first.UnregisterAttempts);
+        Assert.Equal(1, first.Unregistered);
+        Assert.Equal(1, first.CloseAttempts);
+        Assert.Equal(0, first.Closed);
+        Assert.Throws<InvalidOperationException>(remote.Start);
+        Assert.Equal(firstBatch.Length, native.Opened.Count);
+        Assert.Equal(1, first.UnregisterAttempts);
+
+        native.OnClose = null;
+        remote.Start();
+        Assert.Equal(RemoteCommandProtocol.AllKeys, native.Active.Select(signal => signal.Key));
+        Assert.Equal(1, first.UnregisterAttempts);
+        Assert.Equal(3, first.CloseAttempts);
+        AssertReleased(first, waitWasRegistered: true);
+    }
+
+    [Fact]
+    public void Dispose_retries_only_pending_cleanup_and_never_reopens_listeners()
+    {
+        var native = new FakeSignals();
+        var received = new List<string>();
+        using var remote = new RemoteCommandService(native.Open);
+        remote.CommandReceived += received.Add;
+        remote.Start();
+        var firstBatch = native.Opened.ToArray();
+        var first = firstBatch[0];
+        native.OnUnregister = signal => !ReferenceEquals(signal, first);
+        remote.Dispose();
+
+        Assert.Same(first, Assert.Single(native.Active));
+        Assert.Equal(1, first.UnregisterAttempts);
+        Assert.Equal(0, first.CloseAttempts);
+        Assert.All(firstBatch.Skip(1), signal => AssertReleased(signal, waitWasRegistered: true));
+        first.Raise();
+        Assert.Empty(received);
+        Assert.Throws<ObjectDisposedException>(remote.Start);
+        Assert.Equal(1, first.UnregisterAttempts);
+        Assert.Equal(firstBatch.Length, native.Opened.Count);
+
+        native.OnUnregister = null;
+        remote.Dispose();
+        remote.Dispose();
+        Assert.Empty(native.Active);
+        Assert.Equal(2, first.UnregisterAttempts);
+        Assert.All(firstBatch, signal => AssertReleased(signal, waitWasRegistered: true));
+        Assert.Throws<ObjectDisposedException>(remote.Start);
     }
 
     [Theory]
@@ -260,10 +386,11 @@ public sealed class RemoteCommandServiceTests
     private sealed class FakeSignals
     {
         internal readonly List<Signal> Opened = new();
+        internal readonly List<Signal> Active = new();
         internal readonly List<(Signal Signal, string Operation)> Released = new();
         internal Action<string>? OnOpen;
         internal Action<Signal>? OnRegister;
-        internal Action<Signal>? OnUnregister;
+        internal Func<Signal, bool>? OnUnregister;
         internal Action<Signal>? OnClose;
 
         internal Signal Open(string key)
@@ -278,18 +405,24 @@ public sealed class RemoteCommandServiceTests
         {
             private Action? _callback;
             internal string Key { get; } = key;
+            internal int UnregisterAttempts { get; private set; }
             internal int Unregistered { get; private set; }
+            internal int CloseAttempts { get; private set; }
             internal int Closed { get; private set; }
 
-            public Action Register(Action callback)
+            public Func<bool> Register(Action callback)
             {
                 owner.OnRegister?.Invoke(this);
                 _callback = callback;
+                owner.Active.Add(this);
+
                 return () =>
                 {
-                    Unregistered++;
+                    UnregisterAttempts++;
                     owner.Released.Add((this, "unregister"));
-                    owner.OnUnregister?.Invoke(this);
+                    if (owner.OnUnregister?.Invoke(this) == false || !owner.Active.Remove(this)) return false;
+                    Unregistered++;
+                    return true;
                 };
             }
 
@@ -297,9 +430,11 @@ public sealed class RemoteCommandServiceTests
 
             public void Dispose()
             {
-                Closed++;
+                CloseAttempts++;
                 owner.Released.Add((this, "close"));
                 owner.OnClose?.Invoke(this);
+                Closed++;
+                // Closing a wrapper does not remove a wait from the fake registry.
             }
         }
     }
