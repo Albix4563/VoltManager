@@ -35,7 +35,6 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
         node.textContent = ['Power Saver', 'Balanced', 'Performance'][i];
         return node;
     });
-    plans[1].classList.add('text-secondary-container');
     const actions = ['gaming', 'keep-awake', 'saver', 'balanced', 'performance'].map(vmAction => new FakeNode({ dataset: { vmAction } }));
     const state = { view: 'overview', subviews: { monitoring: 'hardware', automations: 'rules' } };
     document.querySelectorAll = selector => {
@@ -177,6 +176,7 @@ export function metricHarness({ mount = true, bridge = false } = {}) {
     }
 
     initActivePlan();
+    if (!bridge) host('activePlanChanged', { plan: 'balanced' });
     if (mount) mountStatus();
     return {
         id, plans, actions, stats, frames, intervals, requests, metrics, flush, host, dispatch, context, route, mountStatus,

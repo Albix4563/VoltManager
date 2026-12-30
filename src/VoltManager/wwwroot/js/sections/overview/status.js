@@ -1,6 +1,6 @@
 import { ui } from '../../core/ui.js';
 import { Host as bridgeHost } from '../../core/bridge.js';
-import { currentSettings, getResourceProfile } from '../../core/state.js';
+import { getResourceProfile } from '../../core/state.js';
 import { dashboardMetrics } from '../monitoring/metrics.js';
 import { isGamingModeActive } from './shell.js';
 
@@ -58,8 +58,7 @@ export function initOverviewStatus({
             button.getAttribute('aria-pressed') === 'true' ||
             button.dataset.active === 'true');
         if (active) return { id: active.dataset.plan, label: active.textContent.trim() };
-        const id = currentSettings()?.override?.plan;
-        return { id, label: id ? String(id) : '--' };
+        return { id: null, label: '--' };
     }
 
     function powerSource() {

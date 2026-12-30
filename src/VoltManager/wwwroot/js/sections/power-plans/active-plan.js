@@ -54,16 +54,29 @@ const currentSourceReceipt = () => getSourceReceipt();
 
 export function reflectPlan(plan) {
     const index = PLAN_ORDER.indexOf(plan);
-    planButtons.forEach(b => {
-        b.classList.remove('text-secondary-container', 'font-semibold');
-        b.classList.add('text-on-surface-variant');
-    });
+    for (const button of planButtons) {
+        const selected = index >= 0 && button.dataset.plan === plan;
+        button.classList.toggle('text-secondary-container', selected);
+        button.classList.toggle('font-semibold', selected);
+        button.classList.toggle('text-on-surface-variant', !selected);
+        if (button.getAttribute('aria-pressed') !== String(selected))
+            button.setAttribute('aria-pressed', String(selected));
+    }
     if (!pill) return;
-    if (index < 0) { pill.style.opacity = '0'; return; }
-    pill.style.opacity = '1';
-    pill.style.transform = 'translateX(' + (index * 102) + '%)';
-    planButtons[index]?.classList.add('text-secondary-container', 'font-semibold');
-    planButtons[index]?.classList.remove('text-on-surface-variant');
+    if (index >= 0) {
+        const position = 'translateX(' + (index * 102) + '%)';
+        if (pill.style.transform !== position) pill.style.transform = position;
+    }
+    if (pill.hidden !== (index < 0)) pill.hidden = index < 0;
+}
+
+async function readActivePlan() {
+    // A newer read or pushed observation owns the display, even if it reports no plan.
+    const revision = ++planRevision;
+    let observed = null;
+    try { observed = (await Host.call('getActivePlan'))?.planId ?? null; }
+    catch { /* No observed plan. */ }
+    if (revision === planRevision) reflectPlan(observed);
 }
 
 export function renderActivePlanReason(state) {
@@ -209,16 +222,18 @@ async function applyOverride() {
     switching = true;
     clearOverrideError();
     const revision = planRevision;
-    const previous = planButtons.find(b => b.classList.contains('text-secondary-container'));
-    reflectPlan(pendingPlan);
     try {
         const payload = pendingForever ? { plan: pendingPlan } : { plan: pendingPlan, hours: pendingHours };
         const res = await Host.call('setManualOverride', payload);
         if (res?.success !== true) throw new Error('setManualOverride was not acknowledged.');
         renderOverrideStatus(res.override);
         closeOverrideModal();
+        if (revision === planRevision) {
+            // The acknowledgement contains the desired override, not an observed plan.
+            reflectPlan(null);
+            void readActivePlan();
+        }
     } catch (err) {
-        if (revision === planRevision) reflectPlan(previous?.dataset.plan);
         showOverrideError(err);
     } finally {
         switching = false;
@@ -280,7 +295,8 @@ export function initActivePlan() {
     powerSwitchRevision = 0;
     lastPowerSourcePlanEvent = null;
     dashboardSettings = null;
-    planRevision = 0;
+    planRevision++;
+    reflectPlan(null);
 
     openPlanHistoryButton?.addEventListener('click', () => {
         if (ui.activateView && ui.activateSubview) {
@@ -354,7 +370,7 @@ export function initActivePlan() {
 
     gamingModeHome?.addEventListener('click', () => setGamingModeFromHome(gamingModeHomeToggle?.dataset.on !== 'true'));
 
-    Host.on('activePlanChanged', data => { planRevision++; reflectPlan(data?.plan || null); });
+    Host.on('activePlanChanged', data => { planRevision++; reflectPlan(data?.plan); });
     Host.on('activePlanReasonChanged', renderActivePlanReason);
     Host.on('automationStateChanged', data => renderOverrideStatus(data?.override));
     Host.on('manualOverrideChanged', data => renderOverrideStatus(data?.override));
@@ -382,7 +398,7 @@ export function initActivePlan() {
     renderGamingModeState({ active: isGamingModeActive() });
     applyDashboardSettings();
     if (Host.available) {
-        Host.call('getActivePlan').then(p => { if (p?.planId) reflectPlan(p.planId); }).catch(() => {});
+        void readActivePlan();
         Host.call('getActivePlanReason').then(renderActivePlanReason).catch(() => renderActivePlanReason(null));
     }
 }
