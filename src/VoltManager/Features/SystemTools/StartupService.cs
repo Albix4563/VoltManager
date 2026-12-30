@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.IO;
-using System.Security;
 using System.Security.Principal;
 using System.Xml.Linq;
 using VoltManager.Host;
 using VoltManager.Interop;
+using VoltManager.Startup;
 
 namespace VoltManager.Features.SystemTools;
 
@@ -16,11 +16,11 @@ namespace VoltManager.Features.SystemTools;
 /// </summary>
 public class StartupService
 {
-    private const string TaskName = "VoltManagerAutostart";
+    private const string TaskName = StartupTaskDefinition.Name;
     private static readonly TimeSpan EnabledCacheLifetime = TimeSpan.FromSeconds(30);
 
     /// <summary>ISO-8601 logon trigger delay to avoid cold-boot startup contention.</summary>
-    public const string LogonTriggerDelay = "PT15S";
+    public const string LogonTriggerDelay = StartupTaskDefinition.AppLogonDelay;
 
     /// <summary>
     /// Bump when BuildTaskXml settings that must re-register on existing installs change.
@@ -31,6 +31,7 @@ public class StartupService
 
     private readonly Func<string, int> _runSchtasks;
     private readonly Func<string?> _processPathProvider;
+    private readonly Func<string> _accountProvider;
     private readonly TimeProvider _clock;
     private readonly object _taskLock = new();
     private (bool Enabled, long Timestamp)? _cachedEnabled;
@@ -40,11 +41,13 @@ public class StartupService
     {
     }
 
-    internal StartupService(Func<string, int> runSchtasks, Func<string?>? processPathProvider = null, TimeProvider? clock = null)
+    internal StartupService(Func<string, int> runSchtasks, Func<string?>? processPathProvider = null,
+        TimeProvider? clock = null, Func<string>? accountProvider = null)
     {
         _runSchtasks = runSchtasks ?? throw new ArgumentNullException(nameof(runSchtasks));
         _processPathProvider = processPathProvider ?? (static () => Environment.ProcessPath);
         _clock = clock ?? TimeProvider.System;
+        _accountProvider = accountProvider ?? GetCurrentAccount;
     }
 
     public bool SetStartWithWindows(bool enable)
@@ -63,32 +66,8 @@ public class StartupService
             string exe = _processPathProvider() ?? "";
             if (string.IsNullOrEmpty(exe)) return false;
 
-            DirectoryInfo tempDirectory = Directory.CreateTempSubdirectory();
-            string xmlPath = Path.Combine(tempDirectory.FullName, "task.xml");
-            bool created = false;
-            try
-            {
-                // schtasks richiede UTF-16; CreateNew impedisce di sovrascrivere un file esistente.
-                using (var stream = File.Open(xmlPath, FileMode.CreateNew, FileAccess.Write))
-                {
-                    created = true;
-                    using var writer = new StreamWriter(stream, System.Text.Encoding.Unicode);
-                    writer.Write(BuildTaskXml(exe));
-                }
-                return _runSchtasks($"/create /f /tn \"{TaskName}\" /xml \"{xmlPath}\"") == 0;
-            }
-            finally
-            {
-                try
-                {
-                    if (created) File.Delete(xmlPath);
-                    tempDirectory.Delete();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    Logger.Warn($"Pulizia del task XML non riuscita: {ex.Message}");
-                }
-            }
+            return StartupTaskDefinition.RegisterXml(StartupTaskDefinition.ForApp(exe, _accountProvider()),
+                static () => Directory.CreateTempSubdirectory(), _runSchtasks, Logger.Warn) == 0;
         }
 
         int deleteExit = _runSchtasks($"/delete /f /tn \"{TaskName}\"");
@@ -168,50 +147,12 @@ public class StartupService
 
     /// <summary>Task Scheduler XML for autostart (public for self-check / diagnostics).</summary>
     public static string BuildTaskXml(string exePath)
-    {
-        string user = SecurityElement.Escape(WindowsIdentity.GetCurrent().Name);
-        string exe = SecurityElement.Escape(exePath);
+        => StartupTaskDefinition.ForApp(exePath, GetCurrentAccount());
 
-        return $"""
-            <?xml version="1.0" encoding="UTF-16"?>
-            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-              <Triggers>
-                <LogonTrigger>
-                  <Enabled>true</Enabled>
-                  <UserId>{user}</UserId>
-                  <Delay>{LogonTriggerDelay}</Delay>
-                </LogonTrigger>
-              </Triggers>
-              <Principals>
-                <Principal id="Author">
-                  <UserId>{user}</UserId>
-                  <LogonType>InteractiveToken</LogonType>
-                  <RunLevel>HighestAvailable</RunLevel>
-                </Principal>
-              </Principals>
-              <Settings>
-                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-                <AllowHardTerminate>true</AllowHardTerminate>
-                <StartWhenAvailable>false</StartWhenAvailable>
-                <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
-                <AllowStartOnDemand>true</AllowStartOnDemand>
-                <Enabled>true</Enabled>
-                <Hidden>false</Hidden>
-                <RunOnlyIfIdle>false</RunOnlyIfIdle>
-                <WakeToRun>false</WakeToRun>
-                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-                <Priority>5</Priority>
-              </Settings>
-              <Actions Context="Author">
-                <Exec>
-                  <Command>{exe}</Command>
-                  <Arguments>--minimized</Arguments>
-                </Exec>
-              </Actions>
-            </Task>
-            """;
+    private static string GetCurrentAccount()
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return identity.Name;
     }
 
     private static int RunSchtasks(string args)

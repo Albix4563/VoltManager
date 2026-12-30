@@ -31,6 +31,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\AppThemeColor.cs" Link="Models\AppThemeColor.Enum.cs" />
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
+    <Compile Include="..\Shared\StartupTaskDefinition.cs" Link="Startup\StartupTaskDefinition.cs" />
   </ItemGroup>
 
   <ItemGroup>

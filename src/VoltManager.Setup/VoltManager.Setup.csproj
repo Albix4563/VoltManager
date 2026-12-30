@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\AppThemeColor.cs" Link="Models\AppThemeColor.cs" />
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
+    <Compile Include="..\Shared\StartupTaskDefinition.cs" Link="Startup\StartupTaskDefinition.cs" />
     <Compile Include="..\VoltManager\Host\VoltManagerArtifacts.cs" Link="Engine\VoltManagerArtifacts.cs" />
     <Compile Include="..\VoltManager\Features\Updates\UpdateSessionProtocol.cs" Link="Engine\UpdateSessionProtocol.cs" />
   </ItemGroup>
