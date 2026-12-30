@@ -5,32 +5,78 @@ namespace VoltManager.Features.Monitoring;
 
 /// <summary>
 /// GPU usage via "GPU Engine" performance counters (sum of engtype_3D utilization).
-/// Counters may not exist (VM, old driver): GpuAvailable=false, never throws past init.
-/// Init is async (PERFLIB enumeration is expensive cold); Read() returns 0 until ready.
+/// Discovery is lazy and asynchronous; when counters or samples are unavailable,
+/// later reads retry with backoff and report unavailable until a sample succeeds.
 /// </summary>
 public class GpuCounterProvider : IDisposable
 {
     private static readonly TimeSpan DefaultSampleInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan DisposeGateTimeout = TimeSpan.FromMilliseconds(200);
+
     internal static TimeSpan CounterRefreshInterval(bool collectPerProcess)
         => collectPerProcess ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(60);
-    private Dictionary<string, PerformanceCounter>? _counters;
-    private DateTime _lastRefresh = DateTime.MinValue;
+
+    private readonly object _gate = new();
+    private readonly Func<string[]> _enumerate;
+    private readonly Func<string, IGpuCounter> _createCounter;
+    private readonly TimeProvider _clock;
+    private readonly Action<Action> _queueInitialization;
+    private volatile Initialization _initialization = new();
+    private Dictionary<string, IGpuCounter>? _counters;
+    private long _lastRefreshTimestamp;
+    private TimeSpan _retryDelay;
     private DateTime _lastSampleUtc = DateTime.MinValue;
     private double _lastValue;
-    private bool _readFaulted; // throttles per-counter read-failure logging
-    private volatile bool _ready;
-    private int _initStarted;
-    private static readonly TimeSpan DisposeGateTimeout = TimeSpan.FromMilliseconds(200);
-    private volatile bool _disposed;
-    private readonly object _gate = new();
+    private bool _refreshFaulted;
+    private bool _readFaulted;
+    private volatile bool _gpuAvailable;
+    private int _disposed;
     private volatile Gpu3DSnapshot _perProcess = Gpu3DSnapshot.Empty;
 
-    public bool GpuAvailable { get; private set; }
-    internal bool IsInitStarted => Volatile.Read(ref _initStarted) != 0;
-    public DateTime? SampledAtUtc => _lastSampleUtc == DateTime.MinValue ? null : _lastSampleUtc;
+    private sealed class Initialization
+    {
+        public int Started;
+        public volatile bool Ready;
+    }
 
-    /// <summary>Per-PID 3D utilization collected by the last <see cref="Read"/>, with its timestamp.</summary>
-    public Gpu3DSnapshot PerProcess3D => _perProcess;
+    internal interface IGpuCounter : IDisposable
+    {
+        float NextValue();
+    }
+
+    private sealed class PerformanceGpuCounter(string instanceName) : IGpuCounter
+    {
+        private readonly PerformanceCounter _counter =
+            new("GPU Engine", "Utilization Percentage", instanceName, readOnly: true);
+
+        public float NextValue() => _counter.NextValue();
+        public void Dispose() => _counter.Dispose();
+    }
+
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+    internal bool IsInitStarted
+    {
+        get
+        {
+            var initialization = _initialization;
+            return Volatile.Read(ref initialization.Started) != 0;
+        }
+    }
+
+    public bool GpuAvailable => !IsDisposed && _gpuAvailable;
+    public DateTime? SampledAtUtc
+    {
+        get
+        {
+            DateTime sample = _lastSampleUtc;
+            return GpuAvailable && sample != DateTime.MinValue ? sample : null;
+        }
+    }
+
+    /// <summary>Per-PID 3D utilization collected by the last <see cref="Read()"/>, with its timestamp.</summary>
+    public Gpu3DSnapshot PerProcess3D => GpuAvailable ? _perProcess : Gpu3DSnapshot.Empty;
 
     public sealed record Gpu3DSnapshot(IReadOnlyDictionary<int, double> ByPid, DateTime TimestampUtc)
     {
@@ -39,38 +85,34 @@ public class GpuCounterProvider : IDisposable
     }
 
     public GpuCounterProvider()
+        : this(() => new PerformanceCounterCategory("GPU Engine").GetInstanceNames(),
+            instance => new PerformanceGpuCounter(instance), TimeProvider.System)
     {
-        // Counter discovery is strictly lazy: initialized on the first Read() call.
     }
 
-    private void EnsureInitStarted()
+    internal GpuCounterProvider(Func<string[]> enumerate, Func<string, IGpuCounter> createCounter,
+        TimeProvider clock, Action<Action>? queueInitialization = null)
     {
-        if (_disposed || _ready) return;
-        if (Interlocked.CompareExchange(ref _initStarted, 1, 0) != 0) return;
-        _ = Task.Run(InitCounters);
+        _enumerate = enumerate;
+        _createCounter = createCounter;
+        _clock = clock;
+        _queueInitialization = queueInitialization ?? (work => _ = Task.Run(work));
     }
 
-    private void InitCounters()
+    private void InitCounters(Initialization initialization)
     {
-        try
+        lock (_gate)
         {
-            lock (_gate)
+            if (IsDisposed || initialization != _initialization) return;
+            try
             {
-                if (_disposed) return;
                 RefreshCounters();
-                if (_disposed)
-                {
-                    DisposeCounters();
-                    return;
-                }
-                _ready = true;
+                initialization.Ready = true;
             }
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn("GPU counters unavailable: " + ex.Message);
-            GpuAvailable = false;
-            _counters = null;
+            finally
+            {
+                if (IsDisposed) DisposeCounters();
+            }
         }
     }
 
@@ -78,90 +120,126 @@ public class GpuCounterProvider : IDisposable
     {
         try
         {
-            var category = new PerformanceCounterCategory("GPU Engine");
-            // engtype_3D + High Priority 3D (WDDM 2.x). Compute-only loads still
-            // show under 3D on most drivers; avoid summing every engine type.
-            var instances = category.GetInstanceNames()
-                .Where(IsGpu3DEngine)
-                .ToArray();
-            _counters ??= new Dictionary<string, PerformanceCounter>(StringComparer.OrdinalIgnoreCase);
-            var current = instances.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (string removed in _counters.Keys.Where(instance => !current.Contains(instance)).ToArray())
+            // engtype_3D + High Priority 3D (WDDM 2.x). Avoid summing every engine type.
+            var current = _enumerate().Where(IsGpu3DEngine).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (IsDisposed) return;
+
+            var counters = _counters ??= new Dictionary<string, IGpuCounter>(StringComparer.OrdinalIgnoreCase);
+            foreach (string removed in counters.Keys.Where(instance => !current.Contains(instance)).ToArray())
             {
-                _counters[removed].Dispose();
-                _counters.Remove(removed);
+                if (counters.Remove(removed, out var counter))
+                    DisposeCounter(counter);
             }
-            foreach (string added in current.Where(instance => !_counters.ContainsKey(instance)))
+            foreach (string added in current.Where(instance => !counters.ContainsKey(instance)))
             {
-                var counter = new PerformanceCounter("GPU Engine", "Utilization Percentage", added, readOnly: true);
+                if (IsDisposed) return;
+                var counter = _createCounter(added);
+                counters.Add(added, counter); // Own it before priming can fail.
+                if (IsDisposed) return;
                 counter.NextValue();
-                _counters.Add(added, counter);
             }
-            GpuAvailable = _counters.Count > 0;
-            _lastRefresh = DateTime.UtcNow;
+
+            _refreshFaulted = false;
+            if (counters.Count == 0) MarkUnavailable();
+            else _lastRefreshTimestamp = _clock.GetTimestamp();
         }
         catch (Exception ex)
         {
-            // No "GPU Engine" category (VM/old driver): degrade to unavailable.
-            // One-shot — once unavailable, Read() returns early and never re-enters.
-            Logger.Warn("GPU counters unavailable: " + ex.Message);
-            GpuAvailable = false;
-            _counters = null;
+            MarkUnavailable();
+            _refreshFaulted = Logger.WarnOnce(_refreshFaulted, "GPU counters unavailable", ex);
         }
+    }
+
+    private void MarkUnavailable()
+    {
+        ClearSample();
+        DisposeCounters();
+        // Measure from completion, even if discovery/disposal itself took a long time.
+        _lastRefreshTimestamp = _clock.GetTimestamp();
+        _retryDelay = _retryDelay == TimeSpan.Zero
+            ? FirstRetryDelay
+            : TimeSpan.FromTicks(Math.Min(MaxRetryDelay.Ticks, 2 * _retryDelay.Ticks));
+    }
+
+    private void ClearSample()
+    {
+        _gpuAvailable = false;
+        _lastSampleUtc = DateTime.MinValue;
+        _lastValue = 0;
+        _perProcess = Gpu3DSnapshot.Empty;
     }
 
     public double Read() => Read(DefaultSampleInterval, collectPerProcess: true);
 
     public double Read(TimeSpan sampleInterval, bool collectPerProcess, bool force = false)
     {
-        if (_disposed) return 0;
-        if (!_ready)
+        if (IsDisposed) return 0;
+        var initialization = _initialization;
+        if (!initialization.Ready)
         {
-            EnsureInitStarted();
+            if (Interlocked.CompareExchange(ref initialization.Started, 1, 0) == 0)
+                _queueInitialization(() => InitCounters(initialization));
             return 0;
         }
         lock (_gate)
         {
             try
             {
-                return ReadLocked(sampleInterval, collectPerProcess, force);
+                if (IsDisposed || initialization != _initialization) return 0;
+                double result = ReadLocked(sampleInterval, collectPerProcess, force);
+                return IsDisposed ? 0 : result;
             }
             finally
             {
-                // Dispose may have stopped waiting for the gate; the owner releases counters.
-                if (_disposed) DisposeCounters();
+                if (IsDisposed) DisposeCounters();
             }
         }
     }
 
     private double ReadLocked(TimeSpan sampleInterval, bool collectPerProcess, bool force)
     {
-        if (_disposed || !GpuAvailable) return 0;
-        DateTime nowUtc = DateTime.UtcNow;
+        DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
         if (!force && IsSampleFresh(_lastSampleUtc, nowUtc, sampleInterval)) return _lastValue;
+
+        var refreshInterval = _counters == null ? _retryDelay : CounterRefreshInterval(collectPerProcess);
+        bool refreshDue = _clock.GetElapsedTime(_lastRefreshTimestamp) >= refreshInterval;
+        if (_counters == null && !refreshDue) return 0;
+
         ValidationMetrics.Increment(ValidationCounter.GpuSamples);
-        if (nowUtc - _lastRefresh >= CounterRefreshInterval(collectPerProcess))
+        if (refreshDue)
             RefreshCounters();
-        if (_counters == null) return 0;
+        if (IsDisposed || _counters == null) return 0;
 
         double sum = 0;
+        bool anyValid = false;
         bool anyFailed = false;
         Dictionary<int, double>? byPid = collectPerProcess ? new Dictionary<int, double>() : null;
         foreach (var pair in _counters)
         {
+            if (IsDisposed) return 0;
             try
             {
-                var c = pair.Value;
-                float value = c.NextValue();
+                float value = pair.Value.NextValue();
+                if (!float.IsFinite(value) || value < 0) continue;
+                anyValid = true;
                 sum += value;
                 if (byPid != null) AccumulatePerProcess(byPid, pair.Key, value);
             }
             catch (Exception ex) { anyFailed = true; _readFaulted = Logger.WarnOnce(_readFaulted, "GPU counter read failed", ex); }
         }
+        if (IsDisposed) return 0;
         if (!anyFailed) _readFaulted = false;
+        if (!anyValid)
+        {
+            MarkUnavailable();
+            return 0;
+        }
+
+        _retryDelay = TimeSpan.Zero;
         _lastSampleUtc = nowUtc;
         if (byPid != null) _perProcess = new Gpu3DSnapshot(byPid, nowUtc);
         _lastValue = Math.Min(100, Math.Round(sum, 1));
+        _gpuAvailable = true;
         return _lastValue;
     }
 
@@ -169,15 +247,13 @@ public class GpuCounterProvider : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed) return;
-            _ready = false;
-            Interlocked.Exchange(ref _initStarted, 0);
+            if (IsDisposed) return;
+            ClearSample();
             DisposeCounters();
-            GpuAvailable = false;
-            _lastRefresh = DateTime.MinValue;
-            _lastSampleUtc = DateTime.MinValue;
-            _lastValue = 0;
-            _perProcess = Gpu3DSnapshot.Empty;
+            _retryDelay = TimeSpan.Zero;
+            _refreshFaulted = false;
+            _readFaulted = false;
+            _initialization = new();
         }
     }
 
@@ -185,13 +261,20 @@ public class GpuCounterProvider : IDisposable
         => IsSampleFresh(lastSampleUtc, nowUtc, DefaultSampleInterval);
 
     internal static bool IsSampleFresh(DateTime lastSampleUtc, DateTime nowUtc, TimeSpan sampleInterval)
-        => lastSampleUtc != DateTime.MinValue && nowUtc - lastSampleUtc < sampleInterval;
+        => lastSampleUtc != DateTime.MinValue && nowUtc >= lastSampleUtc && nowUtc - lastSampleUtc < sampleInterval;
 
     private void DisposeCounters()
     {
-        if (_counters == null) return;
-        foreach (var c in _counters.Values) c.Dispose();
+        var counters = _counters;
         _counters = null;
+        if (counters == null) return;
+        foreach (var counter in counters.Values) DisposeCounter(counter);
+    }
+
+    private static void DisposeCounter(IGpuCounter counter)
+    {
+        try { counter.Dispose(); }
+        catch (Exception ex) { Logger.Warn("GPU counter disposal failed: " + ex.Message); }
     }
 
     /// <summary>
@@ -236,12 +319,20 @@ public class GpuCounterProvider : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
-        _ready = false;
         GC.SuppressFinalize(this);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         // A cold PERFLIB enumeration can hold the gate for seconds; shutdown must
-        // not wait for it. The gate owner disposes the counters when it sees _disposed.
-        if (!System.Threading.Monitor.TryEnter(_gate, DisposeGateTimeout)) return;
+        // not wait for it. If the owner misses the flag, deferred cleanup still owns
+        // the gate before detaching anything (the owner may already have drained it).
+        if (!System.Threading.Monitor.TryEnter(_gate, DisposeGateTimeout))
+        {
+            _ = Task.Run(() =>
+            {
+                lock (_gate) DisposeCounters();
+            });
+            return;
+        }
+
         try { DisposeCounters(); }
         finally { System.Threading.Monitor.Exit(_gate); }
     }
