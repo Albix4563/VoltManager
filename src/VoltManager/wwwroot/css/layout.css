@@ -56,7 +56,7 @@
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: var(--vm-space-half);
+  gap: var(--vm-space-1);
   margin: 0;
   padding: 0;
   min-width: 0;
@@ -87,8 +87,8 @@
   justify-content: center;
   gap: var(--vm-space-1);
   height: 100%;
-  min-width: 40px;
-  padding-inline: var(--vm-space-2);
+  min-width: 52px;
+  padding-inline: var(--vm-space-4);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -137,13 +137,16 @@
 }
 
 /* Right-side actions (monitoring toggle, version metadata, collapse toggle, tray) */
+/* Equal flexible side zones keep the routes centred; their content minimum wins
+   over centring on tight windows, so chips never overlap the routes. */
+.side-nav__context,
 .side-nav__actions {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--vm-space-1);
-  flex: 0 1 auto;
-  min-width: 0;
+  gap: var(--vm-space-2);
+  flex: 1 1 0;
 }
+.side-nav__actions { justify-content: flex-end; }
 
 .side-nav__status {
   display: inline-flex;
@@ -180,7 +183,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--vm-type-caption);
-  line-height: 1;
+  line-height: 1.3;
 }
 
 /* Version & sponsor kept in DOM for settings-store/asset integrity; hidden in compact bar */
@@ -255,14 +258,6 @@ body.sidebar-collapsed .side-nav__status {
 }
 
 /* Live status values share the navigation row without resizing the routes. */
-.vm-top-status {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--vm-space-2-half);
-  min-width: 0;
-}
-
 .vm-status-rail {
   min-width: 0;
   display: inline-flex;
@@ -278,7 +273,7 @@ body.sidebar-collapsed .side-nav__status {
   display: inline-flex;
   align-items: center;
   gap: var(--vm-space-1);
-  min-height: 24px;
+  min-height: 28px;
   padding-inline: var(--vm-space-2);
   background: color-mix(in srgb, var(--vm-text) 5%, transparent);
   border-radius: var(--vm-radius-control);
@@ -653,6 +648,20 @@ body.sidebar-collapsed .side-nav__status {
   .vm-status-item--plan strong { max-width: 11ch; }
 }
 
+/* Name the chips again where the side zones have room, so the bar does not read
+   as empty. Laptops keep the automation label hidden: the battery chip needs it. */
+@media (min-width: 861px) and (max-width: 1440px) {
+  .vm-status-item--plan .vm-status-item__label,
+  .vm-status-item--battery.hidden + .vm-status-item--automation .vm-status-item__label {
+    position: static; clip-path: none; width: auto; height: auto; overflow: visible;
+  }
+}
+
+/* All five route names plus named chips are tight just above the compact breakpoint. */
+@media (min-width: 1121px) and (max-width: 1280px) {
+  .nav-item { padding-inline: var(--vm-space-3); }
+}
+
 /* In the transition to full labels, reserve the measured status values first. */
 @media (max-width: 1280px) {
   .side-nav__status { padding-inline: var(--vm-space-2); gap: 0; max-width: 30px; }
@@ -683,8 +692,8 @@ body.sidebar-collapsed .side-nav__status {
   .side-nav .nav-item:not([aria-current="page"]) .nav-item__label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
-  .side-nav .nav-item.text-secondary-container::after { right: auto; width: 26px; }
-
+  .side-nav .nav-item.text-secondary-container::after { left: var(--vm-space-2-half); right: auto; width: 26px; }
+  body.sidebar-collapsed .side-nav .nav-item.text-secondary-container::after { left: var(--vm-space-2); right: var(--vm-space-2); width: auto; }
 }
 
 /* Minimum desktop window (680x460 / inner 664x420). */
@@ -694,6 +703,9 @@ body.sidebar-collapsed .side-nav__status {
     min-height: var(--vm-topbar-h-compact);
     padding-inline: var(--vm-space-2);
   }
+  .nav-item { min-width: 40px; padding-inline: var(--vm-space-2); }
+  .side-nav .nav-item.text-secondary-container::after { left: var(--vm-space-1); }
+  .side-nav__context, .side-nav__actions { gap: var(--vm-space-1); }
   /* Leave room for a laptop's percentage and the longest localized automation
      state. The active route keeps its name in the DOM and its full tooltip. */
   .nav-item[aria-current="page"] .nav-item__label {

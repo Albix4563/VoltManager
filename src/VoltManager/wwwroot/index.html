@@ -29,6 +29,16 @@
 <!-- Top Horizontal Navigation Bar -->
 <nav id="side-nav" class="side-nav w-full border-b bg-surface-container z-50 flex flex-row items-stretch" data-collapsed="false" aria-label="Navigazione principale">
   <!-- The native WPF caption owns the application title and window controls. -->
+  <!-- Left zone: monitoring switch and active plan. Both side zones flex equally so the routes stay centred. -->
+  <div class="side-nav__context">
+    <button type="button" id="btn-monitoring-toggle" class="side-nav__status flex items-center gap-2 cursor-pointer">
+      <div id="monitoring-dot" class="theme-pulse-dot w-2 h-2 rounded-full bg-secondary-container monitoring-live"></div>
+      <span id="monitoring-label" class="text-label-md text-on-surface" data-i18n="nav_monitoring">Monitoring Active</span>
+    </button>
+    <div class="vm-status-rail">
+        <div class="vm-status-item vm-status-item--plan"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="vm-status-item__label" data-vm-i18n="top_plan"></span><strong id="vm-top-plan">--</strong></div>
+    </div>
+  </div>
   <!-- Navigation Links -->
   <div class="relative vm-nav-wrap">
     <div class="nav-indicator" id="nav-indicator"></div>
@@ -48,16 +58,9 @@
   </div>
   <!-- Footer / Tray / Collapse actions -->
   <div class="side-nav__actions flex items-center">
-    <button type="button" id="btn-monitoring-toggle" class="side-nav__status flex items-center gap-2 cursor-pointer">
-      <div id="monitoring-dot" class="theme-pulse-dot w-2 h-2 rounded-full bg-secondary-container monitoring-live"></div>
-      <span id="monitoring-label" class="text-label-md text-on-surface" data-i18n="nav_monitoring">Monitoring Active</span>
-    </button>
-    <div id="vm-top-status" class="vm-top-status">
-      <div class="vm-status-rail">
-        <div class="vm-status-item vm-status-item--plan"><span class="material-symbols-outlined" aria-hidden="true">bolt</span><span class="vm-status-item__label" data-vm-i18n="top_plan"></span><strong id="vm-top-plan">--</strong></div>
+    <div class="vm-status-rail">
         <div class="vm-status-item vm-status-item--battery hidden" id="vm-top-battery-chip"><span class="material-symbols-outlined" aria-hidden="true">battery_horiz_075</span><span class="vm-status-item__label" data-vm-i18n="top_battery"></span><strong id="vm-top-battery">--</strong></div>
         <div class="vm-status-item vm-status-item--automation"><span class="material-symbols-outlined" aria-hidden="true">automation</span><span class="vm-status-item__label" data-vm-i18n="top_automation"></span><strong id="vm-top-automation">--</strong></div>
-      </div>
     </div>
     <p class="side-nav__version text-label-sm text-on-surface-variant opacity-60" id="sidebar-version">VOLT MANAGER v1.0.0</p>
     <div class="side-nav__sponsor flex items-center opacity-70">

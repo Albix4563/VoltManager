@@ -92,7 +92,7 @@ test('la topbar orizzontale comprime etichette senza spazio laterale o pannelli 
 
 test('header topbar, azioni tray/collapse e voci compatte restano raggiungibili', () => {
     const navHtml = indexHtml.match(/<nav id="side-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
-    assert.match(navHtml, /id="nav-list"[\s\S]*id="btn-monitoring-toggle"[\s\S]*id="vm-top-plan"/);
+    assert.match(navHtml, /id="btn-monitoring-toggle"[\s\S]*id="vm-top-plan"[\s\S]*id="nav-list"[\s\S]*id="vm-top-automation"/);
     assert.doesNotMatch(navHtml, /<h1|side-nav__brand/);
     assert.match(indexHtml, /id="btn-sidebar-toggle"/);
     assert.match(indexHtml, /id="btn-minimize-tray"/);

@@ -341,7 +341,7 @@ internal static partial class Program
               const nav = document.getElementById('side-nav');
               const main = document.getElementById('app-main');
               const navWrap = nav?.querySelector('.vm-nav-wrap');
-              const rail = nav?.querySelector('#vm-top-status');
+              const context = nav?.querySelector('.side-nav__context');
               const actions = nav?.querySelector('.side-nav__actions');
               if (!nav || !main || !navWrap || !actions) {
                 return { error: 'missing shell elements', nav: !!nav, main: !!main, navWrap: !!navWrap, actions: !!actions };
@@ -426,8 +426,8 @@ internal static partial class Program
                   && !!label?.textContent.trim() && (isSrOnly(label) || nearCenter(label));
               });
               const rightHandSide = [...actions.querySelectorAll('button, .vm-status-item')].filter(isVisibleEl);
-              const rowOk = !!rail && rail.contains(document.getElementById('vm-top-plan'))
-                && rail.contains(document.getElementById('vm-top-automation'))
+              const rowOk = !!context && context.contains(document.getElementById('vm-top-plan'))
+                && actions.contains(document.getElementById('vm-top-automation'))
                 && !nav.querySelector('.side-nav__brand')
                 && rightHandSide.every((el, i) => {
                     const r = el.getBoundingClientRect();
