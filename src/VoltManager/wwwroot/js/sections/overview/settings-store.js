@@ -15,7 +15,7 @@ const EDITOR_SELECTORS = [
     '#btn-monitoring-toggle', '#view-overview .vm-quick-grid',
     '#plan-control', '#btn-clear-manual-override', '#vm-power-source', '#vm-keep-awake',
     '#vm-panel-automations-rules .vm-row-panel', '#vm-rules-sampling', '#vm-automation-profiles',
-    '#vm-automation-gaming', '#vm-detail-panel-gaming-detection', '#vm-detail-panel-gaming-rules', '#schedule-panel',
+    '#vm-automation-gaming', '#vm-detail-panel-gaming-detection', '#vm-detail-panel-gaming-rules',
     '#view-settings .vm-detail-pane[data-vm-detail-panel="window"]',
     '#view-settings .vm-detail-pane[data-vm-detail-panel="shortcuts"]', '#vm-detail-panel-general-interface',
     '#vm-panel-settings-appearance', '#vm-detail-panel-maintenance-backup', '#vm-detail-panel-maintenance-auto',
@@ -27,6 +27,7 @@ let startWithWindows = false;
 let saveTimer = null;
 let loadPromise = null;
 let settingsStatus = 'idle';
+let hasLoadedSettings = false;
 let settingsEpoch = 0;
 let saveInFlight = null;
 let queuedSave = null;
@@ -93,7 +94,9 @@ function renderRecovery() {
 function setSettingsStatus(next) {
     settingsStatus = next;
     renderRecovery();
-    dispatch('voltsettingsaccesschanged', { ready: isSettingsLoaded() });
+    const recoveryKey = next === 'save-error' ? 'settings_recovery_save'
+        : next === 'read-error' ? 'settings_recovery_read' : null;
+    dispatch('voltsettingsaccesschanged', { ready: isSettingsLoaded(), recoveryKey });
 }
 
 function installRecoveryUi() {
@@ -113,17 +116,21 @@ function installRecoveryUi() {
     renderRecovery();
 }
 
+const settingsUnavailable = () => new Error('Settings are not ready to save.');
+
 export function saveSettingsNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    if (!Host.available || !isSettingsLoaded()) return Promise.resolve();
+    if (!Host.available) return Promise.resolve();
+    if (!isSettingsLoaded()) return Promise.reject(settingsUnavailable());
 
     const epoch = settingsEpoch;
     if (saveInFlight) {
         if (!queuedSave) {
             const queued = saveInFlight.then(() => {
                 if (queuedSave === queued) queuedSave = null;
-                if (epoch === settingsEpoch) return saveSettingsNow();
+                if (epoch !== settingsEpoch) throw settingsUnavailable();
+                return saveSettingsNow();
             }, err => {
                 if (queuedSave === queued) queuedSave = null;
                 throw err;
@@ -151,9 +158,8 @@ export function saveSettingsNow() {
             }
             throw err;
         }
-        if (epoch === settingsEpoch) {
-            await runAfterSaveHooks().catch(err => console.error('settings afterSave hook failed', err));
-        }
+        if (epoch !== settingsEpoch || !isSettingsLoaded()) throw settingsUnavailable();
+        await runAfterSaveHooks().catch(err => console.error('settings afterSave hook failed', err));
     };
     const pending = send().finally(() => {
         if (saveInFlight === pending) saveInFlight = null;
@@ -228,7 +234,7 @@ export function loadSettings() {
 
     wireHostListeners();
     const epoch = ++settingsEpoch;
-    const migrateLegacy = settingsStatus === 'idle';
+    const migrateLegacy = !hasLoadedSettings;
     setSettingsStatus('loading');
     loadPromise = Host.call('getSettings').then(async res => {
         const candidate = res?.settings;
@@ -239,6 +245,7 @@ export function loadSettings() {
         applyBootstrapThemeAndFont(candidate, res);
         settings = candidate;
         exposeStore(res);
+        hasLoadedSettings = true;
         setSettingsStatus('ready');
         runLoadHooks(res);
         dispatch('settingsloaded');
@@ -325,6 +332,7 @@ export function initSettingsStore() {
     settings = null;
     settingsEpoch++;
     settingsStatus = 'idle';
+    hasLoadedSettings = false;
     saveInFlight = null;
     queuedSave = null;
     startWithWindows = false;

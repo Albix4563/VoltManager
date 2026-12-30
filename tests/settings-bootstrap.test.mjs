@@ -151,7 +151,7 @@ test('failed bootstrap does not arm a future save before a successful retry', as
     await loadPromise;
 
     saveSettings();
-    await saveSettingsNow();
+    await assert.rejects(saveSettingsNow(), /settings/i);
     assert.equal([...env.timers.values()].some(timer => timer.delay === 400), false);
     assert.equal(window.__voltSettings, undefined);
     assert.equal(nodes.get('vm-settings-recovery').hidden, false);
@@ -163,7 +163,7 @@ test('failed bootstrap does not arm a future save before a successful retry', as
         const reads = env.sent.filter(req => req.method === 'getSettings');
         assert.equal(reads.length, attempt, 'repeat clicks share one pending read');
         const ok = attempt === 3;
-        env.respond({ id: reads.at(-1).id, ok, result: ok ? { settings: {...validSettings(55), language: ''}, resolvedLanguage: 'es' } : null,
+        env.respond({ id: reads.at(-1).id, ok, result: ok ? { settings: {...validSettings(55), language: 'es'}, resolvedLanguage: 'es' } : null,
             error: 'Synthetic retry failure' });
         await flush();
         assert.equal(nodes.get('vm-settings-recovery').hidden, ok);
@@ -172,6 +172,27 @@ test('failed bootstrap does not arm a future save before a successful retry', as
     assert.equal(window.__voltSettings.get().marker, 55);
     assert.equal(window.__voltSettings.get().language, 'es');
     assert.equal(env.sent.filter(req => ['saveSettings', 'setLanguage'].includes(req.method)).length, 0);
+});
+
+test('first valid reply on Retry migrates the original legacy language even after a host language event', async (t) => {
+    const ctx = await bootRealSettingsPath(t, { initialLang: 'it' });
+    const { env, window, nodes, loadPromise, getSettingsReq, i18n } = ctx;
+    answerSystemInfo(ctx);
+    env.respond({ id: getSettingsReq.id, ok: false, error: 'Synthetic read failure' });
+    await loadPromise;
+    env.respond({ event: 'languageChanged', data: { language: 'es' } });
+    await flush();
+    assert.equal(i18n.getLang(), 'es');
+
+    const retry = nodes.get('vm-settings-retry');
+    retry.dispatchEvent({ type: 'click', target: retry });
+    const second = env.sent.findLast(m => m.method === 'getSettings');
+    env.respond({ id: second.id, ok: true, result: { settings: {...validSettings(), language: ''}, resolvedLanguage: 'es' } });
+    await flush();
+    const writes = env.sent.filter(m => m.method === 'setLanguage');
+    assert.equal(window.__voltSettings.get().language, 'it');
+    assert.deepEqual(writes.map(m => m.payload.language), ['it']);
+    assert.equal(env.sent.filter(m => m.method === 'saveSettings').length, 0);
 });
 
 test('a malformed reply cannot publish an empty writable settings store', async (t) => {
@@ -214,12 +235,39 @@ for (const outcome of ['negative acknowledgement', 'lost acknowledgement']) {
         assert.equal(reads.length, 3);
         // In the lost-ACK case the host did commit marker 2 before the connection failed.
         const actual = outcome === 'lost acknowledgement' ? 2 : 1;
-        env.respond({ id: reads.at(-1).id, ok: true, result: { settings: validSettings(actual) } });
+        env.respond({ id: reads.at(-1).id, ok: true, result: {
+            settings: { ...validSettings(actual), language: '' }, resolvedLanguage: 'es',
+        } });
         await flush();
         env.respond({ id: oldRead.id, ok: true, result: { settings: validSettings(99) } });
         assert.equal(await oldRefresh, false, 'a stale host refresh must not overwrite recovery');
         assert.equal(window.__voltSettings.get().marker, actual);
+        assert.equal(window.__voltSettings.get().language, 'es');
+        assert.equal(env.sent.filter(m => m.method === 'setLanguage').length, 0, 'not a first-load migration');
         assert.equal(nodes.get('vm-settings-recovery').hidden, true);
         assert.equal(env.sent.filter(m => m.method === 'saveSettings').length, 1, 'retry never replays a write');
     });
 }
+
+
+test('a queued save must not report success after its settings generation is replaced', async (t) => {
+    const { env, window, getSettingsReq, loadPromise } = await bootRealSettingsPath(t);
+    const system = env.sent.find(m => m.method === 'getSystemInfo');
+    env.respond({ id: system.id, ok: true, result: {} });
+    env.respond({ id: getSettingsReq.id, ok: true, result: { settings: validSettings(1) } });
+    await loadPromise;
+    const writing = saveSettingsNow();
+    const write = env.sent.find(m => m.method === 'saveSettings');
+    const obsolete = assert.rejects(saveSettingsNow(), /settings/i);
+    const obsoleteAck = assert.rejects(writing, /settings/i);
+
+    initSettingsStore();
+    const loading = loadSettings();
+    const replacement = env.sent.findLast(m => m.method === 'getSettings');
+    env.respond({ id: replacement.id, ok: true, result: { settings: validSettings(2) } });
+    await loading;
+    env.respond({ id: write.id, ok: true, result: { success: true } });
+    await Promise.all([obsolete, obsoleteAck]);
+    assert.equal(window.__voltSettings.get().marker, 2);
+    assert.equal(env.sent.filter(m => m.method === 'saveSettings').length, 1);
+});

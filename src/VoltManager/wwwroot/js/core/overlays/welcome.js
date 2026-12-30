@@ -7,7 +7,8 @@
 import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
-import { getSettingsStore, currentSettings } from '../state.js';
+import { currentSettings } from '../state.js';
+import { isSettingsLoaded, loadSettings, saveSettings, saveSettingsNow } from '../../sections/overview/settings-store.js';
 
 let step = 0;
 let wired = false;
@@ -18,20 +19,31 @@ let btnBack = null;
 let btnNext = null;
 let btnStart = null;
 let btnSkip = null;
+let btnRetry = null;
+let completing = false;
+let retrying = false;
+let unconfirmedCompletion = false;
+let errorKey = null;
 
-function save() {
-    const s = getSettingsStore();
-    if (s && s.save) s.save();
+function canEdit() {
+    return isSettingsLoaded() && !completing && !retrying;
 }
 
-function saveNow() {
-    const s = getSettingsStore();
-    if (s && s.saveNow) return s.saveNow();
-    if (s && s.save) {
-        s.save();
-        return Promise.resolve();
+function refreshFeedback() {
+    const panel = byId('welcome-settings-feedback');
+    const message = byId('welcome-settings-error');
+    if (panel) panel.hidden = !errorKey;
+    const text = errorKey ? I18n.t(errorKey) : '';
+    if (message && message.textContent !== text) message.textContent = text;
+    if (btnRetry) {
+        btnRetry.hidden = !errorKey || isSettingsLoaded();
+        btnRetry.disabled = completing || retrying;
     }
-    return Promise.resolve();
+    for (const button of [btnStart, btnSkip])
+        if (button) button.disabled = completing || retrying;
+    for (const input of overlay.querySelectorAll(
+        '.welcome-theme-card, #welcome-lang-select, #welcome-master-toggle, #welcome-silent-update-toggle'))
+        input.disabled = !canEdit();
 }
 
 export function isWelcomeOpen() {
@@ -94,7 +106,8 @@ function setTheme(val) {
         settings.themeColor = themeColor;
         Host.call('setThemeColor', { themeColor })
             .then(data => {
-                if (data && data.themeColor && data.palette && window.VoltTheme) {
+                if (isSettingsLoaded() && currentSettings() === settings &&
+                    data && data.themeColor && data.palette && window.VoltTheme) {
                     window.VoltTheme.apply(data.themeColor, data.palette);
                 }
             })
@@ -134,10 +147,18 @@ function syncControlsFromSettings() {
 export function openWelcome() {
     if (!overlay) return;
     step = 0;
+    errorKey = null;
+    unconfirmedCompletion = false;
     syncControlsFromSettings();
+    refreshFeedback();
     render();
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
+    const outsideRecovery = byId('vm-settings-recovery');
+    if (outsideRecovery) {
+        outsideRecovery.inert = true;
+        outsideRecovery.setAttribute('aria-hidden', 'true');
+    }
 }
 
 export function closeWelcome() {
@@ -145,17 +166,68 @@ export function closeWelcome() {
     const wasOpen = isWelcomeOpen();
     overlay.classList.add('hidden');
     overlay.classList.remove('flex');
-    if (wasOpen) document.dispatchEvent(new CustomEvent('welcomeclosed'));
+    if (wasOpen) {
+        const outsideRecovery = byId('vm-settings-recovery');
+        if (outsideRecovery) {
+            outsideRecovery.inert = false;
+            outsideRecovery.removeAttribute('aria-hidden');
+        }
+        document.dispatchEvent(new CustomEvent('welcomeclosed'));
+    }
 }
 
-// Mark welcome as completed and dismiss.
-function complete() {
+function ownsFocus(origin) {
+    return !!origin && (document.activeElement === origin || document.activeElement === document.body);
+}
+
+async function complete(event) {
+    if (completing || retrying) return;
+    const origin = event?.currentTarget;
     const settings = currentSettings();
-    if (settings) {
-        settings.welcomeCompleted = true;
-        saveNow().catch(err => console.error('saveSettings failed', err));
+    if (!isSettingsLoaded() || !settings) {
+        errorKey = 'settings_recovery_read';
+        refreshFeedback();
+        if (ownsFocus(origin)) btnRetry?.focus();
+        return;
     }
-    closeWelcome();
+
+    completing = true;
+    errorKey = null;
+    const previous = settings.welcomeCompleted;
+    refreshFeedback();
+    settings.welcomeCompleted = true;
+    try {
+        await saveSettingsNow();
+        closeWelcome();
+    } catch {
+        if (currentSettings() === settings) settings.welcomeCompleted = previous;
+        unconfirmedCompletion = previous !== true;
+        errorKey = 'settings_recovery_save';
+    } finally {
+        completing = false;
+        refreshFeedback();
+        if (isWelcomeOpen() && errorKey && btnRetry && !btnRetry.hidden && ownsFocus(origin))
+            btnRetry.focus();
+    }
+}
+
+async function retrySettings() {
+    if (!errorKey || completing || retrying || isSettingsLoaded()) return;
+    retrying = true;
+    refreshFeedback();
+    try {
+        const loaded = await loadSettings();
+        errorKey = loaded ? null : 'settings_recovery_read';
+        if (loaded) {
+            if (unconfirmedCompletion && currentSettings()?.welcomeCompleted === true) closeWelcome();
+            unconfirmedCompletion = false;
+        }
+    } finally {
+        retrying = false;
+        refreshFeedback();
+        if (isWelcomeOpen() && ownsFocus(btnRetry))
+            (errorKey ? btnRetry : isLast(step) ? btnStart : btnSkip)?.focus();
+    }
 }
 
 function wireControls() {
@@ -167,28 +239,33 @@ function wireControls() {
     btnBack?.addEventListener('click', prev);
     btnStart?.addEventListener('click', complete);
     btnSkip?.addEventListener('click', complete);
+    btnRetry?.addEventListener('click', retrySettings);
     dots.forEach((d) => {
         d.addEventListener('click', () => goto(Number(d.dataset.go)));
     });
 
     // Theme
     overlay.querySelectorAll('.welcome-theme-card').forEach(card => {
-        card.addEventListener('click', () => setTheme(card.dataset.welcomeTheme));
+        card.addEventListener('click', () => {
+            if (canEdit()) setTheme(card.dataset.welcomeTheme);
+        });
     });
 
     // Language
     const langSelect = byId('welcome-lang-select');
     langSelect?.addEventListener('change', (e) => {
-        I18n.setLang(e.target.value);
+        if (canEdit()) I18n.setLang(e.target.value);
+        else e.target.value = I18n.getLang();
     });
 
     // Auto-switch
     const master = byId('welcome-master-toggle');
     master?.addEventListener('change', (e) => {
+        if (!canEdit()) { syncControlsFromSettings(); return; }
         const settings = currentSettings();
         if (settings) {
             settings.masterAutomationEnabled = e.target.checked;
-            save();
+            saveSettings();
         }
         // Keep the Power view master toggle in sync if mounted.
         const powerToggle = byId('master-toggle');
@@ -198,10 +275,11 @@ function wireControls() {
     // Silent auto updates
     const silentUpdates = byId('welcome-silent-update-toggle');
     silentUpdates?.addEventListener('change', (e) => {
+        if (!canEdit()) { syncControlsFromSettings(); return; }
         const settings = currentSettings();
         if (settings) {
             normalizeAutoUpdates(settings).silentInstallEnabled = e.target.checked;
-            save();
+            saveSettings();
         }
         const settingsToggle = byId('toggle-silent-auto-updates');
         if (settingsToggle) settingsToggle.dataset.on = e.target.checked ? 'true' : 'false';
@@ -211,6 +289,8 @@ function wireControls() {
 export function initWelcome() {
     step = 0;
     wired = false;
+    completing = retrying = unconfirmedCompletion = false;
+    errorKey = null;
     overlay = null;
     if (!Host.available) return;
 
@@ -223,11 +303,21 @@ export function initWelcome() {
     btnNext = byId('welcome-btn-next');
     btnStart = byId('welcome-btn-start');
     btnSkip = byId('welcome-btn-skip');
+    btnRetry = byId('welcome-settings-retry');
+    wireControls();
 
     document.addEventListener('settingsloaded', () => {
-        wireControls();
         const settings = currentSettings();
-        if (settings && settings.welcomeCompleted !== true) openWelcome();
+        if (isWelcomeOpen()) syncControlsFromSettings();
+        else if (settings && settings.welcomeCompleted !== true) openWelcome();
+        refreshFeedback();
+    });
+    document.addEventListener('voltsettingsaccesschanged', event => {
+        const problem = isWelcomeOpen() && event.detail?.recoveryKey;
+        const focusRetry = problem && !completing && !retrying && overlay.contains(document.activeElement);
+        if (problem) errorKey = problem;
+        refreshFeedback();
+        if (focusRetry) btnRetry?.focus();
     });
 
     // Settings → "Show welcome" button (preview only, does not flip welcomeCompleted).
@@ -236,5 +326,6 @@ export function initWelcome() {
     // Re-apply i18n to the welcome overlay when the language changes (controls persist).
     document.addEventListener('langchanged', () => {
         I18n.apply();
+        refreshFeedback();
     });
 }
