@@ -5,8 +5,8 @@ namespace VoltManager.Features.Monitoring;
 
 /// <summary>
 /// GPU usage via "GPU Engine" performance counters (sum of engtype_3D utilization).
-/// Discovery is lazy and asynchronous; when counters or samples are unavailable,
-/// later reads retry with backoff and report unavailable until a sample succeeds.
+/// Initial discovery and recovery are asynchronous and requested by reads.
+/// While unavailable, reads return immediately and request a retry only after backoff.
 /// </summary>
 public class GpuCounterProvider : IDisposable
 {
@@ -99,6 +99,12 @@ public class GpuCounterProvider : IDisposable
         _queueInitialization = queueInitialization ?? (work => _ = Task.Run(work));
     }
 
+    private void QueueDiscovery(Initialization initialization)
+    {
+        if (!IsDisposed && initialization == _initialization)
+            _queueInitialization(() => InitCounters(initialization));
+    }
+
     private void InitCounters(Initialization initialization)
     {
         lock (_gate)
@@ -178,22 +184,36 @@ public class GpuCounterProvider : IDisposable
         if (!initialization.Ready)
         {
             if (Interlocked.CompareExchange(ref initialization.Started, 1, 0) == 0)
-                _queueInitialization(() => InitCounters(initialization));
+                QueueDiscovery(initialization);
             return 0;
         }
-        lock (_gate)
+
+        // Ready can change before we enter the gate. Never wait behind a newly
+        // queued recovery; during other contention reuse only the last observation.
+        if (!System.Threading.Monitor.TryEnter(_gate))
+            return GpuAvailable ? Volatile.Read(ref _lastValue) : 0;
+
+        bool retry = false;
+        try
         {
-            try
+            if (IsDisposed || initialization != _initialization || !initialization.Ready) return 0;
+            if (_counters != null)
             {
-                if (IsDisposed || initialization != _initialization) return 0;
                 double result = ReadLocked(sampleInterval, collectPerProcess, force);
                 return IsDisposed ? 0 : result;
             }
-            finally
-            {
-                if (IsDisposed) DisposeCounters();
-            }
+
+            retry = _clock.GetElapsedTime(_lastRefreshTimestamp) >= _retryDelay;
+            if (retry) initialization.Ready = false; // Reserve a single recovery until it finishes.
         }
+        finally
+        {
+            if (IsDisposed) DisposeCounters();
+            System.Threading.Monitor.Exit(_gate);
+        }
+
+        if (retry) QueueDiscovery(initialization);
+        return 0;
     }
 
     private double ReadLocked(TimeSpan sampleInterval, bool collectPerProcess, bool force)
@@ -201,17 +221,13 @@ public class GpuCounterProvider : IDisposable
         DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
         if (!force && IsSampleFresh(_lastSampleUtc, nowUtc, sampleInterval)) return _lastValue;
 
-        var refreshInterval = _counters == null ? _retryDelay : CounterRefreshInterval(collectPerProcess);
-        bool refreshDue = _clock.GetElapsedTime(_lastRefreshTimestamp) >= refreshInterval;
-        if (_counters == null && !refreshDue) return 0;
-
         ValidationMetrics.Increment(ValidationCounter.GpuSamples);
-        if (refreshDue)
+        if (_clock.GetElapsedTime(_lastRefreshTimestamp) >= CounterRefreshInterval(collectPerProcess))
             RefreshCounters();
         if (IsDisposed || _counters == null) return 0;
 
         double sum = 0;
-        bool anyValid = false;
+        DateTime? lastSuccessfulSample = null;
         bool anyFailed = false;
         Dictionary<int, double>? byPid = collectPerProcess ? new Dictionary<int, double>() : null;
         foreach (var pair in _counters)
@@ -221,7 +237,7 @@ public class GpuCounterProvider : IDisposable
             {
                 float value = pair.Value.NextValue();
                 if (!float.IsFinite(value) || value < 0) continue;
-                anyValid = true;
+                lastSuccessfulSample = _clock.GetUtcNow().UtcDateTime;
                 sum += value;
                 if (byPid != null) AccumulatePerProcess(byPid, pair.Key, value);
             }
@@ -229,15 +245,15 @@ public class GpuCounterProvider : IDisposable
         }
         if (IsDisposed) return 0;
         if (!anyFailed) _readFaulted = false;
-        if (!anyValid)
+        if (lastSuccessfulSample is not { } sampledAtUtc)
         {
             MarkUnavailable();
             return 0;
         }
 
         _retryDelay = TimeSpan.Zero;
-        _lastSampleUtc = nowUtc;
-        if (byPid != null) _perProcess = new Gpu3DSnapshot(byPid, nowUtc);
+        _lastSampleUtc = sampledAtUtc;
+        if (byPid != null) _perProcess = new Gpu3DSnapshot(byPid, sampledAtUtc);
         _lastValue = Math.Min(100, Math.Round(sum, 1));
         _gpuAvailable = true;
         return _lastValue;

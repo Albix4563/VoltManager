@@ -159,6 +159,8 @@ public class GpuCounterProviderTests
         Assert.Equal(2, fake.Enumerations);
         fake.Clock.JumpUtc(TimeSpan.FromDays(-180));
         fake.Clock.Advance(1);
+        AssertUnavailable(provider);
+        fake.CompleteDiscovery();
         Assert.Equal(42, Read(provider));
 
         Assert.True(provider.GpuAvailable);
@@ -199,6 +201,8 @@ public class GpuCounterProviderTests
 
             fake.Clock.Advance(1);
             AssertUnavailable(provider);
+            Assert.Equal(before, fake.Enumerations);
+            fake.CompleteDiscovery();
             Assert.Equal(before + 1, fake.Enumerations);
             AssertUnavailable(provider);
             Assert.Equal(before + 1, fake.Enumerations);
@@ -206,7 +210,9 @@ public class GpuCounterProviderTests
 
         fake.EnumerationFails = false;
         fake.Clock.Advance(60_000);
-        Parallel.For(0, 16, _ => Read(provider));
+        Parallel.For(0, 16, _ => AssertUnavailable(provider));
+        Assert.Equal(7, fake.Enumerations);
+        fake.CompleteDiscovery();
         Assert.Equal(8, fake.Enumerations);
         Assert.Equal(21, Read(provider));
 
@@ -218,6 +224,8 @@ public class GpuCounterProviderTests
         fake.Clock.Advance(4_999);
         AssertUnavailable(provider);
         fake.Clock.Advance(1);
+        AssertUnavailable(provider);
+        fake.CompleteDiscovery();
         Assert.Equal(21, Read(provider));
     }
 
@@ -233,6 +241,8 @@ public class GpuCounterProviderTests
 
         fake.Names = [FirstEngine];
         fake.Clock.Advance(5_000);
+        AssertUnavailable(provider);
+        fake.CompleteDiscovery();
         Assert.Equal(21, Read(provider));
         Assert.Single(fake.Handles);
     }
@@ -256,6 +266,8 @@ public class GpuCounterProviderTests
 
         fake.OnRead = (_, _) => 7;
         fake.Clock.Advance(5_000);
+        AssertUnavailable(provider);
+        fake.CompleteDiscovery();
         Assert.Equal(14, Read(provider));
         provider.Dispose();
         Assert.All(fake.Handles, counter => Assert.Equal(1, counter.DisposeCalls));
@@ -278,6 +290,8 @@ public class GpuCounterProviderTests
         Assert.Equal(1, Assert.Single(fake.Handles).DisposeCalls);
         fake.Clock.Advance(5_000);
         AssertUnavailable(provider);
+        fake.CompleteDiscovery();
+        AssertUnavailable(provider);
         Assert.Equal(2, fake.Enumerations);
 
         fake.OnRead = (_, _) => 0;
@@ -285,6 +299,8 @@ public class GpuCounterProviderTests
         AssertUnavailable(provider);
         Assert.Equal(2, fake.Enumerations);
         fake.Clock.Advance(1);
+        AssertUnavailable(provider);
+        fake.CompleteDiscovery();
         Assert.Equal(0, Read(provider)); // A real zero is available, not an outage.
         Assert.True(provider.GpuAvailable);
         Assert.Equal(fake.Clock.GetUtcNow().UtcDateTime, provider.SampledAtUtc);
@@ -398,6 +414,172 @@ public class GpuCounterProviderTests
         Assert.Equal(1, fake.Enumerations);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Recovery_discovery_does_not_block_read_or_start_twice(bool disposeDuringDiscovery)
+    {
+        var fake = new FakeGpu { EnumerationFails = true };
+        using var provider = fake.StartAndDrainInitialization();
+        fake.EnumerationFails = false;
+        fake.Clock.Advance(5_000);
+        Assert.Equal(1, fake.Enumerations); // Advancing time alone does not wake discovery.
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        fake.OnEnumerate = () =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("fake discovery was not released");
+        };
+        Task? recovery = null;
+        fake.QueueOverride = work => recovery = Task.Run(work);
+
+        Task<double> dueRead = Task.Run(() => Read(provider));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(0, await dueRead.WaitAsync(TimeSpan.FromSeconds(1)));
+            await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => AssertUnavailable(provider))))
+                .WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(2, fake.Enumerations);
+            Assert.Empty(fake.Handles);
+            if (disposeDuringDiscovery)
+                await Task.Run(provider.Dispose).WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            release.Set();
+            await dueRead.WaitAsync(TimeSpan.FromSeconds(5));
+            if (recovery != null) await recovery.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        Assert.False(provider.GpuAvailable); // Discovery primes counters, but does not publish an unseen sample.
+        if (disposeDuringDiscovery)
+        {
+            AssertUnavailable(provider);
+            Assert.Empty(fake.Handles);
+            Assert.Equal(2, fake.Enumerations);
+            return;
+        }
+
+        Assert.Equal(21, Read(provider));
+        Assert.True(provider.GpuAvailable);
+        Assert.Equal(2, fake.Enumerations);
+    }
+
+    [Fact]
+    public void Recovered_sample_is_timestamped_after_slow_discovery_and_sampling()
+    {
+        var fake = new FakeGpu { EnumerationFails = true };
+        using var provider = fake.StartAndDrainInitialization();
+        fake.EnumerationFails = false;
+        fake.EnumerationDurationMs = 16_000;
+        fake.OnRead = (_, read) =>
+        {
+            if (read > 1) fake.Clock.Advance(250);
+            return 21;
+        };
+        fake.Clock.Advance(5_000);
+
+        AssertUnavailable(provider);
+        fake.CompleteDiscovery();
+        Assert.Equal(21, Read(provider));
+        Assert.Equal(fake.Clock.GetUtcNow().UtcDateTime, provider.SampledAtUtc);
+        Assert.Equal(provider.SampledAtUtc, provider.PerProcess3D.TimestampUtc);
+        Assert.Equal(21, provider.PerProcess3D.ByPid[12]);
+    }
+
+    [Fact]
+    public void A_late_invalid_read_does_not_make_an_earlier_valid_observation_look_fresh()
+    {
+        var fake = new FakeGpu { Names = [FirstEngine, SecondEngine] };
+        using var provider = fake.StartAndDrainInitialization();
+        DateTime startedAtUtc = fake.Clock.GetUtcNow().UtcDateTime;
+
+        int reads = 0;
+        fake.OnRead = (_, _) =>
+        {
+            if (++reads == 1) return 21;
+            fake.Clock.Advance(16_000);
+            return float.NaN;
+        };
+
+        Assert.Equal(21, Read(provider));
+        Assert.True(provider.GpuAvailable);
+        Assert.Equal(startedAtUtc, provider.SampledAtUtc);
+        Assert.Equal(startedAtUtc, provider.PerProcess3D.TimestampUtc);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Queued_recovery_cannot_start_after_dispose_or_reset(bool dispose)
+    {
+        var fake = new FakeGpu { EnumerationFails = true };
+        using var provider = fake.StartAndDrainInitialization();
+
+        fake.Clock.Advance(5_000);
+        AssertUnavailable(provider);
+        Assert.Single(fake.Initialization);
+
+        fake.EnumerationFails = false;
+        if (dispose) provider.Dispose();
+        else provider.Reset();
+
+        fake.CompleteDiscovery();
+        Assert.Equal(1, fake.Enumerations);
+        Assert.Empty(fake.Handles);
+        AssertUnavailable(provider);
+
+        if (dispose)
+        {
+            Assert.Empty(fake.Initialization);
+            return;
+        }
+
+        fake.CompleteDiscovery();
+        Assert.Equal(2, fake.Enumerations);
+        Assert.Equal(21, Read(provider));
+    }
+
+    [Fact]
+    public async Task Contention_while_healthy_reuses_the_last_observation_without_refreshing_its_timestamp()
+    {
+        var fake = new FakeGpu();
+        using var provider = fake.StartAndDrainInitialization();
+        Assert.Equal(21, Read(provider));
+        DateTime? previousSample = provider.SampledAtUtc;
+        fake.Clock.Advance(500);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        fake.OnRead = (_, _) =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("fake read was not released");
+            return 42;
+        };
+        var sampling = Task.Run(() => Read(provider));
+
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(21, await Task.Run(() => Read(provider)).WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(previousSample, provider.SampledAtUtc);
+            Assert.Equal(previousSample, provider.PerProcess3D.TimestampUtc);
+        }
+        finally
+        {
+            release.Set();
+            await sampling.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        Assert.Equal(42, await sampling);
+        Assert.Equal(fake.Clock.GetUtcNow().UtcDateTime, provider.SampledAtUtc);
+        Assert.Equal(1, fake.Enumerations);
+    }
+
     private const string FirstEngine = "pid_12_engtype_3D";
     private const string SecondEngine = "pid_24_engtype_High Priority 3D";
     private const string ThirdEngine = "pid_35_engtype_3D";
@@ -425,9 +607,15 @@ public class GpuCounterProviderTests
         public int Enumerations;
         public Func<FakeCounter, int, float> OnRead = (_, _) => 21;
         public Action? OnCreate;
+        public Action? OnEnumerate;
+        public Action<Action>? QueueOverride;
 
         public GpuCounterProvider CreateProvider()
-            => new(Enumerate, CreateCounter, Clock, Initialization.Enqueue);
+            => new(Enumerate, CreateCounter, Clock, work =>
+            {
+                if (QueueOverride != null) QueueOverride(work);
+                else Initialization.Enqueue(work);
+            });
 
         public GpuCounterProvider StartAndDrainInitialization()
         {
@@ -435,13 +623,20 @@ public class GpuCounterProviderTests
             Assert.Equal(0, Read(provider));
             Assert.False(provider.GpuAvailable);
             Assert.Equal(0, Enumerations);
-            Initialization.Dequeue()();
+            CompleteDiscovery();
             return provider;
+        }
+
+        public void CompleteDiscovery()
+        {
+            Assert.Single(Initialization);
+            Initialization.Dequeue()();
         }
 
         private string[] Enumerate()
         {
             Enumerations++;
+            OnEnumerate?.Invoke();
             Clock.Advance(EnumerationDurationMs);
             return EnumerationFails ? throw new InvalidOperationException("synthetic discovery failure") : Names;
         }
