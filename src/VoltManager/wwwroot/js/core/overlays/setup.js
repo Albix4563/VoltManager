@@ -1,6 +1,7 @@
 /**
  * Setup overlay: owns default-plan readiness for the whole frontend.
  */
+import { createModalFocus } from './modal-focus.js';
 import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
@@ -34,7 +35,15 @@ export function initSetup() {
     let currentState = null;
     let busy = false;
     let readyResolved = false;
-    let previousFocus = null;
+    function preferredFocus() {
+        if (busy) return modal;
+        return !btnRetry.classList.contains('hidden')
+            ? btnRetry : modal.querySelector('select, button:not([disabled]):not(.hidden)');
+    }
+    const dialog = createModalFocus(overlay, {
+        initialFocus: preferredFocus,
+        onEscape: () => { if (!busy) btnExit.click(); },
+    });
     let resolveReady;
     setupReady = new Promise(resolve => { resolveReady = resolve; });
 
@@ -43,29 +52,13 @@ export function initSetup() {
     }
 
     function setBusy(value) {
+        if (value && [btnInstall, btnRetry, btnAssociate].includes(document.activeElement)) dialog.focusPanel();
         busy = value;
         btnInstall.disabled = value || hasSelectedAssociations();
         btnRetry.disabled = value;
         btnAssociate.disabled = value || !hasSelectedAssociations();
         overlay.setAttribute('aria-busy', value ? 'true' : 'false');
-    }
-
-    function show() {
-        if (overlay.classList.contains('hidden')) previousFocus = document.activeElement;
-        overlay.classList.remove('hidden');
-        overlay.classList.add('flex');
-        requestAnimationFrame(() => {
-            const preferred = !btnRetry.classList.contains('hidden') && !btnRetry.disabled
-                ? btnRetry : overlay.querySelector('select:not([disabled]), button:not([disabled])');
-            (preferred || modal).focus();
-        });
-    }
-
-    function hide() {
-        overlay.classList.add('hidden');
-        overlay.classList.remove('flex');
-        if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
-        previousFocus = null;
+        if (!value && document.activeElement === modal) dialog.focus(preferredFocus());
     }
 
     function setStatus(message, isError) {
@@ -130,7 +123,7 @@ export function initSetup() {
 
     function markReady(message) {
         if (message) setStatus(message, false);
-        hide();
+        dialog.close();
         if (readyResolved) return;
         readyResolved = true;
         resolveReady();
@@ -144,20 +137,20 @@ export function initSetup() {
             markReady(message || '');
             return;
         }
-        show();
         btnInstall.classList.remove('hidden');
         renderAssociations(state);
         setStatus(message || '', false);
+        dialog.open();
     }
 
     function renderCheckError() {
         currentState = null;
-        show();
         association.classList.add('hidden');
         associationList.replaceChildren();
         btnInstall.classList.add('hidden');
         btnRetry.classList.remove('hidden');
         setStatus(I18n.t('setup_check_error'), true);
+        dialog.open();
     }
 
     async function checkDefaults({ startup = false, message = '' } = {}) {
@@ -226,28 +219,6 @@ export function initSetup() {
         }
     });
 
-    document.addEventListener('keydown', event => {
-        if (overlay.classList.contains('hidden')) return;
-        if (event.key === 'Escape' && !busy) {
-            event.preventDefault();
-            btnExit.click();
-            return;
-        }
-        if (event.key !== 'Tab') return;
-        const focusable = Array.from(modal.querySelectorAll(
-            'button:not([disabled]):not(.hidden), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )).filter(element => element.offsetParent !== null);
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-        }
-    });
 
     document.addEventListener('langchanged', () => {
         if (currentState && !currentState.allPresent) renderAssociations(currentState);

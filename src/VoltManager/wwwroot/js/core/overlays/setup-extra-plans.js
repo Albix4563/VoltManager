@@ -2,6 +2,7 @@
  * Detects and optionally removes power plans beyond VoltManager's three primary plans.
  * Deletion only happens after an explicit user click.
  */
+import { createModalFocus } from './modal-focus.js';
 import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
@@ -44,7 +45,10 @@ export function initSetupExtraPlans() {
     let busy = false;
     let closing = false;
     let closeTimer = null;
-    let previousFocus = null;
+    const dialog = createModalFocus(overlay, {
+        initialFocus: () => list.querySelector('input[type="checkbox"]') ?? btnLater,
+        onEscape: () => { if (!busy) close(); },
+    });
 
     const t = key => I18n.t(key);
     const format = (key, values) => I18n.format(t(key), values);
@@ -68,23 +72,14 @@ export function initSetupExtraPlans() {
     function show() {
         clearTimeout(closeTimer);
         closing = false;
-        previousFocus = document.activeElement;
-        overlay.classList.remove('hidden');
-        overlay.classList.add('flex');
-        requestAnimationFrame(() => {
-            const firstCheckbox = list.querySelector('input[type="checkbox"]');
-            (firstCheckbox || btnDelete || btnLater).focus();
-        });
+        dialog.open();
     }
 
     function close() {
         clearTimeout(closeTimer);
         closing = false;
-        overlay.classList.add('hidden');
-        overlay.classList.remove('flex');
+        dialog.close();
         busy = false;
-        if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
-        previousFocus = null;
     }
 
     function setStatus(message, isError) {
@@ -95,7 +90,9 @@ export function initSetupExtraPlans() {
 
     function updateDeleteButton() {
         const selected = list.querySelectorAll('input[type="checkbox"]:checked').length;
-        btnDelete.disabled = busy || closing || selected === 0;
+        const disabled = busy || closing || selected === 0;
+        if (disabled && document.activeElement === btnDelete) dialog.focusPanel();
+        btnDelete.disabled = disabled;
         selectedCount.textContent = format('extra_plans_selected_count', { count: selected });
     }
 
@@ -261,28 +258,6 @@ export function initSetupExtraPlans() {
     btnDelete.addEventListener('click', deleteSelected);
     btnLater.addEventListener('click', close);
     btnDismiss.addEventListener('click', dismissCurrent);
-    document.addEventListener('keydown', event => {
-        if (isHidden(overlay)) return;
-        if (event.key === 'Escape' && !busy) {
-            event.preventDefault();
-            close();
-            return;
-        }
-        if (event.key !== 'Tab') return;
-        const focusable = Array.from(modal.querySelectorAll(
-            'button:not([disabled]):not(.hidden), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )).filter(element => element.offsetParent !== null);
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-        }
-    });
 
     document.addEventListener('langchanged', () => {
         if (!currentReport || isHidden(overlay)) return;

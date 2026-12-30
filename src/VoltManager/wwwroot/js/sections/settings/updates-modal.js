@@ -2,6 +2,8 @@
  * Update modal UI, download/install handoff, snooze/skip actions, and welcome-queued handoff.
  */
 import { Host } from '../../core/bridge.js';
+import { I18n } from '../../i18n/index.js';
+import { createModalFocus } from '../../core/overlays/modal-focus.js';
 import { isWelcomeOpen } from '../../core/overlays/welcome.js';
 import { lt, tr, esc, setStatus, normalizeUpdateInfo, formatVersion, normalizeVersion } from './core.js';
 
@@ -15,6 +17,16 @@ let updateInfo = null;
 let modalActionsMounted = false;
 let pendingWelcomeUpdateInfo = null;
 let installHandoffTimer = 0;
+let modalFocus = null;
+let modalBusy = false;
+let modalRelease = null;
+
+function dialogFor(overlay) {
+    return modalFocus ??= createModalFocus(overlay, {
+        initialFocus: () => document.getElementById('update-modal-title'),
+        onEscape: closeUpdateModal,
+    });
+}
 
 export function setDownloadUrl(url) {
     downloadUrl = url;
@@ -39,6 +51,8 @@ export function setDownloadButtonVisible(visible) {
 }
 
 export function refreshLabels() {
+    document.getElementById('upd-modal-notes')?.setAttribute('aria-label',
+        I18n.feature('uiReorganization', 'changelog_panel', undefined, 'Changelog'));
     const map = {
         'upd-modal-snooze-label': lt('snoozeFor'), 'upd-modal-btn-snooze': lt('snooze'),
         'upd-modal-btn-skip': lt('skip'), 'upd-modal-snooze-15': lt('min15'),
@@ -67,8 +81,10 @@ function mountUpdateModalActions() {
 }
 
 function setModalActionsDisabled(disabled) {
+    modalBusy = disabled;
     ['upd-modal-btn-install', 'upd-modal-btn-dismiss', 'upd-modal-btn-snooze', 'upd-modal-btn-skip', 'upd-modal-snooze-minutes']
         .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = disabled; });
+    if (disabled) modalFocus?.focus(document.getElementById('upd-modal-btn-close'));
 }
 
 export function openUpdateModal(info) {
@@ -77,7 +93,15 @@ export function openUpdateModal(info) {
     downloadUrl = info && info.downloadUrl ? info.downloadUrl : downloadUrl;
     const overlay = document.getElementById('update-modal-overlay');
     if (!overlay) return;
+    const dialog = dialogFor(overlay);
+    if (modalBusy) {
+        // Closing the window within the page doesn't cancel the active update.
+        // Reopening must keep that release, its progress and its disabled actions.
+        dialog.open();
+        return;
+    }
     const opening = overlay.classList.contains('hidden');
+    modalRelease = { ...info, downloadUrl: info?.downloadUrl || downloadUrl };
     mountUpdateModalActions();
     refreshLabels();
 
@@ -135,9 +159,8 @@ export function openUpdateModal(info) {
         notesEl.innerHTML = html || '<p class="text-label-md text-on-surface-variant">' + esc(tr('msg_no_info', lt('noInfo'))) + '</p>';
     }
 
-    overlay.classList.remove('hidden');
-    overlay.classList.add('flex');
     if (opening && notesEl) notesEl.scrollTop = 0;
+    dialog.open();
 }
 
 export function openUpdateModalAfterWelcome(info) {
@@ -156,10 +179,7 @@ function flushQueuedWelcomeUpdate() {
 }
 
 export function closeUpdateModal() {
-    const overlay = document.getElementById('update-modal-overlay');
-    if (!overlay) return;
-    overlay.classList.add('hidden');
-    overlay.classList.remove('flex');
+    modalFocus?.close();
 }
 
 function showUpdateModalError(stateMsg, msg) {
@@ -171,11 +191,13 @@ function showUpdateModalError(stateMsg, msg) {
 }
 
 async function snoozeUpdateFromModal() {
+    if (modalBusy) return;
     const select = document.getElementById('upd-modal-snooze-minutes');
     const minutes = parseInt(select?.value || '30', 10) || 30;
     setModalActionsDisabled(true);
     try {
         await Host.call('snoozeUpdate', { minutes });
+        modalBusy = false;
         closeUpdateModal();
         setStatus(lt('snoozed'), false);
     } catch (err) {
@@ -185,13 +207,17 @@ async function snoozeUpdateFromModal() {
 }
 
 async function skipUpdateFromModal() {
-    const version = normalizeVersion(updateInfo && updateInfo.latestVersion);
+    if (modalBusy) return;
+    const version = normalizeVersion(modalRelease?.latestVersion);
     if (!version) return;
     setModalActionsDisabled(true);
     try {
         await Host.call('skipUpdateVersion', { version });
-        downloadUrl = null;
-        setDownloadButtonVisible(false);
+        if (normalizeVersion(updateInfo?.latestVersion) === version) {
+            downloadUrl = null;
+            setDownloadButtonVisible(false);
+        }
+        modalBusy = false;
         closeUpdateModal();
         setStatus(lt('skipped'), false);
     } catch (err) {
@@ -201,7 +227,8 @@ async function skipUpdateFromModal() {
 }
 
 async function doDownloadAndInstall() {
-    if (!downloadUrl) return;
+    const url = modalRelease?.downloadUrl;
+    if (modalBusy || !url) return;
     clearTimeout(installHandoffTimer);
     const progWrap = document.getElementById('upd-modal-progress-wrap');
     const progBar = document.getElementById('upd-modal-bar');
@@ -216,7 +243,7 @@ async function doDownloadAndInstall() {
     try {
         // The RPC spans the whole download: the host enforces its own inactivity
         // timeout, so the generic 120s bridge timeout must not cut slow links.
-        const result = await Host.call('downloadUpdate', { url: downloadUrl }, { timeoutMs: UPDATE_DOWNLOAD_RPC_TIMEOUT_MS });
+        const result = await Host.call('downloadUpdate', { url }, { timeoutMs: UPDATE_DOWNLOAD_RPC_TIMEOUT_MS });
         if (result && result.deferred) {
             setModalActionsDisabled(false);
             if (progWrap) progWrap.classList.add('hidden');

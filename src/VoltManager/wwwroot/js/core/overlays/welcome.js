@@ -4,6 +4,7 @@
  * Lets the user pick theme, language and local preferences up-front.
  * Re-openable from Settings via openWelcome().
  */
+import { createModalFocus } from './modal-focus.js';
 import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
@@ -13,6 +14,7 @@ import { isSettingsLoaded, loadSettings, saveSettings, saveSettingsNow } from '.
 let step = 0;
 let wired = false;
 let overlay = null;
+let dialog = null;
 let steps = [];
 let dots = [];
 let btnBack = null;
@@ -42,19 +44,27 @@ function refreshFeedback() {
         message.hidden = !errorKey;
         if (message.textContent !== text) message.textContent = text;
     }
+    const hideContinue = !canContinueWithoutSaving;
+    const hideRetry = !errorKey || isSettingsLoaded();
+    const waiting = completing || retrying;
+    const inputs = overlay.querySelectorAll(
+        '.welcome-theme-card, #welcome-lang-select, #welcome-master-toggle, #welcome-silent-update-toggle');
+    const focused = document.activeElement;
+    if ((focused === btnContinue && (hideContinue || completing)) ||
+        (focused === btnRetry && (hideRetry || waiting)) ||
+        (waiting && (focused === btnStart || focused === btnSkip)) ||
+        (!canEdit() && Array.from(inputs).includes(focused))) dialog?.focusPanel();
     if (btnContinue) {
-        btnContinue.hidden = !canContinueWithoutSaving;
+        btnContinue.hidden = hideContinue;
         btnContinue.disabled = completing;
     }
     if (btnRetry) {
-        btnRetry.hidden = !errorKey || isSettingsLoaded();
-        btnRetry.disabled = completing || retrying;
+        btnRetry.hidden = hideRetry;
+        btnRetry.disabled = waiting;
     }
     for (const button of [btnStart, btnSkip])
-        if (button) button.disabled = completing || retrying;
-    for (const input of overlay.querySelectorAll(
-        '.welcome-theme-card, #welcome-lang-select, #welcome-master-toggle, #welcome-silent-update-toggle'))
-        input.disabled = !canEdit();
+        if (button) button.disabled = waiting;
+    for (const input of inputs) input.disabled = !canEdit();
 }
 
 export function isWelcomeOpen() {
@@ -65,6 +75,8 @@ function isLast(i) {
     return i === steps.length - 1;
 }
 
+const stepHeading = () => steps[step]?.querySelector('h1, h2');
+
 function render() {
     steps.forEach((el) => {
         const n = Number(el.dataset.step);
@@ -73,6 +85,8 @@ function render() {
         el.classList.toggle('flex', visible);
     });
     dots.forEach((d, i) => { d.dataset.active = (i === step) ? 'true' : 'false'; });
+    const heading = stepHeading();
+    if (heading) overlay.querySelector('[role="dialog"]')?.setAttribute('aria-labelledby', heading.id);
 
     if (btnBack) btnBack.classList.toggle('hidden', step === 0);
     if (btnNext) btnNext.classList.toggle('hidden', isLast(step));
@@ -83,8 +97,11 @@ function render() {
 }
 
 function goto(i) {
-    step = Math.max(0, Math.min(steps.length - 1, i));
+    const next = Math.max(0, Math.min(steps.length - 1, i));
+    if (step === next) return;
+    step = next;
     render();
+    dialog?.focus(stepHeading());
 }
 
 function next() { goto(step + 1); }
@@ -156,7 +173,7 @@ function syncControlsFromSettings() {
 }
 
 export function openWelcome() {
-    if (!overlay) return;
+    if (!dialog || isWelcomeOpen()) return;
     step = 0;
     errorKey = null;
     unconfirmedCompletion = false;
@@ -164,45 +181,36 @@ export function openWelcome() {
     syncControlsFromSettings();
     refreshFeedback();
     render();
-    overlay.classList.remove('hidden');
-    overlay.classList.add('flex');
-    const outsideRecovery = byId('vm-settings-recovery');
-    if (outsideRecovery) {
-        outsideRecovery.inert = true;
-        outsideRecovery.setAttribute('aria-hidden', 'true');
-    }
+    dialog.open();
+}
+
+function recoveryFocus() {
+    const banner = byId('vm-settings-recovery');
+    const retry = byId('vm-settings-retry');
+    return banner && !banner.hidden && retry && !retry.hidden && !retry.disabled
+        ? retry : document.querySelector('#nav-list [aria-current="page"]')
+            ?? document.querySelector('#nav-list a[data-view]');
 }
 
 export function closeWelcome({ focusRecovery = false } = {}) {
-    if (!overlay) return;
-    const wasOpen = isWelcomeOpen();
-    overlay.classList.add('hidden');
-    overlay.classList.remove('flex');
-    if (wasOpen) {
-        const outsideRecovery = byId('vm-settings-recovery');
-        if (outsideRecovery) {
-            outsideRecovery.inert = false;
-            outsideRecovery.removeAttribute('aria-hidden');
-        }
-        if (focusRecovery) {
-            const retry = byId('vm-settings-retry');
-            const target = outsideRecovery && !outsideRecovery.hidden && retry && !retry.hidden && !retry.disabled
-                ? retry : document.querySelector('#nav-list [aria-current="page"]')
-                    ?? document.querySelector('#nav-list a[data-view]');
-            target?.focus({ preventScroll: true });
-        }
-        document.dispatchEvent(new CustomEvent('welcomeclosed'));
-    }
+    if (!isWelcomeOpen()) return;
+    dialog.close(focusRecovery ? recoveryFocus : undefined);
+    document.dispatchEvent(new CustomEvent('welcomeclosed'));
+}
+
+function dismissForSession() {
+    if (!isWelcomeOpen() || completing) return;
+    dismissedForSession = true;
+    closeWelcome({ focusRecovery: canContinueWithoutSaving });
 }
 
 function continueWithoutSaving() {
-    if (!isWelcomeOpen() || !canContinueWithoutSaving || completing) return;
-    dismissedForSession = true;
-    closeWelcome({ focusRecovery: true });
+    if (canContinueWithoutSaving) dismissForSession();
 }
 
 function ownsFocus(origin) {
-    return !!origin && (document.activeElement === origin || document.activeElement === document.body);
+    return !!origin && dialog?.isTop() && (document.activeElement === origin ||
+        document.activeElement === document.body || document.activeElement === overlay.querySelector('[role="dialog"]'));
 }
 
 async function complete(event) {
@@ -320,6 +328,7 @@ export function initWelcome() {
     canContinueWithoutSaving = dismissedForSession = false;
     errorKey = null;
     overlay = null;
+    dialog = null;
     if (!Host.available) return;
 
     overlay = byId('welcome-overlay');
@@ -333,6 +342,10 @@ export function initWelcome() {
     btnSkip = byId('welcome-btn-skip');
     btnRetry = byId('welcome-settings-retry');
     btnContinue = byId('welcome-settings-continue');
+    dialog = createModalFocus(overlay, {
+        initialFocus: () => errorKey && btnRetry && !btnRetry.hidden && !btnRetry.disabled ? btnRetry : stepHeading(),
+        onEscape: () => { if (!retrying || canContinueWithoutSaving) dismissForSession(); },
+    });
     wireControls();
 
     document.addEventListener('settingsloaded', () => {

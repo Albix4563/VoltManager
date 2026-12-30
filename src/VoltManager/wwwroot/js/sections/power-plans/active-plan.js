@@ -6,6 +6,7 @@ import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
+import { createModalFocus } from '../../core/overlays/modal-focus.js';
 import { reportActionFailure } from '../../core/action-feedback.js';
 import { isSettingsLoaded } from '../overview/settings-store.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
@@ -29,6 +30,7 @@ let openPlanHistoryButton = null;
 let gamingModeHome = null;
 let gamingModeHomeToggle = null;
 let overrideOverlay = null;
+let overrideDialog = null;
 let overridePlanLabel = null;
 let overrideWarning = null;
 let overrideError = null;
@@ -188,8 +190,7 @@ function resetOverrideModal() {
 function closeOverrideModal() {
     if (!overrideOverlay) return;
     overrideOverlay.style.display = 'none';
-    overrideOverlay.classList.add('hidden');
-    overrideOverlay.classList.remove('flex');
+    overrideDialog?.close();
     pendingPlan = null;
     resetOverrideModal();
 }
@@ -200,8 +201,7 @@ export function openOverrideModal(plan) {
     resetOverrideModal();
     if (overridePlanLabel) overridePlanLabel.textContent = planName(plan);
     overrideOverlay.style.display = 'flex';
-    overrideOverlay.classList.remove('hidden');
-    overrideOverlay.classList.add('flex');
+    overrideDialog?.open();
 }
 
 async function applyOverride() {
@@ -263,6 +263,10 @@ export function initActivePlan() {
     overrideError = byId('manual-override-error');
     overrideConfirm = byId('btn-manual-override-confirm');
     overrideCancel = byId('btn-manual-override-cancel');
+    overrideDialog = overrideOverlay && createModalFocus(overrideOverlay, {
+        initialFocus: () => overrideCancel,
+        onEscape: () => { if (!switching) closeOverrideModal(); },
+    });
     overrideOptions = Array.from(document.querySelectorAll('.manual-override-option'));
 
     activeOverride = null;
