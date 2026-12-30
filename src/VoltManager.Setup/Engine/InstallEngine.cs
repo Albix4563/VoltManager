@@ -50,7 +50,6 @@ namespace VoltManager.Setup.Engine
         private const string AppExe         = "VoltManager.exe";
         private const string ARP_KEY        = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VoltManager";
         private const string INNO_ARP_KEY   = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{B7E64C0A-52D1-4E2B-9C0F-VOLTMGR00001}_is1";
-        private const string STARTUP_TASK   = "VoltManagerAutostart";
         private const string WEBVIEW2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
 
         private static readonly char[] QuoteSpecialChars = { ' ', '\t', '"' };
@@ -1594,8 +1593,7 @@ namespace VoltManager.Setup.Engine
             }
 
             string exe = Path.Combine(installDir, AppExe);
-            SchtasksResult result = SchtasksRunner.Run(
-                $"/create /f /tn \"{STARTUP_TASK}\" /tr \"\\\"{exe}\\\" --minimized\" /sc onlogon /rl highest /delay 0000:30");
+            SchtasksResult result = SetupStartupTask.Register(exe);
             if (result.Success)
                 return;
 
