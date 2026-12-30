@@ -11,8 +11,9 @@ import { publish } from '../../core/host-globals.js';
 const SAVE_DEBOUNCE_MS = 400;
 const loadHooks = [];
 const afterSaveHooks = [];
+const monitoringLocks = new WeakSet();
 const EDITOR_SELECTORS = [
-    '#btn-monitoring-toggle', '#view-overview .vm-quick-grid',
+    '#view-overview .vm-quick-grid',
     '#plan-control', '#btn-clear-manual-override', '#vm-power-source', '#vm-keep-awake',
     '#vm-panel-automations-rules .vm-row-panel', '#vm-rules-sampling', '#vm-automation-profiles',
     '#vm-automation-gaming', '#vm-detail-panel-gaming-detection', '#vm-detail-panel-gaming-rules',
@@ -75,6 +76,18 @@ export function isSettingsLoaded() {
 function renderRecovery() {
     if (typeof document === 'undefined') return;
     const locked = !!Host?.available && !isSettingsLoaded();
+    const monitoring = byId('btn-monitoring-toggle');
+    if (monitoring) {
+        // Keep the standalone control discoverable, but never activate it without
+        // settings. Only release a disabled state acquired by this settings gate.
+        if (locked && !monitoring.disabled) {
+            monitoringLocks.add(monitoring);
+            monitoring.disabled = true;
+        } else if (!locked && monitoringLocks.delete(monitoring)) {
+            monitoring.disabled = false;
+        }
+        monitoring.toggleAttribute('data-vm-settings-locked', locked);
+    }
     for (const editor of document.querySelectorAll(EDITOR_SELECTORS)) {
         editor.inert = locked;
         editor.toggleAttribute('data-vm-settings-locked', locked);

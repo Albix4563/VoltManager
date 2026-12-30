@@ -1,4 +1,5 @@
 export default {
+  "welcome_continue_without_saving": "Continuar sin guardar",
   "settings_recovery_loading": "Cargando la configuración…",
   "settings_recovery_read": "No se pudo leer la configuración. Los controles están desactivados.",
   "settings_recovery_save": "No se confirmó el guardado. Vuelve a cargar la configuración antes de editarla.",

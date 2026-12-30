@@ -1,4 +1,5 @@
 export default {
+  "welcome_continue_without_saving": "不保存并继续",
   "settings_recovery_loading": "正在加载设置…",
   "settings_recovery_read": "无法读取设置。控件已禁用。",
   "settings_recovery_save": "未确认保存。请重新加载设置后再修改。",

@@ -20,6 +20,9 @@ let btnNext = null;
 let btnStart = null;
 let btnSkip = null;
 let btnRetry = null;
+let btnContinue = null;
+let canContinueWithoutSaving = false;
+let dismissedForSession = false;
 let completing = false;
 let retrying = false;
 let unconfirmedCompletion = false;
@@ -30,11 +33,19 @@ function canEdit() {
 }
 
 function refreshFeedback() {
+    if (errorKey && isWelcomeOpen()) canContinueWithoutSaving = true;
     const panel = byId('welcome-settings-feedback');
     const message = byId('welcome-settings-error');
-    if (panel) panel.hidden = !errorKey;
-    const text = errorKey ? I18n.t(errorKey) : '';
-    if (message && message.textContent !== text) message.textContent = text;
+    if (panel) panel.hidden = !errorKey && !canContinueWithoutSaving;
+    if (message) {
+        const text = errorKey ? I18n.t(errorKey) : '';
+        message.hidden = !errorKey;
+        if (message.textContent !== text) message.textContent = text;
+    }
+    if (btnContinue) {
+        btnContinue.hidden = !canContinueWithoutSaving;
+        btnContinue.disabled = completing;
+    }
     if (btnRetry) {
         btnRetry.hidden = !errorKey || isSettingsLoaded();
         btnRetry.disabled = completing || retrying;
@@ -149,6 +160,7 @@ export function openWelcome() {
     step = 0;
     errorKey = null;
     unconfirmedCompletion = false;
+    canContinueWithoutSaving = false;
     syncControlsFromSettings();
     refreshFeedback();
     render();
@@ -161,7 +173,7 @@ export function openWelcome() {
     }
 }
 
-export function closeWelcome() {
+export function closeWelcome({ focusRecovery = false } = {}) {
     if (!overlay) return;
     const wasOpen = isWelcomeOpen();
     overlay.classList.add('hidden');
@@ -172,8 +184,21 @@ export function closeWelcome() {
             outsideRecovery.inert = false;
             outsideRecovery.removeAttribute('aria-hidden');
         }
+        if (focusRecovery) {
+            const retry = byId('vm-settings-retry');
+            const target = outsideRecovery && !outsideRecovery.hidden && retry && !retry.hidden && !retry.disabled
+                ? retry : document.querySelector('#nav-list [aria-current="page"]')
+                    ?? document.querySelector('#nav-list a[data-view]');
+            target?.focus({ preventScroll: true });
+        }
         document.dispatchEvent(new CustomEvent('welcomeclosed'));
     }
+}
+
+function continueWithoutSaving() {
+    if (!isWelcomeOpen() || !canContinueWithoutSaving || completing) return;
+    dismissedForSession = true;
+    closeWelcome({ focusRecovery: true });
 }
 
 function ownsFocus(origin) {
@@ -217,6 +242,7 @@ async function retrySettings() {
     refreshFeedback();
     try {
         const loaded = await loadSettings();
+        if (!isWelcomeOpen()) return; // Closing for this session also revokes this dialog's focus handoff.
         errorKey = loaded ? null : 'settings_recovery_read';
         if (loaded) {
             if (unconfirmedCompletion && currentSettings()?.welcomeCompleted === true) closeWelcome();
@@ -240,6 +266,7 @@ function wireControls() {
     btnStart?.addEventListener('click', complete);
     btnSkip?.addEventListener('click', complete);
     btnRetry?.addEventListener('click', retrySettings);
+    btnContinue?.addEventListener('click', continueWithoutSaving);
     dots.forEach((d) => {
         d.addEventListener('click', () => goto(Number(d.dataset.go)));
     });
@@ -290,6 +317,7 @@ export function initWelcome() {
     step = 0;
     wired = false;
     completing = retrying = unconfirmedCompletion = false;
+    canContinueWithoutSaving = dismissedForSession = false;
     errorKey = null;
     overlay = null;
     if (!Host.available) return;
@@ -304,12 +332,13 @@ export function initWelcome() {
     btnStart = byId('welcome-btn-start');
     btnSkip = byId('welcome-btn-skip');
     btnRetry = byId('welcome-settings-retry');
+    btnContinue = byId('welcome-settings-continue');
     wireControls();
 
     document.addEventListener('settingsloaded', () => {
         const settings = currentSettings();
         if (isWelcomeOpen()) syncControlsFromSettings();
-        else if (settings && settings.welcomeCompleted !== true) openWelcome();
+        else if (!dismissedForSession && settings && settings.welcomeCompleted !== true) openWelcome();
         refreshFeedback();
     });
     document.addEventListener('voltsettingsaccesschanged', event => {

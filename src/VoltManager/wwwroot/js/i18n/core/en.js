@@ -1,4 +1,5 @@
 export default {
+  "welcome_continue_without_saving": "Continue without saving",
   "settings_recovery_loading": "Loading settings…",
   "settings_recovery_read": "Could not read settings. Controls are disabled.",
   "settings_recovery_save": "Save not confirmed. Reload settings before making changes.",

@@ -311,7 +311,7 @@ function wireShellControls() {
     if (btnMonitoring) {
         btnMonitoring.addEventListener('click', async () => {
             const store = getSettingsStore();
-            if (!store || !Host.available || !isSettingsLoaded()) return;
+            if (!store || !Host.available || !isSettingsLoaded() || btnMonitoring.disabled) return;
             if (gamingModeActive) {
                 try { await setGamingMode(false); }
                 catch (err) { reportActionFailure(err, 'action_gaming_failed'); }

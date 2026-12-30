@@ -15,16 +15,19 @@ const markup = html.slice(html.indexOf('id="welcome-overlay"'), html.indexOf('<!
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-async function openWelcome(t, { welcomeCompleted = false, onSave, failFirstRead = false } = {}) {
+async function openWelcome(t, { welcomeCompleted = false, onSave, onRead, failFirstRead = false } = {}) {
   const env = installBrowser({ timers: true });
   t.after(env.restore);
   const { document, window } = env;
   const ids = [...markup.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-  for (const id of ['welcome-overlay', 'btn-show-welcome', ...ids]) {
+  for (const id of ['welcome-overlay', 'btn-show-welcome', 'vm-settings-recovery',
+    'vm-settings-recovery-message', 'vm-settings-retry', ...ids]) {
     const classes = id === 'welcome-overlay' ? ['hidden'] : [];
     document.registerId(new FakeNode({ id, classes }));
   }
   const get = id => document.getElementById(id);
+  const nav = document.registerId(new FakeNode({ id: 'nav-current' }));
+  document.registerSelector('#nav-list [aria-current="page"]', [nav]);
   const steps = [...markup.matchAll(/class="welcome-step\b[^"]*" data-step="(\d+)"/g)]
     .map(([, step]) => new FakeNode({ dataset: { step } }));
   const dots = [...markup.matchAll(/class="welcome-dot" data-go="(\d+)"/g)]
@@ -43,8 +46,10 @@ async function openWelcome(t, { welcomeCompleted = false, onSave, failFirstRead 
   Host.call = async (method, payload) => {
     hostCalls.push([method, payload]);
     if (method === 'getSettings') {
-      if (++reads === 1 && failFirstRead) throw new Error('Synthetic initial read failure.');
-      return { settings: structuredClone(persisted), startWithWindows: false };
+      reads++;
+      if (reads === 1 && failFirstRead) throw new Error('Synthetic initial read failure.');
+      const result = { settings: structuredClone(persisted), startWithWindows: false };
+      return onRead ? onRead(reads, result) : result;
     }
     if (method === 'getSystemInfo') return { hasBattery: false };
     if (method === 'saveSettings') {
@@ -163,7 +168,8 @@ test('welcome recovery is reachable even if the first settings read failed', asy
   await settle();
   assert.equal(h.reads(), 2);
   assert.equal(h.saves(), 0);
-  assert.equal(h.get('welcome-settings-feedback').hidden, true);
+  assert.equal(h.get('welcome-settings-error').hidden, true);
+  assert.equal(h.get('welcome-settings-continue').hidden, false);
   assert.equal(isWelcomeOpen(), true);
   h.click('welcome-btn-skip');
   await settle();
@@ -222,6 +228,89 @@ for (const persisted of [false, true]) {
       assert.equal(h.saves(), 2);
       assert.equal(isWelcomeOpen(), false);
     }
+  });
+}
+
+test('persistent save failure can be dismissed for this session without claiming completion', async (t) => {
+  const h = await openWelcome(t, { onSave: () => ({ success: false }) });
+  h.click('welcome-btn-skip');
+  await settle();
+  assert.equal(isWelcomeOpen(), true);
+  assert.equal(h.get('welcome-settings-continue')?.hidden, false, 'a visible session-only exit is required');
+  assert.equal(h.settings.welcomeCompleted, false);
+
+  h.click('welcome-settings-continue');
+  assert.equal(isWelcomeOpen(), false);
+  assert.equal(h.settings.welcomeCompleted, false);
+  assert.equal(h.saves(), 1);
+  assert.equal(h.reads(), 1);
+  assert.deepEqual(h.notifications, ['welcomeclosed']);
+  assert.equal(h.get('vm-settings-recovery').inert, false);
+  assert.equal(h.get('vm-settings-recovery').getAttribute('aria-hidden'), null);
+  assert.equal(h.get('vm-settings-recovery').hidden, false);
+  assert.equal(h.get('vm-settings-retry').focused, true);
+
+  h.click('vm-settings-retry');
+  await settle();
+  assert.equal(h.reads(), 2);
+  assert.equal(h.saves(), 1);
+  assert.equal(h.settings.welcomeCompleted, false);
+  assert.equal(isWelcomeOpen(), false, 'a later settingsloaded must not auto-open in this session');
+  h.click('btn-show-welcome');
+  assert.equal(isWelcomeOpen(), true, 'explicit preview remains possible');
+});
+
+test('persistent read failure in Welcome can be dismissed without settings or writes', async (t) => {
+  const h = await openWelcome(t, { onRead: () => { throw new Error('Synthetic persistent read failure.'); } });
+  h.click('btn-show-welcome');
+  h.click('welcome-btn-skip');
+  h.click('welcome-settings-retry');
+  await settle();
+  h.click('welcome-settings-retry');
+  await settle();
+  assert.equal(h.reads(), 3);
+  assert.equal(isWelcomeOpen(), true);
+  assert.equal(h.get('welcome-settings-continue')?.hidden, false);
+
+  h.click('welcome-settings-continue');
+  assert.equal(isWelcomeOpen(), false);
+  assert.equal(h.settings, undefined);
+  assert.equal(h.reads(), 3);
+  assert.equal(h.saves(), 0);
+  assert.equal(h.get('vm-settings-recovery').hidden, false);
+  assert.equal(h.get('vm-settings-retry').focused, true);
+});
+
+for (const late of [false, true]) {
+  test(`session-only exit remains available around a successful read (late=${late})`, async (t) => {
+    let reply;
+    const h = await openWelcome(t, { onSave: () => ({ success: false }), onRead: (num, result) =>
+      num === 1 ? result : new Promise(resolve => { reply = () => resolve(result); }),
+    });
+    h.click('welcome-btn-skip');
+    await settle();
+    h.click('welcome-settings-retry');
+    await settle();
+    if (!late) {
+      reply();
+      await settle();
+      assert.equal(h.get('welcome-settings-error').textContent, '', 'do not keep a false error after a good read');
+    }
+    assert.equal(h.get('welcome-settings-continue')?.hidden, false);
+    assert.equal(h.get('welcome-settings-continue')?.disabled, false);
+    h.click('welcome-settings-continue');
+    assert.equal(h.get('nav-current').focused, true);
+    if (late) {
+      reply();
+      await settle();
+    }
+
+    assert.equal(isWelcomeOpen(), false);
+    assert.equal(h.settings.welcomeCompleted, false);
+    assert.equal(h.saves(), 1);
+    assert.equal(h.reads(), 2);
+    assert.equal(h.get('vm-settings-recovery').hidden, true);
+    assert.deepEqual(h.notifications, ['welcomeclosed']);
   });
 }
 

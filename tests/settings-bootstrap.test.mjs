@@ -12,7 +12,7 @@ import { FakeNode } from './helpers/dom-harness.mjs';
 const source = name => readFileSync(new URL('../src/VoltManager/wwwroot/' + name, import.meta.url), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-async function bootRealSettingsPath(t, { initialLang = 'en' } = {}) {
+async function bootRealSettingsPath(t, { initialLang = 'en', monitoringInitiallyDisabled = false } = {}) {
     const env = installBrowser({ storage: { volt_lang: initialLang } });
     t.after(env.restore);
     const { document, window } = env;
@@ -31,6 +31,12 @@ async function bootRealSettingsPath(t, { initialLang = 'en' } = {}) {
         document.registerId(node);
         nodes.set(id, node);
     }
+
+    const monitoring = document.registerId(new FakeNode({ id: 'btn-monitoring-toggle', tagName: 'BUTTON' }));
+    monitoring.disabled = monitoringInitiallyDisabled;
+    monitoring.toggleAttribute = (name, value) => value
+        ? monitoring.setAttribute(name, '') : monitoring.removeAttribute(name);
+    nodes.set(monitoring.id, monitoring);
 
     const errors = [];
     const origError = console.error;
@@ -173,6 +179,30 @@ test('failed bootstrap does not arm a future save before a successful retry', as
     assert.equal(window.__voltSettings.get().language, 'es');
     assert.equal(env.sent.filter(req => ['saveSettings', 'setLanguage'].includes(req.method)).length, 0);
 });
+
+for (const preDisabled of [false, true]) {
+    test(`monitoring uses native disable without overwriting an independent disable (preexisting=${preDisabled})`, async (t) => {
+        const { env, nodes, loadPromise, getSettingsReq } = await bootRealSettingsPath(t, {
+            monitoringInitiallyDisabled: preDisabled,
+        });
+        const monitoring = nodes.get('btn-monitoring-toggle');
+        assert.equal(monitoring.disabled, true);
+        assert.equal(!!monitoring.inert, false);
+        assert.equal(monitoring.getAttribute('data-vm-settings-locked'), '');
+
+        env.respond({ id: getSettingsReq.id, ok: true, result: { settings: {} } });
+        await loadPromise;
+        assert.equal(monitoring.disabled, true, 'a malformed reply does not authorize monitoring');
+
+        const retry = nodes.get('vm-settings-retry');
+        retry.dispatchEvent({ type: 'click', target: retry });
+        const read = env.sent.findLast(m => m.method === 'getSettings');
+        env.respond({ id: read.id, ok: true, result: { settings: validSettings() } });
+        await flush();
+        assert.equal(monitoring.disabled, preDisabled);
+        assert.equal(monitoring.getAttribute('data-vm-settings-locked'), null);
+    });
+}
 
 test('first valid reply on Retry migrates the original legacy language even after a host language event', async (t) => {
     const ctx = await bootRealSettingsPath(t, { initialLang: 'it' });

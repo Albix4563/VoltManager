@@ -253,6 +253,23 @@ public class SettingsRpcHandlerTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetSettings_serializes_the_dashboard_readiness_fields(bool masterAutomationEnabled)
+    {
+        SettingsService settings = TestSettings.Create();
+        settings.Update(state => state.MasterAutomationEnabled = masterAutomationEnabled);
+        object? response = await CreateHandler(settings).HandleAsync("getSettings", default, CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(BridgeRpc.FormatSuccess("settings-fixture", response));
+        Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+        var snapshot = doc.RootElement.GetProperty("result").GetProperty("settings");
+        Assert.Equal(masterAutomationEnabled, snapshot.GetProperty("masterAutomationEnabled").GetBoolean());
+        Assert.Equal(new[] { "saver", "balanced", "performance" },
+            snapshot.GetProperty("rules").EnumerateArray().Select(rule => rule.GetProperty("id").GetString()).ToArray());
+    }
+
     [Fact]
     public async Task GetSettings_propagates_startup_query_error_without_changing_settings()
     {

@@ -1,4 +1,5 @@
 export default {
+  "welcome_continue_without_saving": "Continua senza salvare",
   "settings_recovery_loading": "Caricamento delle impostazioni…",
   "settings_recovery_read": "Impossibile leggere le impostazioni. I controlli sono disabilitati.",
   "settings_recovery_save": "Salvataggio non confermato. Rileggi le impostazioni prima di modificarle.",
