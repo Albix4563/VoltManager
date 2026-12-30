@@ -222,18 +222,33 @@ export function wireSidebarCollapse(onReposition = sidebarReposition) {
     const KEY = 'volt.sidebarCollapsed';
     const nav = byId('side-nav');
     const toggleBtn = byId('btn-sidebar-toggle');
+    const trayBtn = byId('btn-minimize-tray');
     if (!nav || !toggleBtn) return;
 
     let collapsed = false;
+    const collapseLabel = toggleBtn.getAttribute('aria-label');
+
+    function refreshLabels() {
+        const key = collapsed ? 'nav_expand_labels' : 'nav_collapse_labels';
+        const translated = I18n.t(key);
+        const label = translated === key
+            ? (collapsed ? toggleBtn.dataset.expandLabel : collapseLabel)
+            : translated;
+        if (label) {
+            toggleBtn.title = label;
+            toggleBtn.setAttribute('aria-label', label);
+        }
+        // I18n applies data-i18n-aria-label before dispatching langchanged.
+        const trayLabel = trayBtn?.getAttribute('aria-label');
+        if (trayLabel) trayBtn.title = trayLabel;
+    }
 
     function apply(nextCollapsed, shouldPersist) {
         collapsed = !!nextCollapsed;
         document.body.classList.toggle('sidebar-collapsed', collapsed);
         nav.dataset.collapsed = collapsed ? 'true' : 'false';
         toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        const label = collapsed ? 'Espandi etichette navigazione' : 'Comprimi etichette navigazione';
-        toggleBtn.title = label;
-        toggleBtn.setAttribute('aria-label', label);
+        refreshLabels();
         if (shouldPersist) {
             try { localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch (_) {}
         }
@@ -242,6 +257,7 @@ export function wireSidebarCollapse(onReposition = sidebarReposition) {
 
     try { collapsed = localStorage.getItem(KEY) === '1'; } catch (_) {}
     apply(collapsed, false);
+    document.addEventListener('langchanged', refreshLabels);
 
     toggleBtn.addEventListener('click', event => {
         if (window.matchMedia?.('(max-width: 560px)')?.matches) return;
