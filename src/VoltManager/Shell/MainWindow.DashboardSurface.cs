@@ -27,6 +27,7 @@ public partial class MainWindow
         public DashboardSurface(MainWindow owner) => _owner = owner;
 
         public bool OwnerVisible => _owner.HasVisibleResourceSurface;
+        public object? CurrentDashboard => _owner._webViewLifecycleBinding.Current;
         public bool DashboardReady => _owner._webViewReady && _owner._webViewLifecycleBinding.Current != null;
         public object? MountedDashboard => DashboardReady && !_owner._exiting && _owner._runtimeStopped == 0 &&
             _owner._controllerLifetime is { IsCancellationRequested: false } && !_owner._dashboardLoadFailed &&
@@ -89,6 +90,21 @@ public partial class MainWindow
                 return await core.TrySuspendAsync().WaitAsync(cancellationToken);
             });
 
+        public Task<bool> ProbeRendererAsync(object dashboard, CancellationToken cancellationToken)
+            => RunAsync(async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (dashboard is not CoreWebView2 core || !ReferenceEquals(core, MountedDashboard) ||
+                    _owner._dashboardMount.CurrentNavigation is not { } navigation ||
+                    !DashboardRouteSession.IsDashboardDocument(core.Source)) return false;
+
+                // Only ask the local renderer whether its router booted. No DOM data, writes, or messages.
+                string reply = await core.ExecuteScriptAsync("globalThis.__voltUiReorganizationLoaded === true")
+                    .WaitAsync(cancellationToken);
+                return reply == "true" && ReferenceEquals(core, MountedDashboard) &&
+                    _owner._dashboardMount.IsCurrentNavigation(navigation);
+            });
+
         public void Resume() => Run(() =>
         {
             if (_owner._exiting) return;
@@ -132,6 +148,12 @@ public partial class MainWindow
 
         public void ShowLoadError()
             => Run(_owner.ShowDashboardErrorState);
+
+        public void ShowRendererRetry() => Run(() =>
+        {
+            _owner._trayRetryTarget = _owner._dashboardRoute.RequestedRoute;
+            _owner.ShowDashboardErrorState();
+        });
 
         public Task RecoverBrowserAsync(CancellationToken cancellationToken)
             => RunAsync(() => _owner.RecoverWebViewBrowserAsync(cancellationToken));

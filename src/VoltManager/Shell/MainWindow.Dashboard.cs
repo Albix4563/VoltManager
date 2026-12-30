@@ -212,6 +212,7 @@ public partial class MainWindow
             bool dashboard = DashboardRouteSession.IsDashboardDocument(e.Uri);
             _dashboardMount.Reset(e.NavigationId, dashboard);
             if (dashboard) _dashboardNavigationGuard.BeginAppNavigation();
+            _webViewTray.NotifyDashboardNavigationStarted(sender!, e.NavigationId);
             // Its visibility baseline belongs to this document, not to the later idle replay.
             _adaptiveNavigationStart = (e.NavigationId, _adaptiveSurfaceEpoch);
             return;
@@ -295,6 +296,8 @@ public partial class MainWindow
         if (!_webViewLifecycleBinding.IsCurrent(core) || _dashboardLoadFailed ||
             _controllerLifetime is not { IsCancellationRequested: false }) return;
         _dashboardMount.Mounted(); // A soft-occluded but mounted document is healthy too.
+        if (_dashboardMount.CurrentNavigation is { } navigation)
+            _webViewTray.NotifyDashboardMounted(core, navigation);
         if (!_webViewVisible || !HasVisibleResourceSurface || WebView is not { } control) return;
         control.Visibility = Visibility.Visible;
         // A visible child is necessary for the new native surface, not a confirmation of paint.
@@ -320,7 +323,8 @@ public partial class MainWindow
         WebViewProcessFailureAction action = WebViewProcessFailureClassifier.Classify(e.ProcessFailedKind, e.Reason);
         if (_webViewTray.IsParked && action != WebViewProcessFailureAction.LogOnly)
         {
-            // An unresponsive notification during best-effort sleep is not proof of death.
+            // Best-effort sleep can look unresponsive. Never launch while parked; the
+            // next explicit open must prove that the local renderer still replies.
             if (action == WebViewProcessFailureAction.ReloadRendererOnce) return;
             if (action == WebViewProcessFailureAction.RecoverBrowser) _failedDashboardEnvironment = _webViewEnvironment;
             RetireDashboardCore(); // Invalidate immediately; don't dispose inside the native callback.

@@ -207,6 +207,8 @@ Se ti serve conservare il [log del Setup](#installer-consigliato), copialo prima
 
 Installa o aggiorna [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/it-it/microsoft-edge/webview2/), poi riavvia VoltManager. Il bootstrapper presente nei pacchetti ufficiali richiede Internet; in assenza di rete usa l’[installer autonomo x64](#installazione-senza-connessione).
 
+Se la finestra resta vuota alla riapertura dal tray, VoltManager verifica che l’interfaccia risponda. Se il controllo non riesce, compare **Riprova** dopo pochi secondi: il pulsante ricrea l’interfaccia.
+
 ### Una metrica mostra “N/D”
 
 Alcune frequenze, metriche GPU o dati della batteria non sono disponibili su tutti i PC: dipende da hardware, driver e firmware. Le altre funzioni continuano a funzionare normalmente.
