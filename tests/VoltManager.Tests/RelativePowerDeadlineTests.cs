@@ -213,6 +213,120 @@ public sealed class RelativePowerDeadlineTests
         Assert.Empty(timer.Actions);
     }
 
+    [Fact]
+    public void Timer_reaches_utc_deadline_if_windows_never_signals_resume()
+    {
+        using var timer = new Scenario(TimeSpan.FromHours(4));
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromHours(2));
+        timer.Clock.Advance(TimeSpan.FromMinutes(30)); // asleep: wall time advances, timer time doesn't
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromMinutes(90) - TimeSpan.FromSeconds(1));
+        Assert.Empty(timer.Actions);
+
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(ScheduledPowerActionType.Shutdown, Assert.Single(timer.Actions));
+        Assert.Equal(0, timer.Warnings);
+        Assert.False(timer.Service.GetState().Enabled);
+    }
+
+    [Fact]
+    public void Timer_discards_past_the_grace_window_if_windows_never_signals_resume()
+    {
+        using var timer = new Scenario(TimeSpan.FromHours(4));
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromHours(2));
+        timer.Clock.Advance(TimeSpan.FromHours(3)); // resume silently an hour after UTC deadline
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromSeconds(15));
+
+        Assert.Empty(timer.Actions);
+        Assert.False(timer.Service.GetState().Enabled);
+        Assert.Equal(1, timer.Warnings);
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("daily")]
+    [InlineData("relative")]
+    public void A_failed_timer_edit_never_rearms_the_superseded_action_on_resume(string edit)
+    {
+        using var timer = new Scenario();
+        var original = timer.Clock.Latest;
+        string blocked = timer.SettingsPath + ".tmp";
+        Directory.CreateDirectory(blocked);
+        try
+        {
+            var failure = Record.Exception(() => ApplyTimerEdit(timer.Service, edit));
+            Assert.True(failure is IOException or UnauthorizedAccessException);
+            timer.Clock.Advance(Delay - TimeSpan.FromSeconds(1));
+            timer.Service.RecheckAfterResume();
+            Assert.Same(original, timer.Clock.Latest);
+            Assert.False(timer.Service.GetState().Enabled);
+        }
+        finally { Directory.Delete(blocked); }
+
+        // Even when the original UTC deadline remains inside its grace window,
+        // restoring write access must only save the cancellation, not execute it.
+        timer.Clock.Advance(TimeSpan.FromSeconds(1));
+        original.Fire();
+        timer.Service.RecheckAfterResume();
+        timer.Clock.Latest.Fire();
+        Assert.Empty(timer.Actions);
+        Assert.False(new SettingsService(timer.SettingsPath).Current.AutoShutdown.Enabled);
+        Assert.Equal(0, timer.Warnings);
+    }
+
+    [Fact]
+    public void A_successful_new_schedule_replaces_the_pending_clear()
+    {
+        using var timer = new Scenario();
+        var original = timer.Clock.Latest;
+        string blocked = timer.SettingsPath + ".tmp";
+        Directory.CreateDirectory(blocked);
+        try
+        {
+            var failure = Record.Exception(() => timer.Service.Cancel());
+            Assert.True(failure is IOException or UnauthorizedAccessException);
+        }
+        finally { Directory.Delete(blocked); }
+
+        timer.Service.ScheduleAfter(Delay, ScheduledPowerActionType.Restart);
+        original.Fire();
+        timer.Service.RecheckAfterResume();
+        Assert.True(timer.Service.GetState().Enabled);
+        timer.Clock.AdvanceRunningTime(Delay);
+        Assert.Equal(ScheduledPowerActionType.Restart, Assert.Single(timer.Actions));
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("daily")]
+    [InlineData("stop")]
+    public void Relative_polling_stops_once_its_timer_is_not_active(string edit)
+    {
+        using var timer = new Scenario();
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromSeconds(15));
+        var last = timer.Clock.Latest;
+        ApplyTimerEdit(timer.Service, edit);
+        timer.Clock.AdvanceRunningTime(TimeSpan.FromHours(3));
+        timer.Service.RecheckAfterResume();
+        last.Fire();
+
+        Assert.Same(last, timer.Clock.Latest);
+        Assert.Empty(timer.Actions);
+        Assert.Equal(0, timer.Warnings);
+    }
+
+    private static void ApplyTimerEdit(ScheduledPowerActionService service, string edit)
+    {
+        switch (edit)
+        {
+            case "cancel": service.Cancel(); break;
+            case "daily": service.ScheduleDaily(new TimeOnly(23, 45), ScheduledPowerActionType.Sleep); break;
+            case "relative": service.ScheduleAfter(Delay, ScheduledPowerActionType.Restart); break;
+            case "stop": service.Stop(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(edit));
+        }
+    }
+
     private sealed class Scenario : IDisposable, IPowerActionExecutor
     {
         internal readonly ManualTime Clock = new();
@@ -221,12 +335,12 @@ public sealed class RelativePowerDeadlineTests
         internal readonly string SettingsPath;
         internal int Warnings;
 
-        internal Scenario()
+        internal Scenario(TimeSpan? delay = null)
         {
             Service = new ScheduledPowerActionService(TestSettings.Create(out SettingsPath), this, Clock, Clock);
             Service.RelativeScheduleDiscarded += () => Interlocked.Increment(ref Warnings);
             Service.Start();
-            Service.ScheduleAfter(Delay, ScheduledPowerActionType.Shutdown);
+            Service.ScheduleAfter(delay ?? Delay, ScheduledPowerActionType.Shutdown);
         }
 
         public void Execute(ScheduledPowerActionType action) { lock (Actions) Actions.Add(action); }
@@ -237,6 +351,18 @@ public sealed class RelativePowerDeadlineTests
     {
         public DateTime UtcNow { get; private set; } = DateTime.UnixEpoch;
         internal void Advance(TimeSpan by) => UtcNow += by;
+        internal void AdvanceRunningTime(TimeSpan duration)
+        {
+            while (Latest is { IsActive: true } timer && duration >= timer.Remaining)
+            {
+                Advance(timer.Remaining);
+                duration -= timer.Remaining;
+                timer.Fire();
+            }
+            if (Latest is { IsActive: true } pending) pending.Remaining -= duration;
+            Advance(duration);
+        }
+
         internal QueuedTimer Latest { get; private set; } = null!;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
@@ -246,9 +372,19 @@ public sealed class RelativePowerDeadlineTests
     private sealed class QueuedTimer(Action callback, TimeSpan dueTime) : ITimer
     {
         public TimeSpan DueTime { get; } = dueTime;
-        public void Fire() => callback(); // a queued tick survives Dispose
-        public void Dispose() { }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public TimeSpan Remaining { get; set; } = dueTime;
+        public bool IsActive { get; private set; } = true;
+        public void Fire()
+        {
+            IsActive = false;
+            callback(); // a queued tick survives Dispose
+        }
+        public void Dispose() => IsActive = false;
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
         public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
     }
 }
