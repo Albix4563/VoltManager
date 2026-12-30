@@ -6,21 +6,23 @@ using VoltManager.Host;
 
 namespace VoltManager.Tests;
 
+[Collection("RuntimeServiceValidationEnvironment")]
 public sealed class LoggerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "vm-logger-test-" + Guid.NewGuid().ToString("N"));
     private readonly string _logPath;
+    private readonly string? _suiteLogPath;
 
     public LoggerTests()
     {
         Directory.CreateDirectory(_root);
         _logPath = Path.Combine(_root, "voltmanager.log");
-        ConfigureLogger(_logPath);
+        _suiteLogPath = SwapLoggerSink(_logPath);
     }
 
     public void Dispose()
     {
-        ConfigureLogger(null);
+        SwapLoggerSink(_suiteLogPath);
         if (Directory.Exists(_root))
             Directory.Delete(_root, recursive: true);
     }
@@ -109,7 +111,7 @@ public sealed class LoggerTests : IDisposable
         return total;
     }
 
-    private static void ConfigureLogger(string? path)
+    private static string? SwapLoggerSink(string? path)
     {
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
         object fileLockObj = typeof(Logger).GetField("FileLock", flags)!.GetValue(null)!;
@@ -118,13 +120,16 @@ public sealed class LoggerTests : IDisposable
         {
             lock (lockObj)
             {
+                // Both locks are reentrant. No other log writer can enqueue between flush and swap.
+                Logger.Flush();
+                string? previous = Logger.LogFilePath;
                 var timer = (Timer)typeof(Logger).GetField("FlushTimer", flags)!.GetValue(null)!;
                 timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 var pending = typeof(Logger).GetField("Pending", flags)!.GetValue(null)!;
                 pending.GetType().GetMethod("Clear")!.Invoke(pending, null);
                 typeof(Logger).GetField("_droppedLines", flags)?.SetValue(null, 0L);
                 typeof(Logger).GetField("_path", flags)!.SetValue(null, path);
-                typeof(Logger).GetField("_initialized", flags)!.SetValue(null, path != null);
+                return previous;
             }
         }
     }
