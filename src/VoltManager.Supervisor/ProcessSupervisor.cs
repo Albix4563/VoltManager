@@ -148,6 +148,7 @@ public sealed class SupervisorEngine
     private readonly ISupervisorEventSink _events;
     private readonly IChildProcessFactory _processes;
     private readonly RestartPolicy _policy;
+    private readonly Action? _onBlockedManualLaunch;
 
     public SupervisorEngine(
         IClock clock,
@@ -156,7 +157,8 @@ public sealed class SupervisorEngine
         ISupervisorStateStore stateStore,
         ISupervisorEventSink events,
         IChildProcessFactory processes,
-        RestartPolicy policy)
+        RestartPolicy policy,
+        Action? onBlockedManualLaunch = null)
     {
         _clock = clock;
         _jitter = jitter;
@@ -165,6 +167,7 @@ public sealed class SupervisorEngine
         _events = events;
         _processes = processes;
         _policy = policy;
+        _onBlockedManualLaunch = onBlockedManualLaunch;
     }
 
     public int Run(SupervisorOptions options)
@@ -185,6 +188,11 @@ public sealed class SupervisorEngine
         if (_policy.IsBlocked(state, initialNow))
         {
             _events.Write("crash_loop_blocked", new { state.BlockedUntilUtc, failures = state.CrashTimesUtc.Count });
+            if (options.ShowBlockedNotice)
+            {
+                try { _onBlockedManualLaunch?.Invoke(); }
+                catch (Exception ex) { _events.Write("blocked_notice_failed", new { exceptionType = ex.GetType().Name }); }
+            }
             return SupervisorExitCodes.CrashLoopBlocked;
         }
 
