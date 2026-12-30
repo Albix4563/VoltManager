@@ -64,14 +64,14 @@ public sealed class RelativePowerDeadlineTests
         var beforeSleep = timer.Clock.Latest;
         timer.Clock.Advance(TimeSpan.FromSeconds(20));
         timer.Service.RecheckAfterResume();
-        Assert.Equal(TimeSpan.FromSeconds(40), timer.Clock.Latest.DueTime);
-        beforeSleep.Fire();
-        timer.Clock.Advance(TimeSpan.FromSeconds(30));
-        timer.Clock.Latest.Fire(); // early tick, e.g. wall-clock adjustment
         Assert.Equal(TimeSpan.FromSeconds(10), timer.Clock.Latest.DueTime);
+        beforeSleep.Fire();
+        timer.Clock.Advance(TimeSpan.FromSeconds(35));
+        timer.Clock.Latest.Fire(); // early tick, e.g. wall-clock adjustment
+        Assert.Equal(TimeSpan.FromSeconds(5), timer.Clock.Latest.DueTime);
         Assert.True(timer.Service.GetState().Enabled);
         Assert.Empty(timer.Actions);
-        timer.Clock.Advance(TimeSpan.FromSeconds(10));
+        timer.Clock.Advance(TimeSpan.FromSeconds(5));
         var last = timer.Clock.Latest;
         last.Fire();
         last.Fire();
@@ -258,6 +258,8 @@ public sealed class RelativePowerDeadlineTests
             Assert.True(failure is IOException or UnauthorizedAccessException);
             timer.Clock.Advance(Delay - TimeSpan.FromSeconds(1));
             timer.Service.RecheckAfterResume();
+            timer.Service.Stop();
+            timer.Service.Start();
             Assert.Same(original, timer.Clock.Latest);
             Assert.False(timer.Service.GetState().Enabled);
         }
@@ -274,8 +276,10 @@ public sealed class RelativePowerDeadlineTests
         Assert.Equal(0, timer.Warnings);
     }
 
-    [Fact]
-    public void A_successful_new_schedule_replaces_the_pending_clear()
+    [Theory]
+    [InlineData("daily")]
+    [InlineData("relative")]
+    public void A_successful_new_schedule_replaces_the_pending_clear(string edit)
     {
         using var timer = new Scenario();
         var original = timer.Clock.Latest;
@@ -288,12 +292,23 @@ public sealed class RelativePowerDeadlineTests
         }
         finally { Directory.Delete(blocked); }
 
-        timer.Service.ScheduleAfter(Delay, ScheduledPowerActionType.Restart);
+        ApplyTimerEdit(timer.Service, edit);
         original.Fire();
         timer.Service.RecheckAfterResume();
+        timer.Service.Stop();
+        timer.Service.Start();
         Assert.True(timer.Service.GetState().Enabled);
-        timer.Clock.AdvanceRunningTime(Delay);
-        Assert.Equal(ScheduledPowerActionType.Restart, Assert.Single(timer.Actions));
+        if (edit == "relative")
+        {
+            timer.Clock.AdvanceRunningTime(Delay);
+            Assert.Equal(ScheduledPowerActionType.Restart, Assert.Single(timer.Actions));
+        }
+        else
+        {
+            Assert.Equal(ScheduledPowerMode.Daily, timer.Service.GetState().Mode);
+            Assert.Equal("23:45", timer.Service.GetState().DailyTime);
+            Assert.Empty(timer.Actions);
+        }
     }
 
     [Theory]
@@ -303,8 +318,10 @@ public sealed class RelativePowerDeadlineTests
     public void Relative_polling_stops_once_its_timer_is_not_active(string edit)
     {
         using var timer = new Scenario();
+        var first = timer.Clock.Latest;
         timer.Clock.AdvanceRunningTime(TimeSpan.FromSeconds(15));
         var last = timer.Clock.Latest;
+        Assert.NotSame(first, last); // prove polling was active before cancellation
         ApplyTimerEdit(timer.Service, edit);
         timer.Clock.AdvanceRunningTime(TimeSpan.FromHours(3));
         timer.Service.RecheckAfterResume();

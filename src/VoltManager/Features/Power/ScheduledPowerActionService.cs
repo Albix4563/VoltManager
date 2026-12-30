@@ -14,6 +14,7 @@ public sealed class ScheduledPowerActionService : IDisposable
     // A one-shot callback can arrive slightly late under load, but an old shutdown must
     // never catch up minutes or hours after its scheduled UTC time.
     internal static readonly TimeSpan RelativeDispatchGrace = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RelativeClockCheckInterval = TimeSpan.FromSeconds(10);
 
     private readonly SettingsService _settings;
     private readonly IPowerActionExecutor _executor;
@@ -62,12 +63,10 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         lock (_sync)
         {
-            CancelTimersUnsafe();
-
             DateTime now = _clock.UtcNow;
             DateTime executeAt = now.Add(delay);
 
-            _settings.Update(state =>
+            ReplaceScheduleUnsafe(state =>
             {
                 var config = state.AutoShutdown;
                 config.Enabled = true;
@@ -79,7 +78,6 @@ public sealed class ScheduledPowerActionService : IDisposable
                 config.LastTriggeredLocalDate = null;
             });
 
-            _relativeClearPending = false;
             ArmRelativeTimerUnsafe(delay);
 
             state = CreateStateUnsafe();
@@ -100,10 +98,8 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         lock (_sync)
         {
-            CancelTimersUnsafe();
-
             string dailyTime = time.ToString("HH:mm", CultureInfo.InvariantCulture);
-            _settings.Update(state =>
+            ReplaceScheduleUnsafe(state =>
             {
                 var config = state.AutoShutdown;
                 config.Enabled = true;
@@ -116,7 +112,6 @@ public sealed class ScheduledPowerActionService : IDisposable
                 config.LastTriggeredLocalDate = null;
             });
 
-            _relativeClearPending = false;
             StartDailyTimerUnsafe();
 
             state = CreateStateUnsafe();
@@ -134,11 +129,9 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         lock (_sync)
         {
-            CancelTimersUnsafe();
-
             var config = _settings.ReadSnapshot.AutoShutdown;
             var action = config.Action;
-            _settings.Update(state =>
+            ReplaceScheduleUnsafe(state =>
             {
                 var persisted = state.AutoShutdown;
                 persisted.Enabled = false;
@@ -148,8 +141,6 @@ public sealed class ScheduledPowerActionService : IDisposable
                 persisted.CreatedAtUtc = null;
             });
 
-            _relativeClearPending = false;
-            ++_generation;
             state = CreateStateUnsafe();
 
             Logger.Info($"Scheduled action cancelled: action={action}");
@@ -204,10 +195,33 @@ public sealed class ScheduledPowerActionService : IDisposable
         }
     }
 
-    private void ArmRelativeTimerUnsafe(TimeSpan delay)
+    private void ReplaceScheduleUnsafe(Action<AppSettings> update)
+    {
+        bool supersededRelative = _settings.ReadSnapshot.AutoShutdown is
+            { Enabled: true, Mode: ScheduledPowerMode.Relative };
+        ++_generation; // queued callbacks must be invalid even if the disk write fails
+        CancelTimersUnsafe();
+        try
+        {
+            _settings.Update(update);
+            _relativeClearPending = false;
+        }
+        catch
+        {
+            // Cancel/replacement was requested. A failed save must not rearm the old
+            // action on Resume or Start; retry only clearing it from disk.
+            _relativeClearPending |= supersededRelative;
+            throw;
+        }
+    }
+
+    private void ArmRelativeTimerUnsafe(TimeSpan remaining)
     {
         long generation = ++_generation;
         _relativeTimer?.Dispose();
+        // An unattended wake may not raise PowerModeChanged. Check UTC on each
+        // short one-shot tick until due, without polling when no relative action exists.
+        TimeSpan delay = remaining > RelativeClockCheckInterval ? RelativeClockCheckInterval : remaining;
         _relativeTimer = _relativeTimers.CreateTimer(_ => ExecuteRelativeCallback(generation), null,
             delay, Timeout.InfiniteTimeSpan);
     }
