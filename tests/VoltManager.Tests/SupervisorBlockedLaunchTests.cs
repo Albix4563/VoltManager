@@ -33,7 +33,7 @@ public sealed class SupervisorBlockedLaunchTests
         Assert.Equal(SupervisorExitCodes.CrashLoopBlocked, result);
         Assert.Equal(1, f.Messages);
         Assert.Equal(1, f.Starts);
-        Assert.False(f.Trace.Contains("blocked_notice_failed"));
+        Assert.DoesNotContain("blocked_notice_failed", f.Trace);
         Assert.False(f.NoticeHeld);
         Assert.False(f.SupervisorHeld);
     }
@@ -57,7 +57,7 @@ public sealed class SupervisorBlockedLaunchTests
         Assert.False(options!.ShowBlockedNotice);
         Assert.Equal(childArguments, options.ChildArguments);
         Assert.Equal(SupervisorExitCodes.CrashLoopBlocked, f.Run(options, () => Assert.Fail("Mixed-mode notice.")));
-        Assert.False(f.Trace.Contains("notice-attempt"));
+        Assert.DoesNotContain("notice-attempt", f.Trace);
         Assert.Equal(0, f.Starts);
         Assert.Equal(0, f.Saves);
     }
@@ -68,7 +68,7 @@ public sealed class SupervisorBlockedLaunchTests
         using var f = new Fixture();
         Assert.Equal(SupervisorExitCodes.CrashLoopBlocked,
             f.Launch([], () => Assert.Fail("Noninteractive notice."), interactive: false));
-        Assert.False(f.Trace.Contains("notice-attempt"));
+        Assert.DoesNotContain("notice-attempt", f.Trace);
         Assert.Equal(0, f.Starts);
     }
 
@@ -81,8 +81,8 @@ public sealed class SupervisorBlockedLaunchTests
         f.FakeChildExit = 1;
 
         Assert.Equal(SupervisorExitCodes.CrashLoopBlocked, f.Launch([], () => Assert.Fail("Automatic notice.")));
-        Assert.True(f.Trace.Contains("restart_budget_exhausted"));
-        Assert.False(f.Trace.Contains("notice-attempt"));
+        Assert.Contains("restart_budget_exhausted", f.Trace);
+        Assert.DoesNotContain("notice-attempt", f.Trace);
         Assert.Equal(1, f.Starts);
         Assert.Equal(1, f.Saves);
         Assert.Equal(0, f.Waits);
@@ -97,8 +97,8 @@ public sealed class SupervisorBlockedLaunchTests
         using var f = new Fixture { FailNoticeLease = failToAcquire };
         int result = f.Launch([], () => throw new InvalidOperationException("Synthetic messenger failure."));
         Assert.Equal(SupervisorExitCodes.CrashLoopBlocked, result);
-        Assert.True(f.Trace.Contains("crash_loop_blocked"));
-        Assert.True(f.Trace.Contains("blocked_notice_failed"));
+        Assert.Contains("crash_loop_blocked", f.Trace);
+        Assert.Contains("blocked_notice_failed", f.Trace);
         Assert.Equal(0, f.Starts);
         Assert.Equal(0, f.Saves);
         Assert.False(f.NoticeHeld);
@@ -116,7 +116,7 @@ public sealed class SupervisorBlockedLaunchTests
     {
         string path = Path.Combine("Synthetic Folder", "VoltManager", "logs", "supervisor-events.jsonl");
         string notice = BlockedLaunchNotice.Message(path, CultureInfo.GetCultureInfo(culture));
-        Assert.True(notice.Contains(advice, StringComparison.Ordinal));
+        Assert.Contains(advice, notice, StringComparison.Ordinal);
         Assert.Equal(path, notice.Split('\n')[^1]);
     }
 
