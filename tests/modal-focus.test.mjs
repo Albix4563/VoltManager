@@ -138,23 +138,26 @@ test('automatic open without an opener returns to current navigation rather than
 test('body children added after open are inert only while an overlay owns focus', () => {
     const h = fixture();
     let callback;
-    let disconnects = 0;
+    let observing = false;
     h.doc.defaultView.MutationObserver = class {
         constructor(handler) { callback = handler; }
         observe(target, options) {
             assert.equal(target, h.doc.body);
             assert.deepEqual(options, { childList: true });
+            observing = true;
         }
-        disconnect() { disconnects++; }
+        disconnect() { observing = false; }
     };
     const modal = h.modal(100);
     modal.focus.open();
     const toast = h.node(h.doc.body, { id: 'synthetic-toast' });
-    callback();
+    if (observing) callback();
     assert.equal(toast.inert, true);
     modal.focus.close();
+    const later = h.node(h.doc.body, { id: 'synthetic-later' });
+    assert.equal(observing, false);
     assert.equal(toast.inert, false);
-    assert.equal(disconnects, 1);
+    assert.equal(later.inert, false);
 });
 
 test('update, welcome and override dialogs have modal semantics in the real page', () => {
