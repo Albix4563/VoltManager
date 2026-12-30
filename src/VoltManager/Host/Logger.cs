@@ -21,9 +21,25 @@ public static class Logger
     private static long _droppedLines;
     private static readonly Timer FlushTimer = new(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     private static string? _path;
+    private static string? _testLogDirectory;
     private static volatile bool _initialized;
 
     public static string? LogFilePath => _path;
+
+    /// <summary>Pins the log directory for the test host before the first log, independently of validation variables.</summary>
+    internal static void ConfigureTestLogDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        if (!Path.IsPathFullyQualified(directory))
+            throw new ArgumentException("The test log directory must be absolute.", nameof(directory));
+
+        lock (Lock)
+        {
+            if (_initialized || _testLogDirectory != null)
+                throw new InvalidOperationException("The log directory has already been selected.");
+            _testLogDirectory = Path.GetFullPath(directory);
+        }
+    }
 
     /// <summary>Resolves the log path and records the session header. Safe to call once at startup.</summary>
     public static void Init()
@@ -33,9 +49,8 @@ public static class Logger
             if (_initialized) return;
             try
             {
-                var dir = Path.Combine(
-                    ValidationEnvironment.ApplicationDataRoot,
-                    "VoltManager", "logs");
+                var dir = _testLogDirectory ?? Path.Combine(
+                    ValidationEnvironment.ApplicationDataRoot, "VoltManager", "logs");
                 Directory.CreateDirectory(dir);
                 _path = Path.Combine(dir, "voltmanager.log");
             }
