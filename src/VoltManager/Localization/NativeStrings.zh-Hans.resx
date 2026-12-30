@@ -78,6 +78,7 @@
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>更新版本缺失</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid 缺失</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey 缺失</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>无法备份之前的设置。未更改任何设置。</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>无效的备份文件</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>计划电脑操作</value></data>

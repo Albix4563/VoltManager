@@ -96,6 +96,27 @@ public class SettingsService
         Commit(null, mutation);
     }
 
+    internal string Import(AppSettings imported, CancellationToken cancellationToken)
+    {
+        AppSettings snapshot;
+        string backupPath;
+        lock (_lock)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AppSettings previous = _current;
+            var draft = imported.DeepClone();
+            SettingsImport.PreserveRuntimeOwnedSettings(draft, previous.DeepClone());
+            snapshot = draft.Normalize();
+            backupPath = _store.BackUpBeforeImport(previous, cancellationToken);
+            // Once the backup is published, finish the synchronous commit. A caller
+            // cancellation must not misreport an import that was already written.
+            PersistAndPublishUnsafe(snapshot);
+        }
+
+        NotifySettingsChanged(snapshot);
+        return backupPath;
+    }
+
     private void Commit(AppSettings? replacement, Action<AppSettings>? mutation)
     {
         AppSettings snapshot;
@@ -105,10 +126,15 @@ public class SettingsService
             mutation?.Invoke(draft);
             // A mutation callback can retain the draft or insert objects it owns.
             snapshot = (mutation == null ? draft : draft.DeepClone()).Normalize();
-            _store.Persist(snapshot);
-            Volatile.Write(ref _current, snapshot);
+            PersistAndPublishUnsafe(snapshot);
         }
 
         NotifySettingsChanged(snapshot);
+    }
+
+    private void PersistAndPublishUnsafe(AppSettings snapshot)
+    {
+        _store.Persist(snapshot);
+        Volatile.Write(ref _current, snapshot);
     }
 }

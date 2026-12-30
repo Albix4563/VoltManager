@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using VoltManager.Models;
@@ -173,6 +174,48 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             && AppThemeColorExtensions.TryParse(themeColorElement.GetString(), out _);
 
         return hasLegacyTheme || !validThemeColor;
+    }
+
+    internal const string ImportBackupFolder = "settings-import-backups";
+
+    internal string BackUpBeforeImport(AppSettings previous, CancellationToken cancellationToken)
+    {
+        // Keep the previous settings independently of the rotating recovery .bak.
+        string? temporary = null;
+        bool stagingCreated = false;
+        try
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ImportBackupFolder);
+            Directory.CreateDirectory(folder);
+            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
+            string backup = Path.Combine(folder, $"settings-before-import-{stamp}-{Guid.NewGuid():N}.json");
+            temporary = backup + ".tmp";
+            byte[] json = JsonSerializer.SerializeToUtf8Bytes(previous, JsonOptions);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stagingCreated = true;
+                stream.Write(json);
+                stream.Flush(flushToDisk: true);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, backup);
+            return backup;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new SettingsImportBackupException(ex);
+        }
+        finally
+        {
+            if (stagingCreated)
+            {
+                try { File.Delete(temporary!); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logger.Warn("Could not remove temporary settings import backup: " + ex.Message);
+                }
+            }
+        }
     }
 
     internal void Persist(AppSettings settings)
