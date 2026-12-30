@@ -299,6 +299,8 @@ public partial class App
     {
         PowerFlow.InvalidateFullCapacity();
         if (e.Mode != PowerModes.Resume) return;
+        try { ScheduledPowerActions.RecheckAfterResume(); }
+        catch (Exception ex) { Logger.Error("Scheduled power action resume check failed", ex); }
         try { _resumeRecovery?.SignalResume(); }
         catch (Exception ex) { Logger.Warn("Resume recovery scheduling failed: " + ex.Message); }
     }

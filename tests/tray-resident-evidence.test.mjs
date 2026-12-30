@@ -43,3 +43,9 @@ test('a suspended dashboard cannot drain hidden updates on resume and call them 
         assert.equal(probe.residentReady('same', open, quietFrom, lastNativeBeforeOpen), !leaked);
     }
 });
+
+test('the skipped power timer notice can wait when Windows is already showing another balloon', () => {
+    const tray = readFileSync(new URL('../src/VoltManager/Shell/MainWindow.TrayMenu.cs', import.meta.url), 'utf8');
+    // NIF_REALTIME discards a balloon if Windows cannot show it immediately.
+    assert.match(tray, /TrayIcon\.ShowNotification\("VoltManager",\s*_app\.Loc\.T\("Tray_RelativeScheduleDiscarded"\)[^;]*\brealtime:\s*false\b/);
+});

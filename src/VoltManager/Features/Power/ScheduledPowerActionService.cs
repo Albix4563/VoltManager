@@ -11,21 +11,35 @@ public sealed class ScheduledPowerActionService : IDisposable
     public static readonly TimeSpan MinDelay = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan MaxDelay = TimeSpan.FromDays(7);
 
+    // A one-shot callback can arrive slightly late under load, but an old shutdown must
+    // never catch up minutes or hours after its scheduled UTC time.
+    internal static readonly TimeSpan RelativeDispatchGrace = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RelativeClockCheckInterval = TimeSpan.FromSeconds(10);
+
     private readonly SettingsService _settings;
     private readonly IPowerActionExecutor _executor;
     private readonly ISystemClock _clock;
+    private readonly TimeProvider _relativeTimers;
     private readonly object _sync = new();
 
-    private System.Threading.Timer? _relativeTimer;
+    private ITimer? _relativeTimer;
     private System.Threading.Timer? _dailyTimer;
     private readonly SingleFlightGate _dailyTimerGate = new("Daily scheduled power-action check");
     private bool _started;
+    private bool _relativeClearPending;
     private long _generation;
 
     public event Action<ScheduledPowerActionState>? StateChanged;
 
+    internal event Action? RelativeScheduleDiscarded;
+
     public ScheduledPowerActionService(SettingsService settings, IPowerActionExecutor executor, ISystemClock clock)
+        : this(settings, executor, clock, TimeProvider.System) { }
+
+    internal ScheduledPowerActionService(SettingsService settings, IPowerActionExecutor executor, ISystemClock clock,
+        TimeProvider relativeTimers)
     {
+        _relativeTimers = relativeTimers;
         _settings = settings;
         _executor = executor;
         _clock = clock;
@@ -49,12 +63,10 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         lock (_sync)
         {
-            CancelTimersUnsafe();
-
             DateTime now = _clock.UtcNow;
             DateTime executeAt = now.Add(delay);
 
-            _settings.Update(state =>
+            ReplaceScheduleUnsafe(state =>
             {
                 var config = state.AutoShutdown;
                 config.Enabled = true;
@@ -66,13 +78,7 @@ public sealed class ScheduledPowerActionService : IDisposable
                 config.LastTriggeredLocalDate = null;
             });
 
-            long generation = ++_generation;
-
-            _relativeTimer = new System.Threading.Timer(
-                _ => ExecuteRelativeCallback(generation),
-                null,
-                delay,
-                Timeout.InfiniteTimeSpan);
+            ArmRelativeTimerUnsafe(delay);
 
             state = CreateStateUnsafe();
 
@@ -92,10 +98,8 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         lock (_sync)
         {
-            CancelTimersUnsafe();
-
             string dailyTime = time.ToString("HH:mm", CultureInfo.InvariantCulture);
-            _settings.Update(state =>
+            ReplaceScheduleUnsafe(state =>
             {
                 var config = state.AutoShutdown;
                 config.Enabled = true;
@@ -125,11 +129,9 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         lock (_sync)
         {
-            CancelTimersUnsafe();
-
             var config = _settings.ReadSnapshot.AutoShutdown;
             var action = config.Action;
-            _settings.Update(state =>
+            ReplaceScheduleUnsafe(state =>
             {
                 var persisted = state.AutoShutdown;
                 persisted.Enabled = false;
@@ -139,7 +141,6 @@ public sealed class ScheduledPowerActionService : IDisposable
                 persisted.CreatedAtUtc = null;
             });
 
-            ++_generation;
             state = CreateStateUnsafe();
 
             Logger.Info($"Scheduled action cancelled: action={action}");
@@ -151,6 +152,7 @@ public sealed class ScheduledPowerActionService : IDisposable
 
     public void Start()
     {
+        bool discarded = false;
         lock (_sync)
         {
             if (_started) return;
@@ -161,12 +163,23 @@ public sealed class ScheduledPowerActionService : IDisposable
                 return;
 
             if (config.Mode == ScheduledPowerMode.Relative)
-                RestoreRelativeScheduleUnsafe(config);
+            {
+                // Starting a new service never replays an action already due.
+                TimeSpan? remaining = config.ExecuteAtUtc - _clock.UtcNow;
+                if (!_relativeClearPending && remaining > TimeSpan.Zero && remaining <= MaxDelay)
+                    ArmRelativeTimerUnsafe(remaining.Value);
+                else
+                {
+                    discarded = !_relativeClearPending;
+                    TryClearRelativeScheduleUnsafe(out _);
+                }
+            }
             else
                 StartDailyTimerUnsafe();
         }
 
         PublishState(GetState());
+        if (discarded) NotifyRelativeScheduleDiscarded();
     }
 
     public void Dispose()
@@ -182,105 +195,141 @@ public sealed class ScheduledPowerActionService : IDisposable
         }
     }
 
-    private void RestoreRelativeScheduleUnsafe(AutoShutdownSettings config)
+    private void ReplaceScheduleUnsafe(Action<AppSettings> update)
     {
-        if (config.ExecuteAtUtc is not DateTime executeAt)
+        bool supersededRelative = _settings.ReadSnapshot.AutoShutdown is
+            { Enabled: true, Mode: ScheduledPowerMode.Relative };
+        ++_generation; // queued callbacks must be invalid even if the disk write fails
+        CancelTimersUnsafe();
+        try
         {
-            DisableInvalidScheduleUnsafe();
-            Logger.Warn("Relative schedule without ExecuteAtUtc; disabling.");
-            return;
+            _settings.Update(update);
+            _relativeClearPending = false;
         }
-
-        TimeSpan remaining = executeAt - _clock.UtcNow;
-
-        if (remaining <= TimeSpan.Zero || remaining > MaxDelay)
+        catch
         {
-            DisableInvalidScheduleUnsafe();
-            Logger.Warn(remaining <= TimeSpan.Zero
-                ? $"Expired scheduled action discarded: executeAtUtc={executeAt:O}"
-                : $"Out-of-range scheduled action discarded: executeAtUtc={executeAt:O}, remaining={remaining}");
-            return;
+            // Cancel/replacement was requested. A failed save must not rearm the old
+            // action on Resume or Start; retry only clearing it from disk.
+            _relativeClearPending |= supersededRelative;
+            throw;
         }
+    }
 
+    private void ArmRelativeTimerUnsafe(TimeSpan remaining)
+    {
         long generation = ++_generation;
-
-        _relativeTimer = new System.Threading.Timer(
-            _ => ExecuteRelativeCallback(generation),
-            null,
-            remaining,
-            Timeout.InfiniteTimeSpan);
-
-        Logger.Info($"Restored relative schedule: executeAtUtc={executeAt:O}, remaining={remaining.TotalMinutes:F0}min");
+        _relativeTimer?.Dispose();
+        // An unattended wake may not raise PowerModeChanged. Check UTC on each
+        // short one-shot tick until due, without polling when no relative action exists.
+        TimeSpan delay = remaining > RelativeClockCheckInterval ? RelativeClockCheckInterval : remaining;
+        _relativeTimer = _relativeTimers.CreateTimer(_ => ExecuteRelativeCallback(generation), null,
+            delay, Timeout.InfiniteTimeSpan);
     }
 
-    private void DisableInvalidScheduleUnsafe()
+    private bool TryClearRelativeScheduleUnsafe(out long generation)
     {
-        _settings.Update(state =>
+        generation = ++_generation;
+        _relativeTimer?.Dispose();
+        _relativeTimer = null;
+        try
         {
-            var config = state.AutoShutdown;
-            config.Enabled = false;
-            config.ExecuteAtUtc = null;
-            config.DelayMinutes = null;
-            config.CreatedAtUtc = null;
-            config.Mode = ScheduledPowerMode.Daily;
-        });
-        ++_generation;
-    }
-
-    private void ExecuteRelativeCallback(long generation)
-    {
-        ScheduledPowerActionType action;
-        long dispatchGeneration;
-
-        lock (_sync)
-        {
-            if (!_started || generation != _generation)
-                return;
-
-            var config = _settings.ReadSnapshot.AutoShutdown;
-
-            if (!config.Enabled ||
-                config.Mode != ScheduledPowerMode.Relative)
-                return;
-
-            action = config.Action;
             _settings.Update(state =>
             {
-                var persisted = state.AutoShutdown;
-                persisted.Enabled = false;
-                persisted.ExecuteAtUtc = null;
-                persisted.DelayMinutes = null;
-                persisted.CreatedAtUtc = null;
+                var config = state.AutoShutdown;
+                config.Enabled = false;
+                config.ExecuteAtUtc = null;
+                config.DelayMinutes = null;
+                config.CreatedAtUtc = null;
+                config.Mode = ScheduledPowerMode.Daily;
             });
-
-            _relativeTimer?.Dispose();
-            _relativeTimer = null;
-
-            dispatchGeneration = ++_generation;
+            _relativeClearPending = false;
+            return true;
         }
+        catch (Exception ex)
+        {
+            // Fail closed on a locked/full settings store. Even if UTC moves backwards,
+            // the next resume/start retries the save, never this power action.
+            _relativeClearPending = true;
+            Logger.Error("Could not save disabled relative power timer", ex);
+            return false;
+        }
+    }
 
-        Logger.Info($"Executing scheduled action: action={action}");
+    // Windows relative timers don't include sleep. Resume only resets the timer or
+    // discards it; never run the blocking power executor on the SystemEvents thread.
+    internal void RecheckAfterResume() => CheckRelativeDeadline(timerGeneration: null);
 
-        PublishState(GetState());
+    private void ExecuteRelativeCallback(long generation) => CheckRelativeDeadline(generation);
 
-        // A subscriber may cancel or replace the schedule while receiving StateChanged.
-        // Do not dispatch an action invalidated before this callback resumes.
+    private void CheckRelativeDeadline(long? timerGeneration)
+    {
+        DateTime? deadline;
+        ScheduledPowerActionType action;
+        ScheduledPowerActionState state;
+        long dispatchGeneration;
+        bool discard;
+
         lock (_sync)
         {
-            if (!_started || dispatchGeneration != _generation)
+            if (!_started || (timerGeneration.HasValue && timerGeneration.Value != _generation)) return;
+            var config = _settings.ReadSnapshot.AutoShutdown;
+            if (!config.Enabled || config.Mode != ScheduledPowerMode.Relative) return;
+
+            if (_relativeClearPending)
+            {
+                TryClearRelativeScheduleUnsafe(out _);
                 return;
+            }
+
+            deadline = config.ExecuteAtUtc;
+            TimeSpan? remaining = deadline - _clock.UtcNow;
+            discard = !remaining.HasValue || remaining > MaxDelay || remaining < -RelativeDispatchGrace;
+            if (!discard && (remaining > TimeSpan.Zero || !timerGeneration.HasValue))
+            {
+                ArmRelativeTimerUnsafe(remaining > TimeSpan.Zero ? remaining.Value : TimeSpan.Zero);
+                return;
+            }
+
+            action = config.Action;
+            if (!TryClearRelativeScheduleUnsafe(out dispatchGeneration)) discard = true;
+            state = CreateStateUnsafe();
         }
 
-        // Execute outside _sync: sleep blocks inside SetSuspendState until resume,
-        // and GetState/Stop callers on the UI thread must not wait on it.
+        PublishState(state);
+        if (!discard)
+        {
+            // Subscribers, disk persistence or a sleep can delay dispatch. No callbacks
+            // or logging between this last check and Execute, which must not hold _sync.
+            lock (_sync)
+            {
+                if (!_started || dispatchGeneration != _generation) return;
+                TimeSpan late = _clock.UtcNow - deadline!.Value;
+                discard = late < TimeSpan.Zero || late > RelativeDispatchGrace;
+            }
+        }
+
+        if (discard)
+        {
+            NotifyRelativeScheduleDiscarded();
+            return;
+        }
+
         try
         {
             _executor.Execute(action);
+            Logger.Info($"Dispatched scheduled action: action={action}");
         }
         catch (Exception ex)
         {
             Logger.Error("Scheduled power action failed", ex);
         }
+    }
+
+    private void NotifyRelativeScheduleDiscarded()
+    {
+        Logger.Warn("Scheduled power action skipped: its UTC deadline could not be met.");
+        try { RelativeScheduleDiscarded?.Invoke(); }
+        catch (Exception ex) { Logger.Error("Scheduled power action warning failed", ex); }
     }
 
     private void StartDailyTimerUnsafe()
@@ -353,6 +402,9 @@ public sealed class ScheduledPowerActionService : IDisposable
     private ScheduledPowerActionState CreateStateUnsafe()
     {
         var config = _settings.ReadSnapshot.AutoShutdown;
+
+        if (_relativeClearPending && config is { Enabled: true, Mode: ScheduledPowerMode.Relative })
+            return new ScheduledPowerActionState { Action = config.Action, Mode = ScheduledPowerMode.Daily, DailyTime = config.Time };
 
         long remainingSeconds = 0;
         if (config.Enabled && config.Mode == ScheduledPowerMode.Relative && config.ExecuteAtUtc is DateTime executeAt)
