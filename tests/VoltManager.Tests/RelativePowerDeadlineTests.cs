@@ -1,61 +1,229 @@
-using System.Reflection;
+using System.IO;
 using VoltManager.Features.Power;
+using VoltManager.Features.Settings;
 using VoltManager.Models;
 
 namespace VoltManager.Tests;
 
 public sealed class RelativePowerDeadlineTests
 {
+    private static readonly TimeSpan Delay = TimeSpan.FromMinutes(1);
+
     [Fact]
     public void Queued_callback_after_sleep_never_dispatches_a_stale_action()
     {
-        var clock = new ManualClock();
-        var executor = new RecordingExecutor();
-        using var service = new ScheduledPowerActionService(TestSettings.Create(), executor, clock);
-        service.Start();
-        service.ScheduleAfter(TimeSpan.FromMinutes(1), ScheduledPowerActionType.Shutdown);
+        using var timer = new Scenario();
+        timer.Clock.Advance(TimeSpan.FromHours(4));
+        timer.Clock.Latest.Fire();
 
-        // A Windows relative timer can still have a queued tick after hours asleep.
-        clock.UtcNow += TimeSpan.FromHours(4);
-        FireQueuedCallback(service);
+        Assert.Empty(timer.Actions);
+        Assert.False(timer.Service.GetState().Enabled);
+        Assert.Equal(1, timer.Warnings);
+    }
 
-        Assert.Empty(executor.Actions);
-        Assert.False(service.GetState().Enabled);
+    [Theory]
+    [InlineData(1)]   // subscriber blocks / PC sleeps
+    [InlineData(-1)]  // clock moves backward after the schedule was consumed
+    public void Deadline_is_checked_again_after_a_slow_state_subscriber(int direction)
+    {
+        using var timer = new Scenario();
+        timer.Clock.Advance(Delay);
+        timer.Service.StateChanged += _ => timer.Clock.Advance(TimeSpan.FromMinutes(5 * direction));
+        timer.Clock.Latest.Fire();
+
+        Assert.Empty(timer.Actions);
+        Assert.False(timer.Service.GetState().Enabled);
+        Assert.Equal(1, timer.Warnings);
+    }
+
+    [Theory]
+    [InlineData(0L, true)]
+    [InlineData(30L * TimeSpan.TicksPerSecond, true)]
+    [InlineData(30L * TimeSpan.TicksPerSecond + 1, false)]
+    public void Resume_and_timer_share_the_inclusive_dispatch_boundary(long lateTicks, bool valid)
+    {
+        using var timer = new Scenario();
+        var original = timer.Clock.Latest;
+        timer.Clock.Advance(Delay + TimeSpan.FromTicks(lateTicks));
+        timer.Service.RecheckAfterResume();
+        Assert.Empty(timer.Actions); // never dispatch inline on the Windows event thread
+        if (valid) Assert.Equal(TimeSpan.Zero, timer.Clock.Latest.DueTime);
+        timer.Clock.Latest.Fire();
+        original.Fire(); // simulate already queued callback, despite Dispose
+        timer.Service.RecheckAfterResume();
+        Assert.Equal(valid ? 1 : 0, timer.Actions.Count);
+        Assert.Equal(valid ? 0 : 1, timer.Warnings);
+        Assert.False(timer.Service.GetState().Enabled);
     }
 
     [Fact]
-    public void Deadline_is_checked_again_after_a_slow_state_subscriber()
+    public void Early_resume_and_early_timer_rearm_for_the_remaining_utc_interval()
     {
-        var clock = new ManualClock();
-        var executor = new RecordingExecutor();
-        using var service = new ScheduledPowerActionService(TestSettings.Create(), executor, clock);
-        service.Start();
-        service.ScheduleAfter(TimeSpan.FromMinutes(1), ScheduledPowerActionType.Restart);
-        clock.UtcNow += TimeSpan.FromMinutes(1);
-        service.StateChanged += _ => clock.UtcNow += TimeSpan.FromMinutes(5);
-
-        FireQueuedCallback(service);
-
-        Assert.Empty(executor.Actions);
-        Assert.False(service.GetState().Enabled);
+        using var timer = new Scenario();
+        var beforeSleep = timer.Clock.Latest;
+        timer.Clock.Advance(TimeSpan.FromSeconds(20));
+        timer.Service.RecheckAfterResume();
+        Assert.Equal(TimeSpan.FromSeconds(40), timer.Clock.Latest.DueTime);
+        beforeSleep.Fire();
+        timer.Clock.Advance(TimeSpan.FromSeconds(30));
+        timer.Clock.Latest.Fire(); // early tick, e.g. wall-clock adjustment
+        Assert.Equal(TimeSpan.FromSeconds(10), timer.Clock.Latest.DueTime);
+        Assert.True(timer.Service.GetState().Enabled);
+        Assert.Empty(timer.Actions);
+        timer.Clock.Advance(TimeSpan.FromSeconds(10));
+        var last = timer.Clock.Latest;
+        last.Fire();
+        last.Fire();
+        Assert.Equal(ScheduledPowerActionType.Shutdown, Assert.Single(timer.Actions));
+        Assert.Equal(0, timer.Warnings);
     }
 
-    private static void FireQueuedCallback(ScheduledPowerActionService service)
+    [Fact]
+    public void Competing_resume_and_stale_ticks_discard_and_notify_only_once_even_after_restart()
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var type = typeof(ScheduledPowerActionService);
-        long generation = (long)type.GetField("_generation", flags)!.GetValue(service)!;
-        type.GetMethod("ExecuteRelativeCallback", flags)!.Invoke(service, [generation]);
+        using var timer = new Scenario();
+        var queued = timer.Clock.Latest;
+        timer.Clock.Advance(TimeSpan.FromDays(2));
+        Parallel.Invoke(timer.Service.RecheckAfterResume, queued.Fire, timer.Service.RecheckAfterResume, queued.Fire);
+        var persisted = new SettingsService(timer.SettingsPath).Current.AutoShutdown;
+        Assert.False(persisted.Enabled);
+        Assert.Null(persisted.ExecuteAtUtc);
+        timer.Service.Stop();
+        timer.Service.Start();
+        queued.Fire();
+        Assert.Empty(timer.Actions);
+        Assert.Equal(1, timer.Warnings);
     }
 
-    private sealed class ManualClock : ISystemClock
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_replacement_or_stop_in_the_subscriber_wins_before_dispatch(bool stop)
     {
-        public DateTime UtcNow { get; set; } = DateTime.UnixEpoch;
+        using var timer = new Scenario();
+        timer.Clock.Advance(Delay);
+        var old = timer.Clock.Latest;
+        timer.Service.StateChanged += state =>
+        {
+            if (state.Enabled) return;
+            if (stop) timer.Service.Stop();
+            else timer.Service.ScheduleAfter(Delay, ScheduledPowerActionType.Restart);
+        };
+        old.Fire();
+        old.Fire();
+        Assert.Empty(timer.Actions);
+        Assert.Equal(0, timer.Warnings);
+        if (!stop)
+        {
+            Assert.True(timer.Service.GetState().Enabled);
+            Assert.Equal(ScheduledPowerActionType.Restart, timer.Service.GetState().Action);
+        }
     }
 
-    private sealed class RecordingExecutor : IPowerActionExecutor
+    [Fact]
+    public void Cold_start_does_not_replay_even_a_recently_expired_action()
     {
-        public List<ScheduledPowerActionType> Actions { get; } = new();
-        public void Execute(ScheduledPowerActionType action) => Actions.Add(action);
+        using var timer = new Scenario();
+        timer.Service.Stop();
+        timer.Clock.Advance(Delay + TimeSpan.FromSeconds(1));
+        timer.Service.Start();
+        timer.Service.RecheckAfterResume();
+        timer.Clock.Latest.Fire();
+        Assert.Empty(timer.Actions);
+        Assert.False(timer.Service.GetState().Enabled);
+        Assert.Equal(1, timer.Warnings);
+    }
+
+    [Fact]
+    public void Resume_leaves_daily_schedules_untouched()
+    {
+        using var timer = new Scenario();
+        var old = timer.Clock.Latest;
+        timer.Service.ScheduleDaily(new TimeOnly(23, 45), ScheduledPowerActionType.Sleep);
+        timer.Clock.Advance(TimeSpan.FromDays(1));
+        timer.Service.RecheckAfterResume();
+        old.Fire();
+        var state = timer.Service.GetState();
+        Assert.True(state.Enabled);
+        Assert.Equal(ScheduledPowerMode.Daily, state.Mode);
+        Assert.Equal("23:45", state.DailyTime);
+        Assert.Equal(0, timer.Warnings);
+        Assert.Empty(timer.Actions);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_failed_settings_write_never_replays_a_claimed_action(bool overdueAtResume)
+    {
+        using var timer = new Scenario();
+        var original = timer.Clock.Latest;
+        timer.Clock.Advance(Delay);
+        if (overdueAtResume) timer.Clock.Advance(TimeSpan.FromHours(2));
+        // Exercise real persistence failure without changing any account's settings.
+        string blocked = timer.SettingsPath + ".tmp";
+        Directory.CreateDirectory(blocked);
+        try
+        {
+            if (overdueAtResume) timer.Service.RecheckAfterResume();
+            else original.Fire();
+            Assert.False(timer.Service.GetState().Enabled);
+            Assert.Equal(1, timer.Warnings);
+            timer.Service.Stop();
+            timer.Service.Start();
+            if (overdueAtResume) timer.Clock.Advance(TimeSpan.FromHours(-2));
+            timer.Service.RecheckAfterResume();
+            original.Fire();
+            Assert.Empty(timer.Actions);
+            Assert.Equal(1, timer.Warnings);
+        }
+        finally { Directory.Delete(blocked); }
+
+        timer.Service.RecheckAfterResume(); // retry only the failed save
+        Assert.False(new SettingsService(timer.SettingsPath).Current.AutoShutdown.Enabled);
+        timer.Service.ScheduleAfter(Delay, ScheduledPowerActionType.Restart);
+        timer.Clock.Advance(Delay);
+        timer.Clock.Latest.Fire();
+        Assert.Equal(ScheduledPowerActionType.Restart, Assert.Single(timer.Actions));
+        Assert.Equal(1, timer.Warnings);
+    }
+
+    private sealed class Scenario : IDisposable, IPowerActionExecutor
+    {
+        internal readonly ManualTime Clock = new();
+        internal readonly List<ScheduledPowerActionType> Actions = new();
+        internal readonly ScheduledPowerActionService Service;
+        internal readonly string SettingsPath;
+        internal int Warnings;
+
+        internal Scenario()
+        {
+            Service = new ScheduledPowerActionService(TestSettings.Create(out SettingsPath), this, Clock, Clock);
+            Service.RelativeScheduleDiscarded += () => Interlocked.Increment(ref Warnings);
+            Service.Start();
+            Service.ScheduleAfter(Delay, ScheduledPowerActionType.Shutdown);
+        }
+
+        public void Execute(ScheduledPowerActionType action) { lock (Actions) Actions.Add(action); }
+        public void Dispose() => Service.Dispose();
+    }
+
+    private sealed class ManualTime : TimeProvider, ISystemClock
+    {
+        public DateTime UtcNow { get; private set; } = DateTime.UnixEpoch;
+        internal void Advance(TimeSpan by) => UtcNow += by;
+        internal QueuedTimer Latest { get; private set; } = null!;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => Latest = new QueuedTimer(() => callback(state), dueTime);
+    }
+
+    private sealed class QueuedTimer(Action callback, TimeSpan dueTime) : ITimer
+    {
+        public TimeSpan DueTime { get; } = dueTime;
+        public void Fire() => callback(); // a queued tick survives Dispose
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
     }
 }

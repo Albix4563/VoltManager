@@ -140,6 +140,10 @@ public partial class App
         UpdateCoordinator = new UpdateCoordinator(Updates, Settings, PowerRequests.IsProtectedWorkloadActive);
         BatteryHistory = new BatteryHistoryService();
         ScheduledPowerActions = new ScheduledPowerActionService(Settings, new PowerActionExecutor(), new SystemClock());
+        // Start() may discard a persisted timer before the main window is constructed.
+        // Post to the UI dispatcher; a tray-only launch needs no WebView for this notice.
+        ScheduledPowerActions.RelativeScheduleDiscarded += () =>
+            Dispatcher.BeginInvoke(() => _mainWindow?.NotifyRelativeScheduleDiscarded());
         _remoteCommands = new RemoteCommandService();
         _sessionStateCoordinator = new SessionStateCoordinator(
             new SystemSessionSwitchEventSource(),

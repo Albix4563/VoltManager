@@ -185,6 +185,17 @@ public partial class MainWindow
         }
     }
 
+    internal void NotifyRelativeScheduleDiscarded()
+    {
+        if (_runtimeStopped != 0 || _exiting) return;
+        try
+        {
+            TrayIcon.ShowNotification("VoltManager", _app.Loc.T("Tray_RelativeScheduleDiscarded"),
+                H.NotifyIcon.Core.NotificationIcon.Warning, null, false, true, false, true, null);
+        }
+        catch (Exception ex) { Logger.Warn("Scheduled power warning could not be shown: " + ex.Message); }
+    }
+
     private void TrayAutomation_Click(object sender, RoutedEventArgs e)
     {
         _app.Settings.Update(state =>
