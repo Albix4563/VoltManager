@@ -4,19 +4,21 @@ namespace VoltManager.WindowsHarness;
 // and the visible view title on Overview and Monitoring. The DOM gate separately requires a real active plan.
 // CSS coordinates relative to the hosted WebView client; one layout is pinned throughout a case.
 internal readonly record struct DashboardPixelRect(int X, int Y, int Width, int Height);
-internal readonly record struct DashboardPixelLayout(DashboardPixelRect Nav, DashboardPixelRect Title)
+internal readonly record struct DashboardPixelLayout(DashboardPixelRect Nav, DashboardPixelRect Title, int SlotMax)
 {
     internal const int BarBandDip = 5;
 
     internal static DashboardPixelLayout For(double clientDipWidth)
     {
-        // A left-anchored menu below the native caption, with no brand column or
-        // centered page cap. Keep the header crop above the next line of text.
+        // The route strip is centred in the window, so the nav crop is anchored to the client centre.
+        // Its width absorbs localized label lengths and excludes the status chips at both edges.
+        // SlotMax bounds the first item's underline so the second item's cannot pass for Overview.
+        int centre = (int)Math.Round(clientDipWidth / 2);
         if (clientDipWidth <= 720)
-            return new(new(4, 6, 180, 34), new(12, 75, 266, 27));
+            return new(new(centre - 170, 6, 340, 34), new(12, 75, 266, 27), 64);
         return clientDipWidth <= 1120
-            ? new(new(4, 8, 180, 36), new(24, 81, 266, 26))
-            : new(new(8, 8, 268, 36), new(24, 81, 266, 26));
+            ? new(new(centre - 210, 8, 420, 36), new(24, 81, 266, 26), 85)
+            : new(new(centre - 380, 8, 420, 36), new(24, 81, 266, 26), 110);
     }
 }
 
@@ -131,7 +133,7 @@ internal sealed record DashboardClientPattern(DashboardPixelPattern Sidebar, Das
         BarHeight is >= 1.5 and <= 2.6 && BarRight - BarLeft is >= 24 and <= 160 &&
         Left - Layout.Title.X is >= 2 and <= 33 &&
         Right - Left >= 22 && Right < Layout.Title.X + Layout.Title.Width - 2;
-    internal bool OverviewSlot => Structured && BarLeft - Layout.Nav.X is >= 4 and <= 30;
+    internal bool OverviewSlot => Structured && BarLeft - Layout.Nav.X >= 4 && BarLeft - Layout.Nav.X <= Layout.SlotMax;
     internal bool Matches(DashboardClientPattern other) => Layout == other.Layout && Structured && other.Structured &&
         Math.Abs(BarLeft - other.BarLeft) <= 3 && Math.Abs(BarRight - other.BarRight) <= 3 &&
         Sidebar.Matches(other.Sidebar) && Content.Matches(other.Content);
@@ -142,7 +144,7 @@ internal sealed record DashboardClientPattern(DashboardPixelPattern Sidebar, Das
         Math.Abs(Left - target.TitleLeft) <= 6 && Math.Abs(Right - target.TitleRight) <= 6;
     internal bool HardwareChangeFrom(DashboardClientPattern overview, DashboardRouteLandmarks hardware) =>
         Layout == overview.Layout && overview.OverviewSlot && At(hardware) &&
-        BarLeft - overview.BarRight is >= 14 and <= 26 &&
+        BarLeft - overview.BarRight is >= 4 and <= 38 && // Includes the centred strip re-flow in every locale.
         !Content.Matches(overview.Content);
     internal string Describe() => FormattableString.Invariant(
         $"nav={Sidebar.Count}/{(Sidebar.Structured ? 1 : 0)} title={Content.Count}/{(Content.Structured ? 1 : 0)} bar=[{BarLeft:F1},{BarRight:F1}] h={BarHeight:F1} ink=[{Left:F1},{Right:F1}] struct={(Structured ? 1 : 0)} ov={(OverviewSlot ? 1 : 0)}");

@@ -42,12 +42,12 @@ internal static class DashboardPixelControls
         var nav = Nav(false); var title = Title(false);
         var hn = Nav(true); var ht = Title(true);
         var original = Read(nav, title); var changed = Read(hn, ht);
-        var hardware = new DashboardRouteLandmarks(58, 84, 35, 152);
+        var hardware = new DashboardRouteLandmarks(layout.Nav.X + 54, layout.Nav.X + 80, 35, 152);
         if (!original.OverviewSlot || !original.Matches(Read(Nav(false), Title(false))) || !changed.HardwareChangeFrom(original, hardware) ||
             original.HardwareChangeFrom(original, hardware) || changed.Matches(original) ||
             Read(hn, title).HardwareChangeFrom(original, hardware) || Read(nav, ht).HardwareChangeFrom(original, hardware) ||
             changed.HardwareChangeFrom(original, hardware with { TitleRight = 130 }) ||
-            changed.HardwareChangeFrom(original, hardware with { BarLeft = 68 })) return false;
+            changed.HardwareChangeFrom(original, hardware with { BarLeft = layout.Nav.X + 64 })) return false;
         // 1px line, 3px+ block, split double underline or bar touching the band edge cannot qualify.
         if (Read(Nav(false, barHeight: 1, barY: 34), title).Structured ||
             Read(Nav(false, barHeight: 3, barY: 32), title).Structured ||

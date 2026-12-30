@@ -35,7 +35,7 @@ public sealed class BoundaryRulesTests
         var g = new BoundaryGeometry(1600, 1200, 0, 5, 1600, 1195, 120, 120, 1000);
         var layout = DashboardPixelLayout.For(1280);
         Assert.True(g.TryMap(layout, out var nav, out var title, out int barBand));
-        Assert.Equal(new DashboardPixelRect(10, 5, 335, 45), nav);
+        Assert.Equal(new DashboardPixelRect(325, 5, 525, 45), nav);
         Assert.Equal(new DashboardPixelRect(30, 96, 332, 33), title);
         Assert.Equal(6, barBand);
         Assert.False((g with { ViewY = 25, ViewHeight = 1175 }).TryMap(layout, out _, out _, out _));
@@ -125,7 +125,7 @@ public sealed class BoundaryRulesTests
             DashboardPixelPattern.Read(t, l884.Title.Width, l884.Title.Height), l884);
         var ov = Read884(Nav(l884.Nav, false), Title(l884.Title, 29, 153, 10));
         var hw = Read884(Nav(l884.Nav, true), Title(l884.Title, 11, 128, 7));
-        var target = new DashboardRouteLandmarks(58, 84, 35, 152);
+        var target = new DashboardRouteLandmarks(l884.Nav.X + 54, l884.Nav.X + 80, 35, 152);
         Assert.True(ov.OverviewSlot);
         Assert.True(hw.HardwareChangeFrom(ov, target));
         Assert.False(ov.HardwareChangeFrom(ov, target));
@@ -139,7 +139,7 @@ public sealed class BoundaryRulesTests
         Assert.True(l884.Title.Y + l884.Title.Height <= 107);
         var strayTitle = Title(l884.Title, 11, 106, 7);
         strayTitle[(l884.Title.Height - 1) * l884.Title.Width + 177] = unchecked((int)0xfff8fafc); // stray ink inside the title crop
-        Assert.False(Read884(Nav(l884.Nav, true), strayTitle).HardwareChangeFrom(ov, new DashboardRouteLandmarks(58, 84, 35, 130)));
+        Assert.False(Read884(Nav(l884.Nav, true), strayTitle).HardwareChangeFrom(ov, new DashboardRouteLandmarks(l884.Nav.X + 54, l884.Nav.X + 80, 35, 130)));
 
         // Compact 680x460 layout (<=720px).
         var l680 = DashboardPixelLayout.For(680);
@@ -150,7 +150,7 @@ public sealed class BoundaryRulesTests
             DashboardPixelPattern.Read(Nav(l680.Nav, true), l680.Nav.Width, l680.Nav.Height, DashboardPixelLayout.BarBandDip),
             DashboardPixelPattern.Read(Title(l680.Title, 11, 128, 7), l680.Title.Width, l680.Title.Height), l680);
         Assert.True(ov680.OverviewSlot);
-        Assert.True(hw680.HardwareChangeFrom(ov680, new DashboardRouteLandmarks(58, 84, 23, 140)));
+        Assert.True(hw680.HardwareChangeFrom(ov680, new DashboardRouteLandmarks(l680.Nav.X + 54, l680.Nav.X + 80, 23, 140)));
 
         // Fractional & HiDPI scaling: 125% (3px underline), 150% (3px), 200% (4px).
         foreach (var (dpi, barPx) in new[] { (120, 3), (144, 3), (192, 4) })
