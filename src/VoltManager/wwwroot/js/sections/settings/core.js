@@ -1,6 +1,7 @@
 /**
  * Shared Settings helpers and modal confirmation primitive.
  */
+import { createModalFocus } from '../../core/overlays/modal-focus.js';
 import { I18n } from '../../i18n/index.js';
 import { esc, setToggle } from '../../core/dom.js';
 
@@ -62,25 +63,23 @@ export function showRiskConfirm(copy) {
         btnCancel.textContent = copy.cancel;
 
         const close = (accepted) => {
-            overlay.classList.add('hidden');
-            overlay.classList.remove('flex');
+            dialog.close();
             btnConfirm.removeEventListener('click', onConfirm);
             btnCancel.removeEventListener('click', onCancel);
             overlay.removeEventListener('click', onOverlay);
-            document.removeEventListener('keydown', onKey);
             resolve(accepted);
         };
         const onConfirm = () => close(true);
         const onCancel = () => close(false);
         const onOverlay = (e) => { if (e.target === overlay) close(false); };
-        const onKey = (e) => { if (e.key === 'Escape') close(false); };
+        const dialog = createModalFocus(overlay, {
+            initialFocus: () => btnConfirm,
+            onEscape: onCancel,
+        });
 
         btnConfirm.addEventListener('click', onConfirm);
         btnCancel.addEventListener('click', onCancel);
         overlay.addEventListener('click', onOverlay);
-        document.addEventListener('keydown', onKey);
-        overlay.classList.remove('hidden');
-        overlay.classList.add('flex');
-        btnConfirm.focus();
+        dialog.open();
     });
 }

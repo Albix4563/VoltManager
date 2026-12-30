@@ -26,6 +26,14 @@ async function openWelcome(t, { welcomeCompleted = false, onSave, onRead, failFi
     document.registerId(new FakeNode({ id, classes }));
   }
   const get = id => document.getElementById(id);
+  // The actual overlay and recovery banner are body siblings; native inert
+  // is a boolean and the modal scope restores this state on close.
+  for (const id of ['welcome-overlay', 'vm-settings-recovery']) {
+    const node = get(id);
+    node.inert = false;
+    document.body.appendChild(node);
+  }
+  get('welcome-overlay').ownerDocument = document;
   const nav = document.registerId(new FakeNode({ id: 'nav-current' }));
   document.registerSelector('#nav-list [aria-current="page"]', [nav]);
   const steps = [...markup.matchAll(/class="welcome-step\b[^"]*" data-step="(\d+)"/g)]

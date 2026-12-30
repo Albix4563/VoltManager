@@ -42,6 +42,7 @@ class FakeElement {
     this.textContent = '';
     this.style = {};
     this.offsetParent = {};
+    this.inert = false;
   }
   appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
@@ -53,11 +54,25 @@ class FakeElement {
   dispatch(type) { for (const handler of this.listeners.get(type) || []) handler({ target: this }); }
   click() { this.dispatch('click'); }
   focus() { this.ownerDocument.activeElement = this; }
+  get isConnected() { return this.ownerDocument.body.contains(this); }
+  get tabIndex() { return Number(this.getAttribute('tabindex') ?? (['BUTTON', 'SELECT', 'INPUT'].includes(this.tagName) ? 0 : -1)); }
+  contains(node) { return this === node || this.descendants().includes(node); }
+  matches(selector) { return selector === ':disabled' && this.disabled; }
+  closest() {
+    for (let node = this; node; node = node.parentElement) {
+      if (node.inert || node.classList.contains('hidden')) return node;
+    }
+    return null;
+  }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   descendants() { return this.children.flatMap(child => [child, ...child.descendants()]); }
   querySelectorAll(selector) {
     const nodes = this.descendants();
+    if (selector === '[role="dialog"]')
+      return nodes.filter(node => node.getAttribute('role') === 'dialog');
+    if (selector.includes('[tabindex]'))
+      return nodes.filter(node => node.tabIndex >= 0);
     if (selector === 'select[data-plan-id]')
       return nodes.filter(node => node.tagName === 'SELECT' && node.dataset.planId);
     if (selector.includes('input[type="checkbox"]:checked'))
@@ -84,22 +99,20 @@ function createSetupHarness(t, checkResponses) {
     activeElement: null,
     listeners: new Map(),
     getElementById(id) { return elements.get(id) || null; },
+    querySelector() { return null; },
     createElement(tag) { return new FakeElement(document, tag); },
     addEventListener(type, handler) {
       if (!this.listeners.has(type)) this.listeners.set(type, []);
       this.listeners.get(type).push(handler);
     },
   };
+  document.body = new FakeElement(document, 'body');
   Object.defineProperty(globalThis, 'document', { value: document, writable: true, configurable: true });
-  const prevRaf = globalThis.requestAnimationFrame;
   const prevError = console.error;
-  Object.defineProperty(globalThis, 'requestAnimationFrame', { value: cb => queueMicrotask(cb), writable: true, configurable: true });
   window.setTimeout = cb => { queueMicrotask(cb); return 1; };
   console.error = () => {};
   t.after(() => {
     console.error = prevError;
-    if (prevRaf === undefined) delete globalThis.requestAnimationFrame;
-    else Object.defineProperty(globalThis, 'requestAnimationFrame', { value: prevRaf, writable: true, configurable: true });
   });
 
   const add = (id, tag = 'div', hidden = false) => {
@@ -120,8 +133,11 @@ function createSetupHarness(t, checkResponses) {
   const btnExit = add('btn-setup-exit', 'button');
   association.append(associationList, btnAssociate);
   modal.append(status, association, btnExit, btnRetry, btnInstall);
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('tabindex', -1);
   overlay.appendChild(modal);
-  document.activeElement = new FakeElement(document, 'button', 'before-setup');
+  document.body.append(new FakeElement(document, 'button', 'before-setup'), overlay);
+  document.body.children[0].focus();
 
   const calls = [];
   const queue = [...checkResponses];
@@ -266,6 +282,28 @@ test('restore success is followed by an authoritative default-plan recheck', asy
   ]);
 });
 
+test('setup keeps focus in its panel when the active Restore control becomes disabled', async (t) => {
+  const h = createSetupHarness(t, [
+    { allPresent: false, missing: ['Balanced'], installed: [] },
+    { allPresent: true, missing: [], installed: [] },
+  ]);
+  await settle();
+  const original = Host.call;
+  let settleRestore;
+  Host.call = (method, payload) => method === 'restoreDefaultPlans'
+    ? new Promise(resolve => { settleRestore = resolve; })
+    : original(method, payload);
+  const restore = h.elements.get('btn-setup-install');
+  restore.focus();
+  restore.click();
+  assert.equal(restore.disabled, true);
+  assert.equal(h.document.activeElement, h.elements.get('setup-modal'));
+  settleRestore({ success: true });
+  await getSetupReady();
+  assert.equal(h.elements.get('setup-overlay').classList.contains('hidden'), true);
+});
+
+
 function createExtraPlansHarness(t, { holdCheck = false } = {}) {
   let releaseCheck;
   const checkResponses = holdCheck
@@ -302,8 +340,12 @@ function createExtraPlansHarness(t, { holdCheck = false } = {}) {
   const btnDismiss = add('btn-extra-plans-dismiss', 'button');
   const welcomeOverlay = add('welcome-overlay', 'div', true);
   modal.append(list, btnDelete, btnLater, btnDismiss);
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('tabindex', -1);
   overlay.appendChild(modal);
-  document.activeElement = new FakeElement(document, 'button', 'trigger');
+  const trigger = new FakeElement(document, 'button', 'trigger');
+  document.body.append(trigger, welcomeOverlay, overlay);
+  trigger.focus();
 
   const origCall = Host.call;
   const report = {
