@@ -2,6 +2,7 @@ using System.IO;
 using VoltManager.Features.Power;
 using VoltManager.Features.Settings;
 using VoltManager.Models;
+using VoltManager.Shell;
 
 namespace VoltManager.Tests;
 
@@ -186,6 +187,30 @@ public sealed class RelativePowerDeadlineTests
         timer.Clock.Latest.Fire();
         Assert.Equal(ScheduledPowerActionType.Restart, Assert.Single(timer.Actions));
         Assert.Equal(1, timer.Warnings);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Startup_warning_reaches_tray_once_regardless_of_window_ready_order(bool windowReadyFirst)
+    {
+        using var timer = new Scenario();
+        timer.Service.Stop();
+        timer.Clock.Advance(Delay);
+        var notice = new DeferredTrayNotice();
+        timer.Service.RelativeScheduleDiscarded += notice.Request;
+        int shown = 0;
+        if (windowReadyFirst) notice.Attach(() => shown++);
+
+        timer.Service.Start(); // a dispatcher callback can run inside MainWindow.Show
+        if (!windowReadyFirst)
+        {
+            Assert.Equal(0, shown);
+            notice.Attach(() => shown++);
+        }
+        timer.Service.RecheckAfterResume();
+        Assert.Equal(1, shown);
+        Assert.Empty(timer.Actions);
     }
 
     private sealed class Scenario : IDisposable, IPowerActionExecutor
