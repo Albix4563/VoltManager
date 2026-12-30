@@ -23,6 +23,7 @@
   <a href="#installazione">Installazione</a> ·
   <a href="#cosa-puoi-fare">Cosa puoi fare</a> ·
   <a href="#primo-avvio">Primo avvio</a> ·
+  <a href="#disinstallare">Disinstallare</a> ·
   <a href="#risoluzione-dei-problemi">Problemi comuni</a>
 </p>
 
@@ -87,7 +88,7 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 
 ## Installazione
 
-> 💡 **Download ufficiale:** la pagina ufficiale dell'app è [albix4563.github.io/voltmanager-landing](https://albix4563.github.io/voltmanager-landing/); i file firmati sono disponibili anche dalla pagina [Releases](../../releases).
+> 💡 **Download ufficiale:** la pagina ufficiale dell'app è [albix4563.github.io/voltmanager-landing](https://albix4563.github.io/voltmanager-landing/); i pacchetti ufficiali sono disponibili anche dalla pagina [Releases](../../releases).
 
 ### Installer (consigliato)
 
@@ -96,7 +97,9 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 3. Avvia l’installer e conferma il controllo account utente (UAC).
 4. Apri **VoltManager** dal menu Start.
 
-L’installer include tutto il necessario e, se manca, può preparare anche il runtime WebView2 (utile su alcuni PC LTSC o molto “puliti”).
+L’installer include i file dell’app. Se manca WebView2, prova a installarlo tramite il bootstrapper incluso, che richiede Internet. Su un PC senza rete, segui la procedura [Installazione senza connessione](#installazione-senza-connessione).
+
+Il log di installazione e aggiornamento si trova normalmente in `%APPDATA%\VoltManager\logs\setup-update.log`.
 
 ### Versione portable
 
@@ -105,6 +108,22 @@ L’installer include tutto il necessario e, se manca, può preparare anche il r
 3. Avvia `VoltManager.exe`.
 
 > Non avviare l’app direttamente dallo ZIP: estraila prima in una cartella.
+
+### Verificare il download
+
+Da [Releases](../../releases) scarica anche `SHA256SUMS` dalla **stessa release** del file EXE o ZIP. Apri PowerShell nella cartella del download e sostituisci `NOME-ESATTO-DEL-FILE` con il nome del pacchetto:
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\NOME-ESATTO-DEL-FILE'
+```
+
+Confronta l’hash di 64 caratteri con quello sulla riga del medesimo file in `SHA256SUMS`. Maiuscole e minuscole non contano. Se non coincide, non usare il file e scaricalo di nuovo dalla release ufficiale. La pipeline non firma i pacchetti generati: il checksum verifica che il file corrisponda all’hash pubblicato, ma non autentica il produttore e non è una firma Authenticode. La build controlla la firma del bootstrapper Microsoft incluso; questo non equivale a firmare VoltManager.
+
+### Installazione senza connessione
+
+1. Da un PC con Internet procurati i pacchetti VoltManager e i checksum dalla release scelta. Se mancano sul PC di destinazione, scarica anche [Microsoft .NET Framework 4.8 Offline Installer](https://support.microsoft.com/en-us/servicing/dotnetframework/2019/10/microsoft-net-framework-4-8-offline-installer-for-windows) e [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/it-it/microsoft-edge/webview2/), scegliendo **Programma di installazione autonomo Evergreen → x64** (Evergreen Standalone Installer), non il bootstrapper.
+2. Trasferisci i file già verificati. Sul PC offline installa prima i prerequisiti mancanti e riavvia se richiesto. Per WebView2, [Microsoft spiega come installare il runtime per tutto il PC](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#installing-the-runtime-as-per-machine-or-per-user).
+3. Avvia il Setup con il canale **Stable**, oppure estrai lo ZIP portable e avvia l’app. Se selezioni **Preview** nel Setup, la procedura deve scaricare il relativo pacchetto da GitHub e richiede Internet.
 
 ---
 
@@ -117,8 +136,10 @@ L’installer include tutto il necessario e, se manca, può preparare anche il r
 | Memoria | 4 GB RAM | 8 GB o più |
 | Schermo | 640×480 | 1280×720 o superiore |
 | Spazio | ~250 MB | ~500 MB |
-| Extra | [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) | Versione aggiornata |
+| Runtime | [WebView2 Runtime](https://developer.microsoft.com/it-it/microsoft-edge/webview2/) e .NET Framework 4.8 o successivo per il Setup e la Jump List | Versioni aggiornate |
 | Account | Amministratore | Amministratore |
+
+Windows 10 versione 1809 include originariamente .NET Framework 4.7.2: installa **.NET Framework 4.8** se non è già presente. [Tabella Microsoft delle versioni incluse in Windows](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server#windows-10). L’app e la portable includono il runtime .NET 8; non occorre installarlo separatamente. La Jump List (menu della barra delle applicazioni) usa comunque un componente .NET Framework 4.8.
 
 **Perché serve l’amministratore?**  
 VoltManager gestisce piani energetici, alcune operazioni di sistema e strumenti Windows che richiedono privilegi elevati.
@@ -162,11 +183,20 @@ Le azioni pianificate funzionano solo se VoltManager è in esecuzione (anche sol
 
 ---
 
+## Disinstallare
+
+- **Installer:** in Windows apri **Impostazioni → App → App installate** (su Windows 10, **App e funzionalità**), seleziona **VoltManager → Disinstalla** e segui le istruzioni. Il programma prova a rimuovere anche l’attività di avvio e i collegamenti creati dall’installer. Per impostazione predefinita conserva impostazioni (`settings.json` e `settings.json.bak`), cronologia della batteria e collegamenti del launcher. Seleziona **Elimina anche impostazioni e cronologia** per rimuovere i dati; i file personali e i piani energetici aggiuntivi possono restare. Se era attivo un piano gestito dall’app, il programma prova a riattivare il piano Bilanciato di Windows.
+- **Portable:** disattiva **Avvio con Windows** nelle impostazioni di VoltManager, scegli **Esci** dall’area di notifica, poi elimina la cartella estratta. Se hai già eliminato la cartella, può rimanere l’attività `VoltManagerAutostart`: in **Utilità di pianificazione** verifica che punti alla tua copia portable prima di rimuoverla. Restano le impostazioni e la cronologia in `%APPDATA%\VoltManager` e i piani energetici di Windows. Più copie di VoltManager possono condividere quella cartella dati: fanne una copia prima di rimuoverla e non eliminarla se ne usi ancora una.
+
+Se ti serve conservare il [log del Setup](#installer-consigliato), copialo prima di disinstallare.
+
+---
+
 ## Privacy e rete
 
 - Tutto resta **sul tuo PC**: non serve un account VoltManager.
 - Dashboard, automazioni e cambio piano funzionano **offline**.
-- Internet viene usato solo per **controllare e scaricare aggiornamenti** da GitHub, se la funzione è attiva.
+- Durante l’installazione, il bootstrapper scarica WebView2 da Microsoft se il runtime manca. Dopo l’installazione, VoltManager può usare Internet per **controllare e scaricare aggiornamenti** da GitHub, se la funzione è attiva.
 - Nessun invio di telemetria o dati di utilizzo a servizi esterni (oltre agli aggiornamenti che scegli tu).
 
 ---
@@ -175,8 +205,7 @@ Le azioni pianificate funzionano solo se VoltManager è in esecuzione (anche sol
 
 ### La finestra è vuota
 
-Installa o aggiorna [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), poi riavvia VoltManager.  
-Gli installer e i pacchetti ufficiali includono anche un bootstrapper se il runtime non è presente.
+Installa o aggiorna [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/it-it/microsoft-edge/webview2/), poi riavvia VoltManager. Il bootstrapper presente nei pacchetti ufficiali richiede Internet; in assenza di rete usa l’[installer autonomo x64](#installazione-senza-connessione).
 
 ### Una metrica mostra “N/D”
 
