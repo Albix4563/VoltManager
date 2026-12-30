@@ -135,6 +135,7 @@ public sealed class WebViewRecoveryCoordinatorTests
 
         public bool DashboardReady => true;
         public object? MountedDashboard => null;
+        public object? CurrentDashboard => null;
         public bool OwnerVisible => true;
         public int ReloadCalls { get; private set; }
         public int LoadingCalls { get; private set; }
@@ -146,12 +147,14 @@ public sealed class WebViewRecoveryCoordinatorTests
         public Task EnsureWebViewAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public void SetWebViewVisible(bool visible) { }
         public Task<bool> SuspendAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<bool> ProbeRendererAsync(object dashboard, CancellationToken cancellationToken) => Task.FromResult(false);
         public void Resume() { }
         public void NavigateApp() { }
         public void ReplayPendingScheduler() { }
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
+        public void ShowRendererRetry() => ShowLoadError();
         public void PublishFreshState(bool newDocument = false) { }
         public Task RecoverBrowserAsync(CancellationToken cancellationToken)
         {

@@ -62,10 +62,7 @@ public partial class MainWindow
             if (_webViewTray.IsParked)
             {
                 if (_webViewTray.TryShowParkedDashboard())
-                {
-                    if (_webViewLifecycleBinding.Current is { } core) SendSchedulerIntent(core);
-                    return; // No cold request, route change or loading panel for a resident document.
-                }
+                    return; // The resident check owns visibility, state publication, and Scheduler replay.
                 await OpenDashboardFromHardTrayAsync(_dashboardRoute.RequestedRoute);
                 return;
             }
@@ -197,6 +194,7 @@ public partial class MainWindow
         {
             if (_webViewReady && _webViewLifecycleBinding.Current is { } core)
             {
+                _webViewTray.ArmManualReloadDeadline(epoch);
                 NavigateToAppDocument(core);
                 return;
             }

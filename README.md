@@ -178,6 +178,8 @@ Le azioni pianificate funzionano solo se VoltManager è in esecuzione (anche sol
 Installa o aggiorna [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), poi riavvia VoltManager.  
 Gli installer e i pacchetti ufficiali includono anche un bootstrapper se il runtime non è presente.
 
+Se la finestra resta vuota alla riapertura dal tray, VoltManager verifica che l’interfaccia risponda. Se il controllo non riesce, compare **Riprova** dopo pochi secondi: il pulsante ricrea l’interfaccia.
+
 ### Una metrica mostra “N/D”
 
 Alcune frequenze, metriche GPU o dati della batteria non sono disponibili su tutti i PC: dipende da hardware, driver e firmware. Le altre funzioni continuano a funzionare normalmente.

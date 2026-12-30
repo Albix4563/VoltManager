@@ -731,6 +731,268 @@ public sealed class WebViewTrayCoordinatorTests
         Assert.False(surface.Visible);
     }
 
+    [Fact]
+    public async Task Resident_is_not_made_visible_until_the_current_renderer_replies()
+    {
+        var response = new TaskCompletionSource<bool>();
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Probe = () => response.Task };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        int published = surface.PublishCalls;
+        c.HideToTray();
+        Task restore = c.ShowFromTrayAsync();
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(1, surface.ProbeCalls);
+        Assert.False(surface.Visible);
+        Assert.Equal(published, surface.PublishCalls);
+        Assert.False(restore.IsCompleted);
+        response.SetResult(true);
+        await restore;
+        Assert.True(surface.Visible);
+        Assert.Equal(published + 1, surface.PublishCalls);
+        Assert.Equal(1, surface.NavigateAppCalls);
+    }
+
+    [Fact]
+    public async Task Resident_probe_rejection_retires_the_controller_and_exposes_a_retry()
+    {
+        var surface = new FakeDashboardSurface {
+            MountedDashboard = new(), Probe = () => Task.FromResult(false)
+        };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        await c.ShowFromTrayAsync();
+        Assert.Equal(1, surface.ProbeCalls);
+        Assert.False(surface.Visible);
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.Equal(1, surface.ErrorCalls);
+        Assert.Equal(1, surface.EnsureCalls); // No unsolicited creation.
+    }
+
+    [Fact]
+    public async Task Synchronous_probe_delivers_scheduler_only_after_owner_and_child_are_ready()
+    {
+        var surface = new FakeDashboardSurface { MountedDashboard = new() };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        var ready = new List<bool>();
+        surface.OnReplayPendingScheduler = () => ready.Add(surface.OwnerVisible && surface.Visible && !c.PresentingResident);
+        c.HideToTray();
+        await c.ShowFromTrayAsync();
+        Assert.True(Assert.Single(ready));
+    }
+
+    [Fact]
+    public async Task Silent_renderer_gets_one_retry_and_late_probe_cannot_touch_the_new_generation()
+    {
+        var clock = new ManualDeadlines();
+        var oldReply = new TaskCompletionSource<bool>();
+        var surfaced = new TaskCompletionSource();
+        var surface = new FakeDashboardSurface {
+            MountedDashboard = new(), Probe = () => oldReply.Task, OnError = () => surfaced.TrySetResult()
+        };
+        using var c = new WebViewTrayCoordinator(surface, deadlineDelay: clock.Delay);
+        c.Start(true);
+        Assert.True(c.TryGetActiveEpoch(out var oldEpoch));
+        c.HideToTray();
+        await c.HandleProcessFailureAsync(WebViewFailureKind.RendererUnresponsive);
+        Assert.Equal(0, surface.ProbeCalls);
+        Assert.Equal(0, surface.ReloadCalls);
+        Assert.Equal(1, surface.EnsureCalls);
+
+        Task first = c.ShowFromTrayAsync();
+        Assert.Same(first, c.ShowFromTrayAsync());
+        Assert.False(surface.Visible);
+        Assert.Equal(1, surface.ProbeCalls);
+        clock.Tick(2);
+        await Task.WhenAll(first, surfaced.Task);
+        Assert.Equal(1, surface.RetryCalls);
+        Assert.Equal(1, surface.ReleaseCalls);
+        Assert.True(oldEpoch.IsCancellationRequested);
+        Assert.True(surface.OwnerVisible);
+
+        object replacement = new();
+        surface.MountedDashboard = replacement;
+        CancellationToken retry = default;
+        await c.OpenHardTrayAsync(false, token => retry = token, () => true);
+        Assert.True(c.TryCompleteHardOpen(retry, () => ReferenceEquals(surface.MountedDashboard, replacement)));
+        oldReply.SetResult(false);
+        Assert.Equal(2, surface.EnsureCalls);
+        Assert.Equal(2, surface.PublishCalls);
+        Assert.Equal(1, surface.RetryCalls);
+        Assert.True(surface.Visible);
+        Assert.False(retry.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Late_answer_after_a_new_close_cannot_show_or_recover_the_parked_dashboard()
+    {
+        var clock = new ManualDeadlines();
+        var reply = new TaskCompletionSource<bool>();
+        var surface = new FakeDashboardSurface { MountedDashboard = new(), Probe = () => reply.Task };
+        using var c = new WebViewTrayCoordinator(surface, deadlineDelay: clock.Delay);
+        c.Start(true);
+        c.HideToTray();
+        Task open = c.ShowFromTrayAsync();
+        c.HideToTray();
+        clock.Tick(2, includeCanceled: true);
+        reply.SetResult(true);
+        await open;
+        Assert.False(surface.Visible);
+        Assert.True(c.IsParked);
+        Assert.Equal(0, surface.ErrorCalls);
+        Assert.Equal(0, surface.ReleaseCalls);
+        Assert.Equal(1, surface.PublishCalls);
+        Assert.Equal(1, surface.EnsureCalls);
+    }
+
+    [Fact]
+    public async Task Uncover_checks_a_resident_even_if_suspend_completed_synchronously()
+    {
+        var reply = new TaskCompletionSource<bool>();
+        var surface = new FakeDashboardSurface {
+            MountedDashboard = new(), Probe = () => reply.Task, Suspend = () => Task.FromResult(true)
+        };
+        using var c = new WebViewTrayCoordinator(surface);
+        c.Start(true);
+        c.HideToTray();
+        surface.OnShow = () => surface.OwnerVisible = false;
+        await c.ShowFromTrayAsync();
+        Assert.Equal(0, surface.ProbeCalls);
+        surface.OwnerVisible = true;
+        Task open = c.ShowFromTrayAsync(false);
+        Assert.Equal(1, surface.ProbeCalls);
+        Assert.False(surface.Visible);
+        reply.SetResult(true);
+        await open;
+        Assert.True(surface.Visible);
+        Assert.Equal(2, surface.PublishCalls);
+    }
+
+    [Fact]
+    public async Task Pending_soft_suspend_cannot_block_a_reopen_or_restart_another_core()
+    {
+        var clock = new ManualDeadlines();
+        var resume = new TaskCompletionSource();
+        var surface = new FakeDashboardSurface { MountedDashboard = new() };
+        using var c = new WebViewTrayCoordinator(surface, deadlineDelay: clock.Delay);
+        c.Start(true);
+
+        surface.OwnerVisible = false;
+        c.SetVisible(false);
+        Task open = c.ShowFromTrayAsync();
+        Assert.Equal(0, surface.ProbeCalls);
+        Assert.False(surface.Visible);
+        clock.Tick(1);
+        await open;
+        Assert.Equal(1, surface.ProbeCalls);
+        Assert.Equal(2, surface.ResumeCalls);
+        Assert.True(surface.Visible);
+
+        surface.OnResume = () => resume.TrySetResult();
+        surface.CompleteSuspend(true);
+        await resume.Task;
+        Assert.Equal(3, surface.ResumeCalls);
+        Assert.Equal(1, surface.ShowCalls);
+        Assert.Equal(2, surface.PublishCalls);
+    }
+
+    [Fact]
+    public async Task Ignored_unresponsive_duplicate_cannot_cancel_the_current_probe()
+    {
+        var clock = new ManualDeadlines();
+        var reply = new TaskCompletionSource<bool>();
+        object core = new();
+        var surface = new FakeDashboardSurface { MountedDashboard = core, Probe = () => reply.Task };
+        using var c = new WebViewTrayCoordinator(surface, deadlineDelay: clock.Delay);
+        c.Start(true);
+        await c.HandleProcessFailureAsync(WebViewFailureKind.RendererUnresponsive);
+        c.NotifyDashboardNavigationStarted(core, 1);
+        c.NotifyDashboardMounted(core, 1);
+        c.HideToTray();
+        Task open = c.ShowFromTrayAsync();
+        await c.HandleProcessFailureAsync(WebViewFailureKind.RendererUnresponsive);
+        Assert.False(open.IsCompleted);
+        reply.SetResult(true);
+        await open;
+        Assert.Equal(1, surface.ReloadCalls);
+        Assert.True(surface.Visible);
+        Assert.Equal(0, surface.ErrorCalls);
+    }
+
+    [Fact]
+    public async Task A_new_navigation_during_probe_owns_its_mount_and_ignores_the_previous_reply()
+    {
+        var clock = new ManualDeadlines();
+        var reply = new TaskCompletionSource<bool>();
+        object core = new();
+        var surface = new FakeDashboardSurface { MountedDashboard = core, Probe = () => reply.Task };
+        using var c = new WebViewTrayCoordinator(surface, deadlineDelay: clock.Delay);
+        c.Start(true);
+        c.HideToTray();
+        Task open = c.ShowFromTrayAsync();
+        c.NotifyDashboardNavigationStarted(core, 4);
+        reply.SetResult(false);
+        await open;
+        Assert.False(surface.Visible);
+        Assert.Equal(0, surface.RetryCalls);
+        Assert.True(clock.IsCanceled(2));
+        c.NotifyDashboardMounted(core, 3);
+        Assert.False(surface.Visible);
+        c.NotifyDashboardMounted(core, 4);
+        Assert.True(surface.Visible);
+        clock.Tick(4, includeCanceled: true);
+        Assert.Equal(0, surface.RetryCalls);
+        Assert.Equal(0, surface.ReleaseCalls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reload_deadline_requires_mount_of_the_document_from_the_current_attempt(bool correctMount)
+    {
+        var clock = new ManualDeadlines();
+        var surfaced = new TaskCompletionSource();
+        object core = new();
+        var surface = new FakeDashboardSurface { MountedDashboard = core, OnError = () => surfaced.TrySetResult() };
+        using var c = new WebViewTrayCoordinator(surface, deadlineDelay: clock.Delay);
+        c.Start(true);
+        await c.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
+        c.NotifyDashboardNavigationStarted(core, 10);
+        await c.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
+        c.NotifyDashboardNavigationStarted(core, 11);
+        Assert.Equal(1, clock.Count(4)); // Multiple failures must not keep extending the total wait.
+        c.NotifyNavigationSucceeded();
+        c.NotifyDashboardMounted(core, 10);
+        c.NotifyDashboardMounted(new object(), 11);
+        Assert.False(clock.IsCanceled(4));
+        if (correctMount) c.NotifyDashboardMounted(core, 11);
+        Assert.Equal(correctMount, clock.IsCanceled(4));
+        clock.Tick(4, includeCanceled: true);
+        if (!correctMount) await surfaced.Task;
+        Assert.Equal(correctMount ? 0 : 1, surface.RetryCalls);
+        Assert.Equal(correctMount ? 0 : 1, surface.ReleaseCalls);
+    }
+
+    private sealed class ManualDeadlines
+    {
+        private readonly List<(TimeSpan Budget, CancellationToken Token, TaskCompletionSource Tick)> _waits = [];
+        internal Task Delay(TimeSpan budget, CancellationToken token)
+        {
+            var tick = new TaskCompletionSource();
+            _waits.Add((budget, token, tick));
+            return tick.Task; // Simulates a tick already queued when the dispatcher cancels the lease.
+        }
+        internal int Count(double seconds) => _waits.Count(w => w.Budget == TimeSpan.FromSeconds(seconds));
+        internal bool IsCanceled(double seconds) => _waits.Single(w => w.Budget == TimeSpan.FromSeconds(seconds)).Token.IsCancellationRequested;
+        internal void Tick(double seconds, bool includeCanceled = false)
+        {
+            foreach (var wait in _waits.Where(w => w.Budget == TimeSpan.FromSeconds(seconds) &&
+                         (includeCanceled || !w.Token.IsCancellationRequested)).ToArray()) wait.Tick.TrySetResult();
+        }
+    }
+
     private sealed class FakeDashboardSurface : IDashboardSurface
     {
         private readonly TaskCompletionSource<bool> _ensure = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -738,7 +1000,15 @@ public sealed class WebViewTrayCoordinatorTests
         private readonly TaskCompletionSource<bool> _recovery = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool DashboardReady => true;
         public object? MountedDashboard { get; set; }
+        public object? CurrentDashboard => MountedDashboard;
         public Func<Task<bool>>? Suspend { get; init; }
+        public Func<Task<bool>>? Probe { get; init; }
+        public int ProbeCalls { get; private set; }
+        public Task<bool> ProbeRendererAsync(object core, CancellationToken _)
+        {
+            ProbeCalls++;
+            return ReferenceEquals(core, MountedDashboard) ? Probe?.Invoke() ?? Task.FromResult(true) : Task.FromResult(false);
+        }
         public Action? OnResume { get; set; }
         public bool OwnerVisible { get; set; } = true; // Normal startup has an already visible owner.
         public bool Visible { get; private set; } = true;
@@ -748,6 +1018,8 @@ public sealed class WebViewTrayCoordinatorTests
         public int ReloadCalls { get; private set; }
         public int LoadingCalls { get; private set; }
         public int ErrorCalls { get; private set; }
+        public int RetryCalls { get; private set; }
+        public Action? OnError { get; init; }
         public int RecoverCalls { get; private set; }
         public int EnsureCalls { get; private set; }
         public int SuspendCalls { get; private set; }
@@ -796,7 +1068,8 @@ public sealed class WebViewTrayCoordinatorTests
         public void NavigateApp() => NavigateAppCalls++;
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
-        public void ShowLoadError() => ErrorCalls++;
+        public void ShowLoadError() { ErrorCalls++; OnError?.Invoke(); }
+        public void ShowRendererRetry() { RetryCalls++; ShowLoadError(); }
         public Task RecoverBrowserAsync(CancellationToken _) { RecoverCalls++; return _recovery.Task; }
         public void PublishFreshState(bool newDocument = false) { Events.Add("publish"); PublishCalls++; OnPublish?.Invoke(); }
         public void FailRecovery() => _recovery.TrySetException(new InvalidOperationException("late failure"));

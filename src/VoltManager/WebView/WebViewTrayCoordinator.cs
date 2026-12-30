@@ -5,6 +5,7 @@ namespace VoltManager.WebView;
 internal interface IDashboardSurface
 {
     bool DashboardReady { get; }
+    object? CurrentDashboard { get; }
     object? MountedDashboard { get; }
     bool OwnerVisible { get; }
     void HideWindow();
@@ -13,12 +14,14 @@ internal interface IDashboardSurface
     Task EnsureWebViewAsync(CancellationToken cancellationToken);
     void SetWebViewVisible(bool visible);
     Task<bool> SuspendAsync(CancellationToken cancellationToken);
+    Task<bool> ProbeRendererAsync(object dashboard, CancellationToken cancellationToken);
     void Resume();
     void NavigateApp();
     void ReplayPendingScheduler();
     void Reload();
     void ShowLoading();
     void ShowLoadError();
+    void ShowRendererRetry();
     Task RecoverBrowserAsync(CancellationToken cancellationToken);
     void PublishFreshState(bool newDocument = false);
 }
@@ -36,12 +39,18 @@ internal sealed class WebViewTrayCoordinator : IDisposable
 {
     private static readonly TimeSpan[] BrowserRecoveryDelays =
         [TimeSpan.Zero, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1)];
+    private static readonly TimeSpan SuspendWait = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan RendererReplyWait = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ReloadMountWait = TimeSpan.FromSeconds(4);
     private readonly IDashboardSurface _surface;
     private readonly Func<TimeSpan, CancellationToken, Task> _recoveryDelay;
+    private readonly Func<TimeSpan, CancellationToken, Task> _deadlineDelay;
     private readonly RestartableLifecycle _lifecycle = new();
     private WebViewFailureBudget _rendererBudget = new();
     private bool _rendererBudgetExhausted;
-    private Task? _recoveryTask, _showTask, _suspendTask;
+    private Task? _recoveryTask, _showTask, _suspendTask, _residentTask;
+    private CancellationTokenSource? _residentProbe, _reloadDeadline;
+    private (object Core, ulong Navigation)? _reloadDocument;
     private Func<bool>? _hardOpen; // Request-local health, independent of owner visibility.
     private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
     private long _visibilityRevision, _warmForegroundRevision = -1;
@@ -50,10 +59,12 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     internal bool PresentingResident { get; private set; }
 
     public WebViewTrayCoordinator(IDashboardSurface surface,
-        Func<TimeSpan, CancellationToken, Task>? recoveryDelay = null)
+        Func<TimeSpan, CancellationToken, Task>? recoveryDelay = null,
+        Func<TimeSpan, CancellationToken, Task>? deadlineDelay = null)
     {
         _surface = surface;
-        _recoveryDelay = recoveryDelay ?? ((delay, token) => Task.Delay(delay, token));
+        _recoveryDelay = recoveryDelay ?? Task.Delay;
+        _deadlineDelay = deadlineDelay ?? Task.Delay;
     }
 
     public void Start(bool initiallyVisible)
@@ -83,6 +94,8 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             TryGetActiveEpoch(out var epoch) && _surface.MountedDashboard is { } core)
         {
             _parkedCore = core; // Set intent BEFORE any synchronous WPF visibility callbacks.
+            CancelResidentProbe();
+            CancelReloadDeadline();
             _visible = false;
             long revision = ++_visibilityRevision;
             _showTask = null;
@@ -133,12 +146,9 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             if (!Current()) return true;
             if (!ReferenceEquals(core, _surface.MountedDashboard)) { EndDashboardGeneration(); return false; }
             if (!_surface.OwnerVisible) { SetVisible(false); return true; }
-            _surface.SetWebViewVisible(true);
-            if (Current() && _surface.OwnerVisible && ReferenceEquals(core, _surface.MountedDashboard))
-            {
-                _warmForegroundRevision = revision;
-                _surface.PublishFreshState();
-            }
+            _warmForegroundRevision = revision; // Also repair a late suspend while the probe is still pending.
+            PresentingResident = false;
+            _ = CheckResidentAsync(core, epoch, revision);
             return true;
         }
         catch (Exception ex)
@@ -153,11 +163,113 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         finally { PresentingResident = false; }
     }
 
+    private Task CheckResidentAsync(object core, CancellationToken epoch, long revision)
+    {
+        if (_residentTask is { IsCompleted: false } existing) return existing;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = CancellationTokenSource.CreateLinkedTokenSource(epoch);
+        _residentTask = completion.Task;
+        _residentProbe = probe;
+        _ = CheckAsync();
+        return completion.Task;
+
+        async Task CheckAsync()
+        {
+            using (probe)
+            {
+                bool OwnsProbe() => ReferenceEquals(_residentProbe, probe) && CanPresent(epoch) &&
+                    revision == _visibilityRevision && _surface.OwnerVisible &&
+                    ReferenceEquals(core, _surface.CurrentDashboard);
+                try
+                {
+                    if (!OwnsProbe()) return;
+                    Task<bool> reply = _surface.ProbeRendererAsync(core, probe.Token);
+                    if (!reply.IsCompleted) _surface.ShowLoading();
+                    bool returned = await CompletesWithinAsync(reply, RendererReplyWait, probe.Token);
+                    if (!OwnsProbe()) return;
+                    if (!returned || !await reply || !ReferenceEquals(core, _surface.MountedDashboard))
+                    {
+                        Logger.Warn("Resident dashboard did not answer its renderer check.");
+                        FailRendererRecovery(epoch);
+                        return;
+                    }
+                    _surface.SetWebViewVisible(true);
+                    if (!OwnsProbe() || !ReferenceEquals(core, _surface.MountedDashboard)) return;
+                    _surface.PublishFreshState();
+                    if (OwnsProbe() && ReferenceEquals(core, _surface.MountedDashboard))
+                        _surface.ReplayPendingScheduler();
+                }
+                catch (Exception ex) when (OwnsProbe())
+                {
+                    Logger.Warn("Resident dashboard renderer check failed: " + ex.Message);
+                    FailRendererRecovery(epoch);
+                }
+                catch (Exception) when (!OwnsProbe()) { }
+                finally
+                {
+                    if (ReferenceEquals(_residentProbe, probe)) _residentProbe = null;
+                    if (ReferenceEquals(_residentTask, completion.Task)) _residentTask = null;
+                    completion.TrySetResult();
+                }
+            }
+        }
+    }
+
+    private async Task<bool> CompletesWithinAsync(Task operation, TimeSpan budget, CancellationToken cancellationToken)
+    {
+        if (operation.IsCompleted) { await operation; return true; }
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // The native WebView task may complete even after a timeout or retirement.
+        _ = operation.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        try
+        {
+            Task delay = _deadlineDelay(budget, timer.Token);
+            if (await Task.WhenAny(operation, delay).WaitAsync(cancellationToken) != operation)
+            {
+                await delay;
+                return false;
+            }
+            await operation;
+            return true;
+        }
+        finally { timer.Cancel(); }
+    }
+
+    private static void CancelDeadline(ref CancellationTokenSource? deadline)
+    {
+        var active = deadline;
+        deadline = null;
+        active?.Cancel();
+    }
+
+    private void CancelResidentProbe()
+    {
+        _residentTask = null;
+        CancelDeadline(ref _residentProbe);
+    }
+
+    private void FailRendererRecovery(CancellationToken epoch)
+    {
+        if (!_lifecycle.IsCurrent(epoch) || IsParked) return;
+        if (_hardOpen != null)
+        {
+            _surface.ShowLoadError(); // The hard tray request already owns its retry/route.
+            return;
+        }
+        long failedRevision = _visibilityRevision + 1;
+        EndDashboardGeneration();
+        if (_started && _visibilityRevision == failedRevision && !_lifecycle.IsStarted)
+            _surface.ShowRendererRetry();
+    }
+
     private void EndDashboardGeneration()
     {
         _hardOpen = null;
         _parkedCore = null;
         _visible = false;
+        CancelResidentProbe();
+        CancelReloadDeadline();
         ++_visibilityRevision;
         bool hadControllerGeneration = _lifecycle.Stop();
         _recoveryTask = _showTask = _suspendTask = null;
@@ -195,8 +307,10 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     {
         if (IsParked)
         {
-            if (!activateWindow || TryShowParkedDashboard()) return Task.CompletedTask;
+            if (!activateWindow) return Task.CompletedTask;
+            if (TryShowParkedDashboard()) return _residentTask ?? Task.CompletedTask;
         }
+        else if (_residentTask is { IsCompleted: false } pending) return pending;
         else if (PresentingResident) return Task.CompletedTask;
         return StartShowAsync(activateWindow);
     }
@@ -267,6 +381,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
 
         _visible = false;
         ++_visibilityRevision;
+        CancelResidentProbe();
         _showTask = null;
         _surface.SetWebViewVisible(false);
         RequestSuspend(epoch);
@@ -289,7 +404,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
 
         if (ReferenceEquals(completion.Task, _suspendTask)) _suspendTask = null;
         completion.TrySetResult();
-        if (revision == _visibilityRevision || !_lifecycle.IsCurrent(epoch) || core == null ||
+        if (!_lifecycle.IsCurrent(epoch) || core == null ||
             !ReferenceEquals(core, _surface.MountedDashboard)) return;
         if (suspended && _visible && _warmForegroundRevision == _visibilityRevision && _surface.OwnerVisible)
         {
@@ -297,7 +412,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             try { _surface.Resume(); }
             catch (Exception ex) { Logger.Warn("WebView late resume failed: " + ex.Message); }
         }
-        else if (!suspended && ReferenceEquals(core, _parkedCore))
+        else if (!suspended && revision != _visibilityRevision && ReferenceEquals(core, _parkedCore))
             RequestSuspend(epoch); // A newer X lost its turn to the old in-flight attempt. Try it once.
     }
 
@@ -307,7 +422,10 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         try
         {
             if (!MayPresent()) return; // A close/failure/minimize during Show already revoked this flight.
-            await (_suspendTask ?? Task.CompletedTask).WaitAsync(epoch);
+            Task pendingSuspend = _suspendTask ?? Task.CompletedTask;
+            bool wakingResident = revision > 0 && _surface.MountedDashboard != null;
+            if (!await CompletesWithinAsync(pendingSuspend, SuspendWait, epoch))
+                Logger.Warn("WebView suspension did not finish before reopening; checking the resumed renderer.");
             if (!MayPresent()) return;
             Task? recoveryAtStart = _recoveryTask;
             if (recoveryAtStart is { IsCompleted: false })
@@ -322,8 +440,14 @@ internal sealed class WebViewTrayCoordinator : IDisposable
                     await replacement.WaitAsync(epoch);
             }
             if (!MayPresent() || !_surface.DashboardReady) return;
+            if (wakingResident) _warmForegroundRevision = revision;
             _surface.Resume();
             if (!MayPresent()) return;
+            if (wakingResident && request == null && _surface.MountedDashboard is { } resident)
+            {
+                await CheckResidentAsync(resident, epoch, revision);
+                return;
+            }
             _surface.SetWebViewVisible(true);
             // WireWebViewCore already navigated the fresh controller. Only the matching
             // route acknowledgement publishes this open's initial snapshot.
@@ -349,19 +473,97 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         if (!TryGetActiveEpoch(out var epoch)) return Task.CompletedTask;
         if (kind is WebViewFailureKind.Renderer or WebViewFailureKind.RendererUnresponsive)
         {
+            if (IsParked) return Task.CompletedTask; // Sleep can make an intact renderer look unresponsive.
             if (kind == WebViewFailureKind.RendererUnresponsive && !_rendererBudget.TryTakeUnresponsiveReload())
                 return Task.CompletedTask;
-            if (_rendererBudget.TryTakeRendererReload()) { _surface.ShowLoading(); _surface.Reload(); }
-            else { _rendererBudgetExhausted = true; _surface.ShowLoadError(); }
+            CancelResidentProbe();
+            _reloadDocument = null; // Only a new NavigationStarting/RouterMounted pair can satisfy this reload.
+            if (_rendererBudget.TryTakeRendererReload())
+            {
+                ArmReloadDeadline(epoch);
+                _surface.ShowLoading();
+                _surface.Reload();
+            }
+            else
+            {
+                _rendererBudgetExhausted = true;
+                CancelReloadDeadline();
+                _surface.ShowLoadError();
+            }
             return Task.CompletedTask;
         }
 
+        bool warmRecovery = _residentProbe != null || _reloadDeadline != null;
+        CancelResidentProbe();
+        if (warmRecovery)
+        {
+            _reloadDocument = null;
+            ArmReloadDeadline(epoch); // Keep the same deadline if a reload was already running.
+        }
         if (_recoveryTask is { IsCompleted: false } existing) return existing;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _recoveryTask = completion.Task;
         _surface.ShowLoading();
         _ = RecoverBrowserAsync(completion, epoch);
         return completion.Task;
+    }
+
+    internal void NotifyDashboardNavigationStarted(object core, ulong navigation)
+    {
+        if (!ReferenceEquals(core, _surface.CurrentDashboard)) return;
+        if (_residentProbe != null && TryGetActiveEpoch(out var epoch))
+        {
+            CancelResidentProbe();
+            ArmReloadDeadline(epoch);
+        }
+        if (_reloadDeadline != null) _reloadDocument = (core, navigation);
+    }
+
+    internal void NotifyDashboardMounted(object core, ulong navigation)
+    {
+        if (_reloadDocument is not { } expected || expected.Navigation != navigation ||
+            !ReferenceEquals(expected.Core, core) || !ReferenceEquals(core, _surface.CurrentDashboard)) return;
+        CancelReloadDeadline();
+        if (!_visible || !_surface.OwnerVisible || _hardOpen != null) return;
+        // A new document can finish a reload that replaced a warm probe before it was shown.
+        _surface.SetWebViewVisible(true);
+    }
+
+    private void CancelReloadDeadline()
+    {
+        _reloadDocument = null;
+        CancelDeadline(ref _reloadDeadline);
+    }
+
+    internal void ArmManualReloadDeadline(CancellationToken epoch)
+    {
+        if (!_lifecycle.IsCurrent(epoch)) return;
+        CancelReloadDeadline(); // The user explicitly requested a new attempt.
+        ArmReloadDeadline(epoch);
+    }
+
+    private void ArmReloadDeadline(CancellationToken epoch)
+    {
+        if (_reloadDeadline != null || _hardOpen != null || IsParked) return;
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(epoch);
+        _reloadDeadline = deadline;
+        _ = WatchAsync();
+
+        async Task WatchAsync()
+        {
+            using (deadline)
+            {
+                try
+                {
+                    await _deadlineDelay(ReloadMountWait, deadline.Token).WaitAsync(deadline.Token);
+                    if (!ReferenceEquals(_reloadDeadline, deadline) || !_lifecycle.IsCurrent(epoch)) return;
+                    Logger.Warn("Reloaded dashboard did not mount before its deadline.");
+                    FailRendererRecovery(epoch);
+                }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+                finally { if (ReferenceEquals(_reloadDeadline, deadline)) _reloadDeadline = null; }
+            }
+        }
     }
 
     private async Task RecoverBrowserAsync(TaskCompletionSource completion, CancellationToken epoch)
@@ -389,7 +591,8 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         {
             if (!_lifecycle.IsCurrent(epoch)) return;
             Logger.Error("WebView re-init after browser exit failed", ex);
-            if (_visible || _hardOpen != null) _surface.ShowLoadError();
+            if (_reloadDeadline != null) FailRendererRecovery(epoch);
+            else if (_visible || _hardOpen != null) _surface.ShowLoadError();
         }
         finally { completion.TrySetResult(); }
     }
