@@ -16,13 +16,18 @@ internal static class Program
             return SupervisorExitCodes.InvalidArguments;
         }
 
-        using SingleInstanceGuard? guard = SingleInstanceGuard.TryAcquire(SupervisorNames.SupervisorMutex);
-        if (guard == null)
-        {
-            events.Write("duplicate_supervisor_rejected");
-            return SupervisorExitCodes.Success;
-        }
+        return SupervisorLaunch.Run(
+            () => SingleInstanceGuard.TryAcquire(SupervisorNames.SupervisorMutex),
+            () => SingleInstanceGuard.TryAcquire(SupervisorNames.BlockedNoticeMutex),
+            onBlocked => RunSupervision(options, paths, events, onBlocked),
+            () => BlockedLaunchNotice.Show(paths.EventLogFile),
+            OperatingSystem.IsWindows() && Environment.UserInteractive,
+            events);
+    }
 
+    private static int RunSupervision(SupervisorOptions options, SupervisorPaths paths,
+        ISupervisorEventSink events, Action onBlockedManualLaunch)
+    {
         using var wait = new WakeWaitStrategy(SupervisorNames.WakeEvent);
         var processFactory = new ProcessChildFactory();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => processFactory.StopCurrent(ChildShutdownTimeout);
@@ -35,7 +40,8 @@ internal static class Program
             stateStore,
             events,
             processFactory,
-            new RestartPolicy(RestartPolicyOptions.Default));
+            new RestartPolicy(RestartPolicyOptions.Default),
+            onBlockedManualLaunch);
 
         events.Write("supervisor_started", new
         {

@@ -8,6 +8,7 @@
   <data name="Dashboard_OpenFailed" xml:space="preserve"><value>Impossibile aprire la dashboard. Riprova.</value></data>
   <data name="Dashboard_Retry" xml:space="preserve"><value>Riprova</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>Apri VoltManager</value></data>
+  <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>L’azione di alimentazione programmata è stata annullata perché non è stato possibile rispettare l’orario previsto. Se necessario, imposta un nuovo timer.</value></data>
   <data name="Tray_ActionFailed" xml:space="preserve"><value>L'azione dalla tray non è riuscita. Controlla il log per i dettagli.</value></data>
   <data name="Tray_PowerPlanCategory" xml:space="preserve"><value>Piano energetico</value></data>
   <data name="Tray_PcControlsCategory" xml:space="preserve"><value>Controlli PC</value></data>
@@ -78,6 +79,7 @@
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Versione aggiornamento mancante</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid mancante</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey mancante</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>Non è stato possibile creare una copia delle impostazioni precedenti. Nessuna impostazione è stata modificata.</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>File di backup non valido</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Annulla</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Programma azione PC</value></data>

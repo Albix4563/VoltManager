@@ -7,6 +7,7 @@ public static class SupervisorNames
 {
     public static string SupervisorMutex => ValidationName("VoltManager_Supervisor_Mutex");
     public static string WakeEvent => ValidationName("VoltManager_Supervisor_Wake_Event");
+    internal static string BlockedNoticeMutex => ValidationName("VoltManager_Supervisor_BlockedNotice_Mutex");
 
     private static string ValidationName(string productionName)
     {
@@ -25,7 +26,8 @@ public static class SupervisorExitCodes
     public const int ChildStartFailed = 30;
 }
 
-public sealed record SupervisorOptions(string ChildPath, string[] ChildArguments, bool ResetState)
+public sealed record SupervisorOptions(string ChildPath, string[] ChildArguments, bool ResetState,
+    bool ShowBlockedNotice = false)
 {
     public static bool TryParse(string[] args, out SupervisorOptions? options, out string error)
     {
@@ -61,7 +63,11 @@ public sealed record SupervisorOptions(string ChildPath, string[] ChildArguments
             ? args[(separator + 1)..]
             : Array.Empty<string>();
 
-        options = new SupervisorOptions(childPath, childArguments, resetState);
+        bool showBlockedNotice = childArguments.Length == 0 &&
+            args.Take(separator >= 0 ? separator : args.Length)
+                .Where((_, index) => index != childIndex + 1)
+                .Any(a => string.Equals(a, "--show-blocked-notice", StringComparison.OrdinalIgnoreCase));
+        options = new SupervisorOptions(childPath, childArguments, resetState, showBlockedNotice);
         return true;
     }
 }

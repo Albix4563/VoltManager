@@ -140,6 +140,9 @@ public partial class App
         UpdateCoordinator = new UpdateCoordinator(Updates, Settings, PowerRequests.IsProtectedWorkloadActive);
         BatteryHistory = new BatteryHistoryService();
         ScheduledPowerActions = new ScheduledPowerActionService(Settings, new PowerActionExecutor(), new SystemClock());
+        var missedPowerNotice = new DeferredTrayNotice();
+        ScheduledPowerActions.RelativeScheduleDiscarded += () =>
+            Dispatcher.BeginInvoke((Action)missedPowerNotice.Request);
         _remoteCommands = new RemoteCommandService();
         _sessionStateCoordinator = new SessionStateCoordinator(
             new SystemSessionSwitchEventSource(),
@@ -153,6 +156,7 @@ public partial class App
         _mainWindow = new MainWindow(this, startMinimized, justUpdated);
         Mark("MainWindow");
         if (!startMinimized) _mainWindow.Show();
+        missedPowerNotice.Attach(_mainWindow.NotifyRelativeScheduleDiscarded);
         Mark("Show");
         StartupValidationProbe.Mark("tray_ready");
 

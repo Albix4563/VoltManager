@@ -8,6 +8,7 @@
   <data name="Dashboard_OpenFailed" xml:space="preserve"><value>VoltManager couldn’t open the dashboard. Try again.</value></data>
   <data name="Dashboard_Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>Open VoltManager</value></data>
+  <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>The scheduled power action was skipped because its scheduled time could not be met. Set a new timer if needed.</value></data>
   <data name="Tray_ActionFailed" xml:space="preserve"><value>The tray action failed. Check the log for details.</value></data>
   <data name="Tray_PowerPlanCategory" xml:space="preserve"><value>Power plan</value></data>
   <data name="Tray_PcControlsCategory" xml:space="preserve"><value>PC controls</value></data>
@@ -78,6 +79,7 @@
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Missing update version</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>Missing planGuid</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>Missing settingKey</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>The previous settings could not be backed up. No settings were changed.</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Invalid backup file</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Schedule PC action</value></data>

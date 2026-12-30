@@ -188,6 +188,7 @@ namespace VoltManager.Setup.Engine
         internal static readonly string[] KeptUserDataEntries =
         {
             "settings.json", "settings.json.bak", "battery-history.json", "launcher-shortcuts",
+            VoltManagerArtifacts.SettingsImportBackupDirectoryName,
         };
 
         private void DeleteAppData(string appData, UninstallResult result)

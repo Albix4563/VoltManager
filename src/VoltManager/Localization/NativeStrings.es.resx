@@ -8,6 +8,7 @@
   <data name="Dashboard_OpenFailed" xml:space="preserve"><value>No se pudo abrir el panel. Inténtalo de nuevo.</value></data>
   <data name="Dashboard_Retry" xml:space="preserve"><value>Reintentar</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>Abrir VoltManager</value></data>
+  <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>Se ha omitido la acción de energía porque no se pudo respetar la hora prevista. Si es necesario, programa otro temporizador.</value></data>
   <data name="Tray_ActionFailed" xml:space="preserve"><value>La acción de la bandeja falló. Revisa el registro para ver los detalles.</value></data>
   <data name="Tray_PowerPlanCategory" xml:space="preserve"><value>Plan de energía</value></data>
   <data name="Tray_PcControlsCategory" xml:space="preserve"><value>Controles del PC</value></data>
@@ -78,6 +79,7 @@
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Versión de actualización faltante</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid faltante</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey faltante</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>No se pudo crear una copia de la configuración anterior. No se modificó ningún ajuste.</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Archivo de respaldo no válido</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancelar</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Programar acción del PC</value></data>

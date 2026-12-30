@@ -50,11 +50,7 @@ public static class SupervisorBootstrap
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            startInfo.ArgumentList.Add("--child");
-            startInfo.ArgumentList.Add(childPath);
-            startInfo.ArgumentList.Add("--");
-            foreach (string argument in arguments)
-                startInfo.ArgumentList.Add(argument);
+            SetSupervisorArguments(startInfo, childPath, arguments);
 
             Process.Start(startInfo)?.Dispose();
             return true;
@@ -64,6 +60,18 @@ public static class SupervisorBootstrap
             // Fail open: a missing/broken supervisor must not make the application unlaunchable.
             return false;
         }
+    }
+
+    internal static void SetSupervisorArguments(ProcessStartInfo startInfo, string childPath, string[] arguments)
+    {
+        startInfo.ArgumentList.Add("--child");
+        startInfo.ArgumentList.Add(childPath);
+        // Desktop and Start menu shortcuts have no arguments. Automated/logon/update
+        // launches and forwarded commands do not ask for modal feedback.
+        if (arguments.Length == 0) startInfo.ArgumentList.Add("--show-blocked-notice");
+        startInfo.ArgumentList.Add("--");
+        foreach (string argument in arguments)
+            startInfo.ArgumentList.Add(argument);
     }
 
     private static bool NamedMutexExists(string name)

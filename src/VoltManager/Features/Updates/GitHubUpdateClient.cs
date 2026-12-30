@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using VoltManager.Models;
+using VoltManager.Updates;
 
 namespace VoltManager.Features.Updates;
 
@@ -37,6 +38,8 @@ internal sealed record GitHubReleaseRecord(
 
 internal sealed class GitHubUpdateClient
 {
+    private sealed record ResponseText(string Json, GitHubReleaseNextPage NextPage);
+
     private readonly HttpClient _http;
 
     internal GitHubUpdateClient(HttpClient http) => _http = http ?? throw new ArgumentNullException(nameof(http));
@@ -48,17 +51,39 @@ internal sealed class GitHubUpdateClient
     {
         if (!policy.IsPrerelease)
         {
-            UpdateRemoteResult<string> response = await GetStringAsync(
+            UpdateRemoteResult<ResponseText> response = await GetStringAsync(
                 $"https://api.github.com/repos/{repo}/releases/latest", cancellationToken);
             if (response.Status != UpdateRemoteStatus.Ok)
                 return new(response.Status, null, response.StatusCode);
-            return UpdateRemoteResult<GitHubReleaseRecord?>.Ok(ParseRelease(response.Value!));
+            return UpdateRemoteResult<GitHubReleaseRecord?>.Ok(ParseRelease(response.Value!.Json));
         }
 
-        UpdateRemoteResult<IReadOnlyList<GitHubReleaseRecord>> releases = await GetReleasesAsync(repo, 10, cancellationToken);
-        if (releases.Status != UpdateRemoteStatus.Ok)
-            return new(releases.Status, null, releases.StatusCode);
-        return UpdateRemoteResult<GitHubReleaseRecord?>.Ok(releases.Value!.FirstOrDefault(policy.Matches));
+        if (!policy.IsPreview)
+        {
+            var releases = await GetReleasesAsync(repo, 10, cancellationToken);
+            if (releases.Status != UpdateRemoteStatus.Ok)
+                return new(releases.Status, null, releases.StatusCode);
+            return UpdateRemoteResult<GitHubReleaseRecord?>.Ok(releases.Value!.FirstOrDefault(policy.Matches));
+        }
+
+        for (int page = 1; page <= GitHubReleasePaging.MaxPages; page++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var response = await GetStringAsync(
+                $"https://api.github.com/repos/{repo}" + GitHubReleasePaging.PagePath(page),
+                cancellationToken, readPagination: true);
+            if (response.Status != UpdateRemoteStatus.Ok)
+                return new(response.Status, null, response.StatusCode);
+
+            var body = response.Value!;
+            var match = ParseReleases(body.Json).FirstOrDefault(policy.Matches);
+            if (match != null) return UpdateRemoteResult<GitHubReleaseRecord?>.Ok(match);
+            if (body.NextPage == GitHubReleaseNextPage.End) break;
+            if (body.NextPage == GitHubReleaseNextPage.RateLimited && page < GitHubReleasePaging.MaxPages)
+                return new(UpdateRemoteStatus.RateLimited);
+        }
+
+        return UpdateRemoteResult<GitHubReleaseRecord?>.Ok(null);
     }
 
     internal async Task<UpdateRemoteResult<IReadOnlyList<GitHubReleaseRecord>>> GetReleasesAsync(
@@ -66,16 +91,21 @@ internal sealed class GitHubUpdateClient
         int perPage,
         CancellationToken cancellationToken)
     {
-        UpdateRemoteResult<string> response = await GetStringAsync(
+        UpdateRemoteResult<ResponseText> response = await GetStringAsync(
             $"https://api.github.com/repos/{repo}/releases?per_page={perPage}", cancellationToken);
         if (response.Status != UpdateRemoteStatus.Ok)
             return new(response.Status, Array.Empty<GitHubReleaseRecord>(), response.StatusCode);
 
-        using JsonDocument doc = JsonDocument.Parse(response.Value!);
+        return UpdateRemoteResult<IReadOnlyList<GitHubReleaseRecord>>.Ok(ParseReleases(response.Value!.Json));
+    }
+
+    private static IReadOnlyList<GitHubReleaseRecord> ParseReleases(string json)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
         var releases = new List<GitHubReleaseRecord>();
         foreach (JsonElement element in doc.RootElement.EnumerateArray())
             releases.Add(ParseRelease(element));
-        return UpdateRemoteResult<IReadOnlyList<GitHubReleaseRecord>>.Ok(releases);
+        return releases;
     }
 
     internal async Task<UpdateRemoteResult<List<CommitInfo>>> GetCommitsAsync(
@@ -83,12 +113,12 @@ internal sealed class GitHubUpdateClient
         string branch,
         CancellationToken cancellationToken)
     {
-        UpdateRemoteResult<string> response = await GetStringAsync(
+        UpdateRemoteResult<ResponseText> response = await GetStringAsync(
             $"https://api.github.com/repos/{repo}/commits?sha={branch}&per_page=20", cancellationToken);
         if (response.Status != UpdateRemoteStatus.Ok)
             return new(response.Status, new List<CommitInfo>(), response.StatusCode);
 
-        using JsonDocument doc = JsonDocument.Parse(response.Value!);
+        using JsonDocument doc = JsonDocument.Parse(response.Value!.Json);
         var commits = new List<CommitInfo>();
         foreach (JsonElement c in doc.RootElement.EnumerateArray())
         {
@@ -105,7 +135,8 @@ internal sealed class GitHubUpdateClient
         return UpdateRemoteResult<List<CommitInfo>>.Ok(commits);
     }
 
-    private async Task<UpdateRemoteResult<string>> GetStringAsync(string url, CancellationToken cancellationToken)
+    private async Task<UpdateRemoteResult<ResponseText>> GetStringAsync(
+        string url, CancellationToken cancellationToken, bool readPagination = false)
     {
         try
         {
@@ -120,7 +151,10 @@ internal sealed class GitHubUpdateClient
                 return new(UpdateRemoteStatus.NotFound, null, (int)response.StatusCode);
             if (!response.IsSuccessStatusCode)
                 return new(UpdateRemoteStatus.Error, null, (int)response.StatusCode);
-            return UpdateRemoteResult<string>.Ok(await response.Content.ReadAsStringAsync(cancellationToken));
+            string json = await response.Content.ReadAsStringAsync(cancellationToken);
+            return UpdateRemoteResult<ResponseText>.Ok(new ResponseText(json, readPagination
+                ? GitHubReleasePaging.GetNextPage(response.Headers)
+                : GitHubReleaseNextPage.End));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

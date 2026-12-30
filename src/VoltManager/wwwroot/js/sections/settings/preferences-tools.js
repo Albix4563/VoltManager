@@ -92,7 +92,7 @@ function feedback(id, key, fallback, detail) {
 async function onExportSettings() {
     const id = 'vm-backup-status';
     try {
-        const result = await Host.call('exportSettings');
+        const result = await Host.call('exportSettings', undefined, { timeoutMs: 0 });
         if (result?.cancelled) feedback(id, 'set_diagnostics_cancelled', 'Export cancelled.');
         else if (result?.success) feedback(id, 'set_backup_export_ok', 'Settings exported.', result.path);
         else feedback(id, 'set_backup_export_fail', 'Could not export settings.', result?.error);
@@ -104,7 +104,7 @@ async function onExportSettings() {
 async function onImportSettings() {
     const id = 'vm-backup-status';
     try {
-        const result = await Host.call('importSettings');
+        const result = await Host.call('importSettings', undefined, { timeoutMs: 0 });
         if (result?.cancelled) feedback(id, 'set_backup_import_cancelled', 'Import cancelled.');
         else if (result?.success) location.reload();
         else feedback(id, 'set_backup_import_fail', 'Could not import settings.', result?.error);
@@ -116,7 +116,7 @@ async function onImportSettings() {
 async function onExportDiagnostics() {
     const id = 'vm-diagnostics-status';
     try {
-        const result = await Host.call('exportDiagnostics');
+        const result = await Host.call('exportDiagnostics', undefined, { timeoutMs: 0 });
         if (result?.cancelled) feedback(id, 'set_diagnostics_cancelled', 'Export cancelled.');
         else if (result?.success) feedback(id, 'set_diagnostics_ok', 'Diagnostics exported.', result.path);
         else feedback(id, 'set_diagnostics_fail', 'Could not export diagnostics.', result?.error);

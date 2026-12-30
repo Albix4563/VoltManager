@@ -1,4 +1,5 @@
 using System.IO;
+using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Host;
 
@@ -96,6 +97,35 @@ public class SettingsService
         Commit(null, mutation);
     }
 
+    internal string Import(AppSettings imported, string activeLanguage, CancellationToken cancellationToken)
+    {
+        AppSettings snapshot;
+        string backupPath;
+        lock (_lock)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AppSettings previous = _current;
+            var draft = imported.DeepClone();
+            SettingsImport.PreserveRuntimeOwnedSettings(draft, previous.DeepClone());
+            snapshot = draft.Normalize();
+            AppSettings rollback = previous;
+            if (string.IsNullOrWhiteSpace(previous.Language) && LanguageResolver.IsSupported(activeLanguage))
+            {
+                // A portable backup must restore what the user actually saw, not defer
+                // to the language selected by a later import.
+                rollback = previous.DeepClone();
+                rollback.Language = LanguageResolver.Normalize(activeLanguage);
+            }
+            backupPath = _store.BackUpBeforeImport(rollback, cancellationToken);
+            // Once the backup is published, finish the synchronous commit. A caller
+            // cancellation must not misreport an import that was already written.
+            PersistAndPublishUnsafe(snapshot);
+        }
+
+        NotifySettingsChanged(snapshot);
+        return backupPath;
+    }
+
     private void Commit(AppSettings? replacement, Action<AppSettings>? mutation)
     {
         AppSettings snapshot;
@@ -105,10 +135,15 @@ public class SettingsService
             mutation?.Invoke(draft);
             // A mutation callback can retain the draft or insert objects it owns.
             snapshot = (mutation == null ? draft : draft.DeepClone()).Normalize();
-            _store.Persist(snapshot);
-            Volatile.Write(ref _current, snapshot);
+            PersistAndPublishUnsafe(snapshot);
         }
 
         NotifySettingsChanged(snapshot);
+    }
+
+    private void PersistAndPublishUnsafe(AppSettings snapshot)
+    {
+        _store.Persist(snapshot);
+        Volatile.Write(ref _current, snapshot);
     }
 }

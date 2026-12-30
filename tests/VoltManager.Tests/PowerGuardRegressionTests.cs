@@ -53,10 +53,12 @@ public sealed class PowerGuardRegressionTests
     {
         SettingsService settings = TestSettings.Create();
         var executor = new RecordingPowerActionExecutor();
-        using var service = new ScheduledPowerActionService(settings, executor, new FixedClock());
+        var clock = new FixedClock();
+        using var service = new ScheduledPowerActionService(settings, executor, clock);
         service.Start();
         service.ScheduleAfter(TimeSpan.FromMinutes(1), ScheduledPowerActionType.Shutdown);
         long generation = (long)Field(service, "_generation")!;
+        clock.UtcNow += TimeSpan.FromMinutes(1); // The queued tick represents the actual deadline.
         bool canceled = false;
 
         service.StateChanged += _ =>
@@ -179,6 +181,6 @@ public sealed class PowerGuardRegressionTests
 
     private sealed class FixedClock : ISystemClock
     {
-        public DateTime UtcNow => DateTime.UnixEpoch;
+        public DateTime UtcNow { get; set; } = DateTime.UnixEpoch;
     }
 }
