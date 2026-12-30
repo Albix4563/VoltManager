@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
-import { initSettingsStore, loadSettings, saveSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { initSettingsStore, loadSettings, saveSettings, saveSettingsNow } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 import { initRules } from '../src/VoltManager/wwwroot/js/sections/automations/rules.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
@@ -23,6 +23,13 @@ async function bootRealSettingsPath(t, { initialLang = 'en' } = {}) {
         const el = new FakeNode({ id, tagName: 'INPUT' });
         document.registerId(el);
         nodes.set(id, el);
+    }
+
+    for (const id of ['vm-settings-recovery', 'vm-settings-recovery-message', 'vm-settings-retry']) {
+        const node = new FakeNode({ id, tagName: id.endsWith('retry') ? 'BUTTON' : 'DIV' });
+        node.hidden = true;
+        document.registerId(node);
+        nodes.set(id, node);
     }
 
     const errors = [];
@@ -127,3 +134,87 @@ test('settings save debounce persists the latest state once with current languag
     assert.equal(saves[0].payload.marker, 2);
     assert.equal(saves[0].payload.language, 'en');
 });
+
+
+const validSettings = (marker = 1) => ({ rules: [], masterAutomationEnabled: true, marker });
+
+function answerSystemInfo(ctx) {
+    const req = ctx.env.sent.find(m => m.method === 'getSystemInfo');
+    ctx.env.respond({ id: req.id, ok: true, result: { hasBattery: false } });
+}
+
+test('failed bootstrap does not arm a future save before a successful retry', async (t) => {
+    const ctx = await bootRealSettingsPath(t);
+    const { env, window, nodes, loadPromise, getSettingsReq } = ctx;
+    answerSystemInfo(ctx);
+    env.respond({ id: getSettingsReq.id, ok: false, error: 'Synthetic read failure' });
+    await loadPromise;
+
+    saveSettings();
+    await saveSettingsNow();
+    assert.equal([...env.timers.values()].some(timer => timer.delay === 400), false);
+    assert.equal(window.__voltSettings, undefined);
+    assert.equal(nodes.get('vm-settings-recovery').hidden, false);
+
+    const retry = nodes.get('vm-settings-retry');
+    for (const attempt of [2, 3]) {
+        retry.dispatchEvent({ type: 'click', target: retry });
+        retry.dispatchEvent({ type: 'click', target: retry });
+        const reads = env.sent.filter(req => req.method === 'getSettings');
+        assert.equal(reads.length, attempt, 'repeat clicks share one pending read');
+        const ok = attempt === 3;
+        env.respond({ id: reads.at(-1).id, ok, result: ok ? { settings: validSettings(55) } : null,
+            error: 'Synthetic retry failure' });
+        await flush();
+        assert.equal(nodes.get('vm-settings-recovery').hidden, ok);
+    }
+
+    assert.equal(window.__voltSettings.get().marker, 55);
+    assert.equal(env.sent.filter(req => req.method === 'saveSettings').length, 0);
+});
+
+test('a malformed reply cannot publish an empty writable settings store', async (t) => {
+    const ctx = await bootRealSettingsPath(t);
+    ctx.env.respond({ id: ctx.getSettingsReq.id, ok: true, result: { settings: {} } });
+    assert.equal(await ctx.loadPromise, null);
+    assert.equal(ctx.window.__voltSettings, undefined);
+    assert.equal(ctx.nodes.get('vm-settings-recovery').hidden, false);
+});
+
+for (const outcome of ['negative acknowledgement', 'lost acknowledgement']) {
+    test(`save ${outcome} blocks stale writes until the user fetches authoritative settings`, async (t) => {
+        const ctx = await bootRealSettingsPath(t);
+        const { env, window, nodes, loadPromise, getSettingsReq } = ctx;
+        answerSystemInfo(ctx);
+        env.respond({ id: getSettingsReq.id, ok: true, result: { settings: validSettings() } });
+        await loadPromise;
+        await flush();
+        window.__voltSettings.get().marker = 2;
+        saveSettings();
+        env.fireFirstDelay(400);
+        const request = env.sent.filter(m => m.method === 'saveSettings').at(-1);
+
+        // A later attempted edit was never acknowledged by the host.
+        window.__voltSettings.get().marker = 3;
+        saveSettings();
+        if (outcome === 'lost acknowledgement') env.fireFirstDelay(120000);
+        else env.respond({ id: request.id, ok: true, result: { success: false } });
+        await flush();
+        assert.equal(nodes.get('vm-settings-recovery').hidden, false);
+        assert.equal([...env.timers.values()].some(timer => timer.delay === 400), false);
+        saveSettings();
+        assert.equal([...env.timers.values()].some(timer => timer.delay === 400), false);
+
+        const retry = nodes.get('vm-settings-retry');
+        retry.dispatchEvent({ type: 'click', target: retry });
+        const reads = env.sent.filter(req => req.method === 'getSettings');
+        assert.equal(reads.length, 2);
+        // In the lost-ACK case the host did commit marker 2 before the connection failed.
+        const actual = outcome === 'lost acknowledgement' ? 2 : 1;
+        env.respond({ id: reads.at(-1).id, ok: true, result: { settings: validSettings(actual) } });
+        await flush();
+        assert.equal(window.__voltSettings.get().marker, actual);
+        assert.equal(nodes.get('vm-settings-recovery').hidden, true);
+        assert.equal(env.sent.filter(m => m.method === 'saveSettings').length, 1, 'retry never replays a write');
+    });
+}
