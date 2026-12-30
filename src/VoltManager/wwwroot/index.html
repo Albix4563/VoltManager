@@ -27,7 +27,7 @@
 </div>
 
 <!-- Top Horizontal Navigation Bar -->
-<nav id="side-nav" class="side-nav w-full border-b bg-surface-container z-50 flex flex-row items-stretch" data-collapsed="false" aria-label="Navigazione principale">
+<nav id="side-nav" class="side-nav w-full border-b bg-surface-container z-50 flex flex-row items-stretch" data-collapsed="false" aria-label="Principale" data-i18n-aria-label="nav_primary_landmark">
   <!-- The native WPF caption owns the application title and window controls. -->
   <!-- Left zone: monitoring switch and active plan. Both side zones flex equally so the routes stay centred. -->
   <div class="side-nav__context">
@@ -66,11 +66,11 @@
     <div class="side-nav__sponsor flex items-center opacity-70">
       <img src="images/sponsor_logo.png" alt="VOLT MANAGER" class="h-6 w-auto rounded sponsor-logo" />
     </div>
-    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle text-on-surface-variant hover:text-secondary-container flex-shrink-0" title="Comprimi etichette navigazione" aria-label="Comprimi etichette navigazione" aria-expanded="true" aria-controls="side-nav">
+    <button type="button" id="btn-sidebar-toggle" class="side-nav__toggle text-on-surface-variant hover:text-secondary-container flex-shrink-0" aria-label="Comprimi etichette navigazione" data-expand-label="Espandi etichette navigazione" aria-expanded="true" aria-controls="side-nav">
       <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--collapse text-[18px]" aria-hidden="true">left_panel_close</span>
       <span class="material-symbols-outlined side-nav__toggle-glyph side-nav__toggle-glyph--expand text-[18px]" aria-hidden="true">left_panel_open</span>
     </button>
-    <button type="button" class="side-nav__tray flex items-center justify-center text-on-surface-variant hover:text-secondary-container flex-shrink-0" id="btn-minimize-tray" title="Riduci nell'area di notifica" aria-label="Riduci nell'area di notifica">
+    <button type="button" class="side-nav__tray flex items-center justify-center text-on-surface-variant hover:text-secondary-container flex-shrink-0" id="btn-minimize-tray" aria-label="Riduci nell'area di notifica" data-i18n-aria-label="nav_minimize_tray">
       <span class="material-symbols-outlined text-[18px]" aria-hidden="true">minimize</span>
     </button>
   </div>
