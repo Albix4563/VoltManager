@@ -257,6 +257,13 @@ test('extracted power features declare lifecycle ownership and release subscript
   const lifecycle = installLifecycle();
   lifecycle.reset();
 
+  const { initSettingsStore, loadSettings } = await import('../src/VoltManager/wwwroot/js/sections/overview/settings-store.js');
+  initSettingsStore();
+  const reading = loadSettings();
+  const req = env.sent.find(m => m.method === 'getSettings');
+  env.respond({ id: req.id, ok: true, result: { settings: { masterAutomationEnabled: true, rules: [], language: 'en' } } });
+  await reading;
+
   let appSaves = 0;
   let detSaves = 0;
   const appSettings = { appPowerProfiles: { enabled: true, rules: [] } };

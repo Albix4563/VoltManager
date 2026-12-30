@@ -1,8 +1,9 @@
 /**
  * Capability detection (battery) and quick actions for the router.
  */
-import { setSystemInfo } from '../sections/overview/settings-store.js';
-import { isGamingModeActive, setGamingMode } from '../sections/overview/shell.js';
+import { isSettingsLoaded, setSystemInfo } from '../sections/overview/settings-store.js';
+import { isGamingModeActive, resumeAutomation, setGamingMode } from '../sections/overview/shell.js';
+import { reportActionFailure } from './action-feedback.js';
 
 export function createRouterActions({
     win, doc, $, Host, state, reveal, hidden, click,
@@ -72,6 +73,7 @@ export function createRouterActions({
     }
 
     async function quickAction(action) {
+        if (Host?.available && !isSettingsLoaded()) return;
         if (['saver', 'balanced', 'performance'].includes(action)) {
             const planName = action === 'saver' ? 'powerSaver' : action;
             click(doc.querySelector(`#plan-control [data-plan="${planName}"]`));
@@ -82,20 +84,12 @@ export function createRouterActions({
             if ($('btn-clear-manual-override') && !hidden(chip)) {
                 click($('btn-clear-manual-override'));
             } else {
-                const master = $('master-toggle');
-                const EventCtor = win.Event || Event;
-                if (master && !master.checked) {
-                    master.checked = true;
-                    master.dispatchEvent(new EventCtor('change', { bubbles: true }));
-                }
-                if (Host?.available) {
-                    Host.call('clearManualOverride').catch((error) => console.error('clearManualOverride failed', error));
-                }
+                await resumeAutomation();
             }
             return;
         }
         if (action === 'gaming') {
-            setGamingMode(!isGamingModeActive()).catch((error) => console.error('setGamingMode failed', error));
+            await setGamingMode(!isGamingModeActive()).catch(error => reportActionFailure(error, 'action_gaming_failed'));
             return;
         }
         if (action === 'keep-awake') {
@@ -103,9 +97,12 @@ export function createRouterActions({
             keepAwakeInFlight = true;
             try {
                 const current = await Host.call('getKeepAwakeState');
-                await Host.call('setKeepAwake', { enabled: !current?.enabled });
+                if (typeof current?.enabled !== 'boolean') throw new Error('Invalid keep-awake state.');
+                if (!isSettingsLoaded()) return;
+                const result = await Host.call('setKeepAwake', { enabled: !current.enabled });
+                if (result?.enabled !== !current.enabled) throw new Error('setKeepAwake was not acknowledged.');
             } catch (error) {
-                console.error('setKeepAwake failed', error);
+                reportActionFailure(error, 'action_keep_awake_failed');
             } finally {
                 keepAwakeInFlight = false;
             }

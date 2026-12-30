@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { initSettingsStore, loadSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
@@ -41,10 +42,15 @@ async function createHarness(t, {
     let saves = 0;
 
     applyGamingModeState({ active: gamingActive });
-    function publishSettings() {
-        window.__voltSettings = { get: () => settings, save: () => saves++ };
+    async function publishSettings() {
+        const reading = loadSettings();
+        const req = env.sent.find(msg => msg.method === 'getSettings');
+        env.respond({ id: req.id, ok: true, result: { settings: Object.assign(settings, {
+            rules: [], masterAutomationEnabled: true, language: 'en',
+        }) } });
+        const store = await reading;
+        store.save = () => saves++;
     }
-    if (loaded) publishSettings();
 
     installBridge();
     const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
@@ -95,10 +101,12 @@ async function createHarness(t, {
     console.error = (...args) => failures.push(args);
     t.after(() => { console.error = origConsoleError; });
 
+    initSettingsStore();
+    if (loaded) await publishSettings();
     const { initActivePlan } = await import(`../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js?case=${caseId}`);
     initActivePlan();
 
-    const powerCalls = () => calls.filter(m => m !== 'getActivePlan' && m !== 'getActivePlanReason');
+    const powerCalls = () => calls.filter(m => !['getActivePlan', 'getActivePlanReason', 'getSettings', 'getSystemInfo'].includes(m));
 
     return {
         window, settings, pending, switchWrites, planToggle, gamingToggle, threshold, planControl, gamingControl,
@@ -143,8 +151,7 @@ test('dashboard waits for settingsloaded and preserves power-source changes emit
     h.emitDocument('settingsloaded');
     assert.deepEqual(h.calls, [], 'the event alone is insufficient without the shared settings');
 
-    h.publishSettings();
-    h.emitDocument('settingsloaded');
+    await h.publishSettings();
     assert.deepEqual(h.calls, ['getPowerSourcePlanState']);
     assert.equal(h.planToggle.dataset.on, 'true');
     assert.equal(h.threshold.value, '37');

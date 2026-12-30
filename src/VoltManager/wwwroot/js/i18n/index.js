@@ -147,13 +147,14 @@ export function createI18n({
         return select(code);
     }
 
-    function initFromSettings(result) {
+    function initFromSettings(result, { migrateLegacy = true } = {}) {
         if (!result) return Promise.resolve(false);
         const explicit = normalizeLang(result.settings?.language);
         const stored = normalizeLang(storage.getItem(storageKey));
-        const resolved = explicit || stored || normalizeLang(result.resolvedLanguage);
+        const hostResolved = normalizeLang(result.resolvedLanguage);
+        const resolved = explicit || (migrateLegacy && stored) || hostResolved || stored;
         if (!resolved) return Promise.resolve(false);
-        return select(resolved, { migrate: !explicit && Boolean(stored) });
+        return select(resolved, { migrate: migrateLegacy && !explicit && Boolean(stored) });
     }
 
     if (typeof view.Host?.on === 'function') {

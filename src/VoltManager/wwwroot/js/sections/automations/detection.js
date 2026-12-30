@@ -1,4 +1,5 @@
 /** Game/heavy application detection module. */
+import { isSettingsLoaded } from '../overview/settings-store.js';
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId, esc, escAttr } from '../../core/dom.js';
@@ -10,8 +11,6 @@ export function createDetection(core) {
     let initialized = false;
     let statusLoaded = false;
     let statusRevision = 0;
-    let preferenceRead = 0;
-    let recheckAfterSave = false;
     const disposers = [];
 
     function listen(target, type, handler, options) {
@@ -236,34 +235,22 @@ export function createDetection(core) {
         setTimeout(() => { if (toast.parentElement) toast.remove(); }, 12000);
     }
 
-    async function readBackPreference() {
-        const stamp = ++preferenceRead;
-        try {
-            const result = await Host.call('getSettings');
-            if (stamp === preferenceRead && result?.settings?.heavyAppDetection) {
-                settings.heavyAppDetection = result.settings.heavyAppDetection;
-                syncHeavyAppUi();
-            }
-        } catch (err) { console.warn('Cannot verify heavy-app settings after a failed save', err); }
-    }
-
-    function updateHeavySetting(update, errorId = 'heavy-app-error') {
+    function updateHeavySetting(update, errorId = 'heavy-app-error', snapshot = settings) {
         return core.runGamingEdit(async () => {
-            ++preferenceRead;
-            recheckAfterSave = false;
+            if (!isSettingsLoaded() || !snapshot || snapshot !== settings) return;
             const previous = structuredClone(normalizeHeavyAppDetection());
             const error = byId(errorId);
             if (error) error.textContent = '';
-            update(settings.heavyAppDetection);
+            update(snapshot.heavyAppDetection);
             syncHeavyAppUi();
             try {
                 await core.saveNow();
-            } catch (err) {
-                settings.heavyAppDetection = previous;
+            } catch {
+                // The shared recovery panel owns save errors. Do not edit a new snapshot
+                // if the user has already recovered after the failed request.
+                if (snapshot !== settings) return;
+                snapshot.heavyAppDetection = previous;
                 syncHeavyAppUi();
-                Host.fail(err, msg => { if (error) error.textContent = msg; });
-                recheckAfterSave = true;
-                await readBackPreference();
             }
         });
     }
@@ -282,7 +269,8 @@ export function createDetection(core) {
                 return;
             }
             const addRule = e.target.closest('.heavy-rules-add');
-            if (addRule && settings) {
+            if (addRule && settings && isSettingsLoaded()) {
+                const snapshot = settings;
                 addRule.disabled = true;
                 try {
                     const res = await Host.call('pickAppPowerProfileExecutable');
@@ -297,7 +285,7 @@ export function createDetection(core) {
                             ? cfg.neverGamePaths
                             : addRule.dataset.list === 'priority' ? cfg.priorityApplicationPaths : cfg.alwaysGamePaths;
                         target.push(path);
-                    }, 'heavy-rules-error');
+                    }, 'heavy-rules-error', snapshot);
                 } catch (err) {
                     const label = byId('heavy-rules-error');
                     Host.fail(err, msg => { if (label) label.textContent = msg; });
@@ -381,12 +369,7 @@ export function createDetection(core) {
     return {
         load(nextSettings) { settings = nextSettings; if (initialized) setup(); },
         languageChanged() { if (initialized) { updateLabels(); renderHeavyAppStatus(heavyAppStatus); renderHeavyAppRules(); } },
-        refreshAfterSave() {
-            const read = refreshStatus();
-            if (!recheckAfterSave) return read;
-            recheckAfterSave = false;
-            return Promise.all([read, readBackPreference()]);
-        },
+        refreshAfterSave: refreshStatus,
         descriptor,
     };
 }

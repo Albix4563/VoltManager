@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { installLifecycle } from '../src/VoltManager/wwwroot/js/core/lifecycle.js';
-import { initSettingsStore, loadSettings, saveSettings, saveSettingsNow } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { initSettingsStore, loadSettings, saveSettings, saveSettingsNow, syncMonitoringFromHost } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 import { initRules } from '../src/VoltManager/wwwroot/js/sections/automations/rules.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
@@ -136,7 +136,7 @@ test('settings save debounce persists the latest state once with current languag
 });
 
 
-const validSettings = (marker = 1) => ({ rules: [], masterAutomationEnabled: true, marker });
+const validSettings = (marker = 1) => ({ rules: [], masterAutomationEnabled: true, language: 'en', marker });
 
 function answerSystemInfo(ctx) {
     const req = ctx.env.sent.find(m => m.method === 'getSystemInfo');
@@ -163,14 +163,15 @@ test('failed bootstrap does not arm a future save before a successful retry', as
         const reads = env.sent.filter(req => req.method === 'getSettings');
         assert.equal(reads.length, attempt, 'repeat clicks share one pending read');
         const ok = attempt === 3;
-        env.respond({ id: reads.at(-1).id, ok, result: ok ? { settings: validSettings(55) } : null,
+        env.respond({ id: reads.at(-1).id, ok, result: ok ? { settings: {...validSettings(55), language: ''}, resolvedLanguage: 'es' } : null,
             error: 'Synthetic retry failure' });
         await flush();
         assert.equal(nodes.get('vm-settings-recovery').hidden, ok);
     }
 
     assert.equal(window.__voltSettings.get().marker, 55);
-    assert.equal(env.sent.filter(req => req.method === 'saveSettings').length, 0);
+    assert.equal(window.__voltSettings.get().language, 'es');
+    assert.equal(env.sent.filter(req => ['saveSettings', 'setLanguage'].includes(req.method)).length, 0);
 });
 
 test('a malformed reply cannot publish an empty writable settings store', async (t) => {
@@ -193,6 +194,8 @@ for (const outcome of ['negative acknowledgement', 'lost acknowledgement']) {
         saveSettings();
         env.fireFirstDelay(400);
         const request = env.sent.filter(m => m.method === 'saveSettings').at(-1);
+        const oldRefresh = syncMonitoringFromHost();
+        const oldRead = env.sent.filter(req => req.method === 'getSettings').at(-1);
 
         // A later attempted edit was never acknowledged by the host.
         window.__voltSettings.get().marker = 3;
@@ -208,11 +211,13 @@ for (const outcome of ['negative acknowledgement', 'lost acknowledgement']) {
         const retry = nodes.get('vm-settings-retry');
         retry.dispatchEvent({ type: 'click', target: retry });
         const reads = env.sent.filter(req => req.method === 'getSettings');
-        assert.equal(reads.length, 2);
+        assert.equal(reads.length, 3);
         // In the lost-ACK case the host did commit marker 2 before the connection failed.
         const actual = outcome === 'lost acknowledgement' ? 2 : 1;
         env.respond({ id: reads.at(-1).id, ok: true, result: { settings: validSettings(actual) } });
         await flush();
+        env.respond({ id: oldRead.id, ok: true, result: { settings: validSettings(99) } });
+        assert.equal(await oldRefresh, false, 'a stale host refresh must not overwrite recovery');
         assert.equal(window.__voltSettings.get().marker, actual);
         assert.equal(nodes.get('vm-settings-recovery').hidden, true);
         assert.equal(env.sent.filter(m => m.method === 'saveSettings').length, 1, 'retry never replays a write');

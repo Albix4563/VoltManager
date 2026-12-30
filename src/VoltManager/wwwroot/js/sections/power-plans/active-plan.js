@@ -6,6 +6,8 @@ import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
+import { reportActionFailure } from '../../core/action-feedback.js';
+import { isSettingsLoaded } from '../overview/settings-store.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
 import { receivePlanSource as receiveBatteryPlanSource, getSourceReceipt } from '../monitoring/battery.js';
 import { isGamingModeActive, setGamingMode } from '../overview/shell.js';
@@ -29,6 +31,7 @@ let gamingModeHomeToggle = null;
 let overrideOverlay = null;
 let overridePlanLabel = null;
 let overrideWarning = null;
+let overrideError = null;
 let overrideConfirm = null;
 let overrideCancel = null;
 let overrideOptions = [];
@@ -36,7 +39,7 @@ let overrideOptions = [];
 let activeOverride = null, overrideTimer = null, switching = false;
 let pendingPlan = null, pendingForever = false, pendingHours = null, activePlanReasonState = null;
 let powerSourcePlanRevision = 0, powerSwitchRevision = 0;
-let lastPowerSourcePlanEvent = null, dashboardSettingsReady = false;
+let lastPowerSourcePlanEvent = null, dashboardSettings = null, planRevision = 0;
 
 const t = key => I18n.t(key);
 const planName = plan => (PLAN_KEYS[plan] ? t(PLAN_KEYS[plan]) : plan);
@@ -146,26 +149,37 @@ function renderGamingModeState(data) {
 }
 
 async function setGamingModeFromHome(enabled) {
-    if (!Host.available) return;
+    if (!Host.available || !isSettingsLoaded()) return;
     renderGamingModeState({ active: enabled });
     try {
         const res = await setGamingMode(enabled);
         renderGamingModeState(res);
     } catch (err) {
         renderGamingModeState({ active: !enabled });
-        Host.fail(err);
+        reportActionFailure(err, 'action_gaming_failed');
     }
 }
 
-function showOverrideError(msg) {
-    if (!overrideWarning) return;
-    overrideWarning.textContent = msg;
-    overrideWarning.classList.remove('hidden');
+function showOverrideError(error) {
+    if (!overrideError || !overrideOverlay || overrideOverlay.classList.contains('hidden')) {
+        reportActionFailure(error, 'action_override_failed');
+        return;
+    }
+    overrideError.hidden = false;
+    overrideError.textContent = t('action_override_failed');
+    Host.fail(error);
+}
+
+function clearOverrideError() {
+    if (!overrideError) return;
+    overrideError.hidden = true;
+    overrideError.textContent = '';
 }
 
 function resetOverrideModal() {
     pendingForever = false;
     pendingHours = null;
+    clearOverrideError();
     overrideWarning?.classList.add('hidden');
     overrideConfirm?.classList.add('hidden');
     overrideOptions.forEach(option => option.classList.remove('bg-white/10', 'text-secondary-container'));
@@ -181,7 +195,7 @@ function closeOverrideModal() {
 }
 
 export function openOverrideModal(plan) {
-    if (!overrideOverlay) return;
+    if (!overrideOverlay || (Host.available && !isSettingsLoaded())) return;
     pendingPlan = plan;
     resetOverrideModal();
     if (overridePlanLabel) overridePlanLabel.textContent = planName(plan);
@@ -191,29 +205,30 @@ export function openOverrideModal(plan) {
 }
 
 async function applyOverride() {
-    if (!pendingPlan || switching) return;
+    if (!pendingPlan || switching || !isSettingsLoaded()) return;
     switching = true;
+    clearOverrideError();
+    const revision = planRevision;
     const previous = planButtons.find(b => b.classList.contains('text-secondary-container'));
     reflectPlan(pendingPlan);
     try {
         const payload = pendingForever ? { plan: pendingPlan } : { plan: pendingPlan, hours: pendingHours };
         const res = await Host.call('setManualOverride', payload);
-        if (!res.success && previous) reflectPlan(previous.dataset.plan);
+        if (res?.success !== true) throw new Error('setManualOverride was not acknowledged.');
         renderOverrideStatus(res.override);
         closeOverrideModal();
     } catch (err) {
-        if (previous) reflectPlan(previous.dataset.plan);
-        Host.fail(err, showOverrideError);
+        if (revision === planRevision) reflectPlan(previous?.dataset.plan);
+        showOverrideError(err);
     } finally {
         switching = false;
     }
 }
 
 function applyDashboardSettings() {
-    if (dashboardSettingsReady) return;
     const settings = currentSettings();
-    if (!settings) return;
-    dashboardSettingsReady = true;
+    if (!settings || settings === dashboardSettings) return;
+    dashboardSettings = settings;
     renderOverrideStatus(settings.override);
     renderPowerSourcePlanState(normalizePowerSourcePlan(settings));
     if (powerSourcePlanRevision > 0 && lastPowerSourcePlanEvent) renderPowerSourcePlanState(lastPowerSourcePlanEvent);
@@ -221,6 +236,7 @@ function applyDashboardSettings() {
     const revision = powerSourcePlanRevision;
     const receipt = currentSourceReceipt();
     Host.call('getPowerSourcePlanState').then(state => {
+        if (!isSettingsLoaded() || dashboardSettings !== settings) return;
         if (receipt === currentSourceReceipt() && typeof state?.powerSourceKnown === 'boolean') receivePlanSource(state);
         if (state && revision === powerSourcePlanRevision) renderPowerSourcePlanState(state);
     }).catch(() => {});
@@ -243,6 +259,7 @@ export function initActivePlan() {
     overrideOverlay = byId('manual-override-overlay');
     overridePlanLabel = byId('manual-override-plan');
     overrideWarning = byId('manual-override-warning');
+    overrideError = byId('manual-override-error');
     overrideConfirm = byId('btn-manual-override-confirm');
     overrideCancel = byId('btn-manual-override-cancel');
     overrideOptions = Array.from(document.querySelectorAll('.manual-override-option'));
@@ -257,7 +274,8 @@ export function initActivePlan() {
     powerSourcePlanRevision = 0;
     powerSwitchRevision = 0;
     lastPowerSourcePlanEvent = null;
-    dashboardSettingsReady = false;
+    dashboardSettings = null;
+    planRevision = 0;
 
     openPlanHistoryButton?.addEventListener('click', () => {
         if (ui.activateView && ui.activateSubview) {
@@ -274,6 +292,8 @@ export function initActivePlan() {
 
     planButtons.forEach(btn => btn.addEventListener('click', () => { if (!switching) openOverrideModal(btn.dataset.plan); }));
     overrideOptions.forEach(option => option.addEventListener('click', async () => {
+        if (!isSettingsLoaded() || switching) return;
+        clearOverrideError();
         overrideOptions.forEach(o => o.classList.remove('bg-white/10', 'text-secondary-container'));
         option.classList.add('bg-white/10', 'text-secondary-container');
         pendingForever = option.dataset.forever === 'true';
@@ -286,28 +306,37 @@ export function initActivePlan() {
     overrideCancel?.addEventListener('click', closeOverrideModal);
     overrideOverlay?.addEventListener('click', e => { if (e.target === overrideOverlay) closeOverrideModal(); });
     clearOverrideBtn?.addEventListener('click', async () => {
-        try { renderOverrideStatus((await Host.call('clearManualOverride')).override); }
-        catch (err) { Host.fail(err, showOverrideError); }
+        if (!isSettingsLoaded()) return;
+        try {
+            const result = await Host.call('clearManualOverride');
+            if (result?.success !== true) throw new Error('clearManualOverride was not acknowledged.');
+            renderOverrideStatus(result.override);
+        } catch (err) { reportActionFailure(err, 'action_override_failed'); }
     });
 
     powerSourcePlanHome?.addEventListener('click', async () => {
-        if (!Host.available) return;
+        if (!Host.available || !isSettingsLoaded()) return;
         const enable = powerSourcePlanHomeToggle?.dataset.on !== 'true';
+        const settings = currentSettings();
         const revision = ++powerSwitchRevision;
         powerSourcePlanRevision++;
         setMiniToggle(powerSourcePlanHomeToggle, enable);
         try {
             const state = await Host.call('setPowerSourcePlanSwitch', { enabled: enable });
-            if (revision === powerSwitchRevision && typeof state?.enabled === 'boolean') renderPowerSourcePlanState({ enabled: state.enabled });
+            if (state?.enabled !== enable) throw new Error('setPowerSourcePlanSwitch was not acknowledged.');
+            if (isSettingsLoaded() && currentSettings() === settings && revision === powerSwitchRevision)
+                renderPowerSourcePlanState({ enabled: state.enabled });
         } catch (err) {
-            if (revision !== powerSwitchRevision) return;
-            const confirmed = currentSettings()?.powerSourcePlan?.enabled;
-            setMiniToggle(powerSourcePlanHomeToggle, typeof confirmed === 'boolean' ? confirmed : !enable);
-            Host.fail(err);
+            if (isSettingsLoaded() && currentSettings() === settings && revision === powerSwitchRevision) {
+                const confirmed = currentSettings()?.powerSourcePlan?.enabled;
+                setMiniToggle(powerSourcePlanHomeToggle, typeof confirmed === 'boolean' ? confirmed : !enable);
+            }
+            reportActionFailure(err, 'action_power_source_failed');
         }
     });
 
     lowBatteryThresholdInput?.addEventListener('change', () => {
+        if (!isSettingsLoaded()) return;
         const value = Math.max(5, Math.min(50, Math.round(Number(lowBatteryThresholdInput.value) || 20)));
         lowBatteryThresholdInput.value = String(value);
         const store = getSettingsStore();
@@ -320,7 +349,7 @@ export function initActivePlan() {
 
     gamingModeHome?.addEventListener('click', () => setGamingModeFromHome(gamingModeHomeToggle?.dataset.on !== 'true'));
 
-    Host.on('activePlanChanged', data => reflectPlan(data?.plan || null));
+    Host.on('activePlanChanged', data => { planRevision++; reflectPlan(data?.plan || null); });
     Host.on('activePlanReasonChanged', renderActivePlanReason);
     Host.on('automationStateChanged', data => renderOverrideStatus(data?.override));
     Host.on('manualOverrideChanged', data => renderOverrideStatus(data?.override));
@@ -336,6 +365,7 @@ export function initActivePlan() {
     document.addEventListener('gamingmodechanged', e => renderGamingModeState(e.detail));
     document.addEventListener('settingsloaded', applyDashboardSettings);
     document.addEventListener('langchanged', () => {
+        if (overrideError && !overrideError.hidden) overrideError.textContent = t('action_override_failed');
         renderOverrideStatus(activeOverride);
         renderActivePlanReason(activePlanReasonState);
     });

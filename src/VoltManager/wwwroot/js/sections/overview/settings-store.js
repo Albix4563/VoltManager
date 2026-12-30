@@ -11,11 +11,25 @@ import { publish } from '../../core/host-globals.js';
 const SAVE_DEBOUNCE_MS = 400;
 const loadHooks = [];
 const afterSaveHooks = [];
+const EDITOR_SELECTORS = [
+    '#btn-monitoring-toggle', '#view-overview .vm-quick-grid',
+    '#plan-control', '#btn-clear-manual-override', '#vm-power-source', '#vm-keep-awake',
+    '#vm-panel-automations-rules .vm-row-panel', '#vm-rules-sampling', '#vm-automation-profiles',
+    '#vm-automation-gaming', '#vm-detail-panel-gaming-detection', '#vm-detail-panel-gaming-rules', '#schedule-panel',
+    '#view-settings .vm-detail-pane[data-vm-detail-panel="window"]',
+    '#view-settings .vm-detail-pane[data-vm-detail-panel="shortcuts"]', '#vm-detail-panel-general-interface',
+    '#vm-panel-settings-appearance', '#vm-detail-panel-maintenance-backup', '#vm-detail-panel-maintenance-auto',
+    '#view-settings .update-channel-field',
+].join(',');
 
 let settings = null;
 let startWithWindows = false;
 let saveTimer = null;
 let loadPromise = null;
+let settingsStatus = 'idle';
+let settingsEpoch = 0;
+let saveInFlight = null;
+let queuedSave = null;
 let systemInfoPromise = null;
 let hostListenersWired = false;
 
@@ -54,28 +68,113 @@ export function getSettings() {
 }
 
 export function isSettingsLoaded() {
-    return !!window.__voltSettings;
+    return settingsStatus === 'ready' && !!settings;
+}
+
+function renderRecovery() {
+    if (typeof document === 'undefined') return;
+    const locked = !!Host?.available && !isSettingsLoaded();
+    for (const editor of document.querySelectorAll(EDITOR_SELECTORS)) {
+        editor.inert = locked;
+        editor.toggleAttribute('data-vm-settings-locked', locked);
+    }
+    const panel = byId('vm-settings-recovery');
+    const message = byId('vm-settings-recovery-message');
+    const retry = byId('vm-settings-retry');
+    if (!panel || !message || !retry) return;
+    const loading = settingsStatus === 'loading' || settingsStatus === 'idle';
+    message.textContent = locked ? I18n.t(loading ? 'settings_recovery_loading'
+        : settingsStatus === 'save-error' ? 'settings_recovery_save' : 'settings_recovery_read') : '';
+    retry.disabled = loading;
+    retry.hidden = settingsStatus === 'idle';
+    panel.hidden = !locked;
+}
+
+function setSettingsStatus(next) {
+    settingsStatus = next;
+    renderRecovery();
+    dispatch('voltsettingsaccesschanged', { ready: isSettingsLoaded() });
+}
+
+function installRecoveryUi() {
+    const retry = byId('vm-settings-retry');
+    retry?.addEventListener('click', () => {
+        if (settingsStatus !== 'read-error' && settingsStatus !== 'save-error') return;
+        const hadFocus = document.activeElement === retry;
+        void loadSettings().then(result => {
+            if (!hadFocus || (document.activeElement !== retry && document.activeElement !== document.body)) return;
+            if (result) {
+                const activeLink = document.querySelector('#nav-list [aria-current="page"]')
+                    ?? document.querySelector('#nav-list a[data-view]');
+                activeLink?.focus();
+            } else retry.focus();
+        });
+    });
+    renderRecovery();
 }
 
 export function saveSettingsNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    if (!Host.available || !settings) return Promise.resolve();
-    settings.language = I18n.getLang();
-    return Host.call('saveSettings', settings).then(() => runAfterSaveHooks());
+    if (!Host.available || !isSettingsLoaded()) return Promise.resolve();
+
+    const epoch = settingsEpoch;
+    if (saveInFlight) {
+        if (!queuedSave) {
+            const queued = saveInFlight.then(() => {
+                if (queuedSave === queued) queuedSave = null;
+                if (epoch === settingsEpoch) return saveSettingsNow();
+            }, err => {
+                if (queuedSave === queued) queuedSave = null;
+                throw err;
+            });
+            queuedSave = queued;
+        }
+        return queuedSave;
+    }
+
+    const send = async () => {
+        try {
+            settings.language = I18n.getLang();
+            const result = await Host.call('saveSettings', structuredClone(settings));
+            if (result?.success !== true) throw new Error('saveSettings was not acknowledged.');
+        } catch (err) {
+            if (epoch === settingsEpoch) {
+                // A missing acknowledgement may mean the host already saved. Never
+                // resend our draft; re-enable controls only after a fresh read.
+                clearTimeout(saveTimer);
+                saveTimer = null;
+                settingsEpoch++;
+                loadPromise = null;
+                setSettingsStatus('save-error');
+                Host.fail(err);
+            }
+            throw err;
+        }
+        if (epoch === settingsEpoch) {
+            await runAfterSaveHooks().catch(err => console.error('settings afterSave hook failed', err));
+        }
+    };
+    const pending = send().finally(() => {
+        if (saveInFlight === pending) saveInFlight = null;
+    });
+    saveInFlight = pending;
+    return pending;
 }
 
 export function saveSettings() {
+    if (!Host.available || !isSettingsLoaded()) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-        saveSettingsNow().catch(err => console.error('saveSettings failed', err));
+        saveSettingsNow().catch(() => { /* The shared recovery panel already describes the failure. */ });
     }, SAVE_DEBOUNCE_MS);
 }
 
 export function syncMonitoringFromHost() {
-    if (!Host.available || !window.__voltSettings) return Promise.resolve(false);
+    if (!Host.available || !isSettingsLoaded()) return Promise.resolve(false);
+    const epoch = settingsEpoch;
     return Host.call('getSettings').then(res => {
-        if (!res || !res.settings || !window.__voltSettings) return false;
+        if (!isSettingsSnapshot(res?.settings) || epoch !== settingsEpoch || !isSettingsLoaded()) return false;
         const current = window.__voltSettings.get();
         if (current && typeof current === 'object') Object.assign(current, res.settings);
         if (typeof res.startWithWindows === 'boolean') {
@@ -94,7 +193,7 @@ function wireHostListeners() {
     Host.on('manualOverrideChanged', () => { void syncMonitoringFromHost(); });
 }
 
-function applyBootstrapThemeAndFont(res) {
+function applyBootstrapThemeAndFont(settings, res) {
     publish('__voltThemeCatalog', res.themeCatalog || {});
     publish('__voltThemeState', res.theme || null);
     if (window.VoltTheme && typeof window.VoltTheme.apply === 'function') {
@@ -113,12 +212,14 @@ function exposeStore(res) {
     publish('__voltSettings', {
         get: () => settings,
         save: saveSettings,
-        saveNow: () => saveSettingsNow().catch(err => {
-            console.error('saveSettings failed', err);
-            throw err;
-        }),
+        saveNow: saveSettingsNow,
         startWithWindows,
     });
+}
+
+function isSettingsSnapshot(candidate) {
+    return !!candidate && typeof candidate.masterAutomationEnabled === 'boolean' &&
+        Array.isArray(candidate.rules) && candidate.rules.every(rule => rule && typeof rule.id === 'string');
 }
 
 export function loadSettings() {
@@ -126,23 +227,29 @@ export function loadSettings() {
     if (loadPromise) return loadPromise;
 
     wireHostListeners();
+    const epoch = ++settingsEpoch;
+    const migrateLegacy = settingsStatus === 'idle';
+    setSettingsStatus('loading');
     loadPromise = Host.call('getSettings').then(async res => {
-        if (!res || !res.settings) {
-            loadPromise = null;
-            return null;
-        }
-        settings = res.settings;
-        await I18n.initFromSettings(res);
-        settings.language = I18n.getLang();
-        applyBootstrapThemeAndFont(res);
+        const candidate = res?.settings;
+        if (!isSettingsSnapshot(candidate)) throw new Error('Invalid settings response.');
+        await I18n.initFromSettings(res, { migrateLegacy });
+        if (epoch !== settingsEpoch) return null;
+        candidate.language = I18n.getLang();
+        applyBootstrapThemeAndFont(candidate, res);
+        settings = candidate;
         exposeStore(res);
+        setSettingsStatus('ready');
         runLoadHooks(res);
         dispatch('settingsloaded');
         emitMonitoringChanged('loaded');
         return window.__voltSettings;
     }).catch(err => {
-        loadPromise = null;
-        console.error('getSettings failed', err);
+        if (epoch === settingsEpoch) {
+            loadPromise = null;
+            setSettingsStatus('read-error');
+            console.error('getSettings failed', err);
+        }
         return null;
     });
     return loadPromise;
@@ -193,7 +300,7 @@ export function bootSettingsStore() {
 export function registerLoadHook(hook) {
     if (typeof hook !== 'function') return () => {};
     loadHooks.push(hook);
-    if (window.__voltSettings) {
+    if (isSettingsLoaded()) {
         try { hook(settings, { settings, startWithWindows }); }
         catch (err) { console.error('settings load hook failed', err); }
     }
@@ -216,6 +323,10 @@ export function initSettingsStore() {
     clearTimeout(saveTimer);
     saveTimer = null;
     settings = null;
+    settingsEpoch++;
+    settingsStatus = 'idle';
+    saveInFlight = null;
+    queuedSave = null;
     startWithWindows = false;
     loadPromise = null;
     systemInfoPromise = null;
@@ -224,7 +335,9 @@ export function initSettingsStore() {
     afterSaveHooks.length = 0;
 
     if (typeof document !== 'undefined') {
+        installRecoveryUi();
         document.addEventListener('langchanged', () => {
+            renderRecovery();
             if (window.VoltSystemInfo) renderVersionBadge(window.VoltSystemInfo);
         });
     }

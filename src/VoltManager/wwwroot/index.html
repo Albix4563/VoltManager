@@ -76,6 +76,15 @@
   </div>
 </nav>
 
+<div id="vm-settings-recovery" class="vm-feedback-bar" hidden>
+  <p id="vm-settings-recovery-message" role="status" aria-live="polite"></p>
+  <button type="button" class="btn-ghost" id="vm-settings-retry" data-i18n="settings_recovery_retry">Riprova</button>
+</div>
+<div id="vm-action-feedback" class="vm-feedback-bar vm-feedback-bar--error" hidden>
+  <p id="vm-action-feedback-message" role="alert"></p>
+  <button type="button" class="btn-ghost" id="vm-action-feedback-close" data-i18n="action_feedback_close">Chiudi</button>
+</div>
+
 <!-- Main Content Area -->
 <main id="app-main" class="app-main flex-1 min-h-0 flex flex-col relative bg-[#0A1128]">
 
@@ -1137,6 +1146,7 @@
           <button class="manual-override-option btn-ghost rounded-lg py-3 px-4 text-body-md text-left" data-forever="true" type="button" data-i18n="override_forever">Sempre</button>
         </div>
         <p class="hidden text-body-md text-on-surface-variant mt-md" id="manual-override-warning" data-i18n="override_forever_warning">L'app non cambiera piu il piano automaticamente finche non annulli.</p>
+        <p class="vm-action-inline-error" id="manual-override-error" role="alert" hidden></p>
       </div>
       <footer class="vm-dialog-footer">
         <button class="btn-ghost rounded-lg py-3 px-4 text-label-md" id="btn-manual-override-cancel" type="button" data-i18n="override_cancel">Annulla</button>
