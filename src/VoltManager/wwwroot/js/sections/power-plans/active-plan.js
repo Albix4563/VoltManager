@@ -228,10 +228,11 @@ async function applyOverride() {
 function applyDashboardSettings() {
     const settings = currentSettings();
     if (!settings || settings === dashboardSettings) return;
+    const initialSnapshot = dashboardSettings === null;
     dashboardSettings = settings;
     renderOverrideStatus(settings.override);
     renderPowerSourcePlanState(normalizePowerSourcePlan(settings));
-    if (powerSourcePlanRevision > 0 && lastPowerSourcePlanEvent) renderPowerSourcePlanState(lastPowerSourcePlanEvent);
+    if (initialSnapshot && lastPowerSourcePlanEvent) renderPowerSourcePlanState(lastPowerSourcePlanEvent);
     if (!Host.available) return;
     const revision = powerSourcePlanRevision;
     const receipt = currentSourceReceipt();
