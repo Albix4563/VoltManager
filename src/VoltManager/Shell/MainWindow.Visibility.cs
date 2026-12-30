@@ -17,8 +17,6 @@ namespace VoltManager.Shell;
 
 public partial class MainWindow
 {
-    private static readonly TimeSpan SlowRestoreFeedbackDelay = TimeSpan.FromMilliseconds(150);
-
     private void OnClosingToTray(object? sender, CancelEventArgs e)
     {
         if (_exiting) return;
@@ -98,19 +96,11 @@ public partial class MainWindow
         long visibility = _webViewTray.VisibilityRevision, intent = _explicitOpenRevision;
         bool Current() => revision == _dashboardRevision && visibility == _webViewTray.VisibilityRevision &&
                           intent == _explicitOpenRevision && _webViewTray.CanPresent(epoch);
-        // A slow warm resume may need feedback too, but a delayed continuation
-        // must never present or hide anything belonging to a later generation.
         try
         {
             if (!Current()) return;
             if (!_dashboardLoadFailed && (!_webViewReady || !IsDashboardRouterMounted))
                 ShowDashboardLoadingState();
-            else if (!restore.IsCompleted)
-            {
-                Task first = await Task.WhenAny(restore, Task.Delay(SlowRestoreFeedbackDelay, epoch));
-                if (first != restore && !restore.IsCompleted && Current() && !_dashboardLoadFailed)
-                    ShowDashboardLoadingState();
-            }
             await restore;
             if (Current() && IsDashboardRouterMounted && !_dashboardNavigationGuard.IsAppNavigationPending && !_dashboardLoadFailed)
                 HideDashboardStatusState();

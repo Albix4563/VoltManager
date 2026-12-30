@@ -52,11 +52,12 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     private CancellationTokenSource? _residentProbe, _reloadDeadline;
     private (object Core, ulong Navigation)? _reloadDocument;
     private Func<bool>? _hardOpen; // Request-local health, independent of owner visibility.
-    private bool _started, _visible, _showingShell, _activatedForShow, _disposed;
+    private bool _started, _visible, _showingShell, _activatedForShow, _resumingResident, _disposed;
     private long _visibilityRevision, _warmForegroundRevision = -1;
     private object? _parkedCore;
     internal bool IsParked => _parkedCore != null;
     internal bool PresentingResident { get; private set; }
+    private bool WarmWakeInProgress => PresentingResident || _resumingResident || _residentProbe != null;
 
     public WebViewTrayCoordinator(IDashboardSurface surface,
         Func<TimeSpan, CancellationToken, Task>? recoveryDelay = null,
@@ -144,8 +145,13 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             }
             finally { _showingShell = false; }
             if (!Current()) return true;
-            if (!ReferenceEquals(core, _surface.MountedDashboard)) { EndDashboardGeneration(); return false; }
+            if (!ReferenceEquals(core, _surface.MountedDashboard) && _reloadDeadline == null)
+            {
+                EndDashboardGeneration();
+                return false;
+            }
             if (!_surface.OwnerVisible) { SetVisible(false); return true; }
+            if (_reloadDeadline != null) return true; // An event during Resume already transferred ownership.
             _warmForegroundRevision = revision; // Also repair a late suspend while the probe is still pending.
             PresentingResident = false;
             _ = CheckResidentAsync(core, epoch, revision);
@@ -184,7 +190,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
                 {
                     if (!OwnsProbe()) return;
                     Task<bool> reply = _surface.ProbeRendererAsync(core, probe.Token);
-                    if (!reply.IsCompleted) _surface.ShowLoading();
+                    // A healthy WebView replies asynchronously too. Keep this warm check silent.
                     bool returned = await CompletesWithinAsync(reply, RendererReplyWait, probe.Token);
                     if (!OwnsProbe()) return;
                     if (!returned || !await reply || !ReferenceEquals(core, _surface.MountedDashboard))
@@ -409,7 +415,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         if (suspended && _visible && _warmForegroundRevision == _visibilityRevision && _surface.OwnerVisible)
         {
             // Late success after a warm show: correct only this core, without showing/activating again.
-            try { _surface.Resume(); }
+            try { ResumeResident(); }
             catch (Exception ex) { Logger.Warn("WebView late resume failed: " + ex.Message); }
         }
         else if (!suspended && revision != _visibilityRevision && ReferenceEquals(core, _parkedCore))
@@ -441,13 +447,16 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             }
             if (!MayPresent() || !_surface.DashboardReady) return;
             if (wakingResident) _warmForegroundRevision = revision;
+            object? resident = wakingResident && request == null ? _surface.MountedDashboard : null;
+            if (resident != null)
+            {
+                ResumeResident();
+                if (MayPresent() && ReferenceEquals(resident, _surface.MountedDashboard))
+                    await CheckResidentAsync(resident, epoch, revision);
+                return; // A replacement or new navigation owns its own mount.
+            }
             _surface.Resume();
             if (!MayPresent()) return;
-            if (wakingResident && request == null && _surface.MountedDashboard is { } resident)
-            {
-                await CheckResidentAsync(resident, epoch, revision);
-                return;
-            }
             _surface.SetWebViewVisible(true);
             // WireWebViewCore already navigated the fresh controller. Only the matching
             // route acknowledgement publishes this open's initial snapshot.
@@ -468,14 +477,27 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         finally { completion.TrySetResult(); }
     }
 
+    private void ResumeResident()
+    {
+        bool alreadyResuming = _resumingResident;
+        _resumingResident = true;
+        try { _surface.Resume(); }
+        finally { _resumingResident = alreadyResuming; }
+    }
+
     public Task HandleProcessFailureAsync(WebViewFailureKind kind)
     {
         if (!TryGetActiveEpoch(out var epoch)) return Task.CompletedTask;
         if (kind is WebViewFailureKind.Renderer or WebViewFailureKind.RendererUnresponsive)
         {
             if (IsParked) return Task.CompletedTask; // Sleep can make an intact renderer look unresponsive.
-            if (kind == WebViewFailureKind.RendererUnresponsive && !_rendererBudget.TryTakeUnresponsiveReload())
-                return Task.CompletedTask;
+            if (kind == WebViewFailureKind.RendererUnresponsive)
+            {
+                // A just-resumed renderer can report a stale warning. Let the bounded check
+                // distinguish that from a real failure; only exits bypass the check.
+                if (WarmWakeInProgress || !_rendererBudget.TryTakeUnresponsiveReload())
+                    return Task.CompletedTask;
+            }
             CancelResidentProbe();
             _reloadDocument = null; // Only a new NavigationStarting/RouterMounted pair can satisfy this reload.
             if (_rendererBudget.TryTakeRendererReload())
@@ -493,7 +515,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
             return Task.CompletedTask;
         }
 
-        bool warmRecovery = _residentProbe != null || _reloadDeadline != null;
+        bool warmRecovery = WarmWakeInProgress || _reloadDeadline != null;
         CancelResidentProbe();
         if (warmRecovery)
         {
@@ -511,7 +533,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
     internal void NotifyDashboardNavigationStarted(object core, ulong navigation)
     {
         if (!ReferenceEquals(core, _surface.CurrentDashboard)) return;
-        if (_residentProbe != null && TryGetActiveEpoch(out var epoch))
+        if (WarmWakeInProgress && TryGetActiveEpoch(out var epoch))
         {
             CancelResidentProbe();
             ArmReloadDeadline(epoch);
