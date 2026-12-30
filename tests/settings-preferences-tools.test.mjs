@@ -13,8 +13,9 @@ async function createHarness(t, {
   startMaximized = false,
   closeToTray = true,
   callHandler = async () => ({ success: true }),
+  realBridge = false,
 } = {}) {
-  const env = installBrowser({ timers: false });
+  const env = installBrowser({ timers: realBridge });
   t.after(env.restore);
   const { window, document, localStorage, CustomEvent } = env;
 
@@ -64,7 +65,7 @@ async function createHarness(t, {
   await i18n.ready;
 
   const calls = [];
-  window.Host.call = async (method, payload) => {
+  if (!realBridge) window.Host.call = async (method, payload) => {
     const normalizedPayload = payload === undefined ? undefined : JSON.parse(JSON.stringify(payload));
     calls.push({ method, payload: normalizedPayload });
     return callHandler(method, normalizedPayload);
@@ -99,6 +100,7 @@ async function createHarness(t, {
   registered.activate();
 
   return {
+    env,
     window,
     document,
     settings,
@@ -262,4 +264,50 @@ test('maintenance replies only update their originating live region; import relo
   reply = { success: true };
   await h.elements.get('btn-import-settings').trigger('click');
   assert.equal(h.getReloads(), 1);
+});
+
+
+test('real bridge accepts import success, cancellation and error after the normal RPC deadline', async (t) => {
+  const h = await createHarness(t, { realBridge: true });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  let expectedReloads = 0;
+  for (const [response, addsReload, status] of [
+    [{ ok: true, result: { success: false, cancelled: true } }, false, /annull|cancel/i],
+    [{ ok: false, error: 'Synthetic invalid backup' }, false, /Synthetic invalid backup/],
+    [{ ok: true, result: { success: true } }, true],
+  ]) {
+    const ordinary = assert.rejects(h.window.Host.call('getSettings'), /Timeout: getSettings/);
+    await h.elements.get('btn-import-settings').trigger('click');
+    const rpc = h.env.sent.at(-1);
+    assert.equal(rpc.method, 'importSettings');
+
+    // Simulate the chooser still open after ordinary bridge calls have expired.
+    for (const [id, timer] of [...h.env.timers]) {
+      if (timer.delay === 120000) h.env.fireTimer(id);
+    }
+    await ordinary;
+    assert.equal(h.getReloads(), expectedReloads);
+    h.env.respond({ ...response, id: rpc.id });
+    await flush();
+    if (addsReload) expectedReloads++;
+    assert.equal(h.getReloads(), expectedReloads);
+    if (status) assert.match(h.elements.get('vm-backup-status').textContent, status);
+  }
+  assert.equal(h.getReloads(), 1);
+});
+
+test('native export pickers have no deadline while opening the log folder still does', async (t) => {
+  const h = await createHarness(t, { realBridge: true });
+  for (const [button, method, expectsDeadline] of [
+    ['btn-export-settings', 'exportSettings', false],
+    ['btn-export-diagnostics', 'exportDiagnostics', false],
+    ['btn-open-logs', 'openLogFolder', true],
+  ]) {
+    await h.elements.get(button).trigger('click');
+    const rpc = h.env.sent.at(-1);
+    assert.equal(rpc.method, method);
+    assert.equal([...h.env.timers.values()].some(timer => timer.delay === 120000), expectsDeadline);
+    h.env.respond({ id: rpc.id, ok: true, result: { success: false, cancelled: true } });
+    await new Promise(resolve => setImmediate(resolve));
+  }
 });

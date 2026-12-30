@@ -95,6 +95,30 @@ public sealed class SettingsImportTests
     }
 
     [Fact]
+    public async Task Backup_restores_the_detected_system_language_when_the_preference_was_empty()
+    {
+        using var sample = new ImportFixture();
+        sample.Settings.Update(state => state.Language = "");
+        var originalCulture = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+            sample.Locale.Initialize(sample.Settings.Current);
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = originalCulture; }
+
+        Assert.Equal("", sample.Settings.Current.Language);
+        Assert.Equal("zh", sample.Locale.CurrentLanguage);
+        var result = ToResult(await sample.ImportAsync(sample.ExportShape("es")));
+        Assert.Equal("es", sample.Locale.CurrentLanguage);
+        string previous = File.ReadAllText(result.GetProperty("backupPath").GetString()!);
+        await sample.ImportAsync(previous);
+
+        Assert.Equal("zh", sample.Settings.Current.Language);
+        Assert.Equal("zh", sample.Locale.CurrentLanguage);
+    }
+
+    [Fact]
     public async Task Imports_legacy_fixture_and_normalizes_existing_locales()
     {
         using var sample = new ImportFixture();
