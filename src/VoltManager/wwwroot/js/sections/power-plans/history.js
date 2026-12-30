@@ -13,6 +13,7 @@ let visibilityWired = false;
 let historyMountNode = null;
 let legacyActive = false;
 let disclosure = null;
+let clearPending = false;
 const planHistoryState = {
     entries: [],
     revision: -1,
@@ -22,6 +23,7 @@ const planHistoryState = {
     dirty: true,
     loading: false,
     error: false,
+    clearError: false,
 };
 
 function lang() {
@@ -148,23 +150,28 @@ function renderPlanHistory() {
     retry.hidden = true;
     more.hidden = true;
 
+    const clearError = planHistoryState.clearError ? ht('clear') + ': ' + I18n.t('action_failed') : '';
+    let feedback = clearError;
     if (planHistoryState.error) {
-        state.textContent = ht('loadError');
         retry.hidden = false;
-        return;
+        if (!clearError && !clearPending) {
+            state.textContent = ht('loadError');
+            return;
+        }
+        feedback = clearError ? clearError + ' ' + ht('loadError') : ht('loadError');
     }
 
     const filtered = historyFilteredEntries();
     if (!planHistoryState.entries.length) {
-        state.textContent = ht('empty');
+        state.textContent = feedback || ht('empty');
         return;
     }
     if (!filtered.length) {
-        state.textContent = ht('noResults');
+        state.textContent = feedback || ht('noResults');
         return;
     }
 
-    state.textContent = '';
+    state.textContent = feedback;
     filtered.slice(0, planHistoryState.visibleCount).forEach(entry => {
         const card = historyElement('article', 'plan-history-entry');
         const head = historyElement('div', 'plan-history-entry-head');
@@ -287,6 +294,50 @@ async function loadPlanHistory() {
     }
 }
 
+async function clearPlanHistory(button) {
+    if (!Host.available || clearPending) return;
+    clearPending = true;
+    let requested = false;
+    const restoreFocus = document.activeElement === button;
+    try {
+        const label = ht('clear');
+        const language = lang();
+        const question = language === 'es' ? '¿' + label + '?' : label + (language === 'zh' ? '？' : '?');
+        if (window.confirm(question) !== true) return;
+
+        requested = true;
+        button.disabled = true;
+        const result = await Host.call('clearPlanHistory');
+        const revision = result?.revision;
+        if (result?.success === false || !Number.isSafeInteger(revision) || revision < 0) {
+            throw new Error('Invalid clearPlanHistory acknowledgement');
+        }
+
+        planHistoryState.clearError = false;
+        if (revision >= Math.max(planHistoryState.revision, planHistoryState.notifiedRevision)) {
+            planHistoryState.revision = revision;
+            planHistoryState.entries = [];
+            planHistoryState.dirty = false;
+            planHistoryState.error = false;
+            planHistoryState.visibleCount = 50;
+            renderPlanHistory();
+        } else {
+            planHistoryState.dirty = true;
+            if (planHistoryVisible()) loadPlanHistory();
+        }
+    } catch (err) {
+        // A failed mutation isn't a failed read: keep the visible entries and filters.
+        planHistoryState.clearError = true;
+        if (planHistoryVisible()) renderPlanHistory();
+        console.error('clearPlanHistory failed', err);
+    } finally {
+        clearPending = false;
+        if (requested) button.disabled = false;
+        if (restoreFocus && document.activeElement === document.body && planHistoryVisible() &&
+            button.isConnected && button.getClientRects().length > 0) button.focus({ preventScroll: true });
+    }
+}
+
 async function onHistoryClick(event) {
     const filter = event.target.closest('.plan-history-filter');
     if (filter) {
@@ -305,29 +356,8 @@ async function onHistoryClick(event) {
         await loadPlanHistory();
         return;
     }
-    if (event.target.closest('#plan-history-clear')) {
-        try {
-            const result = await Host.call('clearPlanHistory');
-            const revision = result?.revision;
-            if (!Number.isSafeInteger(revision) || revision < 0) {
-                throw new Error('Invalid plan history revision');
-            }
-            if (revision >= Math.max(planHistoryState.revision, planHistoryState.notifiedRevision)) {
-                planHistoryState.revision = revision;
-                planHistoryState.entries = [];
-                planHistoryState.dirty = false;
-                planHistoryState.error = false;
-                planHistoryState.visibleCount = 50;
-                renderPlanHistory();
-            } else {
-                planHistoryState.dirty = true;
-                if (planHistoryVisible()) loadPlanHistory();
-            }
-        } catch (err) {
-            planHistoryState.error = true;
-            renderPlanHistory();
-        }
-    }
+    const clear = event.target.closest('#plan-history-clear');
+    if (clear) await clearPlanHistory(clear);
 }
 
 function onVisibilityChange() {

@@ -151,13 +151,26 @@ async function historyHarness(t, language = 'en', withDisclosure = false) {
   const env = installBrowser({ timers: false, storage: { volt_lang: language } });
   t.after(env.restore);
 
+  const previousConfirm = Object.getOwnPropertyDescriptor(env.window, 'confirm');
+  const confirmations = [];
+  let confirm = () => true;
+  Object.defineProperty(env.window, 'confirm', {
+    configurable: true, value: message => { confirmations.push(message); return confirm(); },
+  });
+  t.after(() => {
+    if (previousConfirm) Object.defineProperty(env.window, 'confirm', previousConfirm);
+    else delete env.window.confirm;
+  });
+
   const nodes = new Map();
   const events = new Map();
   const requests = [];
   const node = () => ({
-    children: [], dataset: {}, textContent: '', hidden: false,
+    children: [], dataset: {}, textContent: '', hidden: false, disabled: false, isConnected: true,
     classList: { contains: () => false },
     setAttribute() {},
+    getClientRects() { return [{}]; },
+    focus() { env.document.activeElement = this; },
     set innerHTML(_) { throw new Error('Dynamic history content must remain text'); },
     appendChild(child) { this.children.push(child); if (child.id) nodes.set(child.id, child); },
     replaceChildren() { this.children = []; },
@@ -222,7 +235,11 @@ async function historyHarness(t, language = 'en', withDisclosure = false) {
     renderPlanHistory: mod.renderPlanHistory,
     state: mod.planHistoryState,
     descriptor: registered,
-    nodes, events, requests, document: env.document,
+    nodes, events, requests, confirmations, document: env.document,
+    setConfirm: fn => { confirm = fn; },
+    clickClear: () => nodes.get('plan-history-shell').click({ target: {
+      closest: selector => selector === '#plan-history-clear' ? nodes.get('plan-history-clear') : null,
+    } }),
   };
 }
 
@@ -261,12 +278,118 @@ test('a notification arriving during a read triggers a fresh snapshot without re
   assert.equal(h.state.dirty, false);
 });
 
+const syntheticHistory = [
+  { id: 21, category: 'manual', reasonCode: 'manual_selection', outcome: 'applied', lastTimestampUtc: '2026-09-06T08:00:00Z' },
+  { id: 22, category: 'manual', reasonCode: 'manual_selection', outcome: 'applied', lastTimestampUtc: '2026-09-06T08:00:01Z' },
+];
+
+test('cancelling the history confirmation sends no destructive request and leaves focus and records intact', async (t) => {
+  const h = await historyHarness(t, 'es');
+  h.requests[0].resolve({ revision: 1, entries: syntheticHistory });
+  await flush();
+  const button = h.nodes.get('plan-history-clear');
+  button.focus();
+  h.setConfirm(() => false);
+  const clicking = h.clickClear();
+  assert.deepEqual(h.confirmations, ['¿Vaciar historial?']);
+  assert.deepEqual(h.requests.map(r => r.method), ['getPlanHistory']);
+  await clicking;
+  assert.equal(h.document.activeElement, button);
+  assert.equal(button.disabled, false);
+  assert.equal(h.nodes.get('plan-history-list').children.length, 2);
+});
+
+for (const failure of ['reject', 'negative-ack', 'malformed-ack']) {
+  test('a ' + failure + ' keeps the page and requires a newly confirmed attempt', async (t) => {
+    const h = await historyHarness(t);
+    const entries = Array.from({ length: 60 }, (_, i) => ({ ...syntheticHistory[i % 2], id: i + 1 }));
+    h.requests[0].resolve({ revision: 10, entries });
+    await flush();
+    h.state.filter = 'manual';
+    h.state.visibleCount = 100;
+    h.renderPlanHistory();
+    const button = h.nodes.get('plan-history-clear');
+    button.focus();
+    const first = h.clickClear();
+    assert.equal(button.disabled, true);
+    const duplicate = h.clickClear();
+    assert.equal(h.confirmations.length, 1);
+    assert.deepEqual(h.requests.map(r => r.method), ['getPlanHistory', 'clearPlanHistory']);
+    await duplicate;
+    // Chromium can put focus on body when the active button is disabled.
+    h.document.activeElement = h.document.body;
+    if (failure === 'reject') h.requests[1].reject(new Error('synthetic clear failure'));
+    else if (failure === 'negative-ack') h.requests[1].resolve({ success: false, revision: 11 });
+    else h.requests[1].resolve({ revision: '11' });
+    await first;
+    assert.equal(h.nodes.get('plan-history-list').children.length, 60);
+    assert.match(h.nodes.get('plan-history-state').textContent, /Clear history: The action could not be completed/);
+    assert.equal(h.state.filter, 'manual');
+    assert.equal(h.state.visibleCount, 100);
+    assert.equal(h.state.revision, 10);
+    assert.equal(button.disabled, false);
+    assert.equal(h.nodes.get('plan-history-retry').hidden, true, 'failure is not a read error');
+    assert.equal(h.document.activeElement, button);
+    assert.equal(h.requests.length, 2, 'failure does not replay the clear');
+
+    const retry = h.clickClear();
+    assert.equal(h.confirmations.length, 2);
+    assert.equal(h.requests[2].method, 'clearPlanHistory');
+    const otherControl = h.nodes.get('plan-history-more');
+    otherControl.focus();
+    h.requests[2].resolve({ revision: 11 });
+    await retry;
+    assert.equal(h.document.activeElement, otherControl, 'completion cannot take focus from another control');
+    assert.equal(h.nodes.get('plan-history-list').children.length, 0);
+    assert.equal(h.nodes.get('plan-history-state').textContent, namespaces.planHistory.en.empty);
+    assert.equal(button.disabled, false);
+  });
+}
+
+for (const readFirst of [true, false]) {
+  test('concurrent read and clear failures preserve cached history, read first: ' + readFirst, async (t) => {
+    const h = await historyHarness(t);
+    h.requests[0].resolve({ revision: 10, entries: syntheticHistory });
+    await flush();
+    const clearing = h.clickClear();
+    h.events.get('planHistoryChanged')({ revision: 11 });
+    assert.deepEqual(h.requests.map(r => r.method), ['getPlanHistory', 'clearPlanHistory', 'getPlanHistory']);
+    const failRead = async () => {
+      h.requests[2].reject(new Error('synthetic read failure'));
+      await flush();
+      assert.equal(h.nodes.get('plan-history-list').children.length, 2);
+    };
+    const failClear = async () => {
+      h.requests[1].reject(new Error('synthetic clear failure'));
+      await clearing;
+      assert.equal(h.nodes.get('plan-history-list').children.length, 2);
+    };
+    if (readFirst) {
+      await failRead();
+      await failClear();
+    } else {
+      await failClear();
+      await failRead();
+    }
+
+    assert.equal(h.nodes.get('plan-history-retry').hidden, false);
+    assert.equal(h.nodes.get('plan-history-state').textContent,
+      'Clear history: The action could not be completed. Could not load history.');
+    const freshRead = h.loadPlanHistory();
+    assert.equal(h.requests[3].method, 'getPlanHistory');
+    h.requests[3].resolve({ revision: 11, entries: [{ ...syntheticHistory[0], id: 31 }] });
+    await freshRead;
+    assert.deepEqual(h.state.entries.map(entry => entry.id), [31], 'a fresh authoritative read takes precedence');
+    assert.equal(h.nodes.get('plan-history-list').children.length, 1);
+    assert.equal(h.confirmations.length, 1, 'read retry must not replay deletion');
+  });
+}
+
 test('clearing history cannot lose a newer event while an older snapshot is in flight', async (t) => {
   const h = await historyHarness(t);
   const loading = h.loadPlanHistory();
-  const clearing = h.nodes.get('plan-history-shell').click({ target: {
-    closest: selector => selector === '#plan-history-clear' ? {} : null,
-  } });
+  const clearing = h.clickClear();
+  assert.equal(h.confirmations.length, 1);
   h.events.get('planHistoryChanged')({ revision: 3 });
   h.requests[1].resolve({ revision: 2 });
   await clearing;
