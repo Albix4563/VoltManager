@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using VoltManager.Updates;
 
 namespace VoltManager.Setup.Engine
 {
@@ -89,16 +90,9 @@ namespace VoltManager.Setup.Engine
             try
             {
                 using (HttpClient http = _httpFactory())
-                using (HttpResponseMessage releasesResponse = await http.GetAsync(
-                    "https://api.github.com/repos/" + UpdateRepo + "/releases?per_page=20",
-                    HttpCompletionOption.ResponseContentRead,
-                    cancellationToken).ConfigureAwait(false))
                 {
-                    releasesResponse.EnsureSuccessStatusCode();
-                    string releasesJson = await releasesResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    PreviewReleaseSelection selection = SelectPreviewRelease(releasesJson);
+                    PreviewReleaseSelection selection = await FindPreviewReleaseAsync(
+                        http, cancellationToken).ConfigureAwait(false);
                     string checksumsText = await DownloadChecksumsAsync(
                         http,
                         selection.ChecksumsUrl,
@@ -171,7 +165,38 @@ namespace VoltManager.Setup.Engine
             }
         }
 
+        private static async Task<PreviewReleaseSelection> FindPreviewReleaseAsync(
+            HttpClient http, CancellationToken cancellationToken)
+        {
+            for (int page = 1; page <= GitHubReleasePaging.MaxPages; page++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using (HttpResponseMessage response = await http.GetAsync(
+                    "https://api.github.com/repos/" + UpdateRepo + GitHubReleasePaging.PagePath(page),
+                    HttpCompletionOption.ResponseContentRead,
+                    cancellationToken).ConfigureAwait(false))
+                {
+                    response.EnsureSuccessStatusCode();
+                    string releasesJson = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    PreviewReleaseSelection? selection = TrySelectPreviewRelease(releasesJson);
+                    if (selection != null) return selection;
+
+                    GitHubReleaseNextPage nextPage = GitHubReleasePaging.GetNextPage(response.Headers);
+                    if (nextPage == GitHubReleaseNextPage.End) break;
+                    if (nextPage == GitHubReleaseNextPage.RateLimited && page < GitHubReleasePaging.MaxPages)
+                        throw new HttpRequestException("GitHub API rate limit reached.");
+                }
+            }
+
+            throw new InvalidOperationException(I18n.T("err_preview_norelease"));
+        }
+
         internal static PreviewReleaseSelection SelectPreviewRelease(string releasesJson)
+            => TrySelectPreviewRelease(releasesJson) ?? throw new InvalidOperationException(I18n.T("err_preview_norelease"));
+
+        private static PreviewReleaseSelection? TrySelectPreviewRelease(string releasesJson)
         {
             object? parsed;
             try
@@ -249,7 +274,7 @@ namespace VoltManager.Setup.Engine
                 };
             }
 
-            throw new InvalidOperationException(I18n.T("err_preview_norelease"));
+            return null;
         }
 
         internal static IReadOnlyDictionary<string, string> ParseSha256Sums(string text)
