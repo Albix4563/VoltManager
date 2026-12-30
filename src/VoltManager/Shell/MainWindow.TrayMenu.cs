@@ -190,8 +190,9 @@ public partial class MainWindow
         if (_runtimeStopped != 0 || _exiting) return;
         try
         {
+            // Keep this notice eligible for delivery if another balloon is open.
             TrayIcon.ShowNotification("VoltManager", _app.Loc.T("Tray_RelativeScheduleDiscarded"),
-                H.NotifyIcon.Core.NotificationIcon.Warning, null, false, true, false, true, null);
+                H.NotifyIcon.Core.NotificationIcon.Warning, null, false, true, false, realtime: false, null);
         }
         catch (Exception ex) { Logger.Warn("Scheduled power warning could not be shown: " + ex.Message); }
     }
