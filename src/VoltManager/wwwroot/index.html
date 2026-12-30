@@ -398,14 +398,14 @@
               <p class="vm-panel-hint text-on-surface-variant" data-vm-i18n="active_plan_hint"></p>
               <div id="vm-power-active" class="vm-power-module">
                 <div class="segmented-control-bg p-1 rounded-xl flex items-center relative w-full max-w-md vm-legacy-embedded" id="plan-control">
-                  <div class="absolute left-1 top-1 bottom-1 w-[32.5%] segmented-pill rounded-lg z-0" id="plan-pill"></div>
-                  <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" data-plan="powerSaver" data-i18n="dash_plan_saver">
+                  <div class="absolute left-1 top-1 bottom-1 w-[32.5%] segmented-pill rounded-lg z-0" id="plan-pill" hidden aria-hidden="true"></div>
+                  <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" type="button" aria-pressed="false" data-plan="powerSaver" data-i18n="dash_plan_saver">
                     Power Efficiency
                   </button>
-                  <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-secondary-container font-semibold transition-all duration-300 focus:outline-none hover:scale-105" data-plan="balanced" data-i18n="dash_plan_balanced">
+                  <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" type="button" aria-pressed="false" data-plan="balanced" data-i18n="dash_plan_balanced">
                     Balanced
                   </button>
-                  <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" data-plan="performance" data-i18n="dash_plan_performance">
+                  <button class="flex-1 py-3 px-4 relative z-10 text-center text-body-md text-on-surface-variant hover:text-on-surface transition-all duration-300 focus:outline-none hover:scale-105" type="button" aria-pressed="false" data-plan="performance" data-i18n="dash_plan_performance">
                     Performance
                   </button>
                 </div>

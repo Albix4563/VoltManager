@@ -150,3 +150,29 @@ test('unavailable Hardware keeps its translated placeholder across delayed syste
     assert.equal(h.id('gpu-name').textContent, 'Fixture GPU');
     assert.equal(h.id('gpu-pct').textContent, '0%');
 });
+
+test('a saved override is not an observed active plan or quick-action selection', () => {
+    const h = harness();
+    const settings = { override: { plan: 'performance' }, masterAutomationEnabled: true };
+    h.context.__voltSettings = { get: () => settings };
+    const planActions = h.actions.filter(button => ['saver', 'balanced', 'performance'].includes(button.dataset.vmAction));
+    const selected = () => planActions.filter(button => button.classList.contains('active')).map(button => button.dataset.vmAction);
+    const refresh = () => { h.dispatch('settingsloaded'); h.flush(); };
+
+    h.host('activePlanChanged', { plan: null });
+    refresh();
+    assert.equal(h.id('vm-top-plan').textContent, '--');
+    assert.equal(h.id('ov-status-plan').textContent, '--');
+    assert.deepEqual(selected(), []);
+
+    h.host('activePlanChanged', { plan: 'powerSaver' });
+    refresh();
+    assert.equal(h.id('vm-top-plan').textContent, 'Power Saver');
+    assert.deepEqual(selected(), ['saver']);
+
+    h.host('activePlanChanged', { plan: 'custom-fixture' });
+    refresh();
+    assert.equal(h.id('vm-top-plan').textContent, '--');
+    assert.deepEqual(selected(), []);
+    assert.deepEqual(settings.override, {plan:'performance'});
+});
