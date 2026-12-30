@@ -71,7 +71,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             {
                 AppSettings settings = BridgePayload.Deserialize<AppSettings>(
                     payload, _loc.T("Error_InvalidSettings"));
-                PreserveRuntimeOwnedSettings(settings, _settings.Current);
+                SettingsImport.PreserveRuntimeOwnedSettings(settings, _settings.Current);
                 _settings.Update(settings);
                 _actions.RefreshAppPowerProfiles();
                 _actions.RefreshHeavyAppDetection();
@@ -86,8 +86,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                     throw new ArgumentException(_loc.T("Error_InvalidLanguage"));
                 string normalized = LanguageResolver.Normalize(lang);
                 _settings.Update(state => state.Language = normalized);
-                _loc.SetLanguage(normalized);
-                try { _actions.RebuildJumpList(); } catch { /* best-effort: Jump List refresh is optional after settings save. */ }
+                ApplyRuntimeLanguage(normalized);
                 return new { success = true, language = normalized, locale = _loc.CurrentCulture.Name };
             }
 
@@ -168,35 +167,25 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             return new { success = false, cancelled = true };
 
         string json = await File.ReadAllTextAsync(path, cancellationToken);
-        AppSettings imported = JsonSerializer.Deserialize<AppSettings>(json, SettingsStore.JsonOptions)
-            ?? throw new ArgumentException(_loc.T("Error_InvalidBackupFile"));
-        PreserveRuntimeOwnedSettings(imported, _settings.Current);
-        _settings.Update(imported);
+        AppSettings imported = SettingsImport.Parse(json, _loc.T("Error_InvalidBackupFile"));
+        string backupPath;
+        try { backupPath = _settings.Import(imported, _loc.CurrentLanguage, cancellationToken); }
+        catch (SettingsImportBackupException ex)
+        {
+            throw new IOException(_loc.T("Error_ImportBackupNotSaved"), ex);
+        }
+
+        if (LanguageResolver.IsSupported(imported.Language))
+            ApplyRuntimeLanguage(imported.Language);
+
         _actions.RefreshAppPowerProfiles();
         _actions.RefreshHeavyAppDetection();
-        return new { success = true, path };
+        return new { success = true, path, backupPath };
     }
 
-    internal static void PreserveRuntimeOwnedSettings(AppSettings settings, AppSettings current)
+    private void ApplyRuntimeLanguage(string language)
     {
-        settings.PlanGuidMap = current.PlanGuidMap;
-        settings.DismissedExtraPlanGuids = current.DismissedExtraPlanGuids;
-        settings.Override = current.Override;
-        settings.AutostartTaskSchemaVersion = current.AutostartTaskSchemaVersion;
-        // Preserve authoritative non-UI state owned by dedicated RPC handlers.
-        settings.AutoShutdown ??= new AutoShutdownSettings();
-        settings.AutoUpdates ??= new AutoUpdateSettings();
-        settings.HeavyAppDetection ??= new HeavyAppDetectionSettings();
-        settings.AppPowerProfiles ??= new AppPowerProfileSettings();
-        settings.CpuAutomation ??= new CpuAutomationSettings();
-        current.AutoShutdown ??= new AutoShutdownSettings();
-        current.AutoUpdates ??= new AutoUpdateSettings();
-        settings.AutoShutdown = current.AutoShutdown;
-        settings.AutoUpdates.SnoozedUntilUtc = current.AutoUpdates.SnoozedUntilUtc;
-        settings.AutoUpdates.SkippedVersion = current.AutoUpdates.SkippedVersion;
-        if (string.IsNullOrWhiteSpace(settings.Language) || !LanguageResolver.IsSupported(settings.Language))
-            settings.Language = current.Language ?? "";
-        else
-            settings.Language = LanguageResolver.Normalize(settings.Language);
+        _loc.SetLanguage(language);
+        try { _actions.RebuildJumpList(); } catch { /* Best effort; settings already saved. */ }
     }
 }

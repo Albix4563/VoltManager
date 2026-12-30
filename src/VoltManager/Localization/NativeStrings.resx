@@ -79,6 +79,7 @@
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Missing update version</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>Missing planGuid</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>Missing settingKey</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>The previous settings could not be backed up. No settings were changed.</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Invalid backup file</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Schedule PC action</value></data>

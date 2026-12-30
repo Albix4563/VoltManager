@@ -285,7 +285,7 @@ export function createDetection(core) {
             if (addRule && settings) {
                 addRule.disabled = true;
                 try {
-                    const res = await Host.call('pickAppPowerProfileExecutable');
+                    const res = await Host.call('pickAppPowerProfileExecutable', undefined, { timeoutMs: 0 });
                     if (!res || !res.path) return;
                     const path = String(res.path).trim();
                     if (!path) return;

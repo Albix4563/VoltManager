@@ -16,6 +16,7 @@ namespace VoltManager.Host
     public static class VoltManagerArtifacts
     {
         public const string AppName = "VoltManager";
+        internal const string SettingsImportBackupDirectoryName = "settings-import-backups";
         public const string StartupTaskName = "VoltManagerAutostart";
         private const string UninstallShutdownEvent = "VoltManager_Uninstall_Shutdown_Event";
         public const string UninstallRegistryKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VoltManager";

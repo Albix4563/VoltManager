@@ -79,6 +79,7 @@
   <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Versión de actualización faltante</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid faltante</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey faltante</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>No se pudo crear una copia de la configuración anterior. No se modificó ningún ajuste.</value></data>
   <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Archivo de respaldo no válido</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancelar</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Programar acción del PC</value></data>

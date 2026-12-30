@@ -199,9 +199,12 @@ Puoi disabilitarlo nelle impostazioni, oppure usare **Esci** dal menu dell’ico
 | Cosa | Percorso |
 |---|---|
 | Impostazioni | `%APPDATA%\VoltManager\settings.json` |
+| Copie prima di un’importazione | `%APPDATA%\VoltManager\settings-import-backups\settings-before-import-*.json` |
 | Log | `%APPDATA%\VoltManager\logs\voltmanager.log` |
 | Eventi di ripristino | `%APPDATA%\VoltManager\logs\supervisor-events.jsonl` |
 | Report di crash | `%APPDATA%\VoltManager\crashes\crash-*.json` |
+
+VoltManager salva una copia delle impostazioni prima di sostituirle con quelle di un backup. Per ripristinarla, apri **Impostazioni → Backup e diagnostica → Backup → Importa** e scegli la copia desiderata.
 
 ---
 
