@@ -88,7 +88,8 @@ function selectTheme(settings, nextTheme) {
     inFlightBySeq.set(requestId, targetTheme);
     Host.call('setThemeColor', { themeColor: targetTheme })
         .then(data => {
-            if (!data || !data.themeColor || !data.palette) return;
+            const current = currentSettings();
+            if ((current && current !== settings) || !data || !data.themeColor || !data.palette) return;
             const confirmedTheme = normalizeThemeKey(data.themeColor);
             const normalizedState = { themeColor: confirmedTheme, palette: Object.assign({}, data.palette) };
             lastConfirmedState = cloneThemeState(normalizedState);
@@ -149,13 +150,18 @@ export function wireThemeChooser(settings) {
     if (state) setThemeUi(state.themeColor, state.palette);
     else syncSelectorButtons(normalizeThemeColor(settings));
 
-    if (selector.dataset.wired === 'true') return;
+    if (selector.dataset.wired === 'true') {
+        // A recovered settings snapshot takes precedence over older picker replies.
+        applySequence++;
+        lastConfirmedState = cloneThemeState(state);
+        return;
+    }
     selector.dataset.wired = 'true';
 
     selector.querySelectorAll('[data-theme-choice]').forEach(button => {
-        button.addEventListener('click', () => selectTheme(settings, button.dataset.themeChoice));
+        button.addEventListener('click', () => selectTheme(currentSettings() ?? settings, button.dataset.themeChoice));
     });
-    selector.addEventListener('keydown', event => handleRadioKeydown(event, settings));
+    selector.addEventListener('keydown', event => handleRadioKeydown(event, currentSettings() ?? settings));
 }
 
 export function refreshForLang(settings) {

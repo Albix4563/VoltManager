@@ -8,6 +8,8 @@ import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
 import { currentSettings } from '../../core/state.js';
+import { reportActionFailure } from '../../core/action-feedback.js';
+import { isSettingsLoaded } from './settings-store.js';
 import { isGamingModeActive, setGamingMode } from './shell.js';
 import { MAX_VISIBLE, translate, percentValue, evaluate as evaluateRules } from './suggestions-rules.js';
 
@@ -105,29 +107,40 @@ function navigate(view, subview) {
     return clickNode(document.querySelector('#nav-list a[data-view="power"]'));
 }
 
+function actionBlocked(action) {
+    return Host.available && !isSettingsLoaded() &&
+        !['open-automations', 'dim-brightness'].includes(action.kind);
+}
+
 async function runAction(action, trigger) {
-    if (!action) return;
+    if (!action || actionBlocked(action)) return;
     if (trigger) trigger.disabled = true;
     try {
         if (action.kind === 'switch-plan') {
             if (!clickNode(document.querySelector('#plan-control [data-plan="' + action.plan + '"]'))) navigate('power-plans', 'active');
         } else if (action.kind === 'enable-auto-boost' && Host.available) {
-            await Host.call('setPowerSourcePlanSwitch', { enabled: true });
+            const result = await Host.call('setPowerSourcePlanSwitch', { enabled: true });
+            if (result?.enabled !== true) throw new Error('setPowerSourcePlanSwitch was not acknowledged.');
         } else if (action.kind === 'disable-keep-awake') {
-            if (Host.available) await Host.call('setKeepAwake', { enabled: false });
+            if (Host.available) {
+                const result = await Host.call('setKeepAwake', { enabled: false });
+                if (result?.enabled !== false) throw new Error('setKeepAwake was not acknowledged.');
+            }
             keepAwake = false;
         } else if (action.kind === 'disable-gaming') {
             await setGamingMode(false);
         } else if (action.kind === 'dim-brightness') {
             clickNode(byId('vm-brightness-decrease'));
         } else if (action.kind === 'clear-override') {
-            if (!clickNode(byId('btn-clear-manual-override')) && Host.available) await Host.call('clearManualOverride');
+            if (!clickNode(byId('btn-clear-manual-override')) && Host.available) {
+                const result = await Host.call('clearManualOverride');
+                if (result?.success !== true) throw new Error('clearManualOverride was not acknowledged.');
+            }
         } else if (action.kind === 'open-automations') navigate('automations', 'rules');
     } catch (error) {
-        console.error('energy suggestion action failed', error);
-        Host.fail(error);
+        reportActionFailure(error);
     } finally {
-        if (trigger) trigger.disabled = false;
+        if (trigger) trigger.disabled = actionBlocked(action);
         renderedSignature = '';
         render();
     }
@@ -156,6 +169,7 @@ function renderItem(item) {
     article.appendChild(copy);
     const action = createEl('button', 'vm-suggestion__action', item.cta);
     action.type = 'button';
+    action.disabled = actionBlocked(item.action);
     action.setAttribute('data-suggestion-action', item.id);
     article.appendChild(action);
     return article;
@@ -209,6 +223,7 @@ function render() {
     const visible = suggestions.slice(0, MAX_VISIBLE);
     const signature = JSON.stringify({
         lang: I18n.getLang(),
+        ready: isSettingsLoaded(),
         entries: visible.map(item => [item.id, item.title, item.body, item.cta]),
     });
     if (signature === renderedSignature) {
@@ -267,6 +282,7 @@ function wire() {
     document.addEventListener('viewchange', onViewActivated);
     document.addEventListener('voltuiviewchanged', onViewActivated);
     document.addEventListener('settingsloaded', invalidate);
+    document.addEventListener('voltsettingsaccesschanged', invalidate);
     document.addEventListener('voltbatteryavailabilitychanged', () => { refreshPowerState(); invalidate(); });
     document.addEventListener('gamingmodechanged', invalidate);
     document.addEventListener('langchanged', invalidate);

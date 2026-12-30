@@ -8,6 +8,8 @@ import { byId } from '../../core/dom.js';
 import { installLifecycle } from '../../core/lifecycle.js';
 import { ui } from '../../core/ui.js';
 import { getSettingsStore } from '../../core/state.js';
+import { initActionFeedback, reportActionFailure } from '../../core/action-feedback.js';
+import { isSettingsLoaded } from './settings-store.js';
 import { mount as mountScheduledTab } from '../automations/scheduled.js';
 import { openOverrideModal } from '../power-plans/active-plan.js';
 
@@ -28,6 +30,7 @@ let monitoringLabel = null;
 let gamingModeActive = false;
 let viewTransitionEpoch = 0;
 let resizeIndicatorRaf = 0;
+let resumingAutomation = false;
 
 function coerceGamingModeState(data) {
     if (data && data.state) return data.state;
@@ -48,7 +51,8 @@ export function applyGamingModeState(data) {
 export async function setGamingMode(enabled) {
     if (!Host.available) return { success: false, state: { active: gamingModeActive } };
     const res = await Host.call('setGamingMode', { enabled: !!enabled });
-    if (res && res.success === false) throw new Error('Modalità gaming non aggiornata');
+    if (res?.success === false || typeof coerceGamingModeState(res).active !== 'boolean' || !res)
+        throw new Error('setGamingMode was not acknowledged.');
     applyGamingModeState(res);
     return res;
 }
@@ -191,6 +195,7 @@ export function renderMonitoringState() {
     const store = getSettingsStore();
     if (!store || !btnMonitoring || !monitoringDot || !monitoringLabel) return;
     const settings = store.get();
+    if (!settings) return;
     if (gamingModeActive) {
         monitoringDot.className = 'w-2 h-2 rounded-full bg-secondary-container monitoring-live shadow-[0_0_8px_var(--vm-accent)]';
         monitoringLabel.dataset.i18n = 'nav_gaming_mode';
@@ -245,6 +250,29 @@ export function wireSidebarCollapse(onReposition = sidebarReposition) {
     });
 }
 
+export async function resumeAutomation() {
+    const store = getSettingsStore();
+    if (!Host.available || !store || !isSettingsLoaded() || resumingAutomation) return;
+    resumingAutomation = true;
+    try {
+        const result = await Host.call('clearManualOverride');
+        if (result?.success !== true) throw new Error('clearManualOverride was not acknowledged.');
+        if (!isSettingsLoaded() || getSettingsStore() !== store) return;
+        const settings = store.get();
+        if (!settings.masterAutomationEnabled) {
+            settings.masterAutomationEnabled = true;
+            const masterToggle = byId('master-toggle');
+            if (masterToggle) masterToggle.checked = true;
+            store.save();
+        }
+        renderMonitoringState();
+    } catch (error) {
+        reportActionFailure(error, 'action_override_failed');
+    } finally {
+        resumingAutomation = false;
+    }
+}
+
 function wireShellControls() {
     if (navList) {
         navList.addEventListener('click', e => {
@@ -275,16 +303,18 @@ function wireShellControls() {
     }, { passive: true });
 
     byId('btn-minimize-tray')?.addEventListener('click', () => {
-        if (Host.available) Host.call('minimizeToTray').catch(() => {});
+        if (Host.available) Host.call('minimizeToTray').then(result => {
+            if (result?.success !== true) throw new Error('minimizeToTray was not acknowledged.');
+        }).catch(error => reportActionFailure(error, 'action_tray_failed'));
     });
 
     if (btnMonitoring) {
         btnMonitoring.addEventListener('click', async () => {
             const store = getSettingsStore();
-            if (!store || !Host.available) return;
+            if (!store || !Host.available || !isSettingsLoaded() || btnMonitoring.disabled) return;
             if (gamingModeActive) {
                 try { await setGamingMode(false); }
-                catch (err) { console.error('Failed to disable gaming mode', err); }
+                catch (err) { reportActionFailure(err, 'action_gaming_failed'); }
                 return;
             }
             const settings = store.get();
@@ -293,13 +323,7 @@ function wireShellControls() {
                 openOverrideModal('balanced');
                 return;
             }
-            settings.masterAutomationEnabled = true;
-            const masterToggle = byId('master-toggle');
-            if (masterToggle) masterToggle.checked = true;
-            try { await Host.call('clearManualOverride'); }
-            catch (err) { console.error('Failed to clear manual override', err); }
-            renderMonitoringState();
-            store.save();
+            await resumeAutomation();
         });
     }
 
@@ -321,6 +345,8 @@ export function initShell() {
     gamingModeActive = false;
     viewTransitionEpoch = 0;
     resizeIndicatorRaf = 0;
+    resumingAutomation = false;
+    initActionFeedback();
     powerScriptsLoaded = false;
     planCatalogModule = null;
     defaultPowerScriptLoader = createPowerScriptLoader();

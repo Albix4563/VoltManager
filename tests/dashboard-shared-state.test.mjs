@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { initSettingsStore, loadSettings, saveSettingsNow } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
@@ -41,10 +42,15 @@ async function createHarness(t, {
     let saves = 0;
 
     applyGamingModeState({ active: gamingActive });
-    function publishSettings() {
-        window.__voltSettings = { get: () => settings, save: () => saves++ };
+    async function publishSettings(snapshot = settings) {
+        const reading = loadSettings();
+        const req = env.sent.findLast(msg => msg.method === 'getSettings');
+        env.respond({ id: req.id, ok: true, result: { settings: Object.assign(snapshot, {
+            rules: [], masterAutomationEnabled: true, language: 'en',
+        }) } });
+        const store = await reading;
+        store.save = () => saves++;
     }
-    if (loaded) publishSettings();
 
     installBridge();
     const i18n = createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) });
@@ -95,10 +101,12 @@ async function createHarness(t, {
     console.error = (...args) => failures.push(args);
     t.after(() => { console.error = origConsoleError; });
 
+    initSettingsStore();
+    if (loaded) await publishSettings();
     const { initActivePlan } = await import(`../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js?case=${caseId}`);
     initActivePlan();
 
-    const powerCalls = () => calls.filter(m => m !== 'getActivePlan' && m !== 'getActivePlanReason');
+    const powerCalls = () => calls.filter(m => !['getActivePlan', 'getActivePlanReason', 'getSettings', 'getSystemInfo'].includes(m));
 
     return {
         window, settings, pending, switchWrites, planToggle, gamingToggle, threshold, planControl, gamingControl,
@@ -106,6 +114,10 @@ async function createHarness(t, {
         get calls() { return powerCalls(); },
         get saves() { return saves; },
         publishSettings,
+        rejectSave() {
+            const req = env.sent.findLast(msg => msg.method === 'saveSettings');
+            env.respond({ id: req.id, ok: true, result: { success: false } });
+        },
         emitDocument(type, detail) { document.dispatchEvent(new env.CustomEvent(type, { detail })); },
         emitHost(event, data) { env.respond({ event, data }); },
     };
@@ -143,8 +155,7 @@ test('dashboard waits for settingsloaded and preserves power-source changes emit
     h.emitDocument('settingsloaded');
     assert.deepEqual(h.calls, [], 'the event alone is insufficient without the shared settings');
 
-    h.publishSettings();
-    h.emitDocument('settingsloaded');
+    await h.publishSettings();
     assert.deepEqual(h.calls, ['getPowerSourcePlanState']);
     assert.equal(h.planToggle.dataset.on, 'true');
     assert.equal(h.threshold.value, '37');
@@ -214,4 +225,24 @@ test('late switch replies do not undo a newer host event, user toggle, or thresh
     await flushPromises();
     assert.equal(h.planToggle.dataset.on, 'false', 'late rejection cannot roll back confirmed state');
     assert.equal(h.settings.powerSourcePlan.enabled, false);
+});
+
+test('dashboard recovery does not apply the last pre-failure power event to the fresh snapshot', async (t) => {
+    const h = await createHarness(t, { caseId: 'recovery', loaded: true });
+    h.emitHost('powerSourcePlanChanged', { enabled: true, lowBatteryThresholdPercent: 37 });
+    assert.equal(h.planToggle.dataset.on, 'true');
+
+    const saving = saveSettingsNow();
+    h.rejectSave();
+    await assert.rejects(saving);
+
+    const fresh = { powerSourcePlan: { enabled: false, lowBatteryThresholdPercent: 24 } };
+    await h.publishSettings(fresh);
+    assert.equal(h.planToggle.dataset.on, 'false');
+    assert.equal(h.threshold.value, '24');
+    assert.equal(h.window.__voltSettings.get().powerSourcePlan.enabled, false);
+
+    h.pending[0].resolve({ enabled: true, lowBatteryThresholdPercent: 38 });
+    await flushPromises();
+    assert.equal(h.planToggle.dataset.on, 'false', 'an old read must not undo the recovered state');
 });

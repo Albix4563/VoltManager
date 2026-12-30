@@ -174,7 +174,9 @@ export function initAppearanceSettings() {
             if (fontSelect.dataset.wired !== 'true') {
                 fontSelect.dataset.wired = 'true';
                 fontSelect.addEventListener('change', (e) => {
-                    settings.font = setFontUi(e.target.value);
+                    const current = currentSettings();
+                    if (!current) return;
+                    current.font = setFontUi(e.target.value);
                     getSettingsStore()?.save?.();
                 });
             }

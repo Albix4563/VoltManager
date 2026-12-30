@@ -1,5 +1,22 @@
 /* Shared UI Components — Fluent Compact flat cards, buttons, toggles, dialogs, startup rows, welcome overlay. */
 
+.vm-feedback-bar:not([hidden]) {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--vm-space-2);
+  padding: var(--vm-space-2) var(--vm-space-4);
+  border-block-end: 1px solid var(--vm-border);
+  background: var(--vm-surface);
+  color: var(--vm-text);
+}
+.vm-feedback-bar p { margin: 0; overflow-wrap: anywhere; }
+.vm-feedback-bar button { flex-shrink: 0; min-height: 28px; padding-inline: var(--vm-space-2); }
+.vm-feedback-bar--error, .vm-action-inline-error { color: var(--vm-danger-text); }
+[data-vm-settings-locked] { opacity: .6; }
+
 /* ---------- Surfaces & materials ---------- */
 .glass-card, .glass-panel {
   position: relative;

@@ -41,7 +41,10 @@ export function createI18n({
 } = {}) {
     const catalogs = new Map();
     const pending = new Map();
-    let lang = normalizeLang(storage.getItem(storageKey)) || 'it';
+    // A native language event can update localStorage before the first settings
+    // read succeeds. Only the value already present at boot is a legacy preference.
+    const legacyAtBoot = normalizeLang(storage.getItem(storageKey));
+    let lang = legacyAtBoot || 'it';
     let generation = 0;
     let remoteWrite = Promise.resolve();
     let pendingBackendLanguage = '';
@@ -147,13 +150,15 @@ export function createI18n({
         return select(code);
     }
 
-    function initFromSettings(result) {
+    function initFromSettings(result, { migrateLegacy = true } = {}) {
         if (!result) return Promise.resolve(false);
         const explicit = normalizeLang(result.settings?.language);
         const stored = normalizeLang(storage.getItem(storageKey));
-        const resolved = explicit || stored || normalizeLang(result.resolvedLanguage);
+        const hostResolved = normalizeLang(result.resolvedLanguage);
+        const legacy = migrateLegacy ? legacyAtBoot : null;
+        const resolved = explicit || legacy || hostResolved || stored;
         if (!resolved) return Promise.resolve(false);
-        return select(resolved, { migrate: !explicit && Boolean(stored) });
+        return select(resolved, { migrate: !explicit && Boolean(legacy) });
     }
 
     if (typeof view.Host?.on === 'function') {

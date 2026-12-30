@@ -2,7 +2,7 @@
  * Global keyboard shortcuts settings card and registration status listener.
  */
 import { Host } from '../../core/bridge.js';
-import { getSettingsStore } from '../../core/state.js';
+import { currentSettings, getSettingsStore } from '../../core/state.js';
 import { lt, setToggle } from './core.js';
 
 const hotkeyFields = [
@@ -104,9 +104,11 @@ export function mountGlobalHotkeysUi(settings) {
 
     const toggle = document.getElementById('toggle-global-hotkeys');
     const flip = () => {
-        const cfg = normalizeGlobalHotkeys(settings);
+        const current = currentSettings();
+        if (!current) return;
+        const cfg = normalizeGlobalHotkeys(current);
         cfg.enabled = !cfg.enabled;
-        renderGlobalHotkeys(settings);
+        renderGlobalHotkeys(current);
         getSettingsStore()?.save?.();
     };
     toggle?.addEventListener('click', flip);
@@ -127,7 +129,9 @@ export function mountGlobalHotkeysUi(settings) {
                 if (status) status.textContent = lt('hotkeyInvalid');
                 return;
             }
-            const cfg = normalizeGlobalHotkeys(settings);
+            const current = currentSettings();
+            if (!current) return;
+            const cfg = normalizeGlobalHotkeys(current);
             cfg[input.dataset.hotkeyField] = gesture;
             input.value = gesture;
             if (status) status.textContent = '';

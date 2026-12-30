@@ -5,6 +5,8 @@ import { readMainWindow } from './backend-source.mjs';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
+import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { initSettingsStore, loadSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 import { createRouterActions } from '../src/VoltManager/wwwroot/js/core/router-actions.js';
 import { initOverviewStatus } from '../src/VoltManager/wwwroot/js/sections/overview/status.js';
 
@@ -43,6 +45,15 @@ test('Overview Keep Awake quick action is bridge-driven and concurrency guarded'
     syncLaptopOnly() {}, setBatteryOnlyVisible() {},
     activateView() {}, activateSubview() {}, activateDetail() {},
   });
+
+  await createI18n({ surface: 'dashboard', load: async () => ({ core: {} }) }).ready;
+  initSettingsStore();
+  await actions.quickAction('keep-awake');
+  assert.equal(env.sent.filter(m => m.method === 'getKeepAwakeState').length, 0, 'not writable before settings');
+  const reading = loadSettings();
+  const req = env.sent.find(m => m.method === 'getSettings');
+  env.respond({ id: req.id, ok: true, result: { settings: { masterAutomationEnabled: true, rules: [], language: 'en' } } });
+  await reading;
 
   const first = actions.quickAction('keep-awake');
   const second = actions.quickAction('keep-awake');
