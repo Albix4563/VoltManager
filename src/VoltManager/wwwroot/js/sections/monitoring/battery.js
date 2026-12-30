@@ -283,7 +283,7 @@ export function initBattery() {
     batteryHistoryExport?.addEventListener('click', async () => {
         if (!Host.available || batteryHistoryExport.disabled) return;
         batteryHistoryExport.disabled = true;
-        try { await Host.call('exportBatteryHistory'); }
+        try { await Host.call('exportBatteryHistory', undefined, { timeoutMs: 0 }); }
         catch (err) { Host.fail(err); }
         finally { batteryHistoryExport.disabled = false; }
     });

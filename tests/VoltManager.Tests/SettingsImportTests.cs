@@ -118,6 +118,43 @@ public sealed class SettingsImportTests
         Assert.Equal("zh", sample.Locale.CurrentLanguage);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Normalizing_the_backup_language_does_not_modify_a_failed_imports_live_settings(bool cancelRequest)
+    {
+        using var sample = new ImportFixture();
+        sample.Settings.Update(state => state.Language = "");
+        sample.Locale.SetLanguage("zh");
+        string previous = File.ReadAllText(sample.SettingsPath);
+
+        if (cancelRequest)
+        {
+            using var cancel = new CancellationTokenSource();
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                sample.ImportAsync(sample.ExportShape("es"), cancel.Token));
+            Assert.False(Directory.Exists(sample.BackupFolder));
+        }
+        else
+        {
+            string blocked = sample.SettingsPath + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try
+            {
+                var error = await Assert.ThrowsAnyAsync<Exception>(() => sample.ImportAsync(sample.ExportShape("es")));
+                Assert.True(error is IOException or UnauthorizedAccessException);
+                string safetyCopy = File.ReadAllText(Assert.Single(Directory.GetFiles(sample.BackupFolder, "*.json")));
+                Assert.Equal("zh", JsonSerializer.Deserialize<AppSettings>(safetyCopy, SettingsStore.JsonOptions)!.Language);
+            }
+            finally { Directory.Delete(blocked); }
+        }
+
+        Assert.Equal(previous, File.ReadAllText(sample.SettingsPath));
+        Assert.Equal("", sample.Settings.Current.Language);
+        Assert.Equal("zh", sample.Locale.CurrentLanguage);
+    }
+
     [Fact]
     public async Task Imports_legacy_fixture_and_normalizes_existing_locales()
     {

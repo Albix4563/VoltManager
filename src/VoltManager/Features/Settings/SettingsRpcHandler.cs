@@ -169,7 +169,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         string json = await File.ReadAllTextAsync(path, cancellationToken);
         AppSettings imported = SettingsImport.Parse(json, _loc.T("Error_InvalidBackupFile"));
         string backupPath;
-        try { backupPath = _settings.Import(imported, cancellationToken); }
+        try { backupPath = _settings.Import(imported, _loc.CurrentLanguage, cancellationToken); }
         catch (SettingsImportBackupException ex)
         {
             throw new IOException(_loc.T("Error_ImportBackupNotSaved"), ex);

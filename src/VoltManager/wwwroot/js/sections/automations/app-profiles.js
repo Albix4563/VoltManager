@@ -207,7 +207,7 @@ export function createAppProfiles(core) {
             if (add && settings) {
                 add.disabled = true;
                 try {
-                    const res = await Host.call('pickAppPowerProfileExecutable');
+                    const res = await Host.call('pickAppPowerProfileExecutable', undefined, { timeoutMs: 0 });
                     if (!res || !res.path) return;
                     const cfg = normalizeAppPowerProfiles();
                     const path = String(res.path).trim();

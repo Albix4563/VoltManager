@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
@@ -309,5 +310,16 @@ test('native export pickers have no deadline while opening the log folder still 
     assert.equal([...h.env.timers.values()].some(timer => timer.delay === 120000), expectsDeadline);
     h.env.respond({ id: rpc.id, ok: true, result: { success: false, cancelled: true } });
     await new Promise(resolve => setImmediate(resolve));
+  }
+});
+
+test('other native file pickers opt out at their actual call sites', () => {
+  for (const [file, method] of [
+    ['monitoring/battery.js', 'exportBatteryHistory'],
+    ['automations/app-profiles.js', 'pickAppPowerProfileExecutable'],
+    ['automations/detection.js', 'pickAppPowerProfileExecutable'],
+  ]) {
+    const source = readFileSync(new URL('../src/VoltManager/wwwroot/js/sections/' + file, import.meta.url), 'utf8');
+    assert.match(source, new RegExp(`Host\\.call\\('${method}', undefined, \\{ timeoutMs: 0 \\}\\)`));
   }
 });

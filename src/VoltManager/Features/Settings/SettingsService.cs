@@ -1,4 +1,5 @@
 using System.IO;
+using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Host;
 
@@ -96,7 +97,7 @@ public class SettingsService
         Commit(null, mutation);
     }
 
-    internal string Import(AppSettings imported, CancellationToken cancellationToken)
+    internal string Import(AppSettings imported, string activeLanguage, CancellationToken cancellationToken)
     {
         AppSettings snapshot;
         string backupPath;
@@ -107,7 +108,15 @@ public class SettingsService
             var draft = imported.DeepClone();
             SettingsImport.PreserveRuntimeOwnedSettings(draft, previous.DeepClone());
             snapshot = draft.Normalize();
-            backupPath = _store.BackUpBeforeImport(previous, cancellationToken);
+            AppSettings rollback = previous;
+            if (string.IsNullOrWhiteSpace(previous.Language) && LanguageResolver.IsSupported(activeLanguage))
+            {
+                // A portable backup must restore what the user actually saw, not defer
+                // to the language selected by a later import.
+                rollback = previous.DeepClone();
+                rollback.Language = LanguageResolver.Normalize(activeLanguage);
+            }
+            backupPath = _store.BackUpBeforeImport(rollback, cancellationToken);
             // Once the backup is published, finish the synchronous commit. A caller
             // cancellation must not misreport an import that was already written.
             PersistAndPublishUnsafe(snapshot);

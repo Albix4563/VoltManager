@@ -176,7 +176,7 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         return hasLegacyTheme || !validThemeColor;
     }
 
-    internal const string ImportBackupFolder = "settings-import-backups";
+    internal const string ImportBackupFolder = VoltManagerArtifacts.SettingsImportBackupDirectoryName;
 
     internal string BackUpBeforeImport(AppSettings previous, CancellationToken cancellationToken)
     {
