@@ -100,8 +100,10 @@ public partial class MainWindow
         catch (Exception) when (!IsCurrentDashboard(control, lifetime)) { /* retired while awaiting native work */ }
         catch
         {
-            if (environmentTask.IsFaulted || environmentTask.IsCanceled)
-                _failedDashboardEnvironment = environmentTask;
+            // A created environment can go stale while the app sits in the tray (for example
+            // after a WebView2 Runtime update). Reusing it would fail every retry until restart.
+            _failedDashboardEnvironment = environmentTask;
+            Logger.Warn("Dashboard controller initialization failed; the next attempt uses a new WebView2 environment.");
             ReleaseDashboardControl();
             throw;
         }
