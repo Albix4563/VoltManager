@@ -230,6 +230,17 @@ public sealed class VerifiedUpdatePipelineTests
     }
 
     [Fact]
+    public async Task Setup_without_target_bound_capability_does_not_invoke_the_process_launcher()
+    {
+        using var download = UpdateTestHelpers.CreateVerifiedDownload();
+        int launches = 0;
+        var launcher = new UpdateInstallerLauncher(startProcess: _ => { launches++; return Process.GetCurrentProcess(); });
+        try { await launcher.LaunchOrLegacyAsync(download, "/update --pid 123 --lang it", null); }
+        catch (InvalidOperationException) { }
+        Assert.Equal(0, launches);
+    }
+
+    [Fact]
     public async Task Existing_release_still_uses_legacy_update_arguments()
     {
         using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();

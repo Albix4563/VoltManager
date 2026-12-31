@@ -174,6 +174,27 @@ public sealed class UpdatePipelineTests
     }
 
     [Fact]
+    public async Task Portable_update_uses_the_matching_zip_from_the_selected_release()
+    {
+        const string prefix = "https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/";
+        const string archive = "VoltManager-portable-2.0.0-win-x64.zip";
+        const string release = """
+            {"tag_name":"v2.0.0","prerelease":false,"assets":[
+              {"name":"VoltManagerSetup-2.0.0.exe","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManagerSetup-2.0.0.exe"},
+              {"name":"VoltManager-portable-1.0.0-win-x64.zip","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManager-portable-1.0.0-win-x64.zip"},
+              {"name":"VoltManager-portable-2.0.0-win-x64.zip","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManager-portable-2.0.0-win-x64.zip"}]}
+            """;
+        using var http = new HttpClient(new StubHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/latest", StringComparison.Ordinal) ? release : "[]"),
+        }));
+        using var service = CreateService(http, new MemoryUpdateFileSystem(), "1.0.0");
+        UpdateInfo info = await service.CheckForUpdatesAsync();
+        Assert.True(info.UpdateAvailable);
+        Assert.Equal(prefix + archive, info.DownloadUrl);
+    }
+
+    [Fact]
     public async Task Downloader_timeout_removes_partial_file()
     {
         var fs = new MemoryUpdateFileSystem();
