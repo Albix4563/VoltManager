@@ -76,6 +76,7 @@
   </div>
 </nav>
 
+<div id="vm-bridge-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="vm-settings-recovery" class="vm-feedback-bar" hidden>
   <p id="vm-settings-recovery-message" role="status" aria-live="polite"></p>
   <button type="button" class="btn-ghost" id="vm-settings-retry" data-i18n="settings_recovery_retry">Riprova</button>
@@ -910,8 +911,8 @@
                     <p class="text-label-sm text-on-surface-variant" data-i18n="set_backup_sub">Salva o ripristina la configurazione da file</p>
                   </div>
                   <div class="flex items-center gap-xs">
-                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-export-settings" type="button"><span class="material-symbols-outlined text-[18px]">file_download</span><span data-i18n="set_backup_export">Esporta</span></button>
-                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-import-settings" type="button"><span class="material-symbols-outlined text-[18px]">file_upload</span><span data-i18n="set_backup_import">Importa</span></button>
+                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-export-settings" type="button"><span class="material-symbols-outlined text-[18px]">file_download</span><span data-i18n="set_backup_export">Esporta</span><span data-vm-progress data-i18n="bridge_pending" hidden>In corso…</span></button>
+                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-import-settings" type="button"><span class="material-symbols-outlined text-[18px]">file_upload</span><span data-i18n="set_backup_import">Importa</span><span data-vm-progress data-i18n="bridge_pending" hidden>In corso…</span></button>
                   </div>
                 </div>
                 <p id="vm-backup-status" class="vm-detail-status" role="status" aria-live="polite"></p>
@@ -942,8 +943,8 @@
                     <p class="text-label-sm text-on-surface-variant" data-i18n="set_diagnostics_sub">Esporta report (sistema, piano, batteria, log) o apri la cartella log</p>
                   </div>
                   <div class="flex items-center gap-xs flex-wrap justify-end">
-                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-export-diagnostics" type="button"><span class="material-symbols-outlined text-[18px]">bug_report</span><span data-i18n="set_diagnostics_export">Esporta report</span></button>
-                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-open-logs" type="button"><span class="material-symbols-outlined text-[18px]">folder_open</span><span data-i18n="set_diagnostics_logs">Apri log</span></button>
+                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-export-diagnostics" type="button"><span class="material-symbols-outlined text-[18px]">bug_report</span><span data-i18n="set_diagnostics_export">Esporta report</span><span data-vm-progress data-i18n="bridge_pending" hidden>In corso…</span></button>
+                    <button class="btn-ghost rounded-lg py-2 px-4 text-label-md flex items-center gap-xs" id="btn-open-logs" type="button"><span class="material-symbols-outlined text-[18px]">folder_open</span><span data-i18n="set_diagnostics_logs">Apri log</span><span data-vm-progress data-i18n="bridge_pending" hidden>In corso…</span></button>
                   </div>
                 </div>
                 <p id="vm-diagnostics-status" class="vm-detail-status" role="status" aria-live="polite"></p>

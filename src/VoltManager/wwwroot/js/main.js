@@ -1,4 +1,5 @@
 import { installBridge } from './core/bridge.js';
+import { initBridgeStatus } from './core/bridge-feedback.js';
 import { publish } from './core/host-globals.js';
 import { ui } from './core/ui.js';
 import { createI18n } from './i18n/index.js';
@@ -33,6 +34,7 @@ installBridge();
 const i18n = createI18n({ surface: 'dashboard' });
 publish('I18n', i18n);
 await i18n.ready;
+initBridgeStatus();
 installLifecycle();
 initPerfGuard();
 

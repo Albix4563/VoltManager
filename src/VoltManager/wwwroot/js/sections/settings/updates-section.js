@@ -24,7 +24,6 @@ import {
     openUpdateModalAfterWelcome,
 } from './updates-modal.js';
 
-let btnCheck = null;
 let autoUpdatesWired = false;
 
 export function normalizeAutoUpdates(settings) {
@@ -228,11 +227,13 @@ function updateCheckStatus(info) {
 export function initUpdatesSection() {
     if (!Host.available) return;
 
-    btnCheck = document.getElementById('btn-check-updates');
+    const btnCheck = document.getElementById('btn-check-updates');
     document.addEventListener('langchanged', refreshStatus);
 
     btnCheck?.addEventListener('click', async () => {
+        if (btnCheck.disabled) return;
         btnCheck.disabled = true;
+        btnCheck.setAttribute('aria-busy', 'true');
         const icon = btnCheck.querySelector('.material-symbols-outlined');
         if (icon) {
             icon.classList.add('spinning');
@@ -260,6 +261,7 @@ export function initUpdatesSection() {
             setStatus(() => publicErrorText(err, tr('msg_check_err', lt('checkErr'))), true);
         } finally {
             btnCheck.disabled = false;
+            btnCheck.removeAttribute('aria-busy');
             if (icon) {
                 icon.classList.remove('spinning');
                 icon.textContent = 'download';
