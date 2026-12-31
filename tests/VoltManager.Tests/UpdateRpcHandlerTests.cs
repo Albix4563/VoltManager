@@ -358,6 +358,74 @@ public class UpdateRpcHandlerTests
         Assert.Equal((1, 0, 0), (downloads, launches, exits));
     }
 
+    [Theory]
+    [InlineData("en", "Check for updates again.")]
+    [InlineData("it", "Cerca di nuovo gli aggiornamenti.")]
+    [InlineData("es", "Vuelve a buscar actualizaciones.")]
+    [InlineData("zh", "重新检查更新")]
+    public async Task Rejected_update_offer_returns_localized_guidance_without_diagnostics(
+        string language, string expectation)
+    {
+        const string privateFixture = "FAKE-PRIVATE-OFFER";
+        var loc = new LocalizationService();
+        loc.SetLanguage(language);
+        int downloads = 0;
+        var handler = Create(loc: loc, allowed: _ => false,
+            download: (_, _) => { downloads++; return Task.FromResult(UpdateTestHelpers.CreateVerifiedDownload()); });
+        var dispatcher = new BridgeRpcDispatcher([handler], key => loc.T(key));
+        var result = await dispatcher.DispatchAsync(
+            """{"id":"private-id-fixture","method":"downloadUpdate","payload":{"url":"FAKE-PRIVATE-OFFER"}}""",
+            CancellationToken.None);
+
+        Assert.Equal(0, downloads);
+        Assert.NotNull(result.ReplyJson);
+        using var doc = JsonDocument.Parse(result.ReplyJson);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+        Assert.Equal("updateOfferExpired", doc.RootElement.GetProperty("code").GetString());
+        Assert.Contains(expectation, doc.RootElement.GetProperty("error").GetString());
+        Assert.DoesNotContain(privateFixture, result.ReplyJson);
+        Assert.NotNull(result.LogMessage);
+        Assert.Contains("downloadUpdate", result.LogMessage);
+        Assert.DoesNotContain("private-id-fixture", result.LogMessage);
+        Assert.DoesNotContain(privateFixture, result.LogMessage);
+    }
+
+    [Fact]
+    public async Task Update_read_replies_keep_typed_offers_and_release_content_but_not_status_prose()
+    {
+        const string hint = "FAKE-PRIVATE-CONTEXT";
+        const string url = "https://example.invalid/releases/manual.exe";
+        var offer = new UpdateInfo {
+            Status = "ok", Message = hint, LatestVersion = "1.2.3-beta",
+            DownloadKind = "manualInstaller", DownloadUrl = url, UpdateAvailable = true,
+        };
+        var history = new ReleaseHistory {
+            Status = "norelease", Message = hint, Commits = [new CommitInfo { Message = "Authored commit" }],
+        };
+        var handler = Create(check: () => Task.FromResult(offer), history: () => Task.FromResult(history));
+        var dispatcher = new BridgeRpcDispatcher([handler], key => key);
+
+        var checkReply = await dispatcher.DispatchAsync("""{"id":"c","method":"checkForUpdates"}""", CancellationToken.None);
+        Assert.NotNull(checkReply.ReplyJson);
+        Assert.DoesNotContain(hint, checkReply.ReplyJson);
+        using var check = JsonDocument.Parse(checkReply.ReplyJson);
+        var offerResult = check.RootElement.GetProperty("result");
+        Assert.Equal("ok", offerResult.GetProperty("status").GetString());
+        Assert.Equal("manualInstaller", offerResult.GetProperty("downloadKind").GetString());
+        Assert.Equal(url, offerResult.GetProperty("downloadUrl").GetString());
+        Assert.Equal("1.2.3-beta", offerResult.GetProperty("latestVersion").GetString());
+
+        var historyReply = await dispatcher.DispatchAsync("""{"id":"h","method":"getReleaseHistory"}""", CancellationToken.None);
+        Assert.NotNull(historyReply.ReplyJson);
+        Assert.DoesNotContain(hint, historyReply.ReplyJson);
+        using var historyDoc = JsonDocument.Parse(historyReply.ReplyJson);
+        var historyResult = historyDoc.RootElement.GetProperty("result");
+        Assert.Equal("norelease", historyResult.GetProperty("status").GetString());
+        Assert.Equal("Authored commit", historyResult.GetProperty("commits")[0].GetProperty("message").GetString());
+        Assert.Equal(hint, offer.Message);
+        Assert.Equal(hint, history.Message);
+    }
+
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static UpdateRpcHandler Create(
@@ -368,10 +436,13 @@ public class UpdateRpcHandlerTests
         Func<VerifiedUpdateDownload, string, CancellationToken, Task>? launch = null,
         Action? exit = null,
         CancellationToken? shutdown = null,
-        SettingsService? settings = null)
-        => new(new LocalizationService(), new UpdateRpcActions(
-            CheckForUpdates: () => Task.FromResult(new UpdateInfo()),
-            GetReleaseHistory: () => Task.FromResult(new ReleaseHistory()),
+        SettingsService? settings = null,
+        LocalizationService? loc = null,
+        Func<Task<UpdateInfo>>? check = null,
+        Func<Task<ReleaseHistory>>? history = null)
+        => new(loc ?? new LocalizationService(), new UpdateRpcActions(
+            CheckForUpdates: check ?? (() => Task.FromResult(new UpdateInfo())),
+            GetReleaseHistory: history ?? (() => Task.FromResult(new ReleaseHistory())),
             IsDownloadUrlAllowed: allowed ?? (_ => true),
             DownloadUpdate: download ?? ((_, _) => Task.FromResult(UpdateTestHelpers.CreateVerifiedDownload())),
             IsHeavyAppSessionActive: heavy ?? (() => false),

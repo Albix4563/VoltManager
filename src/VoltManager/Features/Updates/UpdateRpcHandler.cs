@@ -41,8 +41,10 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
         cancellationToken.ThrowIfCancellationRequested();
         return method switch
         {
-            "checkForUpdates" => await _actions.CheckForUpdates(),
-            "getReleaseHistory" => await _actions.GetReleaseHistory(),
+            // The dashboard renders selected-language copy from these typed results.
+            // Do not forward the service's freeform status text or mutate its cached offer.
+            "checkForUpdates" => (await _actions.CheckForUpdates()) with { Message = null },
+            "getReleaseHistory" => (await _actions.GetReleaseHistory()) with { Message = null },
             "downloadUpdate" => await DownloadUpdateAsync(
                 BridgePayload.RequiredString(payload, "url", BridgeRpc.ErrorCode.UpdateMissingUrl),
                 cancellationToken),

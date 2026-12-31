@@ -157,6 +157,7 @@ public class SettingsRpcHandlerTests
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
         Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
         Assert.True(doc.RootElement.GetProperty("enabled").GetBoolean());
+        Assert.Equal("useInstaller", doc.RootElement.GetProperty("noticeCode").GetString());
         Assert.Contains("programma di installazione", doc.RootElement.GetProperty("message").GetString());
         Assert.True(settings.Current.StartWithWindows);
     }
@@ -171,6 +172,7 @@ public class SettingsRpcHandlerTests
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
         Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
         Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("enabled").ValueKind);
+        Assert.Equal("statusUnknown", doc.RootElement.GetProperty("noticeCode").GetString());
         Assert.Contains("verificare", doc.RootElement.GetProperty("message").GetString());
         Assert.True(settings.Current.StartWithWindows);
     }

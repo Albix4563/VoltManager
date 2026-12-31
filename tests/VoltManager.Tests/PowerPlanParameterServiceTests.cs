@@ -6,6 +6,18 @@ namespace VoltManager.Tests;
 public class PowerPlanParameterServiceTests
 {
     [Fact]
+    public void Read_failures_retain_a_marker_instead_of_exposing_the_command_error()
+    {
+        const string guid = PowerPlanService.BalancedGuid;
+        var power = new PowerPlanService(TestSettings.Create(), () => Guid.Parse(guid), args => args == "/list"
+            ? $"Power Scheme GUID: {guid}  (Balanced) *"
+            : throw new InvalidOperationException("FAKE-PRIVATE-COMMAND-OUTPUT"));
+        var service = new PowerPlanParameterService(power);
+        Assert.Equal("read_failed", service.GetPlanTimeouts(guid).Error);
+        Assert.Equal("read_failed", service.GetPlanParameters(guid).Error);
+    }
+
+    [Fact]
     public void GetPlanTimeouts_reads_display_brightness_percentages()
     {
         const string guid = PowerPlanService.BalancedGuid;
