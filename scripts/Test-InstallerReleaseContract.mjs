@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
-const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const release = read('.github/workflows/release.yml');
+const readUtf8 = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const read = (path, load = readUtf8) => load(path);
+const releasePath = '.github/workflows/release.yml';
 const ci = read('.github/workflows/ci.yml');
 const build = read('build.ps1');
-const jobs = Object.fromEntries([...release.matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|(?![\s\S]))/gm)]
+const parseJobs = release => Object.fromEntries([...release.matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|(?![\s\S]))/gm)]
     .filter(([name]) => name !== 'on').map(([, name, body]) => [name, body]));
+const jobs = parseJobs(read(releasePath));
 const steps = body => [...(body ?? '').matchAll(/^      - ([\s\S]*?)(?=^      - |(?![\s\S]))/gm)]
     .map(([, block]) => block);
 const find = (list, re) => list.findIndex(block => re.test(block));
@@ -18,7 +20,7 @@ test('the portable verifier does not test the installed release EXE', () => {
     assert.match(jobs.verify, /uses: \.\/\.github\/workflows\/ci\.yml/);
 });
 
-test('release packaging verifies the exact candidate before an immutable stage handoff', () => {
+function assertStageHandoff(jobs) {
     const source = steps(jobs.package ?? jobs.release);
     const buildStep = find(source, /name: Build release payload and installer/);
     const gate = find(source, /Test-InstallerLifecycle\.ps1/);
@@ -31,7 +33,18 @@ test('release packaging verifies the exact candidate before an immutable stage h
     assert.match(source[gate], /dist[\\/]VoltManagerSetup-\$\{\{ steps\.ver\.outputs\.version \}\}\.exe/);
     assert.doesNotMatch(source[gate], /^        (?:if|continue-on-error):/m);
     assert.match(source[upload], /if-no-files-found: error/);
+}
+
+test('release packaging verifies the exact candidate before an immutable stage handoff', () => {
+    assertStageHandoff(jobs);
 });
+
+for (const [label, eol] of Object.entries({ LF: '\n', CRLF: '\r\n' })) {
+    test(`the real release workflow preserves its stage handoff with ${label} line endings`, () => {
+        const checkoutText = path => readUtf8(path).replace(/\r?\n/g, eol);
+        assertStageHandoff(parseJobs(read(releasePath, checkoutText)));
+    });
+}
 
 test('only the separate publisher can write, after checking the same-run assets and digest', () => {
     const publisher = steps(jobs.release);
