@@ -96,21 +96,34 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     $after = [DateTime]'2020-06-01T10:00:00'
     function New-FakeProcess($Id, $Path, $Session, $Start, $Handle) {
         $fake = [pscustomobject]@{
-            Id = $Id; Path = $Path; SessionId = $Session; StartTime = $Start
+            Id = $Id; Path = $Path; SessionId = $Session
             MainWindowHandle = $Handle; HasExited = $false
             MainModule = [pscustomobject]@{ FileName = $Path }
+            ObservedStart = $Start; PinnedStart = $Start; CachedStart = $null
+            UnpinnedStartReads = 0; UnpinnedCimReads = 0; LoseWindowOnPin = $false; ExitOnLineage = $false
+            PinnedParentId = $null
             Pinned = $false; Closed = $false; PinReads = 0; CloseCalls = 0
             WaitCalls = 0; ExitReads = 0; ReportedCode = 0; Timeout = $false
             PinMode = 'valid'; ProcessDisposed = $false; HandleDisposed = $false
         }
         $fake | Add-Member -MemberType ScriptMethod -Name Refresh -Value { }
         $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.ProcessDisposed = $true }
+        $fake | Add-Member -MemberType ScriptProperty -Name StartTime -Value {
+            if (-not $this.Pinned) { $this.UnpinnedStartReads++ }
+            # .NET caches this value for the wrapper even across Refresh().
+            if ($null -eq $this.CachedStart) {
+                $this.CachedStart = if ($this.Pinned) { $this.PinnedStart } else { $this.ObservedStart }
+            }
+            return $this.CachedStart
+        }
         $fake | Add-Member -MemberType ScriptProperty -Name SafeHandle -Value {
             $this.PinReads++
             if ($this.PinMode -eq 'unavailable') { return $null }
             $this.Pinned = $true
-            if ($this.PinMode -eq 'identity-changed') { $this.StartTime = $this.StartTime.AddSeconds(1) }
-            $handle = [pscustomobject]@{ IsClosed = $false; IsInvalid = $this.PinMode -eq 'invalid'; Owner = $this }
+            if ($this.LoseWindowOnPin) { $this.MainWindowHandle = [IntPtr]::Zero }
+            $handle = [pscustomobject]@{
+                IsClosed = $this.PinMode -eq 'closed'; IsInvalid = $this.PinMode -eq 'invalid'; Owner = $this
+            }
             $handle | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.Owner.HandleDisposed = $true }
             return $handle
         }
@@ -142,7 +155,16 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
         if ($ClassName -ne 'Win32_Process' -or $Filter -notmatch '^ProcessId=(\d+)$') {
             throw 'Unexpected CIM query.'
         }
-        $processTree[[int]$Matches[1]]
+        $id = [int]$Matches[1]
+        foreach ($window in $fixtureProcesses) {
+            if ($window.Id -ne $id) { continue }
+            if (-not $window.Pinned) { $window.UnpinnedCimReads++ }
+            if ($window.ExitOnLineage) { $window.HasExited = $true }
+            if ($window.Pinned -and $null -ne $window.PinnedParentId) {
+                return @{ ParentProcessId = $window.PinnedParentId }
+            }
+        }
+        $processTree[$id]
     }
 
     $valid = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
@@ -166,6 +188,31 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     $fixtureProcesses += (New-FakeProcess 17 $appExe 2 $after.AddSeconds(2) 1)
     Expect-Failure { Find-OwnedAppWindow -StartedAfter $after } 'does not have a unique process identity'
 
+    # A wrapper can observe one PID occupant, then retain a handle to another.
+    # A first StartTime lookup before the pin would cache the former occupant.
+    $stale = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+    $stale.PinnedStart = $after.AddSeconds(-1)
+    $fixtureProcesses = @($stale)
+    Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -LauncherId 10) 'reject stale start from retained handle'
+    Assert-Equal 0 $stale.UnpinnedStartReads 'never cache a start time before retaining the handle'
+    Assert-Equal $true $stale.ProcessDisposed 'discard the stale wrapper'
+
+    $wrongLineage = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+    $wrongLineage.PinnedParentId = 21
+    $fixtureProcesses = @($wrongLineage)
+    Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -LauncherId 10) 'verify lineage of retained process'
+    Assert-Equal 0 $wrongLineage.UnpinnedCimReads 'never query the candidate lineage before retaining its handle'
+    Assert-Equal $true $wrongLineage.ProcessDisposed 'discard the unrelated wrapper'
+
+    foreach ($loss in 'window', 'process') {
+        $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+        $window.LoseWindowOnPin = $loss -eq 'window'
+        $window.ExitOnLineage = $loss -eq 'process'
+        $fixtureProcesses = @($window)
+        Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -LauncherId 10) "reject loss of $loss during validation"
+        Assert-Equal $true $window.ProcessDisposed 'discard wrapper after liveness loss'
+    }
+
     # An enumerated wrapper loses exit status unless it retains a live handle.
     # This first case reproduces the hosted failure on the old adapter.
     foreach ($label in 'old', 'updated') {
@@ -174,6 +221,8 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
         $owned = Find-OwnedAppWindow -StartedAfter $after -LauncherId 10
         Close-OwnedApp $owned $label
         Assert-Equal $true ([object]::ReferenceEquals($owned, $window)) 'same live wrapper'
+        Assert-Equal 0 $window.UnpinnedStartReads 'first StartTime read uses retained handle'
+        Assert-Equal 0 $window.UnpinnedCimReads 'lineage read follows handle retention'
         Assert-Equal 1 $window.PinReads 'retained handle before close'
         Assert-Equal $true $window.Closed 'cooperative close'
         Assert-Equal 1 $window.WaitCalls 'one bounded wait'
@@ -182,7 +231,7 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
         Assert-Equal $false $window.ProcessDisposed 'close helper leaves disposal to lifecycle owner'
     }
 
-    foreach ($mode in 'unavailable', 'invalid', 'identity-changed') {
+    foreach ($mode in 'unavailable', 'invalid', 'closed') {
         $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
         $window.PinMode = $mode
         $fixtureProcesses = @($window)
