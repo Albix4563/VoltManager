@@ -184,7 +184,10 @@ function Start-OwnedProcess([string]$Executable, [string[]]$Arguments = @(), [sw
 
 function Wait-OwnedProcess($Process, [int]$Seconds, [string]$Operation) {
     if (-not $Process.WaitForExit($Seconds * 1000)) { throw "$Operation did not finish in time." }
-    if ($Process.ExitCode -ne 0) { throw "$Operation returned exit code $($Process.ExitCode)." }
+    try { $exitCode = $Process.ExitCode }
+    catch { throw [InvalidOperationException]::new("$Operation exit code was unavailable.", $_.Exception) }
+    if ($exitCode -isnot [int]) { throw "$Operation exit code was unavailable." }
+    if ($exitCode -ne 0) { throw "$Operation returned exit code $exitCode." }
 }
 
 function Read-PowerCfg {
@@ -302,22 +305,24 @@ function Find-OwnedAppWindow([DateTime]$StartedAfter, [int]$LauncherId = 0, [int
     foreach ($process in (Get-Process -Name VoltManager -ErrorAction SilentlyContinue)) {
         $keep = $false
         try {
-            if ($process.Id -eq $ExcludeId -or $process.HasExited -or $process.Path -ne $appExe -or
-                $process.SessionId -ne $runnerSessionId -or
-                $process.StartTime -lt $StartedAfter -or $process.MainWindowHandle -eq [IntPtr]::Zero) {
+            $observedId = $process.Id
+            if ($observedId -eq $ExcludeId -or $process.HasExited -or $process.Path -ne $appExe -or
+                $process.SessionId -ne $runnerSessionId -or $process.MainWindowHandle -eq [IntPtr]::Zero) {
                 continue
             }
-            if ($LauncherId -and $process.Id -ne $LauncherId) {
+            $observedStart = $process.StartTime
+            if ($observedStart -lt $StartedAfter) { continue }
+            if ($LauncherId -and $observedId -ne $LauncherId) {
                 # On normal launch VoltManager starts a supervisor then exits. Prove
                 # the fresh installed window belongs to that launch, not merely a name.
-                $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.Id)"
+                $child = Get-CimInstance Win32_Process -Filter "ProcessId=$observedId"
                 if (-not $child) { continue }
                 $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($child.ParentProcessId)"
                 if (-not $parent -or $parent.ExecutablePath -ne $supervisorExe -or
                     $parent.ParentProcessId -ne $LauncherId -or $parent.SessionId -ne $runnerSessionId -or
                     $parent.CreationDate -lt $StartedAfter) { continue }
             }
-            $observations += $process
+            $observations += @{ Process = $process; Id = $observedId; Started = $observedStart }
             $keep = $true
         } catch [InvalidOperationException] {
             if (-not $process.HasExited) { throw }
@@ -326,10 +331,33 @@ function Find-OwnedAppWindow([DateTime]$StartedAfter, [int]$LauncherId = 0, [int
         }
     }
     if ($observations.Count -gt 1) {
-        $observations | ForEach-Object Dispose
+        foreach ($observation in $observations) { $observation.Process.Dispose() }
         throw 'The installed app window does not have a unique process identity.'
     }
-    if ($observations.Count -eq 1) { return $observations[0] }
+    if ($observations.Count -eq 1) {
+        $observation = $observations[0]
+        $owned = $observation.Process
+        try {
+            # Get-Process enumerates a PID. Keep a handle while the process is live,
+            # so a later bounded wait can still read its exit status. Process owns
+            # this handle; the lifecycle retains and disposes that same wrapper.
+            try { $retainedHandle = $owned.SafeHandle }
+            catch { throw [InvalidOperationException]::new('Could not retain the owned app process handle.', $_.Exception) }
+            if ($null -eq $retainedHandle -or $retainedHandle.IsClosed -or $retainedHandle.IsInvalid) {
+                throw 'Could not retain the owned app process handle.'
+            }
+            $owned.Refresh()
+            if ($owned.HasExited -or $owned.Id -ne $observation.Id -or $owned.StartTime -ne $observation.Started -or
+                $owned.Path -ne $appExe -or $owned.SessionId -ne $runnerSessionId -or
+                $owned.MainWindowHandle -eq [IntPtr]::Zero) {
+                throw 'The owned app process changed before its exit status could be retained.'
+            }
+            return $owned
+        } catch {
+            $owned.Dispose()
+            throw
+        }
+    }
 }
 
 function Read-SetupLog {
@@ -344,7 +372,8 @@ function Read-SetupLog {
 
 function Close-OwnedApp($Process, [string]$Label) {
     $Process.Refresh()
-    if ($Process.HasExited -or $Process.MainModule.FileName -ne $appExe -or -not $Process.CloseMainWindow()) {
+    if ($Process.HasExited -or $Process.MainModule.FileName -ne $appExe -or
+        $Process.SessionId -ne $runnerSessionId -or -not $Process.CloseMainWindow()) {
         throw "Could not request the owned $Label app to exit."
     }
     Wait-OwnedProcess $Process 20 "$Label app shutdown"
