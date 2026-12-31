@@ -1,11 +1,10 @@
 /**
- * Dashboard shell controls: gaming mode bridge, sidebar collapse/indicator,
+ * Dashboard shell controls: gaming mode bridge, topbar label collapse,
  * tray minimize, monitoring toggle, and lazy power module loading via dynamic import().
  */
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
-import { installLifecycle } from '../../core/lifecycle.js';
 import { ui } from '../../core/ui.js';
 import { getSettingsStore } from '../../core/state.js';
 import { initActionFeedback, reportActionFailure } from '../../core/action-feedback.js';
@@ -22,14 +21,10 @@ const deferredPowerModules = [
 let powerScriptsLoaded = false;
 let planCatalogModule = null;
 
-let navList = null;
-let navIndicator = null;
 let btnMonitoring = null;
 let monitoringDot = null;
 let monitoringLabel = null;
 let gamingModeActive = false;
-let viewTransitionEpoch = 0;
-let resizeIndicatorRaf = 0;
 let resumingAutomation = false;
 
 function coerceGamingModeState(data) {
@@ -55,50 +50,6 @@ export async function setGamingMode(enabled) {
         throw new Error('setGamingMode was not acknowledged.');
     applyGamingModeState(res);
     return res;
-}
-
-function getNavLinks() {
-    return Array.from(document.querySelectorAll('#nav-list a[data-view]'));
-}
-
-function getViews() {
-    const views = {};
-    document.querySelectorAll('#main-content .view[id^="view-"]').forEach(el => {
-        views[el.id.replace(/^view-/, '')] = el;
-    });
-    return views;
-}
-
-export function positionIndicator(link) {
-    const indicator = navIndicator || byId('nav-indicator');
-    if (!link || !indicator) return;
-    const parent = indicator.offsetParent || indicator.parentElement;
-    if (!parent) return;
-    const pr = parent.getBoundingClientRect();
-    const lr = link.getBoundingClientRect();
-    indicator.style.top = (lr.top - pr.top) + 'px';
-    indicator.style.height = lr.height + 'px';
-}
-
-function getActiveNavLink() {
-    return document.querySelector('#nav-list a.text-secondary-container[data-view]') || getNavLinks()[0];
-}
-
-function sidebarReposition() {
-    const activeLink = getActiveNavLink();
-    if (activeLink) positionIndicator(activeLink);
-}
-
-function activate(link) {
-    getNavLinks().forEach(item => {
-        item.classList.remove('text-secondary-container', 'font-bold', 'bg-surface-container-high/50');
-        item.classList.add('text-on-surface-variant', 'font-medium', 'opacity-80');
-        item.querySelector('.material-symbols-outlined')?.classList.remove('icon-fill');
-    });
-    link.classList.add('text-secondary-container', 'font-bold', 'bg-surface-container-high/50');
-    link.classList.remove('text-on-surface-variant', 'font-medium', 'opacity-80');
-    link.querySelector('.material-symbols-outlined')?.classList.add('icon-fill');
-    positionIndicator(link);
 }
 
 export function isPowerScriptsLoaded() {
@@ -143,49 +94,6 @@ export function needsPowerScripts(name) {
     return name === 'power' || name === 'power-plans';
 }
 
-export function showView(name) {
-    const requestId = ++viewTransitionEpoch;
-    const views = getViews();
-    if (!views[name]) return;
-    const show = () => {
-        if (requestId !== viewTransitionEpoch) return;
-        Object.entries(views).forEach(([key, el]) => el.classList.toggle('hidden', key !== name));
-        const lifecycle = installLifecycle();
-        const route = lifecycle.route() || { subviews: {} };
-        lifecycle.transition({ view: name, subviews: route.subviews || {} });
-        document.dispatchEvent(new CustomEvent('viewchange', { detail: { view: name } }));
-    };
-    if (needsPowerScripts(name)) {
-        ensurePowerScripts().then(show).catch(err => {
-            console.error(err);
-            show();
-        });
-    } else {
-        show();
-    }
-}
-
-function activatePowerPanel(key) {
-    const view = byId('view-power');
-    if (!view || !key) return;
-    view.querySelectorAll('.pm-seg').forEach(seg => {
-        const on = seg.dataset.pm === key;
-        seg.classList.toggle('active', on);
-        seg.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    view.querySelectorAll('.vm-acc-item[data-pm]').forEach(item => {
-        const on = item.dataset.pm === key;
-        item.classList.toggle('pm-active', on);
-        item.dataset.open = on ? 'true' : 'false';
-    });
-    const lifecycle = installLifecycle();
-    const route = lifecycle.route() || { view: 'power', subviews: {} };
-    lifecycle.transition({
-        view: route.view || 'power',
-        subviews: { ...(route.subviews || {}), power: key },
-    });
-}
-
 export function mountSystemTab() {
     mountScheduledTab();
     document.dispatchEvent(new CustomEvent('navmounted'));
@@ -218,7 +126,7 @@ export function renderMonitoringState() {
     btnMonitoring.setAttribute('aria-label', monitoringLabel.textContent);
 }
 
-export function wireSidebarCollapse(onReposition = sidebarReposition) {
+export function wireSidebarCollapse() {
     const KEY = 'volt.sidebarCollapsed';
     const nav = byId('side-nav');
     const toggleBtn = byId('btn-sidebar-toggle');
@@ -252,7 +160,6 @@ export function wireSidebarCollapse(onReposition = sidebarReposition) {
         if (shouldPersist) {
             try { localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch (_) {}
         }
-        onReposition();
     }
 
     try { collapsed = localStorage.getItem(KEY) === '1'; } catch (_) {}
@@ -290,34 +197,6 @@ export async function resumeAutomation() {
 }
 
 function wireShellControls() {
-    if (navList) {
-        navList.addEventListener('click', e => {
-            const link = e.target.closest('a[data-view]');
-            if (!link || !navList.contains(link)) return;
-            e.preventDefault();
-            activate(link);
-            showView(link.dataset.view);
-        });
-    }
-
-    document.addEventListener('click', e => {
-        const seg = e.target.closest('#view-power .pm-seg');
-        if (seg) activatePowerPanel(seg.dataset.pm);
-    });
-
-    const initialLink = getNavLinks()[0];
-    if (initialLink) positionIndicator(initialLink);
-
-    document.addEventListener('navmounted', sidebarReposition);
-    window.addEventListener('resize', () => {
-        if (resizeIndicatorRaf) return;
-        resizeIndicatorRaf = requestAnimationFrame(() => {
-            resizeIndicatorRaf = 0;
-            const activeLink = document.querySelector('#nav-list a.text-secondary-container[data-view]');
-            if (activeLink) positionIndicator(activeLink);
-        });
-    }, { passive: true });
-
     byId('btn-minimize-tray')?.addEventListener('click', () => {
         if (Host.available) Host.call('minimizeToTray').then(result => {
             if (result?.success !== true) throw new Error('minimizeToTray was not acknowledged.');
@@ -353,14 +232,10 @@ function onLazyViewEvent(e) {
 }
 
 export function initShell() {
-    navList = byId('nav-list');
-    navIndicator = byId('nav-indicator');
     btnMonitoring = byId('btn-monitoring-toggle');
     monitoringDot = byId('monitoring-dot');
     monitoringLabel = byId('monitoring-label');
     gamingModeActive = false;
-    viewTransitionEpoch = 0;
-    resizeIndicatorRaf = 0;
     resumingAutomation = false;
     initActionFeedback();
     powerScriptsLoaded = false;

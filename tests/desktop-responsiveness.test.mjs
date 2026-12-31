@@ -56,18 +56,12 @@ function makeEl(tag, { id = '', classes = [], dataset = {}, rect = { left: 0, to
   return el;
 }
 
-test('activateView positions sidebar indicator before toggling views, never blocks on advanced.js, and ignores repeat clicks', async () => {
-  const order = [];
+test('activateView updates visible route and selection, never blocks on advanced.js, and ignores repeat clicks', async () => {
   const timers = [];
   let powerLoadCalls = 0;
   let resolvePowerLoad;
   const overview = makeEl('section', { classes: ['vm-reorg-view', 'flex'], dataset: { vmView: 'overview' } });
   const plans = makeEl('section', { classes: ['vm-reorg-view', 'hidden'], dataset: { vmView: 'power-plans' } });
-  const origToggle = plans.classList.toggle.bind(plans.classList);
-  plans.classList.toggle = (name, force) => {
-    if (name === 'hidden') order.push('toggle-view');
-    return origToggle(name, force);
-  };
   const overviewLink = makeEl('a', { classes: ['nav-item'], dataset: { view: 'overview' } });
   const plansLink = makeEl('a', { classes: ['nav-item'], dataset: { view: 'power-plans' } });
   const main = makeEl('main', { id: 'main-content' });
@@ -93,9 +87,7 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   };
   const win = {
     document: doc,
-    VoltUiReorg: {
-      positionIndicator() { order.push('position-indicator'); },
-    },
+    VoltUiReorg: {},
     lifecycle: { transition() { lifecycleCalls += 1; } },
     ensurePower() {
       powerLoadCalls += 1;
@@ -127,8 +119,11 @@ test('activateView positions sidebar indicator before toggling views, never bloc
   });
 
   api.activateView('power-plans', false);
-  // Indicator positioned BEFORE view visibility toggle, and switch completed synchronously
-  assert.deepEqual(order, ['position-indicator', 'toggle-view']);
+  // The selected route and its accessibility state change synchronously.
+  assert.equal(plansLink.getAttribute('aria-current'), 'page');
+  assert.equal(plansLink.classList.contains('text-secondary-container'), true);
+  assert.notEqual(overviewLink.getAttribute('aria-current'), 'page');
+  assert.equal(overviewLink.classList.contains('text-secondary-container'), false);
   assert.equal(plans.classList.contains('hidden'), false);
   assert.equal(plans.getAttribute('aria-hidden'), 'false');
   assert.equal(overview.getAttribute('aria-hidden'), 'true');

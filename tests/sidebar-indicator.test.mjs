@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { createDocumentHarness, event, FakeNode } from './helpers/dom-harness.mjs';
-import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
 import { wireSidebarCollapse } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { createI18n, loadSurfaceCatalogs } from '../src/VoltManager/wwwroot/js/i18n/index.js';
@@ -78,10 +77,9 @@ async function mountWireSidebarCollapse(t, { savedValue = null, isNarrow = false
     Object.defineProperty(globalThis, 'localStorage', { value: localStorage, writable: true, configurable: true });
 
     let narrow = isNarrow;
-    let repositionCalls = 0;
     window.matchMedia = (query) => ({ matches: query === '(max-width: 560px)' ? narrow : false });
 
-    wireSidebarCollapse(() => { repositionCalls += 1; });
+    wireSidebarCollapse();
 
     return {
         document,
@@ -91,7 +89,6 @@ async function mountWireSidebarCollapse(t, { savedValue = null, isNarrow = false
         i18n,
         store,
         getSetCalls: () => setCalls,
-        getRepositionCalls: () => repositionCalls,
         setNarrow: (value) => { narrow = !!value; },
     };
 }
@@ -164,7 +161,6 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
     assert.equal(restored.toggleBtn.title, 'Espandi etichette navigazione');
     assert.equal(restored.toggleBtn.getAttribute('aria-label'), 'Espandi etichette navigazione');
     assert.equal(restored.getSetCalls(), 0, 'boot non deve riscrivere localStorage');
-    assert.equal(restored.getRepositionCalls(), 1);
     assert.equal(restored.nav.listenerCount('transitionend'), 0);
 
     const fresh = await mountWireSidebarCollapse(t);
@@ -190,7 +186,6 @@ test('wireSidebarCollapse ripristina stato salvato e alterna subito anche su cli
         assert.equal(fresh.store.get('volt.sidebarCollapsed'), expected ? '1' : '0');
     }
     assert.equal(fresh.getSetCalls(), expectedStates.length);
-    assert.equal(fresh.getRepositionCalls(), 1 + expectedStates.length);
 });
 
 test('wireSidebarCollapse preserva la preferenza salvata sotto <=560px e tollera errori localStorage', async (t) => {
@@ -241,11 +236,9 @@ for (const language of Object.keys(topbarText)) {
         assertTopbarLabels(h, language, false);
         h.document.activeElement = h.toggleBtn;
         const next = language === 'zh' ? 'es' : 'zh';
-        const repositionCalls = h.getRepositionCalls();
         const storageCalls = h.getSetCalls();
         await h.i18n.setLang(next);
         assertTopbarLabels(h, next, false);
-        assert.equal(h.getRepositionCalls(), repositionCalls);
         assert.equal(h.getSetCalls(), storageCalls);
         assert.equal(h.store.get('volt.sidebarCollapsed'), '0');
         assert.equal(h.document.activeElement, h.toggleBtn);
@@ -276,63 +269,13 @@ test('an incomplete catalog never shows internal translation keys', async (t) =>
     assertTopbarLabels(h, 'it', true);
 });
 
-test('settings separator and indicator position retain their layout contract', () => {
+test('settings separator retains its topbar layout contract', () => {
     const footer = rule(sidebarCss, '.side-nav .vm-nav-footer-item');
     assert.match(footer, /margin-left:\s*var\(--vm-space-half\);/);
     assert.match(footer, /border-left:\s*1px solid/);
     assert.doesNotMatch(sidebarCss, /#app-main:has\(#view-overview:not\(\.hidden\)\) \.vm-topbar\s*\{\s*display:\s*none;\s*\}/);
 
-    const parent = { getBoundingClientRect: () => ({ top: 100 }) };
-    const indicator = { offsetParent: parent, style: {} };
-    const document = {
-        documentElement: { dataset: {} },
-        getElementById: id => ({ 'nav-indicator': indicator })[id] || null,
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        addEventListener() {},
-        dispatchEvent() {},
-    };
-    const { api } = createRouter({ win: { document }, doc: document, api: {}, Host: null });
     assert.match(indexHtml, /<li class="vm-nav-footer-item"><a[^>]*data-view="settings"/);
-    const settingsLink = { getBoundingClientRect: () => ({ top: 620, height: 48 }) };
-    api.positionIndicator(settingsLink);
-    assert.equal(indicator.style.top, '520px');
-    assert.equal(indicator.style.height, '48px');
-});
-
-test('positions the sidebar indicator relative to its offset parent', () => {
-    const parent = {
-        getBoundingClientRect: () => ({ top: 100 })
-    };
-    const indicator = {
-        offsetParent: parent,
-        parentElement: parent,
-        style: {}
-    };
-    const list = {
-        getBoundingClientRect: () => ({ top: 124 })
-    };
-    const link = {
-        getBoundingClientRect: () => ({ top: 188, height: 48 })
-    };
-    const elements = {
-        'nav-indicator': indicator,
-        'nav-list': list
-    };
-    const document = {
-        documentElement: { dataset: {} },
-        getElementById: id => elements[id] || null,
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        addEventListener() {},
-        dispatchEvent() {},
-    };
-
-    const { api } = createRouter({ win: { document }, doc: document, api: {}, Host: null });
-    api.positionIndicator(link);
-
-    assert.equal(indicator.style.top, '88px');
-    assert.equal(indicator.style.height, '48px');
 });
 
 test('layout compatto 664x420/680x460 fa wrapping subnav e mantiene motivo piano in Panoramica', () => {
