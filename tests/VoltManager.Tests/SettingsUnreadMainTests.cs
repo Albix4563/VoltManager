@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using VoltManager.Features.Settings;
 
 namespace VoltManager.Tests;
@@ -209,6 +210,154 @@ public sealed class SettingsUnreadMainTests
         Assert.Equal(count, new SettingsService(sample.Path).Current.PlanGuidMap.Count);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Two_saves_after_an_unread_backup_preserve_its_bytes_and_resume_normal_rotation(
+        bool corruptMain, bool useFallback)
+    {
+        using var sample = new FakeProfile();
+        byte[] unread = sample.WriteBackupForRotation(corruptMain);
+        int rotations = 0;
+        var settings = sample.LoadWithBackupLocked((source, destination, archive) =>
+        {
+            if (archive == sample.Backup)
+            {
+                rotations++;
+                if (useFallback) throw new PlatformNotSupportedException("Synthetic ordinary replace fallback");
+            }
+            File.Replace(source, destination, archive);
+        });
+        Assert.Equal("", settings.Current.Language);
+
+        settings.Update(state => state.Language = "es");
+        settings.Update(state => state.Language = "zh");
+
+        string copy = Assert.Single(sample.Archives().Where(file => unread.SequenceEqual(File.ReadAllBytes(file))));
+        Assert.Equal("zh", new SettingsService(sample.Path).Current.Language);
+        Assert.Equal("es", sample.ReadBackupLanguage());
+
+        settings.Update(state => state.Language = "it");
+        Assert.Equal(1, rotations); // The next write uses the usual replace or copy/move fallback.
+        Assert.Equal(copy, Assert.Single(sample.Archives().Where(file => unread.SequenceEqual(File.ReadAllBytes(file)))));
+        Assert.Equal("zh", sample.ReadBackupLanguage());
+        Assert.Equal("it", new SettingsService(sample.Path).Current.Language);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Archive_failure_does_not_change_main_backup_or_runtime_and_second_save_can_retry(bool corruptMain)
+    {
+        using var sample = new FakeProfile();
+        byte[] unread = sample.WriteBackupForRotation(corruptMain);
+        var settings = sample.LoadWithBackupLocked();
+        settings.Update(state => state.Language = "es");
+        byte[] firstMain = File.ReadAllBytes(sample.Path);
+        int changes = 0;
+        settings.SettingsChanged += _ => changes++;
+
+        string parked = sample.ArchiveDirectory + "-parked";
+        if (Directory.Exists(sample.ArchiveDirectory)) Directory.Move(sample.ArchiveDirectory, parked);
+        File.WriteAllText(sample.ArchiveDirectory, "synthetic archive obstruction");
+
+        try
+        {
+            Assert.True(Record.Exception(() => settings.Update(state => state.Language = "zh"))
+                is IOException or UnauthorizedAccessException);
+            Assert.Equal(firstMain, File.ReadAllBytes(sample.Path));
+            Assert.Equal(unread, File.ReadAllBytes(sample.Backup));
+            Assert.Equal("es", settings.Current.Language);
+            Assert.Equal(0, changes);
+            Assert.Empty(sample.TemporaryFiles());
+        }
+        finally
+        {
+            File.Delete(sample.ArchiveDirectory);
+            if (Directory.Exists(parked)) Directory.Move(parked, sample.ArchiveDirectory);
+        }
+
+        settings.Update(state => state.Language = "zh");
+        Assert.Equal("zh", settings.Current.Language);
+        Assert.Equal(1, changes);
+        Assert.Single(sample.Archives().Where(file => unread.SequenceEqual(File.ReadAllBytes(file))));
+    }
+
+    [Fact]
+    public void An_unread_backup_is_protected_on_the_first_rotation_even_when_main_loaded()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteNewerMain(hasBackup: true);
+        byte[] unread = File.ReadAllBytes(sample.Backup);
+        var settings = sample.LoadWithBackupLocked();
+        Assert.Equal("it", settings.Current.Language);
+
+        settings.Update(state => state.Language = "es");
+
+        Assert.Equal(unread, File.ReadAllBytes(Assert.Single(sample.Archives())));
+        Assert.Equal("it", sample.ReadBackupLanguage());
+        Assert.Equal("es", settings.Current.Language);
+    }
+
+    [Fact]
+    public void Legacy_main_defers_migration_save_while_backup_is_unreadable()
+    {
+        using var sample = new FakeProfile();
+        byte[] unread = sample.WriteBackupForRotation(corruptMain: false);
+        byte[] legacyMain = "{\"language\":\"it\",\"theme\":\"dark\"}\r\n"u8.ToArray();
+        File.WriteAllBytes(sample.Path, legacyMain);
+
+        var settings = sample.LoadWithBackupLocked();
+
+        Assert.Equal("it", settings.Current.Language);
+        Assert.Equal(legacyMain, File.ReadAllBytes(sample.Path));
+        Assert.Equal(unread, File.ReadAllBytes(sample.Backup));
+        Assert.Empty(sample.Archives());
+        settings.Save();
+        Assert.Equal(unread, File.ReadAllBytes(Assert.Single(sample.Archives())));
+        Assert.NotEqual(legacyMain, File.ReadAllBytes(sample.Path));
+    }
+
+    [Fact]
+    public void A_directory_at_the_unread_backup_path_is_not_moved_or_overwritten()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteBackupForRotation(corruptMain: false);
+        var settings = sample.LoadWithBackupLocked();
+        settings.Update(state => state.Language = "es");
+        byte[] firstMain = File.ReadAllBytes(sample.Path);
+        File.Delete(sample.Backup);
+        Directory.CreateDirectory(sample.Backup);
+        string sentinel = System.IO.Path.Combine(sample.Backup, "keep.txt");
+        File.WriteAllText(sentinel, "synthetic directory contents");
+
+        Assert.True(Record.Exception(() => settings.Update(state => state.Language = "zh"))
+                is IOException or UnauthorizedAccessException);
+
+        Assert.Equal("synthetic directory contents", File.ReadAllText(sentinel));
+        Assert.Equal(firstMain, File.ReadAllBytes(sample.Path));
+        Assert.Equal("es", settings.Current.Language);
+        Assert.Empty(sample.TemporaryFiles());
+    }
+
+    [Fact]
+    public void Removed_unread_backup_does_not_block_the_next_save_or_create_phantom_archives()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteBackupForRotation(corruptMain: false);
+        var settings = sample.LoadWithBackupLocked();
+        settings.Update(state => state.Language = "es");
+        File.Delete(sample.Backup);
+
+        settings.Update(state => state.Language = "zh");
+
+        Assert.Empty(sample.Archives());
+        Assert.Equal("es", sample.ReadBackupLanguage());
+        Assert.Equal("zh", settings.Current.Language);
+    }
+
     private sealed class FakeProfile : IDisposable
     {
         private readonly string _root = Directory.CreateTempSubdirectory("VoltManager-unread-test-").FullName;
@@ -232,6 +381,26 @@ public sealed class SettingsUnreadMainTests
             });
             File.AppendAllText(Path, "\r\n  \r\n");
             if (!hasBackup) File.Delete(Backup);
+        }
+
+        public string? ReadBackupLanguage()
+        {
+            using var json = JsonDocument.Parse(File.ReadAllBytes(Backup));
+            return json.RootElement.GetProperty("language").GetString();
+        }
+
+        public byte[] WriteBackupForRotation(bool corruptMain)
+        {
+            byte[] unread = "{\"language\":\"en\",\"themeColor\":\"Blue\"}\r\n  "u8.ToArray();
+            File.WriteAllBytes(Backup, unread);
+            if (corruptMain) File.WriteAllText(Path, "{ synthetic corrupt main");
+            return unread;
+        }
+
+        public SettingsService LoadWithBackupLocked(Action<string, string, string>? replace = null)
+        {
+            using var locked = new FileStream(Backup, FileMode.Open, FileAccess.Read, FileShare.None);
+            return replace == null ? new SettingsService(Path) : new SettingsService(Path, replace);
         }
 
         public SettingsService LoadWhileLocked(Action<string, string, string>? replace = null)

@@ -16,6 +16,7 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
 
     private bool _mainKnownGood;
     private bool _backupKnownGood;
+    private bool _backupUnreadable;
     private string BackupPath => path + ".bak";
 
     internal AppSettings Load(out bool needsThemeMigrationSave)
@@ -25,9 +26,9 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         if (main == SettingsLoadResult.Loaded)
         {
             _mainKnownGood = true;
-            needsThemeMigrationSave = needsMigration;
-            SettingsLoadResult backupStatus = TryLoadSettings(BackupPath, out _, out _, out _, retryTransient: false);
-            _backupKnownGood = backupStatus == SettingsLoadResult.Loaded;
+            SettingsLoadResult backupStatus = ReadBackup(out _, out _, retryTransient: false);
+            // Do not turn a locked backup into a failing save from the constructor.
+            needsThemeMigrationSave = needsMigration && !_backupUnreadable;
             if (backupStatus is SettingsLoadResult.Missing or SettingsLoadResult.Corrupt)
                 RefreshBackupFromKnownGoodMain();
             return loaded!;
@@ -42,9 +43,8 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
                 BackupCorruptSettings();
         }
 
-        if (TryLoadSettings(BackupPath, out AppSettings? backup, out bool backupNeedsMigration, out _) == SettingsLoadResult.Loaded)
+        if (ReadBackup(out AppSettings? backup, out bool backupNeedsMigration) == SettingsLoadResult.Loaded)
         {
-            _backupKnownGood = true;
             Logger.Warn("Loaded settings from last-known-good backup: " + BackupPath);
             if (main != SettingsLoadResult.Unreadable && RestoreMainFromBackup())
                 needsThemeMigrationSave = backupNeedsMigration;
@@ -52,6 +52,14 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         }
 
         return new AppSettings().Normalize();
+    }
+
+    private SettingsLoadResult ReadBackup(out AppSettings? backup, out bool needsMigration, bool retryTransient = true)
+    {
+        SettingsLoadResult result = TryLoadSettings(BackupPath, out backup, out needsMigration, out _, retryTransient);
+        _backupKnownGood = result == SettingsLoadResult.Loaded;
+        _backupUnreadable = result == SettingsLoadResult.Unreadable;
+        return result;
     }
 
     internal enum SettingsLoadResult { Loaded, Missing, Corrupt, Unreadable }
@@ -156,18 +164,8 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
     }
 
     private void CommitUnconfirmedMain(Action<Stream> stage)
-    {
-        string temporary = path + $".recovery-{Guid.NewGuid():N}.tmp";
-        bool stagingCreated = false;
-        try
+        => WithStagedFile("recovery", stage, temporary =>
         {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stagingCreated = true;
-                stage(stream);
-                stream.Flush(flushToDisk: true);
-            }
-
             try
             {
                 // A main may have appeared since Load, even when it was missing then.
@@ -183,6 +181,68 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             }
 
             _mainKnownGood = true;
+        });
+
+    private void CommitWithUnreadBackup(AppSettings settings)
+        => WithStagedFile("recovery", stream => JsonSerializer.Serialize(stream, settings, JsonOptions), temporary =>
+        {
+            WithStagedFile("recovery-backup", stream =>
+            {
+                using var main = File.OpenRead(path);
+                main.CopyTo(stream);
+            }, RotateUnreadBackup);
+
+            // The previous main is already in .bak. Do not have File.Replace
+            // write to .bak again: another writer might have made a new backup.
+            File.Move(temporary, path, overwrite: true);
+        });
+
+    private void RotateUnreadBackup(string stagedBackup)
+    {
+        try
+        {
+            File.Move(stagedBackup, BackupPath, overwrite: false);
+        }
+        catch (IOException)
+        {
+            try
+            {
+                // Preserve the actual backup being displaced before committing the main.
+                FileAttributes attributes = File.GetAttributes(BackupPath);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw new IOException("The unread settings backup is not a regular file.");
+
+                string recovery = CreateBackupPath("before-recovery-backup");
+                File.Move(BackupPath, recovery, overwrite: false);
+                Logger.Warn("Preserved unread settings backup in recovery backup: " + recovery);
+            }
+            catch (FileNotFoundException)
+            {
+                // It disappeared after the first move attempt. Still never overwrite.
+            }
+
+            // If another writer placed a backup here, this fails without changing
+            // either the new backup or the main. Keep the pending protection for a retry.
+            File.Move(stagedBackup, BackupPath, overwrite: false);
+        }
+
+        _backupKnownGood = true;
+        _backupUnreadable = false;
+    }
+
+    private void WithStagedFile(string purpose, Action<Stream> stage, Action<string> commit)
+    {
+        string temporary = path + $".{purpose}-{Guid.NewGuid():N}.tmp";
+        bool stagingCreated = false;
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stagingCreated = true;
+                stage(stream);
+                stream.Flush(flushToDisk: true);
+            }
+            commit(temporary);
         }
         finally
         {
@@ -270,7 +330,16 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             CommitUnconfirmedMain(stream => JsonSerializer.Serialize(stream, settings, JsonOptions));
             // Do not rotate (or overwrite) the backup that recovery may depend on.
             if (!_backupKnownGood && TryCopyAtomically(path, BackupPath, overwrite: false))
+            {
                 _backupKnownGood = true;
+                _backupUnreadable = false;
+            }
+            return;
+        }
+
+        if (_backupUnreadable)
+        {
+            CommitWithUnreadBackup(settings);
             return;
         }
 
