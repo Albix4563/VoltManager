@@ -54,7 +54,7 @@ function mountTimeoutUi() {
     mount.innerHTML = `
 <div class="power-timeout-panel" id="power-timeout-panel">
 <div class="power-timeout-heading">
-<span class="power-timeout-heading-icon"><span aria-hidden="true" class="material-symbols-outlined">schedule</span></span>
+<span class="power-timeout-heading-icon"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
 <div><h3 class="text-title-md text-on-surface font-semibold" id="power-timeout-title"></h3>
 <p class="text-label-sm text-on-surface-variant mt-1" id="power-timeout-sub"></p></div>
 </div>
