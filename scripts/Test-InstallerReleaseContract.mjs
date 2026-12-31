@@ -74,3 +74,23 @@ test('the updater uses the installed app window, not the process that delegates 
     assert.match(native, /Get-CimInstance[\s\S]*?ParentProcessId/);
     assert.doesNotMatch(native, /\$state\.OldApp = Start-OwnedProcess/);
 });
+
+test('the native gate rejects batteries and pre-existing artifacts touched by actual Setup cleanup', () => {
+    const power = read('src/VoltManager/Features/Power/PowerSourcePlanService.cs');
+    const operations = read('src/VoltManager.Setup/Engine/UninstallSystemOperations.cs');
+    const artifacts = read('src/VoltManager/Host/VoltManagerArtifacts.cs');
+    const native = read('scripts/Test-InstallerLifecycle.ps1');
+    assert.ok(power.indexOf('if (IsLowBatteryOnDc(source') < power.indexOf('if (!cfg.Enabled)'));
+    assert.match(power, /private static partial bool GetSystemPowerStatus/);
+    const firewall = operations.match(/FirewallRuleName = "([^"]+)"/)?.[1];
+    const certificate = operations.match(/CertificateSubject = "([^"]+)"/)?.[1];
+    assert.ok(firewall && native.includes(firewall));
+    assert.ok(certificate && native.includes(certificate));
+    assert.match(artifacts, /TryDeleteDirectoryTree\(UpdatesDirectory,/);
+    assert.match(native, /@\(\$appData, \$localData, \$commonData\)/);
+    assert.match(native, /GetSystemPowerStatus/);
+    assert.match(native, /Assert-GuestBatteryFlag \(\[VoltManagerInstallerPowerStatus\]::ReadBatteryFlag\(\)\)/);
+    assert.match(native, /ValidateSet\('\/GETACTIVESCHEME', '\/LIST'\)/);
+    assert.doesNotMatch(native, /\/(?:setactive|delete|duplicatescheme)\b/i);
+    assert.match(native, /Get-CimInstance Win32_Process -Filter "Name='explorer\.exe' AND SessionId=\$runnerSessionId"/);
+});
