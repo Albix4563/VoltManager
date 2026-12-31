@@ -208,29 +208,35 @@ public sealed class ScheduledPowerActionService : IDisposable
         lock (_sync)
         {
             _started = false;
-            ++_generation;
-            CancelTimersUnsafe();
+            InvalidateTimersUnsafe();
         }
     }
 
     private void ReplaceScheduleUnsafe(Action<AppSettings> update)
     {
-        bool supersededRelative = _settings.ReadSnapshot.AutoShutdown is
-            { Enabled: true, Mode: ScheduledPowerMode.Relative };
-        ++_generation; // queued callbacks must be invalid even if the disk write fails
-        CancelTimersUnsafe();
+        var previous = _settings.ReadSnapshot.AutoShutdown;
+        bool keepDailyUntilCommit = previous is { Enabled: true, Mode: ScheduledPowerMode.Daily };
+        // Daily callbacks are serialized by _sync. If the save fails, the same
+        // timer and generation must survive, including a callback that already
+        // persisted today's claim and is about to dispatch outside the lock.
+        if (!keepDailyUntilCommit)
+            InvalidateTimersUnsafe();
+
         try
         {
             _settings.Update(update);
-            _relativeClearPending = false;
         }
         catch
         {
-            // Cancel/replacement was requested. A failed save must not rearm the old
-            // action on Resume or Start; retry only clearing it from disk.
-            _relativeClearPending |= supersededRelative;
+            // Relative cancellation must still fail closed: Resume or Start may
+            // retry clearing persisted settings but must not run the old action.
+            _relativeClearPending |= previous is { Enabled: true, Mode: ScheduledPowerMode.Relative };
             throw;
         }
+
+        if (keepDailyUntilCommit)
+            InvalidateTimersUnsafe();
+        _relativeClearPending = false;
     }
 
     private void ArmRelativeTimerUnsafe(TimeSpan remaining)
@@ -426,8 +432,9 @@ public sealed class ScheduledPowerActionService : IDisposable
         }
     }
 
-    private void CancelTimersUnsafe()
+    private void InvalidateTimersUnsafe()
     {
+        ++_generation; // Fence callbacks already queued, even after Dispose.
         _relativeTimer?.Dispose();
         _relativeTimer = null;
 
