@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
 const readUtf8 = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const read = (path, load = readUtf8) => load(path);
+const read = (path, load = readUtf8) => load(path).replaceAll('\r\n', '\n');
 const releasePath = '.github/workflows/release.yml';
 const ci = read('.github/workflows/ci.yml');
 const build = read('build.ps1');
