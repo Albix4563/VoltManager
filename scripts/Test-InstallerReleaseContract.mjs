@@ -50,3 +50,27 @@ test('only the separate publisher can write, after checking the same-run assets 
     assert.match(publisher[verify], /needs\.package\.outputs\.installer_digest/);
     assert.doesNotMatch(publisher[verify], /^        (?:if|continue-on-error):/m);
 });
+
+test('the lifecycle follows the actual Setup app-registration and uninstaller image contract', () => {
+    const engine = read('src/VoltManager.Setup/Engine/InstallEngine.cs');
+    const native = read('scripts/Test-InstallerLifecycle.ps1');
+    const register = engine.slice(engine.indexOf('private static void WriteArpEntry'));
+    const copy = engine.slice(engine.indexOf('private static void CopyUninstallerFromSource'));
+    const expected = copy.match(/Path\.Combine\(installDir, "([^"]+)"\)/)?.[1];
+    assert.equal(expected, register.match(/Path\.Combine\(installDir, "([^"]+)"\)/)?.[1]);
+    assert.ok(expected && native.includes(`$uninstaller = Join-Path $installDir '${expected}'`),
+        'the installed uninstaller must be the same leaf written by Setup and registered in ARP');
+    assert.match(native, /\$_\.Path -eq \$uninstaller/);
+    assert.match(native, /Start-OwnedProcess \$candidate @\('\/uninstall', '\/SILENT', '--target', \$installDir/);
+});
+
+test('the updater uses the installed app window, not the process that delegates startup', () => {
+    const startup = read('src/VoltManager/Host/App.Reliability.cs');
+    const supervisor = read('src/VoltManager/Reliability/ReliabilityPrimitives.cs');
+    const native = read('scripts/Test-InstallerLifecycle.ps1');
+    assert.match(startup, /if \(SupervisorBootstrap\.TryDelegate\(arguments\)\)\s*Environment\.Exit/);
+    assert.match(supervisor, /Process\.Start\(startInfo\)\?\.Dispose\(\);\s*return true;/);
+    assert.match(native, /\$state\.OldApp = Wait-Evidence[\s\S]*?Find-OwnedAppWindow/);
+    assert.match(native, /Get-CimInstance[\s\S]*?ParentProcessId/);
+    assert.doesNotMatch(native, /\$state\.OldApp = Start-OwnedProcess/);
+});
