@@ -21,6 +21,7 @@ public sealed partial class PowerRequestCoordinator
         bool userOverrideActive = policy.Override?.IsActive(now) == true;
         bool canAutoSwitch = policy.MasterAutomationEnabled && policy.AppProfilesEnabled && !userOverrideActive;
         var state = AppProfiles.Current;
+        if (!CallbackIsCurrent()) return true;
 
         if (canAutoSwitch && state.Active && state.TargetPlan != null)
         {
@@ -39,7 +40,7 @@ public sealed partial class PowerRequestCoordinator
                     "appProfile",
                     "profile_applied",
                     ("appName", profileName))))
-                SetActivePlan(Power.GetActivePlan());
+                ReadActivePlanIfCurrent();
             return true;
         }
 
@@ -61,7 +62,7 @@ public sealed partial class PowerRequestCoordinator
                         "appProfile",
                         "profile_session_ended",
                         ("appName", profileName))))
-                SetActivePlan(Power.GetActivePlan());
+                ReadActivePlanIfCurrent();
             return true;
         }
 
@@ -76,15 +77,15 @@ public sealed partial class PowerRequestCoordinator
             && policy.Override?.IsActive(now) != true
             && AppProfiles.Current.Active
             && AppProfiles.Current.KeepAwakeRequested;
-        SetAppProfileKeepAwakeRequest(requested);
+        if (CallbackIsCurrent()) SetAppProfileKeepAwakeRequest(requested);
     }
 
     private void SetAppProfileKeepAwakeRequest(bool requested)
     {
         if (_appProfileKeepAwakeRequested == requested)
             return;
+        _setAwakeRequest(requested);
         _appProfileKeepAwakeRequested = requested;
-        Awake.SetAutomationRequest(requested);
     }
 
     private bool HandleHeavyAppDetection(DateTime now)
@@ -94,6 +95,7 @@ public sealed partial class PowerRequestCoordinator
         bool userOverrideActive = policy.Override?.IsActive(now) == true;
         bool canAutoSwitch = policy.MasterAutomationEnabled && policy.HeavyAppDetectionEnabled && !userOverrideActive;
         var state = HeavyApps.Current;
+        if (!CallbackIsCurrent()) return true;
 
         if (canAutoSwitch && state.PlanSwitchActive)
         {
@@ -116,7 +118,7 @@ public sealed partial class PowerRequestCoordinator
                     ("appName", activeProcess?.Name),
                     ("kind", activeProcess?.Kind),
                     ("detectionReason", activeProcess?.Reason))))
-                SetActivePlan(Power.GetActivePlan());
+                ReadActivePlanIfCurrent();
             return true;
         }
 
@@ -144,7 +146,7 @@ public sealed partial class PowerRequestCoordinator
                         ("appName", appName),
                         ("kind", kind),
                         ("detectionReason", detectionReason))))
-                SetActivePlan(Power.GetActivePlan());
+                ReadActivePlanIfCurrent();
             return true;
         }
 
