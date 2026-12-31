@@ -45,6 +45,7 @@ test('only the separate publisher can write, after checking the same-run assets 
     assert.match(jobs.release, /contents: write/);
     assert.doesNotMatch(jobs.release, /build\.ps1|Test-InstallerLifecycle\.ps1/);
     assert.match(publisher[download], /artifact-ids:\s*\$\{\{\s*needs\.package\.outputs\.artifact_id\s*\}\}/);
+    assert.match(publisher[download], /merge-multiple: true/);
     assert.match(publisher[verify], /needs\.package\.outputs\.manifest_digest/);
     assert.match(publisher[verify], /needs\.package\.outputs\.installer_digest/);
     assert.doesNotMatch(publisher[verify], /^        (?:if|continue-on-error):/m);
