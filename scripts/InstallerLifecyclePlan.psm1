@@ -15,4 +15,11 @@ function Invoke-InstallerLifecyclePlan {
     }
 }
 
-Export-ModuleMember -Function Invoke-InstallerLifecyclePlan
+# SYSTEM_POWER_STATUS flag 128 unambiguously means no system battery.
+# 255 is unknown, even though its 128 bit is set.
+function Assert-GuestBatteryFlag {
+    param([Parameter(Mandatory)][byte]$Flag)
+    if ($Flag -ne 128) { throw 'The Windows runner must positively report no system battery.' }
+}
+
+Export-ModuleMember -Function Invoke-InstallerLifecyclePlan, Assert-GuestBatteryFlag

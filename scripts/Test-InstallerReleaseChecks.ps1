@@ -14,6 +14,12 @@ function Expect-Failure([scriptblock]$Run, [string]$Message) {
     throw "Expected this failure but no exception occurred: $Message"
 }
 
+Assert-GuestBatteryFlag 128
+foreach ($flag in 0, 1, 2, 8, 129, 255) {
+    $badFlag = $flag
+    Expect-Failure { Assert-GuestBatteryFlag $badFlag } 'positively report no system battery'
+}
+
 $order = 'Preflight', 'InstallCandidate', 'VerifyCandidate', 'UninstallCandidate', 'VerifyRemoved',
     'InstallPrevious', 'VerifyPrevious', 'PreparePreviousApp', 'UpdateToCandidate', 'VerifyCandidate',
     'VerifyAppRestart', 'UninstallCandidate', 'VerifyRemoved', 'VerifyDataRetained'
@@ -39,6 +45,67 @@ $missing = $operations.Clone()
 $missing.Remove('UpdateToCandidate')
 Expect-Failure { Invoke-InstallerLifecyclePlan $missing } 'Missing lifecycle operation'
 Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
+
+# Load only the exact, side-effect-free function definition, never the Windows
+# script entry point, into a scope with fake process and CIM observations.
+& {
+    $tokens = $errors = $null
+    $nativePath = Join-Path $PSScriptRoot 'Test-InstallerLifecycle.ps1'
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($nativePath, [ref]$tokens, [ref]$errors)
+    if ($errors) { throw 'The Windows lifecycle script failed to parse.' }
+    $finder = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq 'Find-OwnedAppWindow'
+    }, $true)
+    if (-not $finder) { throw 'Missing executable-identity matcher.' }
+    . ([scriptblock]::Create($finder.Extent.Text))
+
+    $appExe = 'fake/owned/VoltManager.exe'
+    $supervisorExe = 'fake/owned/VoltManager.Supervisor.exe'
+    $runnerSessionId = 2
+    $after = [DateTime]'2020-06-01T10:00:00'
+    function New-FakeProcess($Id, $Path, $Session, $Start, $Handle) {
+        $fake = [pscustomobject]@{
+            Id = $Id; Path = $Path; SessionId = $Session; StartTime = $Start
+            MainWindowHandle = $Handle; HasExited = $false
+        }
+        $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+        return $fake
+    }
+    function Get-Process {
+        [CmdletBinding()]param([string]$Name)
+        if ($Name -ne 'VoltManager') { throw 'Unexpected process inventory request.' }
+        $fixtureProcesses
+    }
+    function Get-CimInstance($ClassName, $Filter) {
+        if ($ClassName -ne 'Win32_Process' -or $Filter -notmatch '^ProcessId=(\d+)$') {
+            throw 'Unexpected CIM query.'
+        }
+        $processTree[[int]$Matches[1]]
+    }
+
+    $valid = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+    $foreign = New-FakeProcess 12 'fake/other/VoltManager.exe' 2 $after.AddSeconds(1) 1
+    $remote = New-FakeProcess 13 $appExe 9 $after.AddSeconds(1) 1
+    $old = New-FakeProcess 14 $appExe 2 $after.AddSeconds(-1) 1
+    $wrongParent = New-FakeProcess 15 $appExe 2 $after.AddSeconds(1) 1
+    $hidden = New-FakeProcess 16 $appExe 2 $after.AddSeconds(1) 0
+    $processTree = @{
+        11 = @{ ParentProcessId = 20 }
+        15 = @{ ParentProcessId = 21 }
+        20 = @{ ParentProcessId = 10; ExecutablePath = $supervisorExe; SessionId = 2; CreationDate = $after }
+        21 = @{ ParentProcessId = 9; ExecutablePath = $supervisorExe; SessionId = 2; CreationDate = $after }
+    }
+    $fixtureProcesses = @($foreign, $remote, $old, $wrongParent, $hidden, $valid)
+    Assert-Equal 11 (Find-OwnedAppWindow -StartedAfter $after -LauncherId 10).Id 'fresh exact supervised child'
+    Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -LauncherId 88) 'reject wrong launcher provenance'
+    $fixtureProcesses = @($old, $foreign, $remote, $hidden, $valid)
+    Assert-Equal 11 (Find-OwnedAppWindow -StartedAfter $after -ExcludeId 14).Id 'fresh exact update relaunch'
+    Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -ExcludeId 11) 'reject excluded old app identity'
+    $fixtureProcesses += (New-FakeProcess 17 $appExe 2 $after.AddSeconds(2) 1)
+    Expect-Failure { Find-OwnedAppWindow -StartedAfter $after } 'does not have a unique process identity'
+}
 
 $assetCheck = Join-Path $PSScriptRoot 'Confirm-ReleaseAssets.ps1'
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vm-inert-artifact-test-' + [guid]::NewGuid().ToString('N'))
@@ -88,4 +155,4 @@ try {
     # This directory and every entry were created by this synthetic test.
     Remove-Item -LiteralPath $directory -Recurse -Force
 }
-Write-Host 'PASS: lifecycle order and fail-fast gates; handoff tampering and missing assets; no installer executed.'
+Write-Host 'PASS: lifecycle order and fail-fast gates; battery flags and app identity; handoff tampering and missing assets; no installer executed.'
