@@ -9,6 +9,7 @@
   <data name="Dashboard_Retry" xml:space="preserve"><value>重试</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>打开 VoltManager</value></data>
   <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>因无法在预定时间执行，已跳过计划的电源操作。如有需要，请重新设置定时器。</value></data>
+  <data name="Tray_DailyScheduleSaveFailed" xml:space="preserve"><value>VoltManager 未能保存每日定时器的状态。本次未执行电源操作，仅在预定的那一分钟内重试。</value></data>
   <data name="Tray_ActionFailed" xml:space="preserve"><value>托盘操作失败。请查看日志了解详细信息。</value></data>
   <data name="Tray_PowerPlanCategory" xml:space="preserve"><value>电源计划</value></data>
   <data name="Tray_PcControlsCategory" xml:space="preserve"><value>电脑控制</value></data>
