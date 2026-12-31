@@ -56,6 +56,14 @@ public sealed class StartupLocationTests
             ancestor ? StartupLocationPolicy.Entry.Ancestor : StartupLocationPolicy.Entry.Image));
 
     [Theory]
+    [InlineData(0, 0, (int)StartupLocation.Protected)]
+    [InlineData(2, 0, (int)StartupLocation.Unsuitable)]
+    [InlineData(2, 2, (int)StartupLocation.Unknown)]
+    [InlineData(2, 4, (int)StartupLocation.Unsuitable)]
+    public void Ambiguous_effective_permissions_never_authorize_cleanup(int allow, int deny, int result)
+        => Assert.Equal((StartupLocation)result, StartupLocationPolicy.ClassifyGrants(allow, deny));
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Known_folder_acl_descriptors_on_windows(bool protectedOwner)
@@ -67,6 +75,8 @@ public sealed class StartupLocationTests
         Assert.Equal(protectedOwner ? StartupLocation.Protected : StartupLocation.Unsuitable,
             StartupLocationPolicy.Evaluate(sd, StartupLocationPolicy.Entry.Directory));
         Assert.Equal(StartupLocation.Unsuitable, StartupLocationPolicy.Evaluate(new RawSecurityDescriptor("O:BAG:BA"), StartupLocationPolicy.Entry.Directory));
+        var ambiguous = new RawSecurityDescriptor("O:BAG:BAD:(D;;FW;;;BU)(A;;FA;;;BA)(A;;FW;;;BU)");
+        Assert.Equal(StartupLocation.Unknown, StartupLocationPolicy.Evaluate(ambiguous, StartupLocationPolicy.Entry.Directory));
     }
 
     [Fact]

@@ -49,7 +49,7 @@ internal static class StartupLocationPolicy
         try
         {
             string root = image.Substring(0, 3);
-            if (!fixedVolume(root)) return StartupLocation.Unsuitable;
+            if (!fixedVolume(root)) return StartupLocation.Unknown;
             string[] parts = image.Substring(3).Split('\\');
             string path = root;
             for (int i = 0; i <= parts.Length; i++)
@@ -80,29 +80,46 @@ internal static class StartupLocationPolicy
     internal static StartupLocation Evaluate(RawSecurityDescriptor sd, Entry kind)
     {
         if (sd.Owner == null) return StartupLocation.Unknown;
-        if (!Trusted(sd.Owner.Value) || sd.DiscretionaryAcl == null || (sd.ControlFlags & ControlFlags.DiscretionaryAclPresent) == 0)
+        if (sd.DiscretionaryAcl == null || (sd.ControlFlags & ControlFlags.DiscretionaryAclPresent) == 0)
             return StartupLocation.Unsuitable;
+        int allowedChanges = 0, deniedChanges = 0;
+        bool ownerRights = false;
         foreach (GenericAce ace in sd.DiscretionaryAcl)
         {
             if ((ace.AceFlags & AceFlags.InheritOnly) != 0) continue;
-            // Do not count an ACE we cannot interpret as evidence of protection.
             if (ace is not CommonAce common || common.IsCallback) return StartupLocation.Unknown;
-            if (common.AceQualifier == AceQualifier.AccessDenied) continue;
-            if (common.AceQualifier != AceQualifier.AccessAllowed) return StartupLocation.Unknown;
-            if (GrantChangesEntry(common.SecurityIdentifier.Value, common.AccessMask, kind)) return StartupLocation.Unsuitable;
+            string sid = common.SecurityIdentifier.Value;
+            ownerRights |= sid == "S-1-3-4";
+            if (common.AceQualifier == AceQualifier.AccessDenied) deniedChanges |= ChangeMask(common.AccessMask, kind);
+            else if (common.AceQualifier != AceQualifier.AccessAllowed) return StartupLocation.Unknown;
+            else if (!Trusted(sid)) allowedChanges |= ChangeMask(common.AccessMask, kind);
         }
-        return StartupLocation.Protected;
+        if (!Trusted(sd.Owner.Value)) return ownerRights ? StartupLocation.Unknown : StartupLocation.Unsuitable;
+        return ClassifyGrants(allowedChanges, deniedChanges);
+    }
+
+    internal static StartupLocation ClassifyGrants(int allowedChanges, int deniedChanges)
+    {
+        if (allowedChanges == 0) return StartupLocation.Protected;
+        // Group memberships and ACE ordering can affect overlapping deny/allow grants.
+        // Do not remove an existing registration on the basis of an ambiguous effective grant.
+        return (allowedChanges & deniedChanges) != 0 ? StartupLocation.Unknown : StartupLocation.Unsuitable;
     }
 
     private static bool Trusted(string sid) => sid == Administrators || sid == SystemAccount || sid == Installer;
 
     internal static bool GrantChangesEntry(string sid, int mask, Entry kind)
+        => !Trusted(sid) && ChangeMask(mask, kind) != 0;
+
+    private static int ChangeMask(int mask, Entry kind)
     {
-        // Generic write/all and rights affecting an existing object's control or identity.
-        const int change = 0x50000000 | (int)(FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
+        const int change = (int)(FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
             FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes);
         // Creating unrelated siblings in an ancestor (e.g. C:\) is not changing the install tree.
         const int create = (int)(FileSystemRights.WriteData | FileSystemRights.AppendData);
-        return !Trusted(sid) && (mask & (kind == Entry.Ancestor ? change : change | create)) != 0;
+        int relevant = kind == Entry.Ancestor ? change : change | create;
+        if ((mask & 0x10000000) != 0) mask |= relevant; // GENERIC_ALL
+        if ((mask & 0x40000000) != 0) mask |= create | (int)(FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes);
+        return mask & relevant;
     }
 }
