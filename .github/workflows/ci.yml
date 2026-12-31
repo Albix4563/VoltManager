@@ -16,6 +16,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
@@ -140,6 +143,75 @@ jobs:
             Tee-Object -FilePath TestResults/package-smoke.log
           $exitCode = $LASTEXITCODE
           if ($exitCode -ne 0) { exit $exitCode }
+
+      - name: Verify the installer lifecycle on relevant pull requests
+        if: ${{ github.event_name == 'pull_request' }}
+        timeout-minutes: 12
+        shell: pwsh
+        env:
+          VoltManagerSetupReleaseChannel: stable
+        run: |
+          Import-Module .\scripts\InstallerLifecyclePlan.psm1 -Force
+          if (-not (Test-InstallerRunMode -Mode PullRequest -EventName $env:GITHUB_EVENT_NAME `
+              -Job $env:GITHUB_JOB -WorkflowRef $env:GITHUB_WORKFLOW_REF)) {
+            Write-Host 'Not the direct installer pull-request CI job.'
+            return
+          }
+          # Compare the checked-out platform merge result to its first parent, not a branch name.
+          $parents = @( (git rev-list --parents -n 1 HEAD) -split '\s+' )
+          if ($LASTEXITCODE -ne 0 -or $parents.Count -ne 3 -or $parents[0] -ne $env:GITHUB_SHA) {
+            throw 'The pull request merge commit and its first parent could not be verified.'
+          }
+          $installerPaths = @(
+            ':(top,literal).github/workflows/ci.yml', ':(top,literal).github/workflows/release.yml',
+            ':(top,literal)build.ps1', ':(top,literal)Directory.Build.props',
+            ':(top,literal)scripts/Copy-SupervisorPayload.ps1', ':(top,literal)scripts/New-PayloadZip.ps1',
+            ':(top,literal)scripts/Confirm-ReleaseAssets.ps1', ':(top,literal)scripts/InstallerLifecyclePlan.psm1',
+            ':(top,literal)scripts/Test-InstallerLifecycle.ps1', ':(top,literal)scripts/Test-InstallerReleaseChecks.ps1',
+            ':(top,literal)scripts/Test-InstallerReleaseContract.mjs',
+            ':(top,literal)src/VoltManager.Setup/',
+            ':(top,literal)src/Shared/AppThemeColor.cs', ':(top,literal)src/Shared/AppThemeColorPalette.cs',
+            ':(top,literal)src/Shared/GitHubReleasePaging.cs', ':(top,literal)src/Shared/StartupTaskDefinition.cs',
+            ':(top,literal)src/Shared/StartupLocationPolicy.cs',
+            ':(top,literal)src/VoltManager/Host/VoltManagerArtifacts.cs',
+            ':(top,literal)src/VoltManager/Features/Updates/UpdateSessionProtocol.cs')
+          $nativeErrorPreference = $PSNativeCommandUseErrorActionPreference
+          try {
+            # Git uses status 1 for an ordinary difference; anything else must fail closed.
+            $PSNativeCommandUseErrorActionPreference = $false
+            git diff --quiet --no-renames 'HEAD^1' HEAD -- @installerPaths
+            $diffExit = $LASTEXITCODE
+          } finally {
+            $PSNativeCommandUseErrorActionPreference = $nativeErrorPreference
+          }
+          if ((Get-InstallerChangeDisposition $diffExit) -eq 'Skip') {
+            Write-Host 'No installer-related change in this pull request.'
+            return
+          }
+
+          $versionA = '0.0.1'
+          $versionB = '0.0.2'
+          $builtA = "dist/VoltManagerSetup-$versionA.exe"
+          $fixture = Join-Path $env:RUNNER_TEMP "VoltManagerSetup-$versionA.exe"
+          $candidate = "dist/VoltManagerSetup-$versionB.exe"
+          foreach ($file in @($builtA, $fixture, $candidate)) {
+            if (Test-Path -LiteralPath $file) { throw 'Refusing pre-existing synthetic Setup artifacts.' }
+          }
+          try {
+            .\build.ps1 -Version $versionA
+            Move-Item -LiteralPath $builtA -Destination $fixture
+            .\build.ps1 -Version $versionB
+            .\scripts\Test-InstallerLifecycle.ps1 -Mode PullRequest -Installer $candidate -PreviousInstaller $fixture `
+              -Version $versionB -PreviousVersion $versionA -Channel stable
+          } finally {
+            # These job-owned fixtures never enter the CI diagnostics upload.
+            foreach ($file in @($builtA, $fixture, $candidate)) {
+              if (Test-Path -LiteralPath $file -PathType Leaf) {
+                try { Remove-Item -LiteralPath $file -ErrorAction Stop }
+                catch { Write-Warning 'A job-owned fixture will be discarded with the hosted runner.' }
+              }
+            }
+          }
 
       - name: Upload CI diagnostics
         if: always()

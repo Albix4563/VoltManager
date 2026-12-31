@@ -17,18 +17,28 @@ jobs:
     permissions:
       contents: read
 
-  release:
+  package:
     # A marked Dev diagnostic still runs the entire verify job, but may never publish a tag or assets.
     if: ${{ success() && !(github.ref == 'refs/heads/Dev' && startsWith(github.event.head_commit.message, '[diagnostics-only] ')) }}
     needs: verify
     runs-on: windows-latest
+    timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      name: ${{ steps.ver.outputs.name }}
+      is_preview: ${{ steps.ver.outputs.is_preview }}
+      manifest_digest: ${{ steps.checksums.outputs.manifest_digest }}
+      installer_digest: ${{ steps.installer.outputs.installer_digest }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Verify release commit
         shell: pwsh
@@ -61,7 +71,9 @@ jobs:
           while ((git tag --list "v$prefix.$build$suffix").Count -gt 0) {
             $build++
           }
+          if ($build -le 0) { throw 'A lower fixture version cannot be computed.' }
           $version = "$prefix.$build"
+          $fixtureVersion = "$prefix.$($build - 1)"
 
           if ($isDev) {
             $tag = "v$version-alpha"
@@ -74,6 +86,7 @@ jobs:
             $name = "VoltManager v$version"
           }
           "version=$version"            | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "fixture_version=$fixtureVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag"                    | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "name=$name"                  | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "is_preview=$($isPrerelease.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -84,11 +97,42 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Check installer gate and handoff contract
+        shell: pwsh
+        run: |
+          node --test scripts/Test-InstallerReleaseContract.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\scripts\Test-InstallerReleaseChecks.ps1
+
+      - name: Build older fixture from this same commit
+        shell: pwsh
+        env:
+          VoltManagerSetupReleaseChannel: stable
+        run: |
+          .\build.ps1 -Version '${{ steps.ver.outputs.fixture_version }}'
+          $fixture = 'VoltManagerSetup-${{ steps.ver.outputs.fixture_version }}.exe'
+          Move-Item -LiteralPath (Join-Path 'dist' $fixture) -Destination (Join-Path $env:RUNNER_TEMP $fixture)
+
       - name: Build release payload and installer
         shell: pwsh
         env:
           VoltManagerSetupReleaseChannel: ${{ steps.ver.outputs.setup_channel }}
         run: .\build.ps1 -Version '${{ steps.ver.outputs.version }}'
+
+      - name: Verify the exact release installer on this disposable Windows runner
+        id: installer
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $candidate = 'dist/VoltManagerSetup-${{ steps.ver.outputs.version }}.exe'
+          $fixture = Join-Path $env:RUNNER_TEMP 'VoltManagerSetup-${{ steps.ver.outputs.fixture_version }}.exe'
+          $before = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash
+          .\scripts\Test-InstallerLifecycle.ps1 -Installer $candidate -PreviousInstaller $fixture `
+            -Version '${{ steps.ver.outputs.version }}' -PreviousVersion '${{ steps.ver.outputs.fixture_version }}' `
+            -Channel '${{ steps.ver.outputs.setup_channel }}'
+          $after = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash
+          if ($before -ne $after) { throw 'The verified Setup executable changed during the smoke test.' }
+          "installer_digest=$after" >> $env:GITHUB_OUTPUT
 
       - name: Build portable zip (self-contained, no installer)
         shell: pwsh
@@ -116,6 +160,7 @@ jobs:
             "VoltManager interactive update protocol v1`n")
 
       - name: Compute SHA256SUMS
+        id: checksums
         shell: pwsh
         run: |
           # Formato sha256sum ("<hex>  <nome>"): l'app e il Setup verificano l'installer prima di avviarlo.
@@ -130,17 +175,61 @@ jobs:
           }
           [IO.File]::WriteAllText((Join-Path (Resolve-Path 'dist').Path 'SHA256SUMS'), (($lines -join "`n") + "`n"))
           Get-Content dist/SHA256SUMS
+          $manifestDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/SHA256SUMS').Hash
+          "manifest_digest=$manifestDigest" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Path release-assets | Out-Null
+          foreach ($asset in ($assets + 'dist/SHA256SUMS')) {
+            Copy-Item -LiteralPath $asset -Destination release-assets
+          }
+
+      - name: Hand off only the verified release assets
+        id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voltmanager-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: package
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Fetch the exact tested artifact from this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          merge-multiple: true
+          path: release-assets
+
+      - name: Verify release artifact identity before publishing
+        shell: pwsh
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -ne '${{ github.sha }}') { throw 'Release checkout mismatch.' }
+          .\scripts\Confirm-ReleaseAssets.ps1 -Directory release-assets `
+            -Version '${{ needs.package.outputs.version }}' `
+            -ManifestDigest '${{ needs.package.outputs.manifest_digest }}' `
+            -InstallerDigest '${{ needs.package.outputs.installer_digest }}'
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: ${{ steps.ver.outputs.tag }}
+          tag_name: ${{ needs.package.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ steps.ver.outputs.name }}
-          prerelease: ${{ steps.ver.outputs.is_preview }}
+          name: ${{ needs.package.outputs.name }}
+          prerelease: ${{ needs.package.outputs.is_preview }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            dist/VoltManagerSetup-${{ steps.ver.outputs.version }}.exe
-            dist/VoltManager-portable-${{ steps.ver.outputs.version }}-win-x64.zip
-            dist/VoltManagerUpdateUiProtocol-v1.txt
-            dist/SHA256SUMS
+            release-assets/VoltManagerSetup-${{ needs.package.outputs.version }}.exe
+            release-assets/VoltManager-portable-${{ needs.package.outputs.version }}-win-x64.zip
+            release-assets/VoltManagerUpdateUiProtocol-v1.txt
+            release-assets/SHA256SUMS
