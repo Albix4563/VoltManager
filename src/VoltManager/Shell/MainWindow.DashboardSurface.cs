@@ -38,12 +38,10 @@ public partial class MainWindow
 
         public void HideWindow() => Run(() =>
         {
-            _owner._lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(
-                _owner.WindowState,
-                _owner._lastVisibleWindowState);
-            long closeIntent = _owner._explicitOpenRevision;
+            _owner._presentation.RememberVisibleState(_owner.WindowState);
+            long closeIntent = _owner._presentation.OpenIntentRevision;
             _owner.Hide();
-            if (closeIntent == _owner._explicitOpenRevision && !_owner.IsVisible) _owner.ShowInTaskbar = false;
+            if (closeIntent == _owner._presentation.OpenIntentRevision && !_owner.IsVisible) _owner.ShowInTaskbar = false;
         });
 
         public void ShowAndActivateWindow() => Run(_owner.ShowWindowShell);
