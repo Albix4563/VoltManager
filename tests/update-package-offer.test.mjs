@@ -18,7 +18,11 @@ async function scenario(t, reply) {
   const nodes = new Map(ids.map(id => [id, env.document.registerId(new FakeNode({ id, classes: ['hidden'] }))]));
   const calls = [];
   const windows = [];
-  env.window.Host.call = async (method, args) => { calls.push([method, args]); return reply; };
+  env.window.Host.call = async (method, args) => {
+    calls.push([method, args]);
+    if (reply instanceof Error) throw reply;
+    return reply;
+  };
   env.window.open = url => windows.push(url);
   const { initUpdatesModal, openUpdateModal, refreshLabels } = await import('../src/VoltManager/wwwroot/js/sections/settings/updates-modal.js?test=' + ++run);
   initUpdatesModal();
@@ -67,4 +71,19 @@ test('legacy result is an explicit manual offer, not successful installation or 
   await h.click();
   assert.deepEqual(h.calls, [['downloadUpdate', { url }]]);
   assert.deepEqual(h.windows, [url]);
+});
+
+test('installer rejection displays localized copy, not raw diagnostic details, and restores retry', async t => {
+  const hint = 'FAKE-PRIVATE-CONTEXT';
+  const h = await scenario(t, new Error(hint));
+  await h.i18n.onHostLanguageChanged({ language: 'es' });
+  h.offer(base + 'VoltManagerSetup-2.0.0.exe', 'inApp');
+  await h.click();
+  const status = h.nodes.get('upd-modal-state-msg').textContent;
+  assert.match(status, /descarga|actualizaci[oó]n|instal/i);
+  assert.doesNotMatch(status, new RegExp(hint));
+  assert.equal(h.nodes.get('upd-modal-btn-install').disabled, false);
+  await h.click();
+  assert.equal(h.calls.length, 2);
+  assert.deepEqual(h.windows, []);
 });

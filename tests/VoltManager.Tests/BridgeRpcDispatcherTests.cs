@@ -57,6 +57,27 @@ public class BridgeRpcDispatcherTests
     }
 
     [Fact]
+    public async Task DispatchAsync_safe_error_does_not_expose_exception_details()
+    {
+        const string privateFixture = "FAKE-PRIVATE-CONTEXT";
+        var dispatcher = new BridgeRpcDispatcher(
+            [new FakeHandler(["read"], (_, _, _) => throw new System.IO.IOException(
+                privateFixture + "\r\n" + new string('x', 4000)))],
+            _ => "Unknown request");
+
+        var result = await dispatcher.DispatchAsync(
+            """{"id":"r-private","method":"read"}""", CancellationToken.None);
+
+        Assert.NotNull(result.ReplyJson);
+        Assert.DoesNotContain(privateFixture, result.ReplyJson);
+        using var doc = JsonDocument.Parse(result.ReplyJson);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+        Assert.NotNull(result.LogMessage);
+        Assert.DoesNotContain(privateFixture, result.LogMessage);
+        Assert.Contains(nameof(System.IO.IOException), result.LogMessage);
+    }
+
+    [Fact]
     public async Task DispatchAsync_unknown_method_returns_failure_for_valid_id()
     {
         var dispatcher = new BridgeRpcDispatcher([], method => $"unknown: {method}");
