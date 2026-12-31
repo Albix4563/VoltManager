@@ -340,6 +340,21 @@ public class UpdateRpcHandlerTests
         Assert.Equal((2, deferFirst ? 1 : 0, 1), (downloads, deferrals, exits));
     }
 
+    [Fact]
+    public async Task Legacy_setup_downgrade_presented_through_rpc_never_launches_or_exits()
+    {
+        const string url = "https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManagerSetup-2.0.0.exe";
+        int downloads = 0, launches = 0, exits = 0;
+        var handler = Create(download: (_, _) => { downloads++; throw new UpdateRequiresManualDownloadException(url); },
+            launch: (_, _, _) => { launches++; return Task.CompletedTask; }, exit: () => exits++);
+        object? response = await handler.HandleAsync("downloadUpdate", Payload(new { url }), CancellationToken.None);
+        JsonElement json = JsonSerializer.SerializeToElement(response, BridgeRpc.JsonOpts);
+        Assert.False(json.GetProperty("success").GetBoolean());
+        Assert.True(json.GetProperty("manual").GetBoolean());
+        Assert.Equal(url, json.GetProperty("url").GetString());
+        Assert.Equal((1, 0, 0), (downloads, launches, exits));
+    }
+
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static UpdateRpcHandler Create(

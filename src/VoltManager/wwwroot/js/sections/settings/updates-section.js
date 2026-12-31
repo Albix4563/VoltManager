@@ -12,7 +12,6 @@ import {
     setStatus,
     setToggle,
     normalizeUpdateInfo,
-    formatVersion,
     showRiskConfirm,
 } from './core.js';
 import {
@@ -23,7 +22,6 @@ import {
 } from './updates-modal.js';
 
 let btnCheck = null;
-let btnDownloadLabel = null;
 let autoUpdatesWired = false;
 
 export function normalizeAutoUpdates(settings) {
@@ -216,7 +214,6 @@ export function initUpdatesSection() {
     if (!Host.available) return;
 
     btnCheck = document.getElementById('btn-check-updates');
-    btnDownloadLabel = document.getElementById('btn-download-label');
 
     btnCheck?.addEventListener('click', async () => {
         btnCheck.disabled = true;
@@ -234,7 +231,6 @@ export function initUpdatesSection() {
                 if (info.updateAvailable && info.downloadUrl) {
                     setDownloadUrl(info.downloadUrl);
                     setDownloadButtonVisible(true);
-                    if (btnDownloadLabel) btnDownloadLabel.textContent = tr('msg_dl_install', lt('dlInstall')) + formatVersion(info.latestVersion);
                 } else {
                     setDownloadUrl(null);
                     setDownloadButtonVisible(false);

@@ -96,11 +96,11 @@ internal static partial class BridgeHandlerFactory
         => new(loc, new UpdateRpcActions(
             updates.CheckForUpdatesAsync,
             updates.GetReleaseHistoryAsync,
-            updates.IsKnownReleaseAssetUrl,
+            updates.IsInAppUpdateUrl,
             updates.DownloadUpdateAsync,
             app.PowerRequests.IsProtectedWorkloadActive,
             app.UpdateCoordinator.DeferInstall,
-            (download, arguments, token) => app.UpdateInstallerLauncher.LaunchOrLegacyAsync(
+            (download, arguments, token) => app.UpdateInstallerLauncher.LaunchVerifiedAsync(
                 download, arguments, GetUpdatePalette(app), token),
             requestExit), dashboardShutdown, app.Settings);
 

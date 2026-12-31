@@ -33,6 +33,7 @@ public record UpdateInfo
     [JsonPropertyName("currentVersion")] public string CurrentVersion { get; init; } = "";
     [JsonPropertyName("releaseNotes")] public string? ReleaseNotes { get; init; }
     [JsonPropertyName("downloadUrl")] public string? DownloadUrl { get; init; }
+    [JsonPropertyName("downloadKind")] public string DownloadKind { get; init; } = "inApp";
     [JsonPropertyName("commits")] public List<CommitInfo> Commits { get; init; } = new();
     [JsonPropertyName("message")] public string? Message { get; init; }
 }

@@ -395,6 +395,55 @@ namespace VoltManager.Setup.Tests
             f.AssertNoSwapDirectories();
         }
 
+        [Fact]
+        public async Task Caller_binding_refuses_a_second_copy_and_registry_changes_during_preflight()
+        {
+            using var f = new Fixture();
+            await f.SeedStableInstallation();
+            int stopped = f.Processes.Stops;
+            string caller = Path.Combine(f.Destination, "VoltManager.exe");
+            string otherDirectory = Path.Combine(f.Root, "another-install");
+            Directory.CreateDirectory(otherDirectory);
+            string other = Path.Combine(otherDirectory, "VoltManager.exe");
+            File.WriteAllBytes(other, File.ReadAllBytes(caller));
+            Assert.Throws<InvalidOperationException>(() => f.Engine.BindUpdateCaller(() => other));
+            Assert.Throws<InvalidOperationException>(() => f.Engine.BindUpdateCaller(() => null));
+            int reads = 0;
+            Assert.Throws<InvalidOperationException>(() => f.Engine.BindUpdateCaller(() =>
+            {
+                if (++reads == 2) f.RegistrationLocation = otherDirectory;
+                return caller;
+            }));
+            Assert.Throws<InvalidOperationException>(f.Engine.RevalidateBoundUpdateTarget);
+            Assert.Equal(stopped, f.Processes.Stops);
+            Assert.False(f.Engine.UpdatePayloadInstalled);
+            f.AssertInstalled("stable");
+        }
+
+        [Fact]
+        public async Task Bound_update_keeps_original_target_after_verification_and_during_relaunch()
+        {
+            using var f = new Fixture();
+            await f.SeedStableInstallation();
+            string caller = Path.Combine(f.Destination, "VoltManager.exe");
+            string otherDirectory = Path.Combine(f.Root, "third-party");
+            Directory.CreateDirectory(otherDirectory);
+            string otherExe = Path.Combine(otherDirectory, "VoltManager.exe");
+            File.WriteAllText(otherExe, "synthetic alternate copy");
+            f.Engine.BindUpdateCaller(() => caller);
+            f.RegistrationLocation = otherDirectory;
+            int stopped = f.Processes.Stops;
+            Assert.Throws<InvalidOperationException>(f.Engine.RevalidateBoundUpdateTarget);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => f.Engine.UpdateAsync(0, "3.0"));
+            Assert.Equal(stopped, f.Processes.Stops);
+            f.RegistrationLocation = f.Destination;
+            await f.Engine.UpdateAsync(0, "3.0");
+            f.RegistrationLocation = otherDirectory;
+            Assert.Throws<InvalidOperationException>(() => f.Engine.RetryUpdateRelaunch());
+            Assert.False(f.Engine.UpdateRelaunchRequested);
+            Assert.Equal("synthetic alternate copy", File.ReadAllText(otherExe));
+        }
+
         private sealed class Fixture : IDisposable
         {
             internal readonly string Root;

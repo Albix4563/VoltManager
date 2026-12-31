@@ -4,6 +4,7 @@ using VoltManager.Performance;
 using VoltManager.Features.Gaming;
 using VoltManager.Features.Settings;
 using VoltManager.Host;
+using VoltManager.WebView;
 
 namespace VoltManager.Features.Updates;
 
@@ -16,6 +17,7 @@ internal sealed record AutoUpdateWindowOps
     internal required Action ExitForUpdate { get; init; }
     internal required Action<Func<Task>> Dispatch { get; init; }
     internal required Func<string?> GetPalette { get; init; }
+    internal Action<string> OpenManualDownload { get; init; } = WebViewNavigationPolicy.OpenExternal;
 }
 
 internal sealed class AutoUpdateHost(
@@ -60,12 +62,17 @@ internal sealed class AutoUpdateHost(
     internal async Task HandleUpdateAvailableAsync(UpdateInfo info)
     {
         if (string.IsNullOrWhiteSpace(info.DownloadUrl)) return;
-        if (settings.ReadSnapshot.AutoUpdates is { Enabled: true, SilentInstallEnabled: true })
-            await PrepareUpdateInstallAsync(info.DownloadUrl);
-        else if (window.IsInForeground() && window.TryPushUpdateAvailable(info))
-            return;
-        else
-            await ShowBackgroundUpdatePromptAsync(info);
+        if (info.DownloadKind == "inApp" && settings.ReadSnapshot.AutoUpdates is { Enabled: true, SilentInstallEnabled: true })
+        {
+            if (await PrepareUpdateInstallAsync(info.DownloadUrl) is { } manual) await OfferAsync(manual);
+        }
+        else await OfferAsync(info);
+    }
+
+    private async Task OfferAsync(UpdateInfo info)
+    {
+        if (window.IsInForeground() && window.TryPushUpdateAvailable(info)) return;
+        await ShowBackgroundUpdatePromptAsync(info);
     }
 
     internal async Task ResumeDeferredUpdateWorkAsync(bool active)
@@ -74,23 +81,29 @@ internal sealed class AutoUpdateHost(
         {
             await updateCoordinator.NotifyProtectedWorkloadChangedAsync(active);
         }
-        catch (Exception ex)
+        catch (UpdateRequiresManualDownloadException ex) when (ManualOffer(ex) is { } manual)
         {
-            ShowUpdateDownloadError(ex);
+            await OfferAsync(manual);
         }
+        catch (Exception ex) { ShowUpdateDownloadError(ex); }
     }
 
     internal async Task ShowBackgroundUpdatePromptAsync(UpdateInfo info)
     {
         if (_updatePromptOpen) return;
         _updatePromptOpen = true;
+        UpdateInfo? fallback = null;
         try
         {
             var (action, snoozeMinutes) = window.ShowPrompt(info);
             switch (action)
             {
                 case UpdatePromptAction.Install:
-                    await PrepareUpdateInstallAsync(info.DownloadUrl!);
+                    if (info.DownloadUrl is { } url && UpdatePackagePolicy.IsManual(info.DownloadKind) &&
+                        updates.GetKnownUpdate(url) is { } known && UpdatePackagePolicy.IsManual(known.DownloadKind))
+                        window.OpenManualDownload(url);
+                    else if (info.DownloadUrl is { } installUrl && info.DownloadKind == "inApp")
+                        fallback = await PrepareUpdateInstallAsync(installUrl);
                     break;
                 case UpdatePromptAction.Snooze:
                     updateCoordinator.Snooze(snoozeMinutes);
@@ -100,13 +113,11 @@ internal sealed class AutoUpdateHost(
                     break;
             }
         }
-        finally
-        {
-            _updatePromptOpen = false;
-        }
+        finally { _updatePromptOpen = false; }
+        if (fallback != null) await OfferAsync(fallback);
     }
 
-    internal async Task PrepareUpdateInstallAsync(string url)
+    internal async Task<UpdateInfo?> PrepareUpdateInstallAsync(string url)
     {
         try
         {
@@ -114,17 +125,20 @@ internal sealed class AutoUpdateHost(
                 url,
                 (downloadUrl, cancellationToken) => updates.DownloadUpdateAsync(downloadUrl, cancellationToken));
         }
-        catch (Exception ex)
-        {
-            ShowUpdateDownloadError(ex);
-        }
+        catch (UpdateRequiresManualDownloadException ex) when (ManualOffer(ex) is { } manual) { return manual; }
+        catch (Exception ex) { ShowUpdateDownloadError(ex); }
+        return null;
     }
+
+    private UpdateInfo? ManualOffer(UpdateRequiresManualDownloadException error)
+        => error.Url is { } url && updates.GetKnownUpdate(url) is { } info && UpdatePackagePolicy.IsManual(info.DownloadKind)
+            ? info : null;
 
     internal async Task LaunchDownloadedInstallerAsync(VerifiedUpdateDownload download)
     {
         try
         {
-            await installerLauncher.LaunchOrLegacyAsync(
+            await installerLauncher.LaunchVerifiedAsync(
                 download,
                 $"/update --pid {Environment.ProcessId} --lang {loc.CurrentLanguage}",
                 window.GetPalette());

@@ -8,6 +8,8 @@ using VoltManager.Features.Updates;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Windows;
 
+[assembly: System.Reflection.AssemblyMetadata(UpdateSessionProtocol.TargetBindingMetadataKey, UpdateSessionProtocol.TargetBindingMetadataValue)]
+
 namespace VoltManager.Setup
 {
     public partial class App : Application
@@ -103,10 +105,14 @@ namespace VoltManager.Setup
             var engine = new InstallEngine();
             try
             {
+                // Capture the live caller before waiting for this window. A legacy
+                // host that already exited cannot safely be associated with an install.
+                var verifyCaller = Task.Run(() => engine.BindUpdateCaller(args.WaitPid));
                 var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 window.FirstRendered += (_, __) => rendered.TrySetResult(true);
                 window.SetUpdateStarted();
                 await rendered.Task;
+                await verifyCaller;
                 string version = GetVersion();
                 SetupUpdateLog.Info($"Legacy update to {version} started; app pid {args.WaitPid}.");
                 await new UpdateInstallCoordinator(engine).UpdateAsync(args.WaitPid, version,
@@ -198,8 +204,12 @@ namespace VoltManager.Setup
                     throw new TimeoutException("The original application did not authorize proceeding with the update.");
                 if (userAborted || channels.IsAborted)
                     throw new OperationCanceledException("Update canceled before installation.");
+                await Task.Run(() => engine.BindUpdateCaller(args.WaitPid));
+                if (userAborted || channels.IsAborted)
+                    throw new OperationCanceledException("Update canceled before installation.");
                 window.SetUpdateStarted();
                 // The host must not exit until the setup has committed to update.
+                engine.RevalidateBoundUpdateTarget();
                 channels.SignalAccepted();
 
                 string version = GetVersion();

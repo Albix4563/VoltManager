@@ -234,8 +234,10 @@ public sealed class UpdateCoordinator : IDisposable
 
             if (_protectedWorkload())
             {
-                if (automatic && ShouldInstallSilently())
+                if (automatic && info.DownloadKind == "inApp" && ShouldInstallSilently())
                     DeferInstall(info.DownloadUrl);
+                else if (automatic)
+                    lock (_gate) { if (_lifecycle.IsCurrent(epoch)) _deferredCheck = true; }
                 return;
             }
 
