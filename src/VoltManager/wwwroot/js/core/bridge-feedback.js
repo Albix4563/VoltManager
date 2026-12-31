@@ -29,18 +29,25 @@ export function initBridgeStatus() {
 
 // Explicitly opt a single button into progress. Never infer a control from focus
 // or disable anything: other owners (e.g. unavailable settings) keep their locks.
-export function pendingButtonAction(button, run) {
+export function pendingButtonAction(button, run, { disableAccessibly = false } = {}) {
     return async () => {
-        if (button.disabled || button.getAttribute('aria-busy') === 'true') return;
-        const previous = button.getAttribute('aria-busy');
+        const disabled = button.getAttribute('aria-disabled');
+        const busy = button.getAttribute('aria-busy');
+        if (button.disabled || disabled === 'true' || busy === 'true') return;
         const label = button.querySelector('[data-vm-progress]');
         button.setAttribute('aria-busy', 'true');
+        if (disableAccessibly) button.setAttribute('aria-disabled', 'true');
         if (label) label.hidden = false;
         try { await run(); }
         finally {
             if (label) label.hidden = true;
-            if (previous === null) button.removeAttribute('aria-busy');
-            else button.setAttribute('aria-busy', previous);
+            restoreAttribute(button, 'aria-busy', busy);
+            if (disableAccessibly) restoreAttribute(button, 'aria-disabled', disabled);
         }
     };
+}
+
+function restoreAttribute(element, attribute, previous) {
+    if (previous === null) element.removeAttribute(attribute);
+    else element.setAttribute(attribute, previous);
 }
