@@ -248,6 +248,11 @@ public sealed class AutoUpdateHostTests
         try
         {
             Assert.True(await simulatedSetup.WaitProceedAsync(wait));
+            // Give the host a bounded chance to complete an incorrect handoff
+            // while Setup deliberately withholds Accepted. An instantaneous
+            // check can race the continuation that just sent Proceed.
+            Task observation = Task.Delay(TimeSpan.FromMilliseconds(250));
+            Assert.Same(observation, await Task.WhenAny(handoff, observation));
             lock (acceptanceGate)
             {
                 Assert.False(handoff.IsCompleted);
