@@ -188,7 +188,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
 
         string json = await File.ReadAllTextAsync(path, cancellationToken);
         AppSettings imported;
-        try { imported = SettingsImport.Parse(json, "Settings backup validation failed."); }
+        try { imported = SettingsImport.Parse(json, _loc.T("Error_InvalidBackupFile")); }
         catch (ArgumentException ex)
         {
             throw BridgeRpc.WithPublicError(ex, BridgeRpc.ErrorCode.InvalidBackupFile);
@@ -197,7 +197,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         try { backupPath = _settings.Import(imported, _loc.CurrentLanguage, cancellationToken); }
         catch (SettingsImportBackupException ex)
         {
-            throw BridgeRpc.WithPublicError(new IOException("Settings backup could not be saved.", ex),
+            throw BridgeRpc.WithPublicError(new IOException(_loc.T("Error_ImportBackupNotSaved"), ex),
                 BridgeRpc.ErrorCode.ImportBackupNotSaved);
         }
 
