@@ -36,16 +36,7 @@ export function createRouterFeedback({
         animation.onfinish = animation.oncancel = () => runningFeedback.delete(animation);
     }
 
-    function animateRoute(target, indicator, previousTop) {
-        const distance = previousTop - parseFloat(indicator?.style.top);
-        if (Number.isFinite(distance) && distance !== 0) {
-            const long = Math.abs(distance) > 104;
-            const y = long ? 12 * Math.sign(distance) : distance;
-            playFeedback(indicator, [
-                { transform: 'translateY(' + y + 'px)' },
-                { transform: 'translateY(0)' },
-            ], long ? 145 : 165);
-        }
+    function animateRoute(target) {
         if (state.view === 'settings' && state.subviews.settings === 'updates') return;
         playFeedback(target.querySelector('.vm-view-heading > .vm-ui-group'), [
             { transform: 'translateY(5px)', opacity: 0.92 },

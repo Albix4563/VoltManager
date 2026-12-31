@@ -66,19 +66,6 @@ export function createRouter({
         });
     };
 
-    if (!api.positionIndicator) {
-        api.positionIndicator = (link) => {
-            const indicator = $('nav-indicator');
-            if (!indicator || !link) return;
-            const parent = indicator.offsetParent || indicator.parentElement;
-            if (!parent) return;
-            const parentRect = parent.getBoundingClientRect();
-            const linkRect = link.getBoundingClientRect();
-            indicator.style.top = (linkRect.top - parentRect.top) + 'px';
-            indicator.style.height = linkRect.height + 'px';
-        };
-    }
-
     function hidden(node) {
         return !node || node.classList.contains('hidden') ||
             node.getAttribute('aria-hidden') === 'true' ||
@@ -238,7 +225,6 @@ export function createRouter({
         state.view = name;
         renderedView = name;
 
-        let activeLink = null;
         doc.querySelectorAll('#nav-list .nav-item[data-view]').forEach((link) => {
             const active = link.dataset.view === name;
             link.classList.toggle('text-secondary-container', active);
@@ -250,12 +236,7 @@ export function createRouter({
             link.querySelector('.material-symbols-outlined')?.classList.toggle('icon-fill', active);
             if (active) link.setAttribute('aria-current', 'page');
             else link.removeAttribute?.('aria-current');
-            if (active) activeLink = link;
         });
-
-        const indicator = userTransition && activeLink ? $('nav-indicator') : null;
-        const previousTop = parseFloat(indicator?.style.top);
-        if (activeLink) api.positionIndicator?.(activeLink);
 
         doc.querySelectorAll('.vm-reorg-view').forEach((viewEl) => {
             const active = viewEl === target;
@@ -271,7 +252,7 @@ export function createRouter({
             catch (_) { if (win.location) win.location.hash = name; }
         }
         feedback.revealSelectedTab(name);
-        if (userTransition) feedback.animateRoute(target, indicator, previousTop);
+        if (userTransition) feedback.animateRoute(target);
         dispatchView(name);
         if (LEGACY_VIEWS[name]) timers.setTimeout(() => dispatchView(LEGACY_VIEWS[name]), 0);
         feedback.updateDetailOrientation(state.subviews[name]);
@@ -350,7 +331,6 @@ export function createRouter({
             if (resizeRaf) return;
             const reposition = () => {
                 resizeRaf = 0;
-                api.positionIndicator?.(doc.querySelector(`#nav-list .nav-item[data-view="${state.view}"]`));
                 feedback.revealSelectedTab(state.view);
                 feedback.updateDetailOrientation(state.subviews[state.view]);
             };

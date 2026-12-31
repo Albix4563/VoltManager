@@ -41,17 +41,6 @@
 }
 .vm-nav-wrap::-webkit-scrollbar { display: none; }
 
-/* Kept in DOM for router/test indicator geometry; active tab uses bottom underline */
-.nav-indicator {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .side-nav #nav-list {
   display: flex;
   flex-direction: row;

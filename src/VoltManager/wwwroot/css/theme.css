@@ -103,10 +103,6 @@ nav {
   border-color: var(--vm-line-neutral, var(--vm-border));
 }
 
-.nav-indicator {
-  background: var(--vm-accent);
-}
-
 input,
 select,
 textarea,
