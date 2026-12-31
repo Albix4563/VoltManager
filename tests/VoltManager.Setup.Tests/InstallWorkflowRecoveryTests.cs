@@ -55,11 +55,92 @@ namespace VoltManager.Setup.Tests
             if (alreadyInstalled) Assert.Equal("untouched", File.ReadAllText(f.ForeignFile));
         }
 
+        [Theory]
+        [InlineData(false, "\"updateChannel\": \"preview\"")]
+        [InlineData(true, "\"updateChannel\": \"dev\"")]
+        [InlineData(false, "\"previewChannel\": true")]
+        [InlineData(true, "\"UpdateChannel\": \"future\"")]
+        public async Task Installing_a_payload_does_not_replace_an_existing_update_preference(bool onlinePreview, string channelFields)
+        {
+            using var f = new Fixture();
+            File.WriteAllText(f.SettingsPath,
+                "{\"userProfile\":\"only synthetic data\", \"autoUpdates\": { " + channelFields + ", \"intervalMinutes\": 75 }}");
+            byte[] before = File.ReadAllBytes(f.SettingsPath);
+
+            if (onlinePreview) await f.InstallPreview();
+            else await f.InstallStable();
+
+            Assert.Equal(before, File.ReadAllBytes(f.SettingsPath));
+            Assert.Equal((onlinePreview ? "preview" : "stable") + ":VoltManager.exe",
+                File.ReadAllText(Path.Combine(f.Destination, "VoltManager.exe")));
+            f.AssertNoSwapDirectories();
+        }
+
+        [Theory]
+        [InlineData("stable", "1.0", "stable")]
+        [InlineData("preview", "1.0-beta", "preview")]
+        [InlineData("dev", "1.0-alpha", "dev")]
+        [InlineData("unknown", "1.0", null)]
+        [InlineData("PREVIEW", "1.0", null)]
+        [InlineData(null, "1.0", null)]
+        public async Task Bundled_payload_seeds_only_its_known_channel_not_the_offline_radio_label(string? token, string version, string? preference)
+        {
+            using var f = new Fixture();
+            f.Platform.SourceChannel = InstallEngine.ParsePayloadChannel(token);
+            byte[] initial = File.ReadAllBytes(f.SettingsPath);
+
+            await f.InstallStable(); // This internal option means use included payload.
+
+            Assert.Equal(version, f.Platform.Registration["DisplayVersion"]);
+            Assert.Equal("stable:VoltManager.exe", File.ReadAllText(Path.Combine(f.Destination, "VoltManager.exe")));
+            if (preference == null) Assert.Equal(initial, File.ReadAllBytes(f.SettingsPath));
+            else Assert.Contains("\"updateChannel\":\"" + preference + "\"", File.ReadAllText(f.SettingsPath));
+        }
+
+        [Fact]
+        public async Task Online_preview_only_uses_legacy_release_provenance_if_payload_metadata_is_missing()
+        {
+            using var f = new Fixture();
+            await f.SeedStableInstallation();
+            var before = f.SnapshotInstall();
+            var registration = f.Platform.Registration.ToArray();
+            byte[] preference = File.ReadAllBytes(f.SettingsPath);
+            foreach (var conflicting in new[] { SetupPayloadChannel.Stable, SetupPayloadChannel.Dev, SetupPayloadChannel.Unknown })
+            {
+                f.Platform.PreviewDeclaration = conflicting;
+                var failure = await Assert.ThrowsAsync<InvalidOperationException>(f.InstallPreview);
+                Assert.Contains("does not match", failure.Message);
+                Assert.Equal(before, f.SnapshotInstall());
+                Assert.Equal(registration, f.Platform.Registration.ToArray());
+                Assert.Equal(preference, File.ReadAllBytes(f.SettingsPath));
+                f.AssertNoSwapDirectories();
+            }
+            f.Platform.PreviewDeclaration = null; // Verified legacy Beta release, no contradictory declaration.
+            await f.InstallPreview();
+            f.AssertInstalled("preview", "stable");
+            Assert.Equal(preference, File.ReadAllBytes(f.SettingsPath));
+        }
+
+        [Fact]
+        public async Task Bound_update_registers_the_actual_bundled_version_and_never_rewrites_the_preference()
+        {
+            using var f = new Fixture();
+            await f.SeedStableInstallation();
+            string caller = Path.Combine(f.Destination, "VoltManager.exe");
+            f.Engine.BindUpdateCaller(() => caller);
+            f.Platform.SourceChannel = SetupPayloadChannel.Dev;
+            byte[] preference = File.ReadAllBytes(f.SettingsPath);
+            await f.Engine.UpdateAsync(0, "3.0");
+            Assert.Equal("3.0-alpha", f.Platform.Registration["DisplayVersion"]);
+            Assert.Equal(preference, File.ReadAllBytes(f.SettingsPath));
+        }
+
         [Fact]
         public async Task Channel_save_failure_after_arp_write_restores_files_and_registration()
         {
             using var f = new Fixture();
             await f.SeedStableInstallation();
+            File.WriteAllText(f.SettingsPath, "{\"userProfile\":\"only synthetic data\",\"autoUpdates\":{\"intervalMinutes\":75}}");
             var originalFiles = f.SnapshotInstall();
             var originalRegistration = f.Platform.Registration.ToArray();
             byte[] originalSettings = File.ReadAllBytes(f.SettingsPath);
@@ -75,6 +156,7 @@ namespace VoltManager.Setup.Tests
             f.Platform.ChannelFailure = false;
             await f.InstallPreview();
             f.AssertInstalled("preview");
+            Assert.Contains("\"intervalMinutes\":75", File.ReadAllText(f.SettingsPath));
             Assert.Equal("untouched", File.ReadAllText(f.ForeignFile));
         }
 
@@ -312,7 +394,8 @@ namespace VoltManager.Setup.Tests
 
             f.Platform.FileFailure = null;
             await f.InstallPreview();
-            f.AssertInstalled("preview");
+            f.AssertInstalled("preview", "stable");
+            Assert.Equal(oldSettings, File.ReadAllBytes(f.SettingsPath));
             Assert.Equal("untouched", File.ReadAllText(f.ForeignFile));
         }
 
@@ -514,14 +597,14 @@ namespace VoltManager.Setup.Tests
                 Assert.Empty(Directory.GetDirectories(Root, ".VoltManager.staging-*"));
                 Assert.Empty(Directory.GetDirectories(Root, ".VoltManager.backup-*"));
             }
-            internal void AssertInstalled(string channel)
+            internal void AssertInstalled(string channel, string? expectedPreference = null)
             {
                 Assert.Equal(channel + ":VoltManager.exe", File.ReadAllText(Path.Combine(Destination, "VoltManager.exe")));
                 Assert.True(File.Exists(Path.Combine(Destination, "uninstall.exe")));
                 Assert.Contains("VoltManager.exe", InstallManifest.ReadOwnedEntries(Destination));
                 Assert.Equal(Destination, Platform.Registration["InstallLocation"]);
                 Assert.Equal(channel == "preview" ? "2.0-beta" : "1.0", Platform.Registration["DisplayVersion"]);
-                Assert.Contains("\"updateChannel\":\"" + channel + "\"", File.ReadAllText(SettingsPath));
+                Assert.Contains("\"updateChannel\":\"" + (expectedPreference ?? channel) + "\"", File.ReadAllText(SettingsPath));
                 Assert.Contains("only synthetic data", File.ReadAllText(SettingsPath));
                 AssertNoSwapDirectories();
             }
@@ -531,6 +614,9 @@ namespace VoltManager.Setup.Tests
 
         private sealed class FakePlatform(string stableZip, string previewZip, string settingsDirectory) : InstallEngine.InstallPlatform
         {
+            internal SetupPayloadChannel SourceChannel = SetupPayloadChannel.Stable;
+            internal SetupPayloadChannel? PreviewDeclaration;
+            internal override SetupPayloadChannel BundledChannel => SourceChannel;
             internal override string? StablePayloadZip => UsePreviewAsUpdate ? previewZip : stableZip;
             internal override string SettingsDirectory => settingsDirectory;
             internal bool RuntimeFailure;
@@ -550,6 +636,7 @@ namespace VoltManager.Setup.Tests
                 => RuntimeFailure ? throw new IOException("synthetic WebView2 unavailable") : Task.CompletedTask;
             internal override string ExtractPreview(PreviewReleaseDownload release, CancellationToken token)
             {
+                InstallEngine.RequirePreviewPayloadChannel(PreviewDeclaration);
                 string extract = Path.Combine(release.StagingDirectory, "payload.zip");
                 File.Copy(previewZip, extract);
                 return extract;
@@ -574,10 +661,10 @@ namespace VoltManager.Setup.Tests
                 if (ArpFailure) throw new IOException("synthetic registration failed after writing values");
                 AfterRegister?.Invoke();
             }
-            internal override void SaveChannel(InstallOptions options)
+            internal override void SaveChannel(SetupPayloadChannel payloadChannel)
             {
                 if (ChannelFailure) throw new IOException("synthetic settings cannot be saved");
-                base.SaveChannel(options);
+                base.SaveChannel(payloadChannel);
                 AfterWriteSettings?.Invoke();
             }
             internal override void ExtractPayload(string zipPath, string destination)

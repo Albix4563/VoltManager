@@ -44,8 +44,14 @@ namespace VoltManager.Setup.Engine
         }
     }
 
+    internal enum SetupPayloadChannel { Unknown, Stable, Preview, Dev }
+
     public class InstallEngine : IInstallUpdateEngine
     {
+        private const string PayloadChannelMetadata = "VoltManager.PayloadChannel";
+        internal static SetupPayloadChannel EmbeddedPayloadChannel { get; } =
+            ReadPayloadChannel(Assembly.GetExecutingAssembly()) ?? SetupPayloadChannel.Unknown;
+
         private const string AppName        = "VoltManager";
         private const string AppExe         = "VoltManager.exe";
         private const string ARP_KEY        = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VoltManager";
@@ -132,6 +138,7 @@ namespace VoltManager.Setup.Engine
         // touch HKLM, create shell shortcuts or register real startup tasks.
         internal class InstallPlatform
         {
+            internal virtual SetupPayloadChannel BundledChannel => EmbeddedPayloadChannel;
             internal virtual string? StablePayloadZip => null;
             internal virtual string SettingsDirectory => Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
@@ -147,7 +154,7 @@ namespace VoltManager.Setup.Engine
             internal virtual void ApplyStartup(string installDir, List<string> warnings) => CreateStartupTask(installDir, warnings);
             internal virtual void RegisterArp(string installDir, string version) => WriteArpEntry(installDir, version);
             internal virtual Action CaptureArpRollback() => CaptureArpValuesForRollback();
-            internal virtual void SaveChannel(InstallOptions options) => WriteInitialAppSettings(options, SettingsDirectory);
+            internal virtual void SaveChannel(SetupPayloadChannel payloadChannel) => WriteInitialAppSettings(payloadChannel, SettingsDirectory);
             internal virtual void ExtractPayload(string zipPath, string destination) => ZipFile.ExtractToDirectory(zipPath, destination);
             internal virtual void CopyUninstaller(string source, Stream destination)
             {
@@ -160,14 +167,14 @@ namespace VoltManager.Setup.Engine
         }
 
         private sealed class InstallPublication(InstallPlatform platform, string uninstallerSource, string version,
-            Action beforeRegistration, InstallOptions? options = null, Action? verifyTarget = null,
+            Action beforeRegistration, SetupPayloadChannel? initialChannel = null, Action? verifyTarget = null,
             Action? afterCommit = null)
         {
             internal InstallPlatform Platform { get; } = platform;
             internal string UninstallerSource { get; } = uninstallerSource;
             internal string Version { get; } = version;
             internal Action BeforeRegistration { get; } = beforeRegistration;
-            internal InstallOptions? Options { get; } = options;
+            internal SetupPayloadChannel? InitialChannel { get; } = initialChannel;
             internal Action? VerifyTarget { get; } = verifyTarget;
             internal Action? AfterCommit { get; } = afterCommit;
         }
@@ -185,7 +192,9 @@ namespace VoltManager.Setup.Engine
                 throw new InvalidOperationException(message);
             }
 
-            string effectiveVersion = version;
+            bool downloadPreview = IsPreviewChannel(opts);
+            SetupPayloadChannel effectiveChannel = _platform.BundledChannel;
+            string effectiveVersion = VersionForPayload(version, effectiveChannel);
             string? priorLanExecutable = null;
             string? previewPayloadZip = null;
             PreviewReleaseDownload? previewRelease = null;
@@ -230,7 +239,7 @@ namespace VoltManager.Setup.Engine
                 }),
                 new SetupWorkflowStep("prepare-channel-payload", async token =>
                 {
-                    if (!IsPreviewChannel(opts))
+                    if (!downloadPreview)
                         return;
                     Report(I18n.T("status_download_preview"), 8);
                     previewRelease = await _previewReleaseClient.DownloadLatestAsync(
@@ -239,14 +248,15 @@ namespace VoltManager.Setup.Engine
                     // Keep the SHA256-verified Preview installer (and its held read-only
                     // file handle) until the matching uninstaller is registered.
                     previewPayloadZip = _platform.ExtractPreview(previewRelease, token);
+                    effectiveChannel = SetupPayloadChannel.Preview;
                     effectiveVersion = previewRelease.Version;
                 }),
                 new SetupWorkflowStep("register-installation", async token =>
                 {
                     Report(I18n.T("status_extract"), 15);
                     var publication = new InstallPublication(_platform,
-                        ResolveUninstallerSource(IsPreviewChannel(opts), previewRelease), effectiveVersion,
-                        () => Report(I18n.T("status_registry"), 85), opts,
+                        ResolveUninstallerSource(downloadPreview, previewRelease), effectiveVersion,
+                        () => Report(I18n.T("status_registry"), 85), effectiveChannel,
                         afterCommit: () => ApplyInstallOptionsAfterCommit(opts));
                     string? backupWarning = await ExtractPayloadCoreAsync(
                         opts.InstallDir, token, previewPayloadZip ?? _platform.StablePayloadZip,
@@ -310,7 +320,8 @@ namespace VoltManager.Setup.Engine
                 new SetupWorkflowStep("extract-payload", async token =>
                 {
                     Report(I18n.T("status_extract"), 0);
-                    var publication = new InstallPublication(_platform, Assembly.GetExecutingAssembly().Location, version,
+                    var publication = new InstallPublication(_platform, Assembly.GetExecutingAssembly().Location,
+                        VersionForPayload(version, _platform.BundledChannel),
                         () =>
                         {
                             NotifyUpdateTransition("register-update", false);
@@ -618,6 +629,42 @@ namespace VoltManager.Setup.Engine
 
         // ── Private helpers ──────────────────────────────────────────────
 
+        internal static SetupPayloadChannel ParsePayloadChannel(string? value)
+            => value switch
+            {
+                "stable" => SetupPayloadChannel.Stable,
+                "preview" => SetupPayloadChannel.Preview,
+                "dev" => SetupPayloadChannel.Dev,
+                _ => SetupPayloadChannel.Unknown,
+            };
+
+        // Missing metadata is distinct from an explicit but unknown declaration.
+        // A release tag can identify a legacy Preview; it cannot overrule a newer
+        // installer's conflicting claim for the bytes it actually embeds.
+        internal static SetupPayloadChannel? ReadPayloadChannel(Assembly image)
+        {
+            var matching = image.GetCustomAttributesData()
+                .Where(attribute => attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
+                    attribute.ConstructorArguments.Count == 2 &&
+                    string.Equals(attribute.ConstructorArguments[0].Value as string, PayloadChannelMetadata, StringComparison.Ordinal))
+                .Take(2).ToArray();
+            if (matching.Length == 0) return null;
+            return matching.Length == 1 ? ParsePayloadChannel(matching[0].ConstructorArguments[1].Value as string)
+                : SetupPayloadChannel.Unknown;
+        }
+
+        internal static void RequirePreviewPayloadChannel(SetupPayloadChannel? declared)
+        {
+            if (declared.HasValue && declared != SetupPayloadChannel.Preview)
+                throw new InvalidDataException("The downloaded package does not match the selected Preview release channel.");
+        }
+
+        private static string VersionForPayload(string version, SetupPayloadChannel channel)
+        {
+            string suffix = channel == SetupPayloadChannel.Dev ? "-alpha" : channel == SetupPayloadChannel.Preview ? "-beta" : "";
+            return version.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? version : version + suffix;
+        }
+
         private static bool IsPreviewChannel(InstallOptions opts)
             => InstallOptions.NormalizeChannel(opts?.UpdateChannel) == "preview";
 
@@ -745,13 +792,14 @@ namespace VoltManager.Setup.Engine
             [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Executed via MarshalByRefObject proxy across AppDomain boundary.")]
             public bool CopyEmbeddedPayload(string previewSetupExe, string zipPath)
             {
-                var asm = Assembly.Load(File.ReadAllBytes(previewSetupExe));
-                string? resName = Array.Find(asm.GetManifestResourceNames(),
+                Assembly asm = Assembly.ReflectionOnlyLoadFrom(previewSetupExe);
+                RequirePreviewPayloadChannel(ReadPayloadChannel(asm));
+                string[] resources = Array.FindAll(asm.GetManifestResourceNames(),
                     n => n.EndsWith("payload.zip", StringComparison.OrdinalIgnoreCase));
-                if (resName == null)
+                if (resources.Length != 1)
                     return false;
 
-                using (var src = asm.GetManifestResourceStream(resName)!)
+                using (var src = asm.GetManifestResourceStream(resources[0])!)
                 using (var dst = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     src.CopyTo(dst, 81920);
 
@@ -1333,10 +1381,10 @@ namespace VoltManager.Setup.Engine
                     cancellationToken.ThrowIfCancellationRequested();
                     restoreArp = rollback;
                     publication.Platform.RegisterArp(destDir, publication.Version);
-                    if (publication.Options != null)
+                    if (publication.InitialChannel is SetupPayloadChannel channel)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        publication.Platform.SaveChannel(publication.Options);
+                        publication.Platform.SaveChannel(channel);
                     }
                     // Commit point. No later cancellation check can undo a
                     // registered update or a successfully saved install channel.
@@ -1926,23 +1974,45 @@ namespace VoltManager.Setup.Engine
             };
         }
 
-        private static void WriteInitialAppSettings(InstallOptions opts, string settingsDir)
+        private static void WriteInitialAppSettings(SetupPayloadChannel payloadChannel, string settingsDir)
         {
-            Directory.CreateDirectory(settingsDir);
+            string? initialChannel = payloadChannel switch
+            {
+                SetupPayloadChannel.Stable => "stable",
+                SetupPayloadChannel.Preview => "preview",
+                SetupPayloadChannel.Dev => "dev",
+                _ => null,
+            };
+            // Local/legacy builds without trusted package metadata cannot assign
+            // a future update preference. Let the app handle its regular default.
+            if (initialChannel == null) return;
 
+            Directory.CreateDirectory(settingsDir);
             string settingsPath = Path.Combine(settingsDir, "settings.json");
             string json = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "{}";
             var root = SettingsJsonUpdater.ParseRootOrEmpty(json, out bool malformed);
             if (malformed && File.Exists(settingsPath))
                 BackupMalformedSettingsSafely(settingsPath);
 
-            if (root.TryGetValue("autoUpdates", out object? autoUpdates))
+            string[] updateSections = root.Keys.Where(key => string.Equals(key, "autoUpdates", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (updateSections.Length > 1) return; // No canonical preference can be selected safely.
+            string? existingKey = updateSections.FirstOrDefault();
+            if (existingKey != null && root[existingKey] is Dictionary<string, object?> autoUpdates)
             {
-                if (autoUpdates == null) root.Remove("autoUpdates");
-                else if (autoUpdates is not Dictionary<string, object?>)
-                    throw new InvalidDataException("Cannot save the update channel: the existing autoUpdates setting is not an object.");
+                if (autoUpdates.Keys.Any(key => string.Equals(key, "updateChannel", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "previewChannel", StringComparison.OrdinalIgnoreCase))) return;
+                autoUpdates["updateChannel"] = initialChannel;
             }
-            SettingsJsonUpdater.SetUpdateChannelState(root, IsPreviewChannel(opts) ? "preview" : "stable");
+            else
+            {
+                if (existingKey != null)
+                {
+                    if (root[existingKey] != null)
+                        throw new InvalidDataException("Cannot save the update channel: the existing autoUpdates setting is not an object.");
+                    root.Remove(existingKey);
+                }
+                SettingsJsonUpdater.SetUpdateChannelState(root, initialChannel);
+            }
             json = SettingsJsonUpdater.Serialize(root);
 
             string tmpPath = Path.Combine(settingsDir, "settings." + Path.GetRandomFileName() + ".tmp");

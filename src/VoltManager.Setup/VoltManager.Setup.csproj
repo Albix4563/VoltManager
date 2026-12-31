@@ -22,6 +22,14 @@
     <Compile Include="..\VoltManager\Features\Updates\UpdateSessionProtocol.cs" Link="Engine\UpdateSessionProtocol.cs" />
   </ItemGroup>
 
+  <!-- The release build passes this only to tag the package it actually embeds. -->
+  <ItemGroup Condition="'$(VoltManagerSetupReleaseChannel)' == 'stable' Or '$(VoltManagerSetupReleaseChannel)' == 'preview' Or '$(VoltManagerSetupReleaseChannel)' == 'dev'">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>VoltManager.PayloadChannel</_Parameter1>
+      <_Parameter2>$(VoltManagerSetupReleaseChannel)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <!-- Payload files embedded during build (absent at dev time — project still compiles) -->
   <ItemGroup Condition="Exists('Payload\payload.zip')">
     <EmbeddedResource Include="Payload\payload.zip" />
