@@ -87,6 +87,16 @@ public sealed class SetupStartupTaskTests
         Assert.Equal("existing-synthetic-file", File.ReadAllText(task));
     }
 
+    [Fact]
+    public void Unverified_location_leaves_the_opt_in_unregistered()
+    {
+        using var fixture = new Fixture();
+        var result = fixture.Register(new SchtasksResult(0, false, ""), location: StartupLocation.Unknown);
+        Assert.False(result.Success);
+        Assert.Equal(0, fixture.RegistrationAttempts);
+        Assert.Null(fixture.CreatedTempPath);
+    }
+
     private static string[] CommonSettings(XElement root)
         => root.Elements().Where(e => e.Name != TaskNamespace + "Priority")
             .Select(e => e.Name.LocalName + "=" + e.Value).ToArray();
@@ -104,7 +114,7 @@ public sealed class SetupStartupTaskTests
 
         public Fixture() => Directory.CreateDirectory(InstallFolder);
 
-        public SchtasksResult Register(SchtasksResult result, bool useFixedTemp = false)
+        public SchtasksResult Register(SchtasksResult result, bool useFixedTemp = false, StartupLocation location = StartupLocation.Protected)
             => SetupStartupTask.Register(AppPath, () => FixtureAccount, arguments =>
             {
                 RegistrationAttempts++;
@@ -119,7 +129,7 @@ public sealed class SetupStartupTaskTests
                 Assert.True(xml.Take(2).SequenceEqual(Encoding.Unicode.GetPreamble()));
                 Definition = XDocument.Load(xmlPath);
                 return result;
-            }, _ => { }, useFixedTemp ? () => Directory.CreateDirectory(TempPath) : null);
+            }, _ => { }, useFixedTemp ? () => Directory.CreateDirectory(TempPath) : null, _ => location);
 
         public void Dispose() => Directory.Delete(_root, recursive: true);
     }

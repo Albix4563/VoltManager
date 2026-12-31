@@ -16,12 +16,17 @@ internal static class SetupStartupTask
         Func<string> account,
         Func<string, SchtasksResult> runSchtasks,
         Action<string> warn,
-        Func<DirectoryInfo>? createTempDirectory = null)
+        Func<DirectoryInfo>? createTempDirectory = null,
+        Func<string, StartupLocation>? inspect = null)
     {
         try
         {
+            inspect ??= StartupLocationPolicy.Inspect;
+            SchtasksResult Refused() => new(-1, false, I18n.T("install_target_title"));
+            if (inspect(executable) != StartupLocation.Protected) return Refused();
             return StartupTaskDefinition.RegisterXml(StartupTaskDefinition.ForSetup(executable, account()),
-                createTempDirectory ?? (() => CreateTempDirectory(executable)), runSchtasks, warn);
+                createTempDirectory ?? (() => CreateTempDirectory(executable)),
+                args => inspect(executable) == StartupLocation.Protected ? runSchtasks(args) : Refused(), warn);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
         {

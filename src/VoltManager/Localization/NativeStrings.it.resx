@@ -127,4 +127,6 @@
   <data name="JumpList_OpenSchedulerDesc" xml:space="preserve"><value>Apri la finestra di pianificazione</value></data>
   <data name="JumpList_CategorySchedule" xml:space="preserve"><value>Timer PC</value></data>
   <data name="Dashboard_Loading" xml:space="preserve"><value>Caricamento dell'interfaccia…</value></data>
+  <data name="Startup_UseInstaller" xml:space="preserve"><value>Per l’avvio con Windows serve una cartella di installazione protetta. Installa VoltManager con il programma di installazione e riprova.</value></data>
+  <data name="Startup_StatusUnknown" xml:space="preserve"><value>Non è stato possibile verificare lo stato dell’avvio con Windows. Riprova per controllarlo senza modificare nulla.</value></data>
 </root>

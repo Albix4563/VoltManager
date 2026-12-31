@@ -109,6 +109,8 @@ Il log di installazione e aggiornamento si trova normalmente in `%APPDATA%\VoltM
 
 > Non avviare l’app direttamente dallo ZIP: estraila prima in una cartella.
 
+**Avvio con Windows:** richiede una cartella di installazione protetta. La versione portable continua a funzionare con avvio manuale; se la tua cartella non è adatta e vuoi l’avvio automatico, installa VoltManager con il Setup nella cartella proposta. Le registrazioni esistenti vengono ricontrollate all’apertura dell’app.
+
 ### Verificare il download
 
 Da [Releases](../../releases) scarica anche `SHA256SUMS` dalla **stessa release** del file EXE o ZIP. Apri PowerShell nella cartella del download e sostituisci `NOME-ESATTO-DEL-FILE` con il nome del pacchetto:

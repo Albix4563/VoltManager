@@ -13,42 +13,55 @@ function listen(target, type, handler, options) {
     disposers.push(() => target.removeEventListener(type, handler, options));
 }
 
+function showAutostart(value, notice = '') {
+    const toggle = document.getElementById('toggle-autostart');
+    const retry = document.getElementById('autostart-retry');
+    const status = document.getElementById('autostart-status');
+    const known = typeof value === 'boolean';
+    if (toggle) {
+        toggle.hidden = !known;
+        toggle.classList.toggle('hidden', !known);
+        if (known) setToggle(toggle, value);
+        else toggle.dataset.on = 'unknown';
+    }
+    if (retry) { retry.hidden = known; retry.classList.toggle('hidden', known); }
+    if (status) status.textContent = notice || '';
+}
+
 function syncPreferences() {
     const api = getSettingsStore();
     const settings = currentSettings();
     if (!api || !settings) return;
-    const autostart = typeof api.startWithWindows === 'boolean'
-        ? api.startWithWindows
-        : !!settings.startWithWindows;
-    setToggle(document.getElementById('toggle-autostart'), autostart);
+    showAutostart(api.startWithWindows, api.startWithWindowsNotice);
     setToggle(document.getElementById('toggle-start-maximized'), !!settings.startMaximized);
     setToggle(document.getElementById('toggle-tray'), !!settings.closeToTray);
 }
 
+let autostartBusy = false;
 async function onAutostart() {
+    if (autostartBusy) return;
+    autostartBusy = true;
     const toggle = document.getElementById('toggle-autostart');
-    const enable = toggle?.dataset.on !== 'true';
-    setToggle(toggle, enable);
-    try {
-        const res = await Host.call('setStartWithWindows', { enabled: enable });
-        const api = getSettingsStore();
-        const settings = currentSettings();
-        if (res && res.success === false) {
-            const actual = typeof res.enabled === 'boolean' ? res.enabled : !enable;
-            setToggle(toggle, actual);
-            if (api) api.startWithWindows = actual;
-            if (settings) settings.startWithWindows = actual;
-            setStatus(tr('msg_err', lt('err')) + (res.message || ''), true);
-            return;
-        }
-        const actual = typeof res?.enabled === 'boolean' ? res.enabled : enable;
-        setToggle(toggle, actual);
-        if (api) api.startWithWindows = actual;
-        if (settings) settings.startWithWindows = actual;
-    } catch (err) {
-        setToggle(toggle, !enable);
-        Host.fail(err, msg => setStatus(tr('msg_err', lt('err')) + msg, true));
+    const reread = toggle?.dataset.on === 'unknown';
+    const api = getSettingsStore();
+    const settings = currentSettings();
+    function apply(value, notice) {
+        if (api) { api.startWithWindows = value; api.startWithWindowsNotice = notice; }
+        if (settings && typeof value === 'boolean') settings.startWithWindows = value;
+        showAutostart(value, notice);
     }
+    try {
+        if (reread) {
+            const res = await Host.call('getSettings');
+            apply(res?.startWithWindows, res?.startWithWindowsNotice);
+        } else {
+            const res = await Host.call('setStartWithWindows', { enabled: toggle?.dataset.on !== 'true' });
+            apply(res?.enabled, res?.message || (res?.success === false ? tr('msg_err', lt('err')) : ''));
+        }
+    } catch (err) {
+        // A missing acknowledgement does not say whether the write took effect.
+        Host.fail(err, msg => apply(null, tr('msg_err', lt('err')) + msg));
+    } finally { autostartBusy = false; }
 }
 
 async function onStartMaximized() {
