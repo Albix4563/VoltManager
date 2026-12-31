@@ -62,6 +62,15 @@ namespace VoltManager.Setup.Engine
         }
 
         internal static void Write(string installDir, IEnumerable<string> topLevelEntries)
+            => File.WriteAllText(Path.Combine(installDir, FileName), Serialize(topLevelEntries));
+
+        internal static void Write(Stream destination, IEnumerable<string> topLevelEntries)
+        {
+            using var writer = new StreamWriter(destination, new System.Text.UTF8Encoding(false), 1024, leaveOpen: true);
+            writer.Write(Serialize(topLevelEntries));
+        }
+
+        private static string Serialize(IEnumerable<string> topLevelEntries)
         {
             string[] entries = topLevelEntries
                 .Where(IsSafeTopLevelName)
@@ -69,17 +78,18 @@ namespace VoltManager.Setup.Engine
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             var root = new Dictionary<string, object?> { ["entries"] = entries };
-            File.WriteAllText(Path.Combine(installDir, FileName), SettingsJsonUpdater.CreateSerializer().Serialize(root));
+            return SettingsJsonUpdater.CreateSerializer().Serialize(root);
         }
 
         internal static HashSet<string> GetOwnedNamesForReplacement(
             string destDir, IEnumerable<string> stagedNames, string? trustedPayloadZipPath = null,
-            string? trustedInstalledPayloadZipPath = null, Action<string>? requireProtectedInstallLocation = null)
+            string? trustedInstalledPayloadZipPath = null, Action<string>? requireProtectedInstallLocation = null,
+            PayloadInventory? stagedInventory = null)
         {
             ValidateInstallRoot(destDir);
             // Gli hash della nuova release non autenticano i byte della precedente:
             // la release installata è verificata tramite il proprio uninstaller protetto.
-            PayloadInventory? stagedInventory = LoadTrustedPayload(trustedPayloadZipPath);
+            stagedInventory ??= LoadTrustedPayload(trustedPayloadZipPath);
             PayloadInventory? installedInventory = LoadInstalledInventory(
                 destDir, trustedInstalledPayloadZipPath, () => stagedInventory, requireProtectedInstallLocation);
             IReadOnlyCollection<string> previous =
@@ -666,7 +676,7 @@ namespace VoltManager.Setup.Engine
             return listed;
         }
 
-        private sealed class PayloadInventory
+        internal sealed class PayloadInventory
         {
             internal readonly HashSet<string> TopLevelNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             internal readonly HashSet<string> DirectoryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -677,9 +687,14 @@ namespace VoltManager.Setup.Engine
         // Passing null uses the immutable ZIP embedded in the running setup,
         // never a mutable copy extracted into a shared TEMP folder.
         internal static void ValidateStagedPayload(string stagingDir, string? trustedPayloadZipPath = null)
-        {
-            PayloadInventory inventory = LoadTrustedPayload(trustedPayloadZipPath)
+            => ValidateStagedPayloadAgainstInventory(stagingDir, RequireTrustedPayload(trustedPayloadZipPath));
+
+        internal static PayloadInventory RequireTrustedPayload(string? trustedPayloadZipPath)
+            => LoadTrustedPayload(trustedPayloadZipPath)
                 ?? throw new InvalidDataException("Staged payload has no independent trusted ZIP inventory.");
+
+        internal static void ValidateStagedPayloadAgainstInventory(string stagingDir, PayloadInventory inventory)
+        {
             ValidateInstallRoot(stagingDir);
             if (!Directory.Exists(stagingDir))
                 throw new InvalidDataException("Staging directory is missing.");
@@ -695,6 +710,63 @@ namespace VoltManager.Setup.Engine
                     throw new InvalidDataException("Staged payload is missing a declared directory: " + directory);
                 ThrowIfReparsePoint(path);
             }
+        }
+
+        // Only for the new, protected staging directory of this operation, before any
+        // installed file has been moved. A partial write need not match the ZIP hash
+        // but must occupy a regular-file path declared by that trusted ZIP.
+        internal static void DeleteIncompleteStagePayload(string stagingDir, PayloadInventory inventory)
+        {
+            try
+            {
+                ValidateInstallRoot(stagingDir);
+                if (!Directory.Exists(stagingDir)) return;
+                var pending = new Stack<(string Path, string Relative)>();
+                var visited = new List<string>();
+                pending.Push((stagingDir, ""));
+                while (pending.Count != 0)
+                {
+                    var directory = pending.Pop();
+                    ThrowIfReparsePoint(directory.Path);
+                    visited.Add(directory.Path);
+                    foreach (string child in Directory.EnumerateFileSystemEntries(directory.Path))
+                    {
+                        try
+                        {
+                            FileAttributes attributes = File.GetAttributes(child);
+                            // ZIP extraction does not create links. Their presence,
+                            // even at a declared name, does not establish ownership.
+                            if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
+                            string relative = directory.Relative + Path.GetFileName(child);
+                            if ((attributes & FileAttributes.Directory) != 0)
+                            {
+                                if (inventory.DirectoryPaths.Contains(relative)) pending.Push((child, relative + "/"));
+                            }
+                            else if (inventory.FileHashes.ContainsKey(relative))
+                            {
+                                ValidateSingleFile(child);
+                                if ((attributes & FileAttributes.ReadOnly) != 0)
+                                    File.SetAttributes(child, attributes & ~FileAttributes.ReadOnly);
+                                File.Delete(child);
+                            }
+                        }
+                        catch (Exception ex) { SetupUpdateLog.Warn("Could not clean staged entry " + child + ": " + ex.Message); }
+                    }
+                }
+
+                // Remove only empty, declared directories, never a tree or a link.
+                for (int i = visited.Count - 1; i >= 0; i--)
+                {
+                    string directory = visited[i];
+                    try
+                    {
+                        ThrowIfReparsePoint(directory);
+                        if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory, recursive: false);
+                    }
+                    catch (Exception ex) { SetupUpdateLog.Warn("Could not clean staged directory " + directory + ": " + ex.Message); }
+                }
+            }
+            catch (Exception ex) { SetupUpdateLog.Warn("Could not clean staging " + stagingDir + ": " + ex.Message); }
         }
 
         private static void VerifyStagedContents(

@@ -93,8 +93,11 @@ namespace VoltManager.Setup.Tests
         public async Task Install_workflow_reports_processes_still_active_before_destructive_steps()
         {
             var processOperations = new FakeProcessOperations { StopForInstallResult = false };
-            var engine = new InstallEngine(processOperations);
             var options = new InstallOptions { InstallDir = NewAbsentInstallTarget() };
+            var engine = new InstallEngine(processOperations, new FakePreviewReleaseClient(),
+                () => null, (_, _) => throw new InvalidOperationException("Must not execute legacy."),
+                () => options.InstallDir, InstallDirectorySecurity.RequireProtectedElevatedUninstallerLocation,
+                () => null, new NoRuntimeChanges());
 
             InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => engine.InstallAsync(options, "1.2.3"));
@@ -126,7 +129,7 @@ namespace VoltManager.Setup.Tests
             var engine = new InstallEngine(process, preview,
                 () => { legacyFindCalls++; return null; },
                 (_, _) => { legacyRunCalls++; throw new InvalidOperationException("Must not execute legacy."); },
-                () => install, _ => { }, () => trustedZip);
+                () => install, _ => { }, () => trustedZip, new NoRuntimeChanges());
 
             try
             {
@@ -157,7 +160,7 @@ namespace VoltManager.Setup.Tests
             var engine = new InstallEngine(process, new FakePreviewReleaseClient(),
                 () => null,
                 (_, _) => { legacyRunCalls++; throw new InvalidOperationException("Must not execute legacy."); },
-                () => fresh, _ => { }, () => null);
+                () => fresh, _ => { }, () => null, new NoRuntimeChanges());
 
             try
             {
@@ -193,7 +196,7 @@ namespace VoltManager.Setup.Tests
             var process = new FakeProcessOperations();
             var engine = new InstallEngine(process, new FakePreviewReleaseClient(),
                 () => null, (_, _) => throw new InvalidOperationException("Must not execute legacy."),
-                () => install, _ => { }, () => trustedZip);
+                () => install, _ => { }, () => trustedZip, new NoRuntimeChanges());
 
             try
             {
@@ -229,7 +232,7 @@ namespace VoltManager.Setup.Tests
             var preview = new FakePreviewReleaseClient();
             var engine = new InstallEngine(process, preview,
                 () => null, (_, _) => throw new InvalidOperationException("No legacy execution."),
-                () => install, _ => { }, () => trustedZip);
+                () => install, _ => { }, () => trustedZip, new NoRuntimeChanges());
             try
             {
                 var failure = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -260,7 +263,7 @@ namespace VoltManager.Setup.Tests
                 // Nessun inventario iniettato: come in produzione, deriva dall'uninstaller di A.
                 var engine = new InstallEngine(process, new FakePreviewReleaseClient(),
                     () => null, (_, _) => throw new InvalidOperationException("Must not execute legacy."),
-                    () => install, guarded.Add, () => null);
+                    () => install, guarded.Add, () => null, new NoRuntimeChanges());
 
                 engine.ValidateUpdateTargetBeforeSideEffects();
                 var failure = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -400,6 +403,15 @@ namespace VoltManager.Setup.Tests
             Func<string, CancellationToken, Task<(bool Exited, int ExitCode)?>> legacyRun)
             => new InstallEngine(new FakeProcessOperations(), preview,
                 () => @"C:\SyntheticLegacy\unins000.exe", legacyRun);
+
+        // These tests stop at the setup preflight, not a WebView2 integration test.
+        // Do not probe/download/install the real prerequisite to reach a fake stop.
+        private sealed class NoRuntimeChanges : InstallEngine.InstallPlatform
+        {
+            internal override Task EnsureWebView2(CancellationToken token, Action reportMissing) => Task.CompletedTask;
+            internal override void ExtractPayload(string zipPath, string destination)
+                => throw new InvalidOperationException("Preflight tests must not extract a payload.");
+        }
 
         private static InstallOptions PreviewOptions(string installDir)
             => new InstallOptions { InstallDir = installDir, UpdateChannel = "preview" };
