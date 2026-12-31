@@ -1,5 +1,6 @@
 /** Settings preferences and maintenance tools owned by the Settings route. */
 import { Host, publicErrorText } from '../../core/bridge.js';
+import { pendingButtonAction } from '../../core/bridge-feedback.js';
 import { installLifecycle } from '../../core/lifecycle.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
 import { tr, setStatus, setToggle } from './core.js';
@@ -193,10 +194,13 @@ function init() {
     listen(document.getElementById('pref-autostart'), 'click', onAutostart);
     listen(document.getElementById('pref-start-maximized'), 'click', onStartMaximized);
     listen(document.getElementById('pref-tray'), 'click', onTray);
-    listen(document.getElementById('btn-export-settings'), 'click', onExportSettings);
-    listen(document.getElementById('btn-import-settings'), 'click', onImportSettings);
-    listen(document.getElementById('btn-export-diagnostics'), 'click', onExportDiagnostics);
-    listen(document.getElementById('btn-open-logs'), 'click', onOpenLogs);
+    for (const [id, action] of [
+        ['btn-export-settings', onExportSettings], ['btn-import-settings', onImportSettings],
+        ['btn-export-diagnostics', onExportDiagnostics], ['btn-open-logs', onOpenLogs],
+    ]) {
+        const button = document.getElementById(id);
+        if (button) listen(button, 'click', pendingButtonAction(button, action));
+    }
     syncPreferences();
 }
 

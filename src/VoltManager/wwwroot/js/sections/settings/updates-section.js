@@ -3,6 +3,7 @@
  * channel selector with risk confirmation, and post-update toast.
  */
 import { Host, publicErrorText } from '../../core/bridge.js';
+import { pendingButtonAction } from '../../core/bridge-feedback.js';
 import { currentSettings } from '../../core/state.js';
 import { ui } from '../../core/ui.js';
 import { I18n } from '../../i18n/index.js';
@@ -24,7 +25,6 @@ import {
     openUpdateModalAfterWelcome,
 } from './updates-modal.js';
 
-let btnCheck = null;
 let autoUpdatesWired = false;
 
 export function normalizeAutoUpdates(settings) {
@@ -228,11 +228,10 @@ function updateCheckStatus(info) {
 export function initUpdatesSection() {
     if (!Host.available) return;
 
-    btnCheck = document.getElementById('btn-check-updates');
+    const btnCheck = document.getElementById('btn-check-updates');
     document.addEventListener('langchanged', refreshStatus);
 
-    btnCheck?.addEventListener('click', async () => {
-        btnCheck.disabled = true;
+    btnCheck?.addEventListener('click', pendingButtonAction(btnCheck, async () => {
         const icon = btnCheck.querySelector('.material-symbols-outlined');
         if (icon) {
             icon.classList.add('spinning');
@@ -259,13 +258,12 @@ export function initUpdatesSection() {
         } catch (err) {
             setStatus(() => publicErrorText(err, tr('msg_check_err', lt('checkErr'))), true);
         } finally {
-            btnCheck.disabled = false;
             if (icon) {
                 icon.classList.remove('spinning');
                 icon.textContent = 'download';
             }
         }
-    });
+    }, { disableAccessibly: true }));
 
     Host.on('updateAvailable', (info) => {
         info = normalizeUpdateInfo(info);

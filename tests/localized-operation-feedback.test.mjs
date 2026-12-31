@@ -65,10 +65,16 @@ test('manual update check preserves offline, throttled, failed and successful st
         [{ status: 'ok', latestVersion: '2.0.0-beta', updateAvailable: true }, 'upd_status_no_package', false],
     ]) {
         h.click('btn-check-updates');
-        assert.equal(button.disabled, true);
+        assert.equal(button.getAttribute('aria-disabled'), 'true');
+        assert.equal(button.getAttribute('aria-busy'), 'true');
+        const sent = h.sent.length;
+        h.click('btn-check-updates');
+        assert.equal(h.sent.length, sent, 'duplicate activation must not launch another check');
         await h.reply('checkForUpdates', { ok: true, result: { ...result, message: secret } });
         assert.equal(status.classList.contains('err'), failed);
         assert.equal(button.disabled, false);
+        assert.equal(button.getAttribute('aria-disabled'), null);
+        assert.equal(button.getAttribute('aria-busy'), null);
         const expected = h.i18n.format(h.i18n.t(key), { version: 'v2.0.0-beta' });
         assert.equal(status.textContent, expected);
     }
@@ -125,4 +131,27 @@ test('immediate power RPC failure relocalizes without executing, replaying, or r
     await h.i18n.onHostLanguageChanged({ language: 'es' });
     assert.equal(notice.classList.contains('hidden'), true);
     assert.equal(notice.textContent, '');
+});
+
+test('update check never removes an independent native disabled state before or during a request', async t => {
+    const h = await setup(t, ['btn-check-updates', 'update-status']);
+    const { initUpdatesSection } = await import(`${bridgeUrl}/sections/settings/updates-section.js?independent-disabled`);
+    initUpdatesSection();
+    const button = h.elements.get('btn-check-updates');
+    button.disabled = true;
+    h.click('btn-check-updates');
+    assert.equal(h.sent.length, 0);
+    button.disabled = false;
+    h.click('btn-check-updates');
+    button.disabled = true; // An independent owner locks the button while the host is busy.
+    await h.reply('checkForUpdates', { ok: false, code: 'operationFailed' });
+    assert.equal(button.disabled, true);
+    assert.equal(button.getAttribute('aria-busy'), null);
+    assert.equal(button.getAttribute('aria-disabled'), null);
+    h.click('btn-check-updates');
+    assert.equal(h.sent.length, 1);
+    button.disabled = false;
+    h.click('btn-check-updates');
+    assert.equal(h.sent.length, 2, 'only a new, explicit activation retries');
+    await h.reply('checkForUpdates', { ok: true, result: { status: 'ok' } });
 });

@@ -33,7 +33,7 @@ const nativeErrorKeys = new Map([
 ]);
 const transportErrorKeys = new Map([
     ['timeout', 'rpc_timeout'], ['bridge_degraded', 'rpc_bridgeDegraded'],
-    ['bridge_unavailable', 'rpc_bridgeUnavailable'],
+    ['bridge_unavailable', 'rpc_bridgeUnavailable'], ['bridge_disconnected', 'rpc_bridgeDisconnected'],
 ]);
 
 export function publicErrorText(error, fallback) {
@@ -61,9 +61,8 @@ export function installBridge() {
     const sessionId = createSessionId();
     let nextId = 1;
     let consecutiveTimeouts = 0;
-    let degraded = false;
-    let probeAttempt = 0;
-    let probeTimer = null;
+    let health = hasWebView ? 'healthy' : 'preview';
+    let outage = null; // Owns both the backoff timer and any in-flight probe for this episode.
 
     let errorWindowStartedAt = 0;
     let errorForwarded = 0;
@@ -104,40 +103,56 @@ export function installBridge() {
         rawCall('bridge.requestFreshState', {}, 5000, { trackLiveness: false }).catch(() => {});
     }
 
-    function markHealthy() {
-        consecutiveTimeouts = 0;
-        probeAttempt = 0;
-        if (probeTimer !== null) {
-            clearTimeout(probeTimer);
-            probeTimer = null;
-        }
-        if (!degraded) return;
-        degraded = false;
-        emitReconnected();
+    function setHealth(next) {
+        if (health === next) return;
+        health = next;
+        emit('bridge:healthChanged', next);
     }
 
-    function scheduleProbe() {
-        if (!hasWebView || !degraded || probeTimer !== null) return;
-        const delay = PROBE_DELAYS_MS[Math.min(probeAttempt, PROBE_DELAYS_MS.length - 1)];
-        probeTimer = setTimeout(() => {
-            probeTimer = null;
-            if (!degraded) return;
-            probeAttempt++;
-            rawCall('bridge.ping', {}, PROBE_TIMEOUT_MS, { probe: true, trackLiveness: false })
-                .catch(() => { if (degraded) scheduleProbe(); });
+    function markHealthy() {
+        consecutiveTimeouts = 0;
+        const recovered = outage;
+        outage = null;
+        if (recovered) {
+            clearTimeout(recovered.timer);
+            // Another live reply proved connectivity. Retire only our own ping;
+            // pending user actions, including open native pickers, keep their IDs.
+            const probe = pending.get(recovered.id);
+            if (probe) {
+                pending.delete(recovered.id);
+                clearTimeout(probe.timeout);
+                probe.resolve();
+            }
+        }
+        setHealth('healthy');
+        if (recovered && !outage) emitReconnected();
+    }
+
+    function scheduleProbe(owner) {
+        const delay = PROBE_DELAYS_MS[Math.min(owner.attempt++, PROBE_DELAYS_MS.length - 1)];
+        owner.timer = setTimeout(() => {
+            if (outage !== owner) return;
+            rawCall('bridge.ping', {}, PROBE_TIMEOUT_MS, { probe: owner, trackLiveness: false })
+                .catch(() => { if (outage === owner) scheduleProbe(owner); });
         }, delay);
     }
 
+    function noteOutage(state) {
+        if (!outage) {
+            outage = { attempt: 0, timer: null, id: null };
+            scheduleProbe(outage);
+        }
+        setHealth(state);
+    }
+
     function noteTimeout() {
-        consecutiveTimeouts++;
-        if (consecutiveTimeouts < DEGRADED_TIMEOUT_THRESHOLD || degraded) return;
-        degraded = true;
-        probeAttempt = 0;
-        scheduleProbe();
+        if (outage) return;
+        if (++consecutiveTimeouts < DEGRADED_TIMEOUT_THRESHOLD) setHealth('unresponsive');
+        else noteOutage('degraded');
     }
 
     function shouldFailFast(method, options) {
-        if (!degraded || method === 'bridge.ping') return false;
+        if (!outage || method === 'bridge.ping') return false;
         return method === 'getTopProcesses' || !!(options && options.background === true);
     }
 
@@ -150,15 +165,17 @@ export function installBridge() {
             const msg = e.data;
             if (!msg || typeof msg !== 'object') return;
             if (msg.event) {
+                // These are renderer observations, never native push events.
+                if (msg.event === 'bridge:healthChanged' || msg.event === 'bridge:reconnected') return;
                 emit(msg.event, msg.data);
                 return;
             }
-            if (!msg.id || !pending.has(msg.id)) return;
+            if (typeof msg.ok !== 'boolean' || !pending.has(msg.id)) return;
 
             const entry = pending.get(msg.id);
             pending.delete(msg.id);
             clearTimeout(entry.timeout);
-            markHealthy();
+            if (entry.trackLiveness || (entry.probe && entry.probe === outage)) markHealthy();
             if (msg.ok) entry.resolve(msg.result);
             else entry.reject(bridgeError(nativeErrorKeys.has(msg.code) ? msg.code : 'operationFailed'));
         });
@@ -178,13 +195,15 @@ export function installBridge() {
                 if (metadata.trackLiveness !== false) noteTimeout();
                 reject(bridgeError('timeout'));
             }, timeoutMs > 0 ? timeoutMs : DEFAULT_RPC_TIMEOUT_MS);
-            pending.set(id, { resolve, reject, timeout });
+            if (metadata.probe) metadata.probe.id = id;
+            pending.set(id, { resolve, reject, timeout, trackLiveness: metadata.trackLiveness !== false, probe: metadata.probe });
             try {
                 window.chrome.webview.postMessage({ id, method, payload: payload || {} });
             } catch {
                 pending.delete(id);
                 clearTimeout(timeout);
-                reject(bridgeError('bridge_unavailable'));
+                if (metadata.trackLiveness !== false) noteOutage('disconnected');
+                reject(bridgeError('bridge_disconnected'));
             }
         });
     }
@@ -225,6 +244,7 @@ export function installBridge() {
 
     const host = {
         available: hasWebView,
+        get health() { return health; },
         call(method, payload, options) {
             if (method === 'getTopProcesses') return callTopProcesses(payload, options);
             if (shouldFailFast(method, options)) return Promise.reject(degradedError());

@@ -139,7 +139,11 @@ test('manual update check remains wired to the normal checkForUpdates RPC', asyn
     initUpdatesSection();
 
     btnCheck.dispatchEvent({ type: 'click', target: btnCheck });
-    assert.equal(btnCheck.disabled, true);
+    assert.equal(btnCheck.disabled, false, 'native disable would drop keyboard focus');
+    assert.equal(btnCheck.getAttribute('aria-disabled'), 'true');
+    assert.equal(btnCheck.getAttribute('aria-busy'), 'true');
+    btnCheck.dispatchEvent({ type: 'click', target: btnCheck });
+    assert.equal(env.sent.filter(m => m.method === 'checkForUpdates').length, 1);
     assert.equal(icon.classList.contains('spinning'), true);
 
     const req = env.sent.find(m => m.method === 'checkForUpdates');
@@ -148,6 +152,8 @@ test('manual update check remains wired to the normal checkForUpdates RPC', asyn
     await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(btnCheck.disabled, false);
+    assert.equal(btnCheck.getAttribute('aria-disabled'), null);
+    assert.equal(btnCheck.getAttribute('aria-busy'), null);
     assert.equal(icon.classList.contains('spinning'), false);
     assert.equal(status.textContent, i18n.t('upd_status_current'));
 });

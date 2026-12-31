@@ -352,3 +352,49 @@ test('other native file pickers opt out at their actual call sites', () => {
     assert.match(source, new RegExp(`Host\\.call\\('${method}', undefined, \\{ timeoutMs: 0 \\}\\)`));
   }
 });
+
+test('a pending maintenance action marks only its own button and does not send repeated activation', async t => {
+  const h = await createHarness(t, { realBridge: true });
+  const button = h.elements.get('btn-open-logs');
+  const other = h.elements.get('btn-import-settings');
+  await button.trigger('click');
+  const request = h.env.sent.at(-1);
+  assert.equal(request.method, 'openLogFolder');
+  assert.equal(button.getAttribute('aria-busy'), 'true');
+  assert.notEqual(other.getAttribute('aria-busy'), 'true');
+  await button.trigger('click');
+  assert.equal(h.env.sent.length, 1);
+  h.env.respond({ id: request.id, ok: true, result: { success: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(button.getAttribute('aria-busy'), 'true');
+});
+
+test('local timeout feedback stays unconfirmed after reconnection; open pickers and unrelated disabled states survive', async t => {
+  const h = await createHarness(t, { realBridge: true });
+  const button = h.elements.get('btn-open-logs');
+  const picker = h.elements.get('btn-import-settings');
+  const other = h.elements.get('btn-export-settings');
+  other.disabled = true;
+  await picker.trigger('click');
+  const importId = h.env.sent.at(-1).id;
+  await button.trigger('click');
+  const logId = h.env.sent.at(-1).id;
+  h.env.fireFirstDelay(120000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.window.Host.health, 'unresponsive');
+  assert.equal(button.getAttribute('aria-busy'), null);
+  assert.equal(picker.getAttribute('aria-busy'), 'true');
+  h.env.respond({ id: logId, ok: true, result: { success: true } });
+  h.env.respond({ id: importId, ok: true, result: { cancelled: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.window.Host.health, 'healthy');
+  assert.equal(picker.getAttribute('aria-busy'), null);
+  assert.equal(other.disabled, true);
+  await other.trigger('click');
+  assert.deepEqual(h.env.sent.map(m => m.method), ['importSettings', 'openLogFolder']);
+  for (const language of ['it', 'en', 'es', 'zh']) {
+    await h.i18n.onHostLanguageChanged({ language });
+    assert.equal(h.elements.get('vm-diagnostics-status').textContent, h.i18n.t('rpc_timeout'));
+  }
+  assert.equal(h.getReloads(), 0);
+});
