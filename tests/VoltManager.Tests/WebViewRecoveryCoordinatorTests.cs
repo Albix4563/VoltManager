@@ -47,6 +47,27 @@ public sealed class WebViewRecoveryCoordinatorTests
         Assert.Equal(0, surface.ErrorCalls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Typed_terminal_recovery_preserves_retry_and_failure_cause_with_or_without_deadline(bool armDeadline)
+    {
+        var failure = new Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException("synthetic runtime failure");
+        var surface = new RecoverySurface { Recover = _ => Task.FromException(failure) };
+        using var coordinator = new WebViewTrayCoordinator(surface,
+            recoveryDelay: (_, _) => Task.CompletedTask,
+            deadlineDelay: (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
+        coordinator.Start(initiallyVisible: true);
+        if (armDeadline) await coordinator.HandleProcessFailureAsync(WebViewFailureKind.Renderer);
+
+        await coordinator.HandleProcessFailureAsync(WebViewFailureKind.BrowserProcessExited);
+
+        Assert.Same(failure, surface.LastLoadException);
+        Assert.Equal(armDeadline, surface.RendererRetryPresented);
+        Assert.Equal(3, surface.RecoverCalls);
+        Assert.Equal(1, surface.ErrorCalls);
+    }
+
     [Fact]
     public async Task Concurrent_browser_failures_share_one_recovery()
     {
@@ -140,6 +161,8 @@ public sealed class WebViewRecoveryCoordinatorTests
         public int ReloadCalls { get; private set; }
         public int LoadingCalls { get; private set; }
         public int ErrorCalls { get; private set; }
+        public bool RendererRetryPresented { get; private set; }
+        public Exception? LastLoadException { get; private set; }
         public int RecoverCalls { get; private set; }
         public void HideWindow() { }
         public void ReleaseDashboard() { }
@@ -154,7 +177,21 @@ public sealed class WebViewRecoveryCoordinatorTests
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() => ErrorCalls++;
-        public void ShowRendererRetry() => ShowLoadError();
+        public void ShowLoadError(Exception cause)
+        {
+            LastLoadException = cause;
+            ShowLoadError();
+        }
+        public void ShowRendererRetry()
+        {
+            RendererRetryPresented = true;
+            ShowLoadError();
+        }
+        public void ShowRendererRetry(Exception cause)
+        {
+            LastLoadException = cause;
+            ShowRendererRetry();
+        }
         public void PublishFreshState(bool newDocument = false) { }
         public Task RecoverBrowserAsync(CancellationToken cancellationToken)
         {

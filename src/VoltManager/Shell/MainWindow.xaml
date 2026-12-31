@@ -45,13 +45,21 @@
                                  Height="4"
                                  IsIndeterminate="True"
                                  Foreground="{DynamicResource ThemePrimaryBrush}" />
-                    <Button x:Name="DashboardRetryButton"
-                            Margin="0,16,0,0"
-                            Style="{StaticResource NativePrimaryButton}"
-                            HorizontalAlignment="Left"
-                            Content="Riprova"
-                            Visibility="Collapsed"
-                            Click="DashboardRetry_Click" />
+                    <WrapPanel Orientation="Horizontal">
+                        <Button x:Name="DashboardRetryButton"
+                                Margin="0,16,0,0"
+                                Style="{StaticResource NativePrimaryButton}"
+                                HorizontalAlignment="Left"
+                                Content="Riprova"
+                                Visibility="Collapsed"
+                                Click="DashboardRetry_Click" />
+                        <Button x:Name="DashboardInstallWebView2Button"
+                                Margin="8,16,0,0"
+                                Style="{StaticResource NativeButton}"
+                                HorizontalAlignment="Left"
+                                Visibility="Collapsed"
+                                Click="DashboardInstallWebView2_Click" />
+                    </WrapPanel>
                 </StackPanel>
             </Border>
         </Grid>

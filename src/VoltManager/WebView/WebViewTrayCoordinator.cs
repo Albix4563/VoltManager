@@ -21,7 +21,9 @@ internal interface IDashboardSurface
     void Reload();
     void ShowLoading();
     void ShowLoadError();
+    void ShowLoadError(Exception initializationFailure) => ShowLoadError();
     void ShowRendererRetry();
+    void ShowRendererRetry(Exception initializationFailure) => ShowRendererRetry();
     Task RecoverBrowserAsync(CancellationToken cancellationToken);
     void PublishFreshState(bool newDocument = false);
 }
@@ -255,18 +257,21 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         CancelDeadline(ref _residentProbe);
     }
 
-    private void FailRendererRecovery(CancellationToken epoch)
+    private void FailRendererRecovery(CancellationToken epoch, Exception? initializationFailure = null)
     {
         if (!_lifecycle.IsCurrent(epoch) || IsParked) return;
         if (_hardOpen != null)
         {
-            _surface.ShowLoadError(); // The hard tray request already owns its retry/route.
+            // The hard tray request already owns its retry/route.
+            if (initializationFailure == null) _surface.ShowLoadError();
+            else _surface.ShowLoadError(initializationFailure);
             return;
         }
         long failedRevision = _visibilityRevision + 1;
         EndDashboardGeneration();
-        if (_started && _visibilityRevision == failedRevision && !_lifecycle.IsStarted)
-            _surface.ShowRendererRetry();
+        if (!_started || _visibilityRevision != failedRevision || _lifecycle.IsStarted) return;
+        if (initializationFailure == null) _surface.ShowRendererRetry();
+        else _surface.ShowRendererRetry(initializationFailure);
     }
 
     private void EndDashboardGeneration()
@@ -472,7 +477,7 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         catch (Exception ex)
         {
             Logger.Error("WebView restore failed", ex);
-            _surface.ShowLoadError();
+            _surface.ShowLoadError(ex);
         }
         finally { completion.TrySetResult(); }
     }
@@ -613,8 +618,8 @@ internal sealed class WebViewTrayCoordinator : IDisposable
         {
             if (!_lifecycle.IsCurrent(epoch)) return;
             Logger.Error("WebView re-init after browser exit failed", ex);
-            if (_reloadDeadline != null) FailRendererRecovery(epoch);
-            else if (_visible || _hardOpen != null) _surface.ShowLoadError();
+            if (_reloadDeadline != null) FailRendererRecovery(epoch, ex);
+            else if (_visible || _hardOpen != null) _surface.ShowLoadError(ex);
         }
         finally { completion.TrySetResult(); }
     }
