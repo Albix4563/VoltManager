@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
-const engine = new URL('../../src/VoltManager.Setup/Engine/', import.meta.url);
+const engine = new URL('../src/VoltManager.Setup/Engine/', import.meta.url);
 const sources = readdirSync(engine).filter(file => file.endsWith('.cs'))
     .map(file => [file, readFileSync(new URL(file, engine), 'utf8')])
     .filter(([, text]) => /\bclass\s+InstallEngine\s*[:{]/.test(text));
