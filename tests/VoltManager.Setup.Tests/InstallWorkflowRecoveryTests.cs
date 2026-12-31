@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -93,6 +94,97 @@ namespace VoltManager.Setup.Tests
         }
 
         [Fact]
+        public async Task Null_auto_updates_is_treated_as_missing_and_saves_the_chosen_channel()
+        {
+            using var f = new Fixture();
+            File.WriteAllText(f.SettingsPath, "{\"userProfile\":\"only synthetic data\",\"autoUpdates\":null}");
+            await f.InstallPreview();
+            f.AssertInstalled("preview");
+        }
+
+        [Theory]
+        [InlineData(false, "extract")]
+        [InlineData(true, "extract")]
+        [InlineData(false, "validate")]
+        [InlineData(true, "validate")]
+        public async Task Early_payload_failure_does_not_leave_owned_staging_and_other_channel_can_retry(bool installed, string failure)
+        {
+            using var f = new Fixture();
+            if (installed) await f.SeedStableInstallation();
+            var oldFiles = f.SnapshotInstall();
+            var oldArp = f.Platform.Registration.ToArray();
+            byte[] oldSettings = File.ReadAllBytes(f.SettingsPath);
+            string historic = Path.Combine(f.Root, ".VoltManager.staging-unrelated");
+            Directory.CreateDirectory(historic);
+            string sentinel = Path.Combine(historic, "VoltManager.exe");
+            File.WriteAllText(sentinel, "belongs to another run");
+            f.Platform.FileFailure = failure;
+
+            await Assert.ThrowsAsync<InvalidOperationException>(f.InstallPreview);
+            Assert.Equal(historic, Assert.Single(Directory.GetDirectories(f.Root, ".VoltManager.staging-*")));
+            Assert.Equal("belongs to another run", File.ReadAllText(sentinel));
+            Assert.Equal(oldFiles, f.SnapshotInstall());
+            Assert.Equal(oldArp, f.Platform.Registration.ToArray());
+            Assert.Equal(oldSettings, File.ReadAllBytes(f.SettingsPath));
+            Assert.Equal(installed, Directory.Exists(f.Destination));
+
+            f.Platform.FileFailure = null;
+            await f.InstallStable();
+            Assert.Equal("belongs to another run", File.ReadAllText(sentinel));
+            Directory.Delete(historic, recursive: true); // Test-owned sentinel only.
+            f.AssertInstalled("stable");
+            if (installed) Assert.Equal("untouched", File.ReadAllText(f.ForeignFile));
+        }
+
+        [Fact]
+        public async Task Invalid_staging_link_and_foreign_file_are_never_followed_or_modified_by_cleanup()
+        {
+            using var f = new Fixture();
+            string outside = Path.Combine(f.Root, "another-folder");
+            Directory.CreateDirectory(outside);
+            string sentinel = Path.Combine(outside, "page.html");
+            File.WriteAllText(sentinel, "outside the stage");
+            string? link = null;
+            f.Platform.MutateExtracted = staging =>
+            {
+                link = Path.Combine(staging, "wwwroot");
+                Directory.Delete(link, recursive: true); // Synthetic package directory before it becomes a link.
+                CreateDirectoryLink(link, outside);
+                File.WriteAllText(Path.Combine(staging, "foreign.txt"), "not declared in the archive");
+            };
+
+            try
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(f.InstallPreview);
+                string staging = Assert.Single(Directory.GetDirectories(f.Root, ".VoltManager.staging-*"));
+                Assert.Contains(staging, error.Message);
+                Assert.Equal("outside the stage", File.ReadAllText(sentinel));
+                Assert.Equal("not declared in the archive", File.ReadAllText(Path.Combine(staging, "foreign.txt")));
+                Assert.True((File.GetAttributes(link!) & FileAttributes.ReparsePoint) != 0);
+                Assert.False(File.Exists(Path.Combine(staging, "VoltManager.exe")));
+                Assert.False(Directory.Exists(f.Destination));
+            }
+            finally
+            {
+                if (link != null && Directory.Exists(link)) Directory.Delete(link, recursive: false);
+            }
+        }
+
+        private static void CreateDirectoryLink(string link, string target)
+        {
+            bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
+            string executable = windows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/ln";
+            string arguments = windows ? "/c mklink /J \"" + link + "\" \"" + target + "\""
+                : "-s -- \"" + target + "\" \"" + link + "\"";
+            using var process = Process.Start(new ProcessStartInfo(executable, arguments)
+                { UseShellExecute = false, CreateNoWindow = true });
+            Assert.NotNull(process);
+            Assert.True(process!.WaitForExit(5_000));
+            Assert.Equal(0, process.ExitCode);
+            Assert.True((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0);
+        }
+
+        [Fact]
         public async Task Failed_install_to_a_new_folder_does_not_replace_a_different_registered_installation()
         {
             using var f = new Fixture();
@@ -129,6 +221,35 @@ namespace VoltManager.Setup.Tests
             string backup = Assert.Single(Directory.GetDirectories(f.Root, ".VoltManager.backup-*"));
             Assert.Equal(oldProgram, File.ReadAllBytes(Path.Combine(backup, "VoltManager.exe")));
             Assert.Equal("untouched", File.ReadAllText(f.ForeignFile));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Incomplete_first_installation_rollback_reports_only_real_locations(bool registryRollback)
+        {
+            using var f = new Fixture();
+            f.Platform.ArpFailure = true;
+            f.Platform.ArpRestoreFailure = registryRollback;
+            if (!registryRollback) f.Platform.FileFailure = "rollback move";
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(f.InstallStable);
+            Assert.Contains(f.Destination, error.Message);
+            Assert.True(File.Exists(Path.Combine(f.Destination, "VoltManager.exe")));
+            Assert.Empty(Directory.GetDirectories(f.Root, ".VoltManager.backup-*"));
+            Assert.DoesNotContain("previous installation backup", error.Message, StringComparison.OrdinalIgnoreCase);
+            if (registryRollback)
+            {
+                Assert.Contains("registration rollback", error.Message, StringComparison.OrdinalIgnoreCase);
+                Assert.Empty(Directory.GetDirectories(f.Root, ".VoltManager.staging-*"));
+                Assert.True(File.Exists(Path.Combine(f.Destination, "uninstall.exe")));
+            }
+            else
+            {
+                string staging = Assert.Single(Directory.GetDirectories(f.Root, ".VoltManager.staging-*"));
+                Assert.Contains(staging, error.Message);
+                Assert.Empty(f.Platform.Registration);
+            }
         }
 
         [Fact]
@@ -374,6 +495,7 @@ namespace VoltManager.Setup.Tests
             internal Action? AfterRegister;
             internal Action? AfterWriteSettings;
             internal Action? AfterExtract;
+            internal Action<string>? MutateExtracted;
             internal readonly SortedDictionary<string, object> Registration = new SortedDictionary<string, object>(StringComparer.Ordinal);
             internal override Task EnsureWebView2(CancellationToken token, Action reportMissing)
                 => RuntimeFailure ? throw new IOException("synthetic WebView2 unavailable") : Task.CompletedTask;
@@ -411,7 +533,16 @@ namespace VoltManager.Setup.Tests
             }
             internal override void ExtractPayload(string zipPath, string destination)
             {
+                if (FileFailure == "extract")
+                {
+                    // This is a declared payload file; make it partial before failing.
+                    File.WriteAllText(Path.Combine(destination, "VoltManager.exe"), "truncated");
+                    throw new IOException("synthetic extraction stopped mid-file");
+                }
                 base.ExtractPayload(zipPath, destination);
+                if (FileFailure == "validate")
+                    File.WriteAllText(Path.Combine(destination, "VoltManager.exe"), "does not match the ZIP contents");
+                MutateExtracted?.Invoke(destination);
                 AfterExtract?.Invoke();
             }
             internal override void CopyUninstaller(string source, Stream destination)
@@ -437,6 +568,9 @@ namespace VoltManager.Setup.Tests
                 if (FileFailure == "last move" && Path.GetFileName(source) == "wwwroot" &&
                     Path.GetFileName(Path.GetDirectoryName(source)!).StartsWith(".VoltManager.staging-", StringComparison.Ordinal))
                     throw new IOException("synthetic last move failed after prior moves");
+                if (FileFailure == "rollback move" && Path.GetFileName(source) == "VoltManager.exe" &&
+                    Path.GetFileName(Path.GetDirectoryName(destination)!).StartsWith(".VoltManager.staging-", StringComparison.Ordinal))
+                    throw new IOException("synthetic could not move the newest executable back out of the installation");
                 base.MovePayloadEntry(source, destination);
             }
             internal override void ApplyShortcuts(InstallOptions options)

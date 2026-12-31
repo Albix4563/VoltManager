@@ -981,6 +981,9 @@ namespace VoltManager.Setup.Engine
                     {
                         publication?.VerifyTarget?.Invoke();
                         requireProtectedInstallLocation?.Invoke(fullDest);
+                        // Read the same trusted inventory used for payload validation,
+                        // now before extraction so a partially written stage can be cleaned.
+                        var payloadInventory = publication == null ? null : InstallManifest.RequireTrustedPayload(payloadZipPath);
                         Directory.CreateDirectory(parent);
                         string candidate = Path.Combine(parent,
                             "." + installName + ".staging-" + Path.GetRandomFileName());
@@ -993,11 +996,17 @@ namespace VoltManager.Setup.Engine
                         string? backupWarning = null;
                         bool swapped = false;
                         bool retainForRecovery = false;
+                        bool stageOwned = false;
                         var stageSnapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                         try
                         {
                             if (publication == null) ZipFile.ExtractToDirectory(zipPath, stagingDir);
-                            else publication.Platform.ExtractPayload(zipPath, stagingDir);
+                            else
+                            {
+                                requireProtectedInstallLocation?.Invoke(stagingDir);
+                                stageOwned = true;
+                                publication.Platform.ExtractPayload(zipPath, stagingDir);
+                            }
                             // A complete extracted payload can be cleaned after cancellation
                             // only after it has an authenticated fingerprint in the swap.
                             if (publication == null) ct.ThrowIfCancellationRequested();
@@ -1005,7 +1014,7 @@ namespace VoltManager.Setup.Engine
                             // Stable uses the embedded ZIP; Preview uses its verified release ZIP.
                             Action<string, string> move = publication == null ? MoveEntry : publication.Platform.MovePayloadEntry;
                             backupWarning = SwapInstallDirectoryContents(destDir, stagingDir, backupDir, payloadZipPath, move,
-                                requireProtectedInstallLocation, trustedInstalledPayloadZipPath, publication, stageSnapshot, ct);
+                                requireProtectedInstallLocation, trustedInstalledPayloadZipPath, publication, stageSnapshot, ct, payloadInventory);
                             swapped = true;
                             publication?.AfterCommit?.Invoke();
                             return backupWarning;
@@ -1017,18 +1026,26 @@ namespace VoltManager.Setup.Engine
                         }
                         finally
                         {
-                            if (publication != null && !swapped && !retainForRecovery && stageSnapshot.Count > 0)
+                            if (stageOwned && !swapped && !retainForRecovery)
                             {
-                                // The original payload and generated metadata all have a
-                                // recorded fingerprint. Only discard a fully restored stage.
-                                string[] roots = stageSnapshot.Keys.Select(name => name.Split('/')[0]).Distinct().ToArray();
-                                TryDeleteVerifiedBackupDirectory(stagingDir, roots, stageSnapshot);
+                                if (stageSnapshot.Count > 0)
+                                {
+                                    // After the fingerprint, only discard a fully restored stage.
+                                    string[] roots = stageSnapshot.Keys.Select(name => name.Split('/')[0]).Distinct().ToArray();
+                                    TryDeleteVerifiedBackupDirectory(stagingDir, roots, stageSnapshot);
+                                }
+                                else InstallManifest.DeleteIncompleteStagePayload(stagingDir, payloadInventory!);
                             }
                             FinishCurrentStaging(stagingDir, parent, installName, swapped,
                                 string.IsNullOrEmpty(backupWarning) ? null : backupDir);
                         }
                     }
                 }, ct);
+            }
+            catch (IncompleteInstallRollbackException)
+            {
+                // This error already identifies the actual residual locations.
+                throw;
             }
             catch (Exception installFailure)
             {
@@ -1179,7 +1196,8 @@ namespace VoltManager.Setup.Engine
             string destDir, string stagingDir, string backupDir, string? trustedPayloadZipPath,
             Action<string, string> moveEntry, Action<string>? requireProtectedInstallLocation,
             string? trustedInstalledPayloadZipPath, InstallPublication? publication,
-            Dictionary<string, string>? stageSnapshot, CancellationToken cancellationToken)
+            Dictionary<string, string>? stageSnapshot, CancellationToken cancellationToken,
+            InstallManifest.PayloadInventory? payloadInventory = null)
         {
             if (moveEntry == null) throw new ArgumentNullException(nameof(moveEntry));
             // A matching path may already contain unrelated files or be a reparse point.
@@ -1201,7 +1219,8 @@ namespace VoltManager.Setup.Engine
                 .ToArray();
             // An untrusted/mutable extracted ZIP cannot authenticate itself.
             // Null means use the embedded assembly resource as authority.
-            InstallManifest.ValidateStagedPayload(stagingDir, trustedPayloadZipPath);
+            payloadInventory ??= InstallManifest.RequireTrustedPayload(trustedPayloadZipPath);
+            InstallManifest.ValidateStagedPayloadAgainstInventory(stagingDir, payloadInventory);
             if (publication != null)
             {
                 foreach (var item in InstallManifest.SnapshotBackupFiles(stagingDir, stagedNames))
@@ -1212,7 +1231,7 @@ namespace VoltManager.Setup.Engine
             // in B senza spostare dati estranei presenti nelle directory possedute.
             HashSet<string> ownedNames = InstallManifest.GetOwnedNamesForReplacement(
                 destDir, stagedNames, trustedPayloadZipPath, trustedInstalledPayloadZipPath,
-                requireProtectedInstallLocation: requireProtectedInstallLocation);
+                requireProtectedInstallLocation: requireProtectedInstallLocation, stagedInventory: payloadInventory);
 
             Dictionary<string, string> backupSnapshot = InstallManifest.SnapshotBackupFiles(destDir, ownedNames);
             if (publication != null)
@@ -1291,8 +1310,8 @@ namespace VoltManager.Setup.Engine
                         // ARP may still point at the new uninstall.exe. Leave it
                         // available and preserve the previous version for recovery.
                         string diagnostic = "Installation failed and registration rollback is incomplete. " +
-                            "Installed files and previous installation backup retained for manual recovery at " + backupDir +
-                            ". Original error: " + installFailure.Message + ". Registration error: " + registryFailure.Message;
+                            DescribeRollbackRemains(destDir, stagingDir, backupDir) +
+                            " Original error: " + installFailure.Message + ". Registration error: " + registryFailure.Message;
                         SetupUpdateLog.Warn(diagnostic);
                         throw new IncompleteInstallRollbackException(diagnostic,
                             new AggregateException(installFailure, registryFailure));
@@ -1330,9 +1349,12 @@ namespace VoltManager.Setup.Engine
                 }
                 else
                 {
-                    SetupUpdateLog.Warn("Previous installation kept in " + backupDir);
-                    string diagnostic = "Installation failed and rollback is incomplete. Previous installation backup retained at " + backupDir +
-                        ". Rollback errors: " + string.Join("; ", rollbackFailures.Select(ex => ex.Message));
+                    string locations = publication == null ? "Previous installation backup retained at " + backupDir + "."
+                        : DescribeRollbackRemains(destDir, stagingDir, backupDir);
+                    string diagnostic = "Installation failed and rollback is incomplete. " + locations +
+                        " Original error: " + installFailure.Message + ". Rollback errors: " +
+                        string.Join("; ", rollbackFailures.Select(ex => ex.Message));
+                    SetupUpdateLog.Warn(diagnostic);
                     var failure = new AggregateException(new[] { installFailure }.Concat(rollbackFailures));
                     if (publication == null) throw new InvalidOperationException(diagnostic, failure);
                     throw new IncompleteInstallRollbackException(diagnostic, failure);
@@ -1341,6 +1363,25 @@ namespace VoltManager.Setup.Engine
             }
 
             return TryDeleteVerifiedBackupDirectory(backupDir, backedUp, backupSnapshot);
+        }
+
+        private static string DescribeRollbackRemains(string destDir, string stagingDir, string backupDir)
+        {
+            // A failed fresh install normally has no previous bytes. Remove any
+            // empty recovery directories before reporting locations that remain.
+            TryDeleteEmptyStagingDirectory(backupDir);
+            TryDeleteEmptyStagingDirectory(stagingDir);
+            var retained = new List<string>();
+            AddIfPresent(destDir, "Installation");
+            AddIfPresent(stagingDir, "Staging");
+            AddIfPresent(backupDir, "Backup");
+            return retained.Count == 0 ? "No retained directories could be verified."
+                : "Locations to inspect: " + string.Join("; ", retained) + ".";
+
+            void AddIfPresent(string path, string kind)
+            {
+                if (Directory.Exists(path) || File.Exists(path)) retained.Add(kind + ": " + path);
+            }
         }
 
         private static void StageInstallFile(string stage, string name, Dictionary<string, string> stageSnapshot,
@@ -1853,8 +1894,12 @@ namespace VoltManager.Setup.Engine
             if (malformed && File.Exists(settingsPath))
                 BackupMalformedSettingsSafely(settingsPath);
 
-            if (root.TryGetValue("autoUpdates", out object? autoUpdates) && autoUpdates is not Dictionary<string, object?>)
-                throw new InvalidDataException("Cannot save the update channel: the existing autoUpdates setting is not an object.");
+            if (root.TryGetValue("autoUpdates", out object? autoUpdates))
+            {
+                if (autoUpdates == null) root.Remove("autoUpdates");
+                else if (autoUpdates is not Dictionary<string, object?>)
+                    throw new InvalidDataException("Cannot save the update channel: the existing autoUpdates setting is not an object.");
+            }
             SettingsJsonUpdater.SetUpdateChannelState(root, IsPreviewChannel(opts) ? "preview" : "stable");
             json = SettingsJsonUpdater.Serialize(root);
 
