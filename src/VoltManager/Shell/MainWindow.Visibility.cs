@@ -11,12 +11,22 @@ using Microsoft.Web.WebView2.Wpf;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.Host;
+using VoltManager.WebView;
 using Media = System.Windows.Media;
 
 namespace VoltManager.Shell;
 
+internal enum DashboardOpenFailure
+{
+    Generic,
+    MissingWebView2Runtime,
+}
+
 public partial class MainWindow
 {
+    private const string WebView2DownloadPage = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/";
+    private DashboardOpenFailure _dashboardOpenFailure;
+
     private void OnClosingToTray(object? sender, CancelEventArgs e)
     {
         if (_exiting) return;
@@ -109,7 +119,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             Logger.Error("Dashboard restore failed", ex);
-            ShowDashboardErrorState();
+            ShowDashboardErrorState(ClassifyDashboardOpenFailure(ex));
         }
     }
 
@@ -138,13 +148,21 @@ public partial class MainWindow
     {
         if (_trayOpen != null) return; // The owner-first open already has bounded slow/error feedback.
         _dashboardLoadFailed = false;
+        HideWebView2InstallAction();
         DashboardStatusMessage.Text = _app.Loc.T("Dashboard_Loading");
         DashboardLoadingIndicator.Visibility = Visibility.Visible;
         DashboardRetryButton.Visibility = Visibility.Collapsed;
         DashboardStatusPanel.Visibility = Visibility.Visible;
     }
 
-    private void ShowDashboardErrorState()
+    internal static DashboardOpenFailure ClassifyDashboardOpenFailure(Exception? failure)
+        => failure is WebView2RuntimeNotFoundException
+            ? DashboardOpenFailure.MissingWebView2Runtime
+            : DashboardOpenFailure.Generic;
+
+    private void ShowDashboardErrorState() => ShowDashboardErrorState(DashboardOpenFailure.Generic);
+
+    private void ShowDashboardErrorState(DashboardOpenFailure failure)
     {
         if (_trayOpen is { } open)
         {
@@ -152,23 +170,44 @@ public partial class MainWindow
             // abort/dispose the controller on the dispatcher only if this request still owns it.
             _dashboardMount.Reset();
             _dashboardLoadFailed = true;
-            Dispatcher.BeginInvoke(() => FailTrayOpen(open));
+            Dispatcher.BeginInvoke(() => FailTrayOpen(open, failure: failure));
             return;
         }
         _dashboardMount.Reset();
         _dashboardLoadFailed = true;
         if (WebView is { } control) control.Visibility = Visibility.Hidden;
-        DashboardStatusMessage.Text = _app.Loc.T("Dashboard_OpenFailed");
+        _dashboardOpenFailure = failure;
+        bool missing = failure == DashboardOpenFailure.MissingWebView2Runtime;
+        DashboardStatusMessage.Text = _app.Loc.T(missing ? "Dashboard_WebView2Missing" : "Dashboard_OpenFailed");
+        DashboardInstallWebView2Button.Content = _app.Loc.T("Dashboard_WebView2Download");
+        DashboardInstallWebView2Button.Visibility = missing ? Visibility.Visible : Visibility.Collapsed;
         DashboardRetryButton.Content = _app.Loc.T("Dashboard_Retry");
         DashboardLoadingIndicator.Visibility = Visibility.Collapsed;
         DashboardRetryButton.Visibility = Visibility.Visible;
         DashboardStatusPanel.Visibility = Visibility.Visible;
     }
 
+    private void HideWebView2InstallAction()
+    {
+        _dashboardOpenFailure = DashboardOpenFailure.Generic;
+        DashboardInstallWebView2Button.Visibility = Visibility.Collapsed;
+    }
+
     private void HideDashboardStatusState()
     {
+        HideWebView2InstallAction();
         DashboardStatusPanel.Visibility = Visibility.Collapsed;
         DashboardRetryButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void DashboardInstallWebView2_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dashboardOpenFailure != DashboardOpenFailure.MissingWebView2Runtime ||
+            _exiting || _runtimeStopped != 0 || !IsVisible || WindowState == WindowState.Minimized ||
+            _trayOpen != null || DashboardStatusPanel.Visibility != Visibility.Visible ||
+            DashboardInstallWebView2Button.Visibility != Visibility.Visible) return;
+
+        WebViewNavigationPolicy.OpenExternal(WebView2DownloadPage);
     }
 
     private async void DashboardRetry_Click(object sender, RoutedEventArgs e)
@@ -195,7 +234,7 @@ public partial class MainWindow
         {
             if (!_webViewTray.CanPresent(epoch)) return;
             Logger.Error("Dashboard retry failed", ex);
-            ShowDashboardErrorState();
+            ShowDashboardErrorState(ClassifyDashboardOpenFailure(ex));
         }
     }
 }

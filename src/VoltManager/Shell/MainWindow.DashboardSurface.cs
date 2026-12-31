@@ -149,10 +149,18 @@ public partial class MainWindow
         public void ShowLoadError()
             => Run(_owner.ShowDashboardErrorState);
 
-        public void ShowRendererRetry() => Run(() =>
+        public void ShowLoadError(Exception initializationFailure)
+            => Run(() => _owner.ShowDashboardErrorState(ClassifyDashboardOpenFailure(initializationFailure)));
+
+        public void ShowRendererRetry() => ShowRendererRetry(DashboardOpenFailure.Generic);
+
+        public void ShowRendererRetry(Exception initializationFailure)
+            => ShowRendererRetry(ClassifyDashboardOpenFailure(initializationFailure));
+
+        private void ShowRendererRetry(DashboardOpenFailure failure) => Run(() =>
         {
             _owner._trayRetryTarget = _owner._dashboardRoute.RequestedRoute;
-            _owner.ShowDashboardErrorState();
+            _owner.ShowDashboardErrorState(failure);
         });
 
         public Task RecoverBrowserAsync(CancellationToken cancellationToken)

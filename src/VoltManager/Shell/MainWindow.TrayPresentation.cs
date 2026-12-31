@@ -29,6 +29,7 @@ public partial class MainWindow
             _dashboardLoadFailed = false;
             ArmTrayDeadlines(open);
             if (fromRetry) HideDashboardStatusState();
+            else HideWebView2InstallAction();
             SetOpeningTrayFeedback(true);
             TraceTrayPresentation("requested", target);
         }
@@ -41,7 +42,7 @@ public partial class MainWindow
         catch (Exception ex) when (open != null && OwnsTrayOpen(open))
         {
             Logger.Error("Dashboard tray initialization failed", ex);
-            FailTrayOpen(open);
+            FailTrayOpen(open, failure: ClassifyDashboardOpenFailure(ex));
         }
         catch (Exception) when (open == null || !OwnsTrayOpen(open)) { }
     }
@@ -115,7 +116,8 @@ public partial class MainWindow
         });
     }
 
-    private void FailTrayOpen(DashboardTrayPresentation open, bool timedOut = false)
+    private void FailTrayOpen(DashboardTrayPresentation open, bool timedOut = false,
+        DashboardOpenFailure failure = DashboardOpenFailure.Generic)
     {
         if (!OwnsTrayOpen(open)) return;
         if (timedOut)
@@ -132,7 +134,7 @@ public partial class MainWindow
         // Revoke native Ensure, recovery and every queued message; a manual retry gets a new generation.
         _webViewTray.AbortHardOpen(open.Epoch);
         if (_trayRetryTarget == null || _exiting || _runtimeStopped != 0) return;
-        ShowDashboardErrorState();
+        ShowDashboardErrorState(failure);
         if (!IsVisible && _trayRetryTarget != null) ShowWindowShell(); // Only if showing the owner itself failed.
     }
 

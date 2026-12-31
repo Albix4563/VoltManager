@@ -7,6 +7,8 @@
   <data name="Tray_OpeningDashboard" xml:space="preserve"><value>Abriendo VoltManager…</value></data>
   <data name="Dashboard_OpenFailed" xml:space="preserve"><value>No se pudo abrir el panel. Inténtalo de nuevo.</value></data>
   <data name="Dashboard_Retry" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="Dashboard_WebView2Missing" xml:space="preserve"><value>Falta Microsoft Edge WebView2 Runtime. Instálalo y selecciona Reintentar.</value></data>
+  <data name="Dashboard_WebView2Download" xml:space="preserve"><value>Descargar WebView2 de Microsoft</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>Abrir VoltManager</value></data>
   <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>Se ha omitido la acción de energía porque no se pudo respetar la hora prevista. Si es necesario, programa otro temporizador.</value></data>
   <data name="Tray_DailyScheduleSaveFailed" xml:space="preserve"><value>VoltManager no pudo guardar el estado del temporizador diario. La acción no se ejecutó en este intento; solo se reintentará durante el minuto programado.</value></data>

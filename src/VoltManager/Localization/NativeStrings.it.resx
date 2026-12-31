@@ -7,6 +7,8 @@
   <data name="Tray_OpeningDashboard" xml:space="preserve"><value>Apertura di VoltManager…</value></data>
   <data name="Dashboard_OpenFailed" xml:space="preserve"><value>Impossibile aprire la dashboard. Riprova.</value></data>
   <data name="Dashboard_Retry" xml:space="preserve"><value>Riprova</value></data>
+  <data name="Dashboard_WebView2Missing" xml:space="preserve"><value>Manca Microsoft Edge WebView2 Runtime. Installalo, poi seleziona Riprova.</value></data>
+  <data name="Dashboard_WebView2Download" xml:space="preserve"><value>Scarica WebView2 da Microsoft</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>Apri VoltManager</value></data>
   <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>L’azione di alimentazione programmata è stata annullata perché non è stato possibile rispettare l’orario previsto. Se necessario, imposta un nuovo timer.</value></data>
   <data name="Tray_DailyScheduleSaveFailed" xml:space="preserve"><value>VoltManager non ha potuto salvare lo stato del timer giornaliero. In questo tentativo l’azione non è stata eseguita; i nuovi tentativi avvengono solo nel minuto programmato.</value></data>

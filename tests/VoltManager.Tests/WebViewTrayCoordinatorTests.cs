@@ -5,6 +5,27 @@ namespace VoltManager.Tests;
 
 public sealed class WebViewTrayCoordinatorTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Controller_initialization_failure_reaches_error_surface_with_its_original_cause(bool hardTray)
+    {
+        var failure = new Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException("synthetic runtime failure");
+        var surface = new FakeDashboardSurface { NextEnsure = () => Task.FromException(failure) };
+        using var coordinator = new WebViewTrayCoordinator(surface);
+        coordinator.Start(initiallyVisible: false);
+
+        if (hardTray)
+            await coordinator.OpenHardTrayAsync(activateWindow: true, installRequest: _ => { }, healthy: () => true);
+        else
+            await coordinator.ShowFromTrayAsync(activateWindow: false);
+
+        Assert.Same(failure, surface.LastLoadException);
+        Assert.Equal(1, surface.ErrorCalls);
+        Assert.Equal(1, surface.EnsureCalls);
+        Assert.Equal(0, surface.PublishCalls);
+    }
+
     [Fact]
     public void Start_minimized_does_not_ensure_webview()
     {
@@ -1179,6 +1200,7 @@ public sealed class WebViewTrayCoordinatorTests
         public int ErrorCalls { get; private set; }
         public int RetryCalls { get; private set; }
         public Action? OnError { get; init; }
+        public Exception? LastLoadException { get; private set; }
         public int RecoverCalls { get; private set; }
         public int EnsureCalls { get; private set; }
         public int SuspendCalls { get; private set; }
@@ -1228,6 +1250,11 @@ public sealed class WebViewTrayCoordinatorTests
         public void Reload() => ReloadCalls++;
         public void ShowLoading() => LoadingCalls++;
         public void ShowLoadError() { ErrorCalls++; OnError?.Invoke(); }
+        public void ShowLoadError(Exception cause)
+        {
+            LastLoadException = cause;
+            ShowLoadError();
+        }
         public void ShowRendererRetry() { RetryCalls++; ShowLoadError(); }
         public Task RecoverBrowserAsync(CancellationToken _) { RecoverCalls++; return _recovery.Task; }
         public void PublishFreshState(bool newDocument = false) { Events.Add("publish"); PublishCalls++; OnPublish?.Invoke(); }

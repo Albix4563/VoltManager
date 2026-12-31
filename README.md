@@ -207,9 +207,9 @@ Se ti serve conservare il [log del Setup](#installer-consigliato), copialo prima
 
 ### La finestra è vuota
 
-Installa o aggiorna [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/it-it/microsoft-edge/webview2/), poi riavvia VoltManager. Il bootstrapper presente nei pacchetti ufficiali richiede Internet; in assenza di rete usa l’[installer autonomo x64](#installazione-senza-connessione).
+Se VoltManager rileva che manca Microsoft Edge WebView2 Runtime, mostra **Scarica WebView2 da Microsoft** accanto a **Riprova**. Il pulsante apre la [pagina ufficiale Microsoft](https://developer.microsoft.com/en-us/microsoft-edge/webview2/): VoltManager non scarica né esegue l’installer. Installa il runtime e seleziona **Riprova**. Il bootstrapper richiede Internet; per installare senza connessione usa l’[installer autonomo Evergreen x64](#installazione-senza-connessione).
 
-Se la finestra resta vuota alla riapertura dal tray, VoltManager verifica che l’interfaccia risponda. Se il controllo non riesce, compare **Riprova** dopo pochi secondi: il pulsante ricrea l’interfaccia.
+Per gli altri errori di apertura, inclusi i problemi temporanei alla riapertura dal tray, usa **Riprova**. Il messaggio generico non indica che il runtime sia assente.
 
 ### Una metrica mostra “N/D”
 
