@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$PreviousInstaller,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$PreviousVersion,
-    [Parameter(Mandatory)][ValidateSet('stable', 'preview', 'dev')][string]$Channel
+    [Parameter(Mandatory)][ValidateSet('stable', 'preview', 'dev')][string]$Channel,
+    [ValidateSet('Release', 'PullRequest')][string]$Mode = 'Release'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -11,9 +12,14 @@ Set-StrictMode -Version Latest
 # Do not run these real Setup operations on development PCs or self-hosted agents.
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or -not [Environment]::UserInteractive -or
     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
-    $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_JOB -cne 'package' -or
+    $env:RUNNER_OS -cne 'Windows' -or
     -not $env:GITHUB_WORKSPACE -or -not $env:RUNNER_TEMP -or $env:VOLTMANAGER_VALIDATION_ROOT) {
     throw 'Installer lifecycle requires the disposable, interactive Windows packaging runner.'
+}
+Import-Module (Join-Path $PSScriptRoot 'InstallerLifecyclePlan.psm1') -Force
+if (-not (Test-InstallerRunMode -Mode $Mode -EventName $env:GITHUB_EVENT_NAME -Job $env:GITHUB_JOB `
+    -WorkflowRef $env:GITHUB_WORKFLOW_REF)) {
+    throw 'The event and job do not authorize this installer lifecycle mode.'
 }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 try {
@@ -24,7 +30,6 @@ try {
     }
 } finally { $identity.Dispose() }
 
-Import-Module (Join-Path $PSScriptRoot 'InstallerLifecyclePlan.psm1') -Force
 $runnerSessionId = (Get-Process -Id $PID).SessionId
 if ($runnerSessionId -le 0) { throw 'The installer requires a Windows user desktop session.' }
 

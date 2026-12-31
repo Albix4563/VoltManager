@@ -14,6 +14,33 @@ function Expect-Failure([scriptblock]$Run, [string]$Message) {
     throw "Expected this failure but no exception occurred: $Message"
 }
 
+$ciRef = 'Albix4563/VoltManager/.github/workflows/ci.yml@refs/pull/42/merge'
+$releaseRef = 'Albix4563/VoltManager/.github/workflows/release.yml@refs/heads/Dev'
+$reusedFromPr = 'Albix4563/VoltManager/.github/workflows/another-caller.yml@refs/pull/42/merge'
+foreach ($context in @(
+    @{ Mode = 'Release'; EventName = 'push'; Job = 'package'; WorkflowRef = $releaseRef; Expected = $true },
+    @{ Mode = 'PullRequest'; EventName = 'pull_request'; Job = 'build-and-test'; WorkflowRef = $ciRef; Expected = $true },
+    @{ Mode = 'PullRequest'; EventName = ''; Job = ''; WorkflowRef = ''; Expected = $false },
+    @{ Mode = 'PullRequest'; EventName = 'workflow_dispatch'; Job = 'build-and-test'; WorkflowRef = $ciRef; Expected = $false },
+    @{ Mode = 'PullRequest'; EventName = 'workflow_call'; Job = 'build-and-test'; WorkflowRef = $ciRef; Expected = $false },
+    @{ Mode = 'PullRequest'; EventName = 'pull_request'; Job = 'build-and-test'; WorkflowRef = $reusedFromPr; Expected = $false },
+    @{ Mode = 'PullRequest'; EventName = 'push'; Job = 'build-and-test'; WorkflowRef = $releaseRef; Expected = $false },
+    @{ Mode = 'PullRequest'; EventName = 'pull_request_target'; Job = 'build-and-test'; WorkflowRef = $ciRef; Expected = $false },
+    @{ Mode = 'PullRequest'; EventName = 'pull_request'; Job = 'package'; WorkflowRef = $ciRef; Expected = $false },
+    @{ Mode = 'Release'; EventName = 'pull_request'; Job = 'package'; WorkflowRef = $ciRef; Expected = $false },
+    @{ Mode = 'Release'; EventName = 'workflow_dispatch'; Job = 'package'; WorkflowRef = $releaseRef; Expected = $false }
+)) {
+    $expected = $context.Expected
+    $context.Remove('Expected')
+    Assert-Equal $expected (Test-InstallerRunMode @context) 'authorized mode, event and job'
+}
+Assert-Equal 'Skip' (Get-InstallerChangeDisposition 0) 'irrelevant PR diff'
+Assert-Equal 'Run' (Get-InstallerChangeDisposition 1) 'installer-relevant PR diff'
+foreach ($code in 2, 128, 129) {
+    $diffCode = $code
+    Expect-Failure { Get-InstallerChangeDisposition $diffCode } 'Could not compare'
+}
+
 Assert-GuestBatteryFlag 128
 foreach ($flag in 0, 1, 2, 8, 129, 255) {
     $badFlag = $flag
@@ -150,6 +177,7 @@ try {
     if (-not $IsWindows) {
         $native = Join-Path $PSScriptRoot 'Test-InstallerLifecycle.ps1'
         Expect-Failure { & $native $installer $installer $version '1.2.2' 'stable' } 'disposable, interactive Windows packaging runner'
+        Expect-Failure { & $native $installer $installer $version '1.2.2' 'stable' -Mode PullRequest } 'disposable, interactive Windows packaging runner'
     }
 } finally {
     # This directory and every entry were created by this synthetic test.

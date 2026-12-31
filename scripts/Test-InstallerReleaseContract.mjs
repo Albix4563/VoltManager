@@ -104,6 +104,7 @@ test('only a genuine installer-relevant pull-request merge is eligible for the C
     assert.match(checkout, /fetch-depth: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 1 \}\}/);
     assert.match(native, /^        if: \$\{\{ github\.event_name == 'pull_request' \}\}$/m);
     assert.match(native, /timeout-minutes: \d+/);
+    assert.match(native, /Test-InstallerRunMode -Mode PullRequest[\s\S]*?GITHUB_WORKFLOW_REF/);
     assert.match(native, /git rev-list --parents -n 1 HEAD/);
     assert.match(native, /\$parents\[0\] -ne \$env:GITHUB_SHA/);
     assert.match(native, /git diff --quiet --no-renames 'HEAD\^1' HEAD -- @installerPaths/);
@@ -126,5 +127,5 @@ test('the installed Windows harness distinguishes the authorized hosted job and 
     assert.match(native, /GITHUB_ACTIONS -cne 'true'[\s\S]*?RUNNER_ENVIRONMENT -cne 'github-hosted'/);
     assert.match(native, /Test-InstallerRunMode -Mode \$Mode -EventName \$env:GITHUB_EVENT_NAME -Job \$env:GITHUB_JOB/);
     assert.match(functions, /'Release' \{ return \$EventName -ceq 'push' -and \$Job -ceq 'package' \}/);
-    assert.match(functions, /'PullRequest' \{ return \$EventName -ceq 'pull_request' -and \$Job -ceq 'build-and-test' \}/);
+    assert.match(functions, /'PullRequest' \{[\s\S]*?return \$EventName -ceq 'pull_request' -and \$Job -ceq 'build-and-test' -and[\s\S]*?\$WorkflowRef -match/);
 });
