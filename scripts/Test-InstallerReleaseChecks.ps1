@@ -80,13 +80,15 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     $nativePath = Join-Path $PSScriptRoot 'Test-InstallerLifecycle.ps1'
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($nativePath, [ref]$tokens, [ref]$errors)
     if ($errors) { throw 'The Windows lifecycle script failed to parse.' }
-    $finder = $ast.Find({
-        param($node)
-        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-            $node.Name -eq 'Find-OwnedAppWindow'
-    }, $true)
-    if (-not $finder) { throw 'Missing executable-identity matcher.' }
-    . ([scriptblock]::Create($finder.Extent.Text))
+    foreach ($requiredFunction in @('Find-OwnedAppWindow', 'Wait-OwnedProcess', 'Close-OwnedApp')) {
+        $definition = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq $requiredFunction
+        }, $true)
+        if (-not $definition) { throw "Missing native adapter function: $requiredFunction" }
+        . ([scriptblock]::Create($definition.Extent.Text))
+    }
 
     $appExe = 'fake/owned/VoltManager.exe'
     $supervisorExe = 'fake/owned/VoltManager.Supervisor.exe'
@@ -96,8 +98,39 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
         $fake = [pscustomobject]@{
             Id = $Id; Path = $Path; SessionId = $Session; StartTime = $Start
             MainWindowHandle = $Handle; HasExited = $false
+            MainModule = [pscustomobject]@{ FileName = $Path }
+            Pinned = $false; Closed = $false; PinReads = 0; CloseCalls = 0
+            WaitCalls = 0; ExitReads = 0; ReportedCode = 0; Timeout = $false
+            PinMode = 'valid'; ProcessDisposed = $false; HandleDisposed = $false
         }
-        $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+        $fake | Add-Member -MemberType ScriptMethod -Name Refresh -Value { }
+        $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.ProcessDisposed = $true }
+        $fake | Add-Member -MemberType ScriptProperty -Name SafeHandle -Value {
+            $this.PinReads++
+            if ($this.PinMode -eq 'unavailable') { return $null }
+            $this.Pinned = $true
+            if ($this.PinMode -eq 'identity-changed') { $this.StartTime = $this.StartTime.AddSeconds(1) }
+            $handle = [pscustomobject]@{ IsClosed = $false; IsInvalid = $this.PinMode -eq 'invalid'; Owner = $this }
+            $handle | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.Owner.HandleDisposed = $true }
+            return $handle
+        }
+        $fake | Add-Member -MemberType ScriptMethod -Name CloseMainWindow -Value {
+            $this.CloseCalls++
+            $this.Closed = $true
+            return $true
+        }
+        $fake | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
+            param($Milliseconds)
+            $this.WaitCalls++
+            if ($this.Timeout) { return $false }
+            $this.HasExited = $true
+            return $true
+        }
+        $fake | Add-Member -MemberType ScriptProperty -Name ExitCode -Value {
+            $this.ExitReads++
+            if (-not $this.Pinned) { return $null }
+            return $this.ReportedCode
+        }
         return $fake
     }
     function Get-Process {
@@ -132,6 +165,48 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -ExcludeId 11) 'reject excluded old app identity'
     $fixtureProcesses += (New-FakeProcess 17 $appExe 2 $after.AddSeconds(2) 1)
     Expect-Failure { Find-OwnedAppWindow -StartedAfter $after } 'does not have a unique process identity'
+
+    # An enumerated wrapper loses exit status unless it retains a live handle.
+    # This first case reproduces the hosted failure on the old adapter.
+    foreach ($label in 'old', 'updated') {
+        $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+        $fixtureProcesses = @($window)
+        $owned = Find-OwnedAppWindow -StartedAfter $after -LauncherId 10
+        Close-OwnedApp $owned $label
+        Assert-Equal $true ([object]::ReferenceEquals($owned, $window)) 'same live wrapper'
+        Assert-Equal 1 $window.PinReads 'retained handle before close'
+        Assert-Equal $true $window.Closed 'cooperative close'
+        Assert-Equal 1 $window.WaitCalls 'one bounded wait'
+        Assert-Equal 1 $window.ExitReads 'one explicit exit-code observation'
+        Assert-Equal $false $window.HandleDisposed 'do not dispose Process-owned handle separately'
+        Assert-Equal $false $window.ProcessDisposed 'close helper leaves disposal to lifecycle owner'
+    }
+
+    foreach ($mode in 'unavailable', 'invalid', 'identity-changed') {
+        $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+        $window.PinMode = $mode
+        $fixtureProcesses = @($window)
+        Expect-Failure { Find-OwnedAppWindow -StartedAfter $after -LauncherId 10 } 'owned app process'
+        Assert-Equal 0 $window.CloseCalls 'untrusted process never receives close request'
+        Assert-Equal $true $window.ProcessDisposed 'unadopted process wrapper is disposed'
+        Assert-Equal $false $window.HandleDisposed 'no separate handle disposal on rejection'
+    }
+
+    foreach ($scenario in @(
+        @{ Code = $null; Timeout = $false; Error = 'exit code was unavailable'; Reads = 1 },
+        @{ Code = '0'; Timeout = $false; Error = 'exit code was unavailable'; Reads = 1 },
+        @{ Code = 7; Timeout = $false; Error = 'returned exit code 7'; Reads = 1 },
+        @{ Code = 259; Timeout = $false; Error = 'returned exit code 259'; Reads = 1 },
+        @{ Code = 0; Timeout = $true; Error = 'did not finish in time'; Reads = 0 }
+    )) {
+        $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+        $window.Pinned = $true
+        $window.ReportedCode = $scenario.Code
+        $window.Timeout = $scenario.Timeout
+        Expect-Failure { Wait-OwnedProcess $window 20 'synthetic app shutdown' } $scenario.Error
+        Assert-Equal $scenario.Reads $window.ExitReads 'read exit code only after successful wait'
+    }
+
 }
 
 $assetCheck = Join-Path $PSScriptRoot 'Confirm-ReleaseAssets.ps1'
@@ -183,4 +258,4 @@ try {
     # This directory and every entry were created by this synthetic test.
     Remove-Item -LiteralPath $directory -Recurse -Force
 }
-Write-Host 'PASS: lifecycle order and fail-fast gates; battery flags and app identity; handoff tampering and missing assets; no installer executed.'
+Write-Host 'PASS: lifecycle order and fail-fast gates; battery flags, app identity and retained exit evidence; handoff tampering and missing assets; no installer executed.'
