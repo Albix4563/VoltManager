@@ -301,62 +301,54 @@ function Initialize-FixtureProfile {
 }
 
 function Find-OwnedAppWindow([DateTime]$StartedAfter, [int]$LauncherId = 0, [int]$ExcludeId = 0) {
-    $observations = @()
-    foreach ($process in (Get-Process -Name VoltManager -ErrorAction SilentlyContinue)) {
-        $keep = $false
-        try {
-            $observedId = $process.Id
-            if ($observedId -eq $ExcludeId -or $process.HasExited -or $process.Path -ne $appExe -or
-                $process.SessionId -ne $runnerSessionId -or $process.MainWindowHandle -eq [IntPtr]::Zero) {
-                continue
+    $owned = $null
+    try {
+        foreach ($process in (Get-Process -Name VoltManager -ErrorAction SilentlyContinue)) {
+            $keep = $false
+            try {
+                $observedId = $process.Id
+                if ($observedId -eq $ExcludeId -or $process.HasExited -or $process.SessionId -ne $runnerSessionId -or
+                    $process.Path -ne $appExe -or $process.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+
+                # Enumeration supplies a PID. Retain the Process-owned handle before
+                # StartTime (which Refresh does not invalidate) or lineage can bind
+                # to a different process. Keep that wrapper through the exit check.
+                try { $retainedHandle = $process.SafeHandle }
+                catch { throw [InvalidOperationException]::new('Could not retain the owned app process handle.', $_.Exception) }
+                if ($null -eq $retainedHandle -or $retainedHandle.IsClosed -or $retainedHandle.IsInvalid) {
+                    throw 'Could not retain the owned app process handle.'
+                }
+                $process.Refresh()
+                if ($process.HasExited -or $process.Id -ne $observedId -or $process.SessionId -ne $runnerSessionId -or
+                    $process.Path -ne $appExe -or $process.MainWindowHandle -eq [IntPtr]::Zero -or
+                    $process.StartTime -lt $StartedAfter) { continue }
+                if ($LauncherId -and $observedId -ne $LauncherId) {
+                    # The normal launcher delegates to a supervisor. Check this
+                    # window belongs to that launch, not merely the right binary.
+                    $child = Get-CimInstance Win32_Process -Filter "ProcessId=$observedId"
+                    if (-not $child) { continue }
+                    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($child.ParentProcessId)"
+                    if (-not $parent -or $parent.ExecutablePath -ne $supervisorExe -or
+                        $parent.ParentProcessId -ne $LauncherId -or $parent.SessionId -ne $runnerSessionId -or
+                        $parent.CreationDate -lt $StartedAfter) { continue }
+                }
+                if ($process.HasExited) { continue }
+                if ($null -ne $owned) { throw 'The installed app window does not have a unique process identity.' }
+                $owned = $process
+                $keep = $true
+            } catch [InvalidOperationException] {
+                if (-not $process.HasExited) { throw }
+            } finally {
+                if (-not $keep) { $process.Dispose() }
             }
-            $observedStart = $process.StartTime
-            if ($observedStart -lt $StartedAfter) { continue }
-            if ($LauncherId -and $observedId -ne $LauncherId) {
-                # On normal launch VoltManager starts a supervisor then exits. Prove
-                # the fresh installed window belongs to that launch, not merely a name.
-                $child = Get-CimInstance Win32_Process -Filter "ProcessId=$observedId"
-                if (-not $child) { continue }
-                $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($child.ParentProcessId)"
-                if (-not $parent -or $parent.ExecutablePath -ne $supervisorExe -or
-                    $parent.ParentProcessId -ne $LauncherId -or $parent.SessionId -ne $runnerSessionId -or
-                    $parent.CreationDate -lt $StartedAfter) { continue }
-            }
-            $observations += @{ Process = $process; Id = $observedId; Started = $observedStart }
-            $keep = $true
-        } catch [InvalidOperationException] {
-            if (-not $process.HasExited) { throw }
-        } finally {
-            if (-not $keep) { $process.Dispose() }
         }
-    }
-    if ($observations.Count -gt 1) {
-        foreach ($observation in $observations) { $observation.Process.Dispose() }
-        throw 'The installed app window does not have a unique process identity.'
-    }
-    if ($observations.Count -eq 1) {
-        $observation = $observations[0]
-        $owned = $observation.Process
-        try {
-            # Get-Process enumerates a PID. Keep a handle while the process is live,
-            # so a later bounded wait can still read its exit status. Process owns
-            # this handle; the lifecycle retains and disposes that same wrapper.
-            try { $retainedHandle = $owned.SafeHandle }
-            catch { throw [InvalidOperationException]::new('Could not retain the owned app process handle.', $_.Exception) }
-            if ($null -eq $retainedHandle -or $retainedHandle.IsClosed -or $retainedHandle.IsInvalid) {
-                throw 'Could not retain the owned app process handle.'
-            }
-            $owned.Refresh()
-            if ($owned.HasExited -or $owned.Id -ne $observation.Id -or $owned.StartTime -ne $observation.Started -or
-                $owned.Path -ne $appExe -or $owned.SessionId -ne $runnerSessionId -or
-                $owned.MainWindowHandle -eq [IntPtr]::Zero) {
-                throw 'The owned app process changed before its exit status could be retained.'
-            }
-            return $owned
-        } catch {
-            $owned.Dispose()
-            throw
+        if ($null -ne $owned -and -not $owned.HasExited) {
+            $result = $owned
+            $owned = $null
+            return $result
         }
+    } finally {
+        if ($null -ne $owned) { $owned.Dispose() }
     }
 }
 

@@ -100,13 +100,21 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
             MainWindowHandle = $Handle; HasExited = $false
             MainModule = [pscustomobject]@{ FileName = $Path }
             ObservedStart = $Start; PinnedStart = $Start; CachedStart = $null
-            UnpinnedStartReads = 0; UnpinnedCimReads = 0; LoseWindowOnPin = $false; ExitOnLineage = $false
+            PinnedPath = $Path; PinnedSession = $Session; PinnedWindow = $Handle
+            UnpinnedStartReads = 0; UnpinnedCimReads = 0; ExitOnLineage = $false
             PinnedParentId = $null
             Pinned = $false; Closed = $false; PinReads = 0; CloseCalls = 0
             WaitCalls = 0; ExitReads = 0; ReportedCode = 0; Timeout = $false
             PinMode = 'valid'; ProcessDisposed = $false; HandleDisposed = $false
         }
-        $fake | Add-Member -MemberType ScriptMethod -Name Refresh -Value { }
+        $fake | Add-Member -MemberType ScriptMethod -Name Refresh -Value {
+            if ($this.Pinned) {
+                $this.Path = $this.PinnedPath
+                $this.SessionId = $this.PinnedSession
+                $this.MainWindowHandle = $this.PinnedWindow
+                $this.MainModule.FileName = $this.PinnedPath
+            }
+        }
         $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.ProcessDisposed = $true }
         $fake | Add-Member -MemberType ScriptProperty -Name StartTime -Value {
             if (-not $this.Pinned) { $this.UnpinnedStartReads++ }
@@ -120,7 +128,6 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
             $this.PinReads++
             if ($this.PinMode -eq 'unavailable') { return $null }
             $this.Pinned = $true
-            if ($this.LoseWindowOnPin) { $this.MainWindowHandle = [IntPtr]::Zero }
             $handle = [pscustomobject]@{
                 IsClosed = $this.PinMode -eq 'closed'; IsInvalid = $this.PinMode -eq 'invalid'; Owner = $this
             }
@@ -181,12 +188,21 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     }
     $fixtureProcesses = @($foreign, $remote, $old, $wrongParent, $hidden, $valid)
     Assert-Equal 11 (Find-OwnedAppWindow -StartedAfter $after -LauncherId 10).Id 'fresh exact supervised child'
+    foreach ($unrelated in $foreign, $remote, $hidden) {
+        Assert-Equal 0 $unrelated.PinReads 'do not retain handles to unrelated processes'
+    }
     Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -LauncherId 88) 'reject wrong launcher provenance'
     $fixtureProcesses = @($old, $foreign, $remote, $hidden, $valid)
     Assert-Equal 11 (Find-OwnedAppWindow -StartedAfter $after -ExcludeId 14).Id 'fresh exact update relaunch'
     Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -ExcludeId 11) 'reject excluded old app identity'
-    $fixtureProcesses += (New-FakeProcess 17 $appExe 2 $after.AddSeconds(2) 1)
+    $duplicate1 = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
+    $duplicate2 = New-FakeProcess 17 $appExe 2 $after.AddSeconds(2) 1
+    $fixtureProcesses = @($duplicate1, $duplicate2)
     Expect-Failure { Find-OwnedAppWindow -StartedAfter $after } 'does not have a unique process identity'
+    foreach ($duplicate in $duplicate1, $duplicate2) {
+        Assert-Equal $true $duplicate.ProcessDisposed 'ambiguous handles are disposed through their wrappers'
+        Assert-Equal $false $duplicate.HandleDisposed 'do not separately dispose ambiguous Process-owned handles'
+    }
 
     # A wrapper can observe one PID occupant, then retain a handle to another.
     # A first StartTime lookup before the pin would cache the former occupant.
@@ -204,10 +220,14 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     Assert-Equal 0 $wrongLineage.UnpinnedCimReads 'never query the candidate lineage before retaining its handle'
     Assert-Equal $true $wrongLineage.ProcessDisposed 'discard the unrelated wrapper'
 
-    foreach ($loss in 'window', 'process') {
+    foreach ($loss in 'path', 'session', 'window', 'process') {
         $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
-        $window.LoseWindowOnPin = $loss -eq 'window'
-        $window.ExitOnLineage = $loss -eq 'process'
+        switch ($loss) {
+            path { $window.PinnedPath = 'fake/other/VoltManager.exe' }
+            session { $window.PinnedSession = 9 }
+            window { $window.PinnedWindow = [IntPtr]::Zero }
+            process { $window.ExitOnLineage = $true }
+        }
         $fixtureProcesses = @($window)
         Assert-Equal $null (Find-OwnedAppWindow -StartedAfter $after -LauncherId 10) "reject loss of $loss during validation"
         Assert-Equal $true $window.ProcessDisposed 'discard wrapper after liveness loss'
@@ -218,7 +238,8 @@ Assert-Equal 0 $calls.Count 'reject incomplete operation set before preflight'
     foreach ($label in 'old', 'updated') {
         $window = New-FakeProcess 11 $appExe 2 $after.AddSeconds(1) 1
         $fixtureProcesses = @($window)
-        $owned = Find-OwnedAppWindow -StartedAfter $after -LauncherId 10
+        $owned = if ($label -eq 'old') { Find-OwnedAppWindow -StartedAfter $after -LauncherId 10 }
+            else { Find-OwnedAppWindow -StartedAfter $after -ExcludeId 14 }
         Close-OwnedApp $owned $label
         Assert-Equal $true ([object]::ReferenceEquals($owned, $window)) 'same live wrapper'
         Assert-Equal 0 $window.UnpinnedStartReads 'first StartTime read uses retained handle'
