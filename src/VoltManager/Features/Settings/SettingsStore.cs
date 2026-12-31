@@ -33,13 +33,12 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             return loaded!;
         }
 
-        // A locked file (antivirus, sync client) is not corruption: never quarantine
-        // or overwrite it, it may be newer than the backup.
-        bool mainUnreadable = main == SettingsLoadResult.Unreadable;
+        // A locked file (antivirus, sync client) is not corruption. Keep it
+        // untouched at startup; a later commit must preserve what it displaces.
         if (main != SettingsLoadResult.Missing)
         {
             Logger.Error("Failed to load settings from " + path + "; trying last-known-good backup.", error ?? new InvalidDataException("Invalid settings file."));
-            if (!mainUnreadable)
+            if (main == SettingsLoadResult.Corrupt)
                 BackupCorruptSettings();
         }
 
@@ -47,10 +46,8 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         {
             _backupKnownGood = true;
             Logger.Warn("Loaded settings from last-known-good backup: " + BackupPath);
-            if (mainUnreadable)
-                return backup!;
-            needsThemeMigrationSave = backupNeedsMigration;
-            RestoreMainFromBackup();
+            if (main != SettingsLoadResult.Unreadable && RestoreMainFromBackup())
+                needsThemeMigrationSave = backupNeedsMigration;
             return backup!;
         }
 
@@ -76,7 +73,6 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         settings = null;
         needsThemeMigration = false;
         error = null;
-        if (!File.Exists(path)) return SettingsLoadResult.Missing;
 
         string json;
         for (int attempt = 0; ; attempt++)
@@ -141,21 +137,57 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             _backupKnownGood = true;
     }
 
-    private void RestoreMainFromBackup()
+    private bool RestoreMainFromBackup()
     {
         try
         {
-            var dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string restore = path + ".restore.tmp";
-            File.Copy(BackupPath, restore, overwrite: true);
-            File.Move(restore, path, overwrite: true);
+            CommitUnconfirmedMain(stream =>
+            {
+                using var backup = File.OpenRead(BackupPath);
+                backup.CopyTo(stream);
+            });
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            Logger.Warn("Could not restore settings from backup: " + ex.Message);
+            return false;
+        }
+    }
+
+    private void CommitUnconfirmedMain(Action<Stream> stage)
+    {
+        string temporary = path + $".recovery-{Guid.NewGuid():N}.tmp";
+        bool stagingCreated = false;
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stagingCreated = true;
+                stage(stream);
+                stream.Flush(flushToDisk: true);
+            }
+
+            try
+            {
+                // A main may have appeared since Load, even when it was missing then.
+                File.Move(temporary, path, overwrite: false);
+            }
+            catch (IOException)
+            {
+                // Capture the exact file replaced, not a copy taken before another
+                // writer could change it. Never fall back to an unprotected overwrite.
+                string recovery = CreateBackupPath("before-recovery");
+                replaceFile(temporary, path, recovery);
+                Logger.Warn("Preserved previous settings in recovery backup: " + recovery);
+            }
+
             _mainKnownGood = true;
         }
-        catch (Exception ex)
+        finally
         {
-            _mainKnownGood = false;
-            Logger.Warn("Could not restore settings from backup: " + ex.Message);
+            if (stagingCreated)
+                DeleteTemporaryFile(temporary);
         }
     }
 
@@ -178,6 +210,24 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
 
     internal const string ImportBackupFolder = VoltManagerArtifacts.SettingsImportBackupDirectoryName;
 
+    private string CreateBackupPath(string purpose)
+    {
+        // This profile directory also survives uninstall when the user keeps data.
+        string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ImportBackupFolder);
+        Directory.CreateDirectory(folder);
+        string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
+        return Path.Combine(folder, $"settings-{purpose}-{stamp}-{Guid.NewGuid():N}.json");
+    }
+
+    private static void DeleteTemporaryFile(string temporary)
+    {
+        try { File.Delete(temporary); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warn("Could not remove temporary settings file: " + ex.Message);
+        }
+    }
+
     internal string BackUpBeforeImport(AppSettings previous, CancellationToken cancellationToken)
     {
         // Keep the previous settings independently of the rotating recovery .bak.
@@ -185,10 +235,7 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         bool stagingCreated = false;
         try
         {
-            string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ImportBackupFolder);
-            Directory.CreateDirectory(folder);
-            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
-            string backup = Path.Combine(folder, $"settings-before-import-{stamp}-{Guid.NewGuid():N}.json");
+            string backup = CreateBackupPath("before-import");
             temporary = backup + ".tmp";
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(previous, JsonOptions);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -208,13 +255,7 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         finally
         {
             if (stagingCreated)
-            {
-                try { File.Delete(temporary!); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    Logger.Warn("Could not remove temporary settings import backup: " + ex.Message);
-                }
-            }
+                DeleteTemporaryFile(temporary!);
         }
     }
 
@@ -224,24 +265,29 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
 
+        if (!_mainKnownGood || !File.Exists(path))
+        {
+            CommitUnconfirmedMain(stream => JsonSerializer.Serialize(stream, settings, JsonOptions));
+            // Do not rotate (or overwrite) the backup that recovery may depend on.
+            if (!_backupKnownGood && TryCopyAtomically(path, BackupPath, overwrite: false))
+                _backupKnownGood = true;
+            return;
+        }
+
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, JsonOptions));
-        bool hadKnownGoodMain = _mainKnownGood && File.Exists(path);
-        if (hadKnownGoodMain)
+        try
         {
-            try
-            {
-                replaceFile(tmp, path, BackupPath);
-                _mainKnownGood = true;
+            replaceFile(tmp, path, BackupPath);
+            _mainKnownGood = true;
+            _backupKnownGood = true;
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn("Atomic settings replace unavailable; using copy/move fallback: " + ex.Message);
+            if (TryCopyAtomically(path, BackupPath))
                 _backupKnownGood = true;
-                return;
-            }
-            catch (Exception ex)
-            {
-                Logger.Warn("Atomic settings replace unavailable; using copy/move fallback: " + ex.Message);
-                if (TryCopyAtomically(path, BackupPath))
-                    _backupKnownGood = true;
-            }
         }
 
         File.Move(tmp, path, overwrite: true);
@@ -250,13 +296,13 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             _backupKnownGood = true;
     }
 
-    private static bool TryCopyAtomically(string source, string destination)
+    private static bool TryCopyAtomically(string source, string destination, bool overwrite = true)
     {
         string temporary = destination + ".tmp";
         try
         {
             File.Copy(source, temporary, overwrite: true);
-            File.Move(temporary, destination, overwrite: true);
+            File.Move(temporary, destination, overwrite);
             return true;
         }
         catch (Exception ex)
