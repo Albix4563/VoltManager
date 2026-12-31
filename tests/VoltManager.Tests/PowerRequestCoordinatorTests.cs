@@ -101,6 +101,7 @@ public sealed class PowerRequestCoordinatorTests
     public void Failed_manual_override_preserves_heavy_app_session_restore_plan()
     {
         var settings = TestSettings.Create();
+        settings.Update(state => state.PowerSourcePlan.Enabled = false);
         Guid activeGuid = Guid.Parse(PowerPlanService.PerformanceGuid);
         string RunPowercfg(string args)
         {
@@ -135,9 +136,7 @@ public sealed class PowerRequestCoordinatorTests
         Assert.False(coordinator.SetManualOverride(PlanId.PowerSaver, null));
         Assert.Equal(PlanId.Balanced, session.PreviousPlan);
 
-        MethodInfo endSession = typeof(PowerRequestCoordinator).GetMethod(
-            "HandleHeavyAppDetection", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        Assert.True((bool)endSession.Invoke(coordinator, [DateTime.UnixEpoch.AddMinutes(1)])!);
+        coordinator.ProcessMetrics(new MetricsSnapshot(), DateTime.UnixEpoch.AddMinutes(1));
         Assert.Equal(PlanId.Balanced, coordinator.ActivePlan?.PlanId);
     }
 

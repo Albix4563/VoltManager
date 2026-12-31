@@ -32,7 +32,7 @@ public sealed partial class PowerRequestCoordinator
             ("durationMinutes", Invariant(rule?.DurationMinutes)),
             ("averageCpu", Invariant(_lastAverageCpu)));
 
-        if (target != null && CallbackIsCurrent() && Power.SetActivePlan(target.Value, context))
+        if (target != null && CallbackIsCurrent() && Power.SetActivePlan(target.Value, context) && CallbackIsCurrent())
         {
             _fallbackPlanReason = new ActivePlanReasonState
             {
@@ -40,7 +40,7 @@ public sealed partial class PowerRequestCoordinator
                 Detail = Automation.CandidateRuleId ?? "",
                 Plan = target.Value,
             };
-            SetActivePlan(Power.GetActivePlan());
+            ReadActivePlanIfCurrent();
         }
     }
 
@@ -70,7 +70,7 @@ public sealed partial class PowerRequestCoordinator
         bool changed = next with { SampledAtUtc = null } != CpuAutomationState with { SampledAtUtc = null };
         CpuAutomationState = next;
         if (changed)
-            CpuAutomationStateChanged?.Invoke(next);
+            EnqueuePlanEvent(CpuAutomationStateChanged, next);
     }
 
     private bool HandlePowerSourcePlans(DateTime now)
@@ -78,6 +78,8 @@ public sealed partial class PowerRequestCoordinator
         if (!CallbackIsCurrent()) return true;
         bool userOverrideActive = Settings.ReadPowerPolicy().Override?.IsActive(now) == true;
         var decision = PowerSourcePlans.Evaluate(ActivePlan?.PlanId, userOverrideActive);
+        if (!CallbackIsCurrent()) return true;
+
         var expectedPowerSourcePlan = ExpectedPowerSourcePlan(decision);
         if (expectedPowerSourcePlan != null)
             _planGuard.SetExpected(expectedPowerSourcePlan.Value, "powerSource", decision.State.Message);
@@ -93,9 +95,9 @@ public sealed partial class PowerRequestCoordinator
                     ("pluggedIn", decision.State.PluggedIn.ToString()),
                     ("batteryPercent", decision.State.BatteryPercent?.ToString(CultureInfo.InvariantCulture)),
                     ("lowBatteryThresholdPercent", decision.State.LowBatteryThresholdPercent.ToString(CultureInfo.InvariantCulture)))))
-            SetActivePlan(Power.GetActivePlan());
+            ReadActivePlanIfCurrent();
 
-        if (decision.BlocksLowerPriority)
+        if (decision.BlocksLowerPriority && CallbackIsCurrent())
             Automation.Reset();
         return decision.BlocksLowerPriority;
     }
@@ -111,14 +113,16 @@ public sealed partial class PowerRequestCoordinator
 
     private PowerPlan? ReassertExpectedPlanIfNeeded(PowerPlan? current, DateTime now)
     {
-        if (!_planGuard.ShouldReassert(current?.PlanId, now, out var conflict) || conflict == null)
+        if (!CallbackIsCurrent() || !_planGuard.ShouldReassert(current?.PlanId, now, out var conflict) || conflict == null)
             return current;
 
         var suspects = PowerPlanGuardService.FindLikelyInterferingProcesses();
+        if (!CallbackIsCurrent()) return current;
+
         var enriched = PowerPlanGuardService.WithSuspectsAndMessage(conflict, suspects);
         Logger.Warn(enriched.Message);
 
-        if (!Power.SetActivePlan(
+        if (!CallbackIsCurrent() || !Power.SetActivePlan(
                 conflict.ExpectedPlan,
                 HistoryContext(
                     PlanHistoryCategory.Automatic,
@@ -128,9 +132,13 @@ public sealed partial class PowerRequestCoordinator
                     ("expectedDetail", conflict.Detail))))
             return current;
 
+        if (!CallbackIsCurrent()) return current;
+
         var restored = Power.GetActivePlan();
-        if (enriched.ShouldNotifyUser && CanPublish())
-            PowerPlanConflictDetected?.Invoke(enriched);
+        if (!CallbackIsCurrent()) return current;
+
+        if (enriched.ShouldNotifyUser)
+            EnqueuePlanEvent(PowerPlanConflictDetected, enriched);
         return restored ?? current;
     }
 }
