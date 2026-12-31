@@ -38,9 +38,9 @@ public sealed class ScheduledPowerActionService : IDisposable
     internal event Action? DailyScheduleSaveFailed;
 
     // GetState intentionally hides superseded relative actions in this process.
-    // On exit, the next process must not see an enabled action on disk.
+    // On exit, only a persisted timer that a fresh process could rearm needs clearing.
     internal bool HasRelativeScheduleToCancelOnExit =>
-        _settings.ReadSnapshot.AutoShutdown is { Enabled: true, Mode: ScheduledPowerMode.Relative };
+        RelativeDelayToRestore(_settings.ReadSnapshot.AutoShutdown, _clock.UtcNow).HasValue;
 
     public ScheduledPowerActionService(SettingsService settings, IPowerActionExecutor executor, ISystemClock clock)
         : this(settings, executor, clock, TimeProvider.System) { }
@@ -175,9 +175,8 @@ public sealed class ScheduledPowerActionService : IDisposable
             if (config.Mode == ScheduledPowerMode.Relative)
             {
                 // Starting a new service never replays an action already due.
-                TimeSpan? remaining = config.ExecuteAtUtc - _clock.UtcNow;
-                if (!_relativeClearPending && remaining > TimeSpan.Zero && remaining <= MaxDelay)
-                    ArmRelativeTimerUnsafe(remaining.Value);
+                if (!_relativeClearPending && RelativeDelayToRestore(config, _clock.UtcNow) is TimeSpan remaining)
+                    ArmRelativeTimerUnsafe(remaining);
                 else
                 {
                     discarded = !_relativeClearPending;
@@ -190,6 +189,15 @@ public sealed class ScheduledPowerActionService : IDisposable
 
         PublishState(GetState());
         if (discarded) NotifyRelativeScheduleDiscarded();
+    }
+
+    private static TimeSpan? RelativeDelayToRestore(AutoShutdownSettings config, DateTime nowUtc)
+    {
+        if (config is not { Enabled: true, Mode: ScheduledPowerMode.Relative, ExecuteAtUtc: DateTime deadline })
+            return null;
+
+        TimeSpan remaining = deadline - nowUtc;
+        return remaining > TimeSpan.Zero && remaining <= MaxDelay ? remaining : null;
     }
 
     public void Dispose()

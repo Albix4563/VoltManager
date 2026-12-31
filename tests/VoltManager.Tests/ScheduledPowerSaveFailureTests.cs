@@ -132,6 +132,78 @@ public sealed class ScheduledPowerSaveFailureTests
         Assert.Equal(0, rig.Executor.Count);
     }
 
+    [Theory]
+    [InlineData(-1L, false)]
+    [InlineData(0L, false)]
+    [InlineData(1L, true)]
+    [InlineData(7L * TimeSpan.TicksPerDay, true)]
+    [InlineData(7L * TimeSpan.TicksPerDay + 1, false)]
+    public void Exit_gate_matches_fresh_start_at_relative_deadline_boundaries(long remainingTicks, bool canRearm)
+    {
+        using var rig = new Scenario();
+        rig.Settings.Update(settings =>
+        {
+            settings.AutoShutdown.Enabled = true;
+            settings.AutoShutdown.Mode = ScheduledPowerMode.Relative;
+            settings.AutoShutdown.ExecuteAtUtc = rig.Time.UtcNow.AddTicks(remainingTicks);
+        });
+        byte[] before = File.ReadAllBytes(rig.Path);
+        Assert.Equal(canRearm, rig.Service.HasRelativeScheduleToCancelOnExit);
+        Assert.Equal(before, File.ReadAllBytes(rig.Path));
+
+        var clock = new Clock { UtcNow = rig.Time.UtcNow };
+        using var restarted = new ScheduledPowerActionService(new SettingsService(rig.Path), rig.Executor, clock, clock, clock);
+        restarted.Start();
+        Assert.Equal(canRearm ? 1 : 0, clock.TimerCount);
+        Assert.Equal(0, rig.Executor.Count);
+    }
+
+    [Fact]
+    public void Missing_relative_deadline_is_normalized_to_disabled_and_does_not_block_exit_or_rearm()
+    {
+        using var rig = new Scenario();
+        rig.Settings.Update(settings =>
+        {
+            settings.AutoShutdown.Enabled = true;
+            settings.AutoShutdown.Mode = ScheduledPowerMode.Relative;
+            settings.AutoShutdown.ExecuteAtUtc = null;
+        });
+        Assert.False(rig.Settings.ReadSnapshot.AutoShutdown.Enabled);
+        Assert.False(rig.Service.HasRelativeScheduleToCancelOnExit);
+
+        var clock = new Clock { UtcNow = rig.Time.UtcNow };
+        using var restarted = new ScheduledPowerActionService(new SettingsService(rig.Path), rig.Executor, clock, clock, clock);
+        restarted.Start();
+        Assert.Equal(0, clock.TimerCount);
+        Assert.Equal(0, rig.Executor.Count);
+    }
+
+    [Fact]
+    public void Expired_timer_with_failed_clear_does_not_block_exit_or_rearm_even_while_store_is_blocked()
+    {
+        using var rig = new Scenario();
+        var state = rig.Service.ScheduleAfter(TimeSpan.FromMinutes(5), ScheduledPowerActionType.Sleep);
+        byte[] before = File.ReadAllBytes(rig.Path);
+        rig.Block();
+        rig.Time.UtcNow = state.ExecuteAtUtc!.Value.AddTicks(1);
+        rig.Time.Tick();
+        Assert.False(rig.Service.GetState().Enabled);
+        Assert.True(rig.Settings.ReadSnapshot.AutoShutdown.Enabled);
+        Assert.False(rig.Service.HasRelativeScheduleToCancelOnExit);
+
+        var clock = new Clock { UtcNow = rig.Time.UtcNow };
+        using var restarted = new ScheduledPowerActionService(new SettingsService(rig.Path), rig.Executor, clock, clock, clock);
+        restarted.Start();
+        Assert.Equal(0, clock.TimerCount);
+        Assert.Equal(0, rig.Executor.Count);
+        Assert.Equal(before, File.ReadAllBytes(rig.Path));
+
+        rig.Unblock();
+        restarted.RecheckAfterResume();
+        Assert.False(new SettingsService(rig.Path).Current.AutoShutdown.Enabled);
+        Assert.Equal(0, rig.Executor.Count);
+    }
+
     private sealed class Scenario : IDisposable
     {
         public readonly Clock Time = new();
@@ -160,9 +232,11 @@ public sealed class ScheduledPowerSaveFailureTests
     private sealed class Clock : TimeProvider, ISystemClock
     {
         public DateTime UtcNow { get; set; } = new(2025, 1, 15, 12, 0, 0, DateTimeKind.Utc);
+        public int TimerCount { get; private set; }
         public Action Tick { get; private set; } = () => throw new InvalidOperationException("No timer armed");
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            TimerCount++;
             Tick = () => callback(state); // A queued callback can outlive Dispose.
             return new TimerStub();
         }
