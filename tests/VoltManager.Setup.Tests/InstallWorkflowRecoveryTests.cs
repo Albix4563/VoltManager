@@ -55,6 +55,27 @@ namespace VoltManager.Setup.Tests
             if (alreadyInstalled) Assert.Equal("untouched", File.ReadAllText(f.ForeignFile));
         }
 
+        [Theory]
+        [InlineData(false, "\"updateChannel\": \"preview\"")]
+        [InlineData(true, "\"updateChannel\": \"dev\"")]
+        [InlineData(false, "\"previewChannel\": true")]
+        [InlineData(true, "\"UpdateChannel\": \"future\"")]
+        public async Task Installing_a_payload_does_not_replace_an_existing_update_preference(bool onlinePreview, string channelFields)
+        {
+            using var f = new Fixture();
+            File.WriteAllText(f.SettingsPath,
+                "{\"userProfile\":\"only synthetic data\", \"autoUpdates\": { " + channelFields + ", \"intervalMinutes\": 75 }}");
+            byte[] before = File.ReadAllBytes(f.SettingsPath);
+
+            if (onlinePreview) await f.InstallPreview();
+            else await f.InstallStable();
+
+            Assert.Equal(before, File.ReadAllBytes(f.SettingsPath));
+            Assert.Equal((onlinePreview ? "preview" : "stable") + ":VoltManager.exe",
+                File.ReadAllText(Path.Combine(f.Destination, "VoltManager.exe")));
+            f.AssertNoSwapDirectories();
+        }
+
         [Fact]
         public async Task Channel_save_failure_after_arp_write_restores_files_and_registration()
         {
