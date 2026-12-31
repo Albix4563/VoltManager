@@ -36,6 +36,8 @@ let overrideWarning = null;
 let overrideError = null;
 let overrideErrorKey = null;
 let overrideModalGeneration = 0;
+let dismissApplyNotice = null;
+let dismissClearNotice = null;
 let overrideConfirm = null;
 let overrideCancel = null;
 let overrideOptions = [];
@@ -183,7 +185,7 @@ function showOverrideError(error, generation) {
     const key = overrideFailureKey(error);
     if (generation !== overrideModalGeneration || !overrideError || !overrideOverlay ||
         overrideOverlay.classList.contains('hidden')) {
-        reportActionFailure(error, key);
+        dismissApplyNotice = reportActionFailure(error, key);
         return;
     }
     overrideErrorKey = key;
@@ -234,11 +236,14 @@ async function applyOverride() {
     // Closing a dialog cannot undo a message already sent to Windows. Its
     // response may update observed state, but it no longer owns later dialogs.
     const generation = overrideModalGeneration;
+    const previousNotice = dismissApplyNotice;
     const revision = planRevision;
     try {
         const payload = pendingForever ? { plan: pendingPlan } : { plan: pendingPlan, hours: pendingHours };
         const res = await Host.call('setManualOverride', payload);
         if (res?.success !== true) throw new Error('setManualOverride was not acknowledged.');
+        previousNotice?.();
+        if (dismissApplyNotice === previousNotice) dismissApplyNotice = null;
         renderOverrideStatus(res.override);
         if (generation === overrideModalGeneration) closeOverrideModal();
         if (revision === planRevision) {
@@ -343,11 +348,14 @@ export function initActivePlan() {
     overrideOverlay?.addEventListener('click', e => { if (e.target === overrideOverlay) closeOverrideModal(); });
     clearOverrideBtn?.addEventListener('click', async () => {
         if (!isSettingsLoaded()) return;
+        const previousNotice = dismissClearNotice;
         try {
             const result = await Host.call('clearManualOverride');
             if (result?.success !== true) throw new Error('clearManualOverride was not acknowledged.');
+            previousNotice?.();
+            if (dismissClearNotice === previousNotice) dismissClearNotice = null;
             renderOverrideStatus(result.override);
-        } catch (err) { reportActionFailure(err, overrideFailureKey(err)); }
+        } catch (err) { dismissClearNotice = reportActionFailure(err, overrideFailureKey(err)); }
     });
 
     powerSourcePlanHome?.addEventListener('click', async () => {
