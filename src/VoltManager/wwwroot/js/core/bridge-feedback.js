@@ -2,21 +2,27 @@
 import { Host } from './bridge.js';
 import { I18n } from '../i18n/index.js';
 
+const warningKeys = new Map([
+    ['unresponsive', 'bridge_unresponsive'],
+    ['degraded', 'bridge_degraded'],
+    ['disconnected', 'bridge_disconnected'],
+]);
+
 export function initBridgeStatus() {
     const status = document.getElementById('vm-bridge-status');
     if (!status || !Host.available) return;
     let hadWarning = false;
     function render() {
         // The snapshot is authoritative even when a native push uses this event name.
-        const state = Host.health;
-        const warning = state !== 'healthy';
+        const warningKey = warningKeys.get(Host.health);
+        const warning = Boolean(warningKey);
         hadWarning ||= warning;
         status.classList.toggle('vm-feedback-bar', warning);
         status.classList.toggle('sr-only', !warning);
-        const copy = warning ? I18n.t(state === 'unresponsive' ? 'rpc_timeout' : 'bridge_' + state) : hadWarning ? I18n.t('bridge_recovered') : '';
+        const copy = hadWarning ? I18n.t(warningKey || 'bridge_recovered') : '';
         if (status.textContent !== copy) status.textContent = copy;
     }
-    Host.on('bridge:healthChanged', render);
+    document.addEventListener('bridge:healthChanged', render);
     document.addEventListener('langchanged', render);
     render();
 }

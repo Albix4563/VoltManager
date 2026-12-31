@@ -209,3 +209,45 @@ test('send failure with a WebView reports disconnection; it does not discard an 
     assert.equal(host.health, 'healthy');
     assert.deepEqual(bridge.sent.map(m => m.method), ['exportSettings', 'bridge.requestFreshState']);
 });
+
+test('one probe owns each outage: a retired probe cannot heal a later outage, even with repeated send failures', async t => {
+    const bridge = createBridge(t);
+    const host = bridge.window.Host;
+    const transport = bridge.window.chrome.webview;
+    const send = transport.postMessage;
+    async function failSend() {
+        transport.postMessage = () => { throw Error('fixture'); };
+        try { await assert.rejects(host.call('action'), { code: 'bridge_disconnected' }); }
+        finally { transport.postMessage = send; }
+    }
+    await failSend();
+    bridge.fireFirstDelay(1000);
+    const old = bridge.sent.at(-1);
+    assert.equal(old.method, 'bridge.ping');
+    await failSend();
+    await failSend();
+    assert.deepEqual([...bridge.timers.values()].map(timer => timer.delay), [2000]);
+
+    const live = host.call('readFixture');
+    bridge.respond({ id: bridge.sent.at(-1).id, ok: false });
+    await assert.rejects(live, { code: 'operationFailed' }); // Live application rejection proves transport only.
+    assert.equal(host.health, 'healthy');
+    const fresh = bridge.sent.at(-1);
+    assert.equal(fresh.method, 'bridge.requestFreshState');
+
+    await failSend();
+    bridge.respond({ id: old.id, ok: true });
+    bridge.respond({ id: fresh.id, ok: true });
+    bridge.respond({ event: 'bridge:healthChanged', data: 'healthy' });
+    assert.equal(host.health, 'disconnected');
+    assert.deepEqual([...bridge.timers.values()].map(timer => timer.delay), [1000]);
+
+    bridge.fireFirstDelay(1000);
+    const current = bridge.sent.at(-1);
+    bridge.respond({ id: current.id, ok: 'invalid' });
+    assert.equal(host.health, 'disconnected');
+    bridge.respond({ id: current.id, ok: true });
+    bridge.respond({ id: current.id, ok: true });
+    assert.equal(host.health, 'healthy');
+    assert.equal(bridge.sent.filter(m => m.method === 'bridge.requestFreshState').length, 2);
+});

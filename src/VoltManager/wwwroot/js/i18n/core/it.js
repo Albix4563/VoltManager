@@ -19,6 +19,8 @@ export default {
   "rpc_bridgeUnavailable": "Questa azione non è disponibile nell’anteprima del browser.",
   "rpc_bridgeDegraded": "L’app si sta riconnettendo. Riprova tra poco.",
   "bridge_pending": "In corso…",
+  "bridge_unresponsive": "L’app non ha risposto.",
+  "rpc_bridgeDisconnected": "Il collegamento si è interrotto. L’esito dell’operazione non è confermato.",
   "bridge_degraded": "L’app non risponde. Verifica del collegamento in corso…",
   "bridge_disconnected": "Collegamento interrotto. Verifica in corso…",
   "bridge_recovered": "Collegamento ripristinato.",

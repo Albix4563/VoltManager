@@ -33,7 +33,7 @@ const nativeErrorKeys = new Map([
 ]);
 const transportErrorKeys = new Map([
     ['timeout', 'rpc_timeout'], ['bridge_degraded', 'rpc_bridgeDegraded'],
-    ['bridge_unavailable', 'rpc_bridgeUnavailable'], ['bridge_disconnected', 'bridge_disconnected'],
+    ['bridge_unavailable', 'rpc_bridgeUnavailable'], ['bridge_disconnected', 'rpc_bridgeDisconnected'],
 ]);
 
 export function publicErrorText(error, fallback) {
@@ -165,6 +165,8 @@ export function installBridge() {
             const msg = e.data;
             if (!msg || typeof msg !== 'object') return;
             if (msg.event) {
+                // These are renderer observations, never native push events.
+                if (msg.event === 'bridge:healthChanged' || msg.event === 'bridge:reconnected') return;
                 emit(msg.event, msg.data);
                 return;
             }
@@ -173,7 +175,7 @@ export function installBridge() {
             const entry = pending.get(msg.id);
             pending.delete(msg.id);
             clearTimeout(entry.timeout);
-            if (entry.trackLiveness || entry.probe === outage && outage) markHealthy();
+            if (entry.trackLiveness || (entry.probe && entry.probe === outage)) markHealthy();
             if (msg.ok) entry.resolve(msg.result);
             else entry.reject(bridgeError(nativeErrorKeys.has(msg.code) ? msg.code : 'operationFailed'));
         });

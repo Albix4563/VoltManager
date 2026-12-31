@@ -19,6 +19,8 @@ export default {
   "rpc_bridgeUnavailable": "此操作在浏览器预览中不可用。",
   "rpc_bridgeDegraded": "应用正在重新连接，请稍后重试。",
   "bridge_pending": "进行中…",
+  "bridge_unresponsive": "应用未响应。",
+  "rpc_bridgeDisconnected": "连接已中断，操作结果尚未确认。",
   "bridge_degraded": "应用未响应，正在检查连接…",
   "bridge_disconnected": "连接已中断，正在检查连接…",
   "bridge_recovered": "连接已恢复。",
