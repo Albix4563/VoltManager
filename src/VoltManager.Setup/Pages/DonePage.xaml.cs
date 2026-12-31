@@ -53,7 +53,7 @@ namespace VoltManager.Setup.Pages
                 IconPath.Stroke  = (Brush)FindResource("DangerTextBrush");
                 Ring.Background  = (Brush)FindResource("DangerSoftBrush");
                 Ring.BorderBrush = (Brush)FindResource("DangerBrush");
-                TitleText.Text   = I18n.T("done_title_err");
+                TitleText.Text   = I18n.T(uninstall ? "uninst_title_err" : "done_title_err");
                 if (!string.IsNullOrEmpty(errMsg))
                 {
                     ErrText.Text       = errMsg;
