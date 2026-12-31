@@ -5,7 +5,7 @@ import { installBrowser } from './helpers/browser-env.mjs';
 import { event, FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { initActionFeedback } from '../src/VoltManager/wwwroot/js/core/action-feedback.js';
+import { initActionFeedback, reportActionFailure } from '../src/VoltManager/wwwroot/js/core/action-feedback.js';
 import { initSettingsStore, loadSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
@@ -292,4 +292,70 @@ test('a timed-out clear goes to the page only, retains the observed chip and nev
     await settle();
     assert.equal(h.chip.classList.contains('hidden'), false);
     assert.equal(h.list('clearManualOverride').length, 1);
+});
+
+test('a settled error from clearing an override does not outlive a new successful, explicit clear', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    h.clear();
+    h.reply('clearManualOverride', { success: true, override: null });
+    await settle();
+    assert.equal(h.globalPanel.hidden, true);
+    assert.equal(h.list('clearManualOverride').length, 2);
+});
+
+test('a set retry dismisses only its own prior page failure, and only after a true acknowledgement', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.choosePerformance();
+    h.cancel();
+    h.reply('setManualOverride', undefined, false);
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+
+    h.choosePerformance();
+    h.reply('setManualOverride', { success: false });
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    h.cancel();
+
+    h.choosePerformance();
+    h.reply('setManualOverride', { success: true, override: { plan: 'performance' } });
+    await settle();
+    assert.equal(h.globalPanel.hidden, true);
+    assert.equal(h.list('setManualOverride').length, 3);
+});
+
+test('confirmed clear does not dismiss a newer notice from another action with the same copy', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    h.clear();
+    reportActionFailure(new Error('Synthetic separate source'), 'action_override_failed');
+    h.reply('clearManualOverride', {success:true, override:null});
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    assert.equal(h.globalMessage.textContent, h.catalog.t('action_override_failed'));
+});
+
+test('a clear acknowledgement cannot erase a newer error from a parallel clear', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    h.clear();
+    h.clear();
+    h.reply('clearManualOverride', undefined, false, 2);
+    await settle();
+    h.reply('clearManualOverride', {success:true, override:null}, true, 1);
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    // The later failed request still owns the banner and can be acknowledged by a later attempt.
+    h.clear();
+    h.reply('clearManualOverride', {success:true, override:null});
+    await settle();
+    assert.equal(h.globalPanel.hidden, true);
 });
