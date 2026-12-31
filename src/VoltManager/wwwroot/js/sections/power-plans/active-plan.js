@@ -34,6 +34,10 @@ let overrideDialog = null;
 let overridePlanLabel = null;
 let overrideWarning = null;
 let overrideError = null;
+let overrideErrorKey = null;
+let overrideModalGeneration = 0;
+let dismissApplyNotice = null;
+let dismissClearNotice = null;
 let overrideConfirm = null;
 let overrideCancel = null;
 let overrideOptions = [];
@@ -175,17 +179,23 @@ async function setGamingModeFromHome(enabled) {
     }
 }
 
-function showOverrideError(error) {
-    if (!overrideError || !overrideOverlay || overrideOverlay.classList.contains('hidden')) {
-        reportActionFailure(error, 'action_override_failed');
+const overrideFailureKey = error => error?.code === 'timeout' ? 'rpc_timeout' : 'action_override_failed';
+
+function showOverrideError(error, generation) {
+    const key = overrideFailureKey(error);
+    if (generation !== overrideModalGeneration || !overrideError || !overrideOverlay ||
+        overrideOverlay.classList.contains('hidden')) {
+        dismissApplyNotice = reportActionFailure(error, key);
         return;
     }
+    overrideErrorKey = key;
     overrideError.hidden = false;
-    overrideError.textContent = t('action_override_failed');
+    overrideError.textContent = t(key);
     Host.fail(error);
 }
 
 function clearOverrideError() {
+    overrideErrorKey = null;
     if (!overrideError) return;
     overrideError.hidden = true;
     overrideError.textContent = '';
@@ -202,6 +212,7 @@ function resetOverrideModal() {
 
 function closeOverrideModal() {
     if (!overrideOverlay) return;
+    overrideModalGeneration++;
     overrideOverlay.style.display = 'none';
     overrideDialog?.close();
     pendingPlan = null;
@@ -210,6 +221,7 @@ function closeOverrideModal() {
 
 export function openOverrideModal(plan) {
     if (!overrideOverlay || (Host.available && !isSettingsLoaded())) return;
+    overrideModalGeneration++;
     pendingPlan = plan;
     resetOverrideModal();
     if (overridePlanLabel) overridePlanLabel.textContent = planName(plan);
@@ -221,20 +233,26 @@ async function applyOverride() {
     if (!pendingPlan || switching || !isSettingsLoaded()) return;
     switching = true;
     clearOverrideError();
+    // Closing a dialog cannot undo a message already sent to Windows. Its
+    // response may update observed state, but it no longer owns later dialogs.
+    const generation = overrideModalGeneration;
+    const previousNotice = dismissApplyNotice;
     const revision = planRevision;
     try {
         const payload = pendingForever ? { plan: pendingPlan } : { plan: pendingPlan, hours: pendingHours };
         const res = await Host.call('setManualOverride', payload);
         if (res?.success !== true) throw new Error('setManualOverride was not acknowledged.');
+        previousNotice?.();
+        if (dismissApplyNotice === previousNotice) dismissApplyNotice = null;
         renderOverrideStatus(res.override);
-        closeOverrideModal();
+        if (generation === overrideModalGeneration) closeOverrideModal();
         if (revision === planRevision) {
             // The acknowledgement contains the desired override, not an observed plan.
             reflectPlan(null);
             void readActivePlan();
         }
     } catch (err) {
-        showOverrideError(err);
+        showOverrideError(err, generation);
     } finally {
         switching = false;
     }
@@ -287,6 +305,8 @@ export function initActivePlan() {
     activeOverride = null;
     if (overrideTimer) { clearInterval(overrideTimer); overrideTimer = null; }
     switching = false;
+    overrideModalGeneration++;
+    clearOverrideError();
     pendingPlan = null;
     pendingForever = false;
     pendingHours = null;
@@ -328,11 +348,14 @@ export function initActivePlan() {
     overrideOverlay?.addEventListener('click', e => { if (e.target === overrideOverlay) closeOverrideModal(); });
     clearOverrideBtn?.addEventListener('click', async () => {
         if (!isSettingsLoaded()) return;
+        const previousNotice = dismissClearNotice;
         try {
             const result = await Host.call('clearManualOverride');
             if (result?.success !== true) throw new Error('clearManualOverride was not acknowledged.');
+            previousNotice?.();
+            if (dismissClearNotice === previousNotice) dismissClearNotice = null;
             renderOverrideStatus(result.override);
-        } catch (err) { reportActionFailure(err, 'action_override_failed'); }
+        } catch (err) { dismissClearNotice = reportActionFailure(err, overrideFailureKey(err)); }
     });
 
     powerSourcePlanHome?.addEventListener('click', async () => {
@@ -386,7 +409,7 @@ export function initActivePlan() {
     document.addEventListener('gamingmodechanged', e => renderGamingModeState(e.detail));
     document.addEventListener('settingsloaded', applyDashboardSettings);
     document.addEventListener('langchanged', () => {
-        if (overrideError && !overrideError.hidden) overrideError.textContent = t('action_override_failed');
+        if (overrideError && overrideErrorKey) overrideError.textContent = t(overrideErrorKey);
         renderOverrideStatus(activeOverride);
         renderActivePlanReason(activePlanReasonState);
     });

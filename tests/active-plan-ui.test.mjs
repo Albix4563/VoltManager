@@ -5,6 +5,7 @@ import { installBrowser } from './helpers/browser-env.mjs';
 import { event, FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
+import { initActionFeedback, reportActionFailure } from '../src/VoltManager/wwwroot/js/core/action-feedback.js';
 import { initSettingsStore, loadSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
 
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
@@ -32,7 +33,6 @@ async function setup(t, { withOverride = false } = {}) {
     const settings = { language: 'en', masterAutomationEnabled: true, rules: [], welcomeCompleted: true };
     const catalog = createI18n({
         surface: 'dashboard',
-        load: async () => ({core: {action_override_failed: 'Synthetic inline feedback'}}),
         storage: env.localStorage, warn() {},
     });
     await catalog.ready;
@@ -53,17 +53,31 @@ async function setup(t, { withOverride = false } = {}) {
         env.respond({id: request.id, ok, result, error: 'Synthetic active plan failure'});
     }
     const emit = plan => env.respond({event: 'activePlanChanged', data: {plan}});
-    let option, error;
+    let option, error, warning, foreverOption, confirm, cancel, clear, globalPanel, globalMessage, overlay, chip;
     if (withOverride) {
-        const overlay = wireDialogNode(env, env.document.body.appendChild(new FakeNode({
+        overlay = wireDialogNode(env, env.document.body.appendChild(new FakeNode({
             id: 'manual-override-overlay', classes: ['hidden'],
         })));
         const panel = wireDialogNode(env, overlay.appendChild(new FakeNode({tagName: 'DIV'})));
         overlay.registerQuery('[role="dialog"]', panel);
         option = panel.appendChild(new FakeNode({tagName: 'BUTTON', dataset: {hours: '1'}}));
-        env.document.registerSelector('.manual-override-option', [option]);
-        error = env.document.registerId(new FakeNode({id: 'manual-override-error'}));
+        foreverOption = panel.appendChild(new FakeNode({tagName: 'BUTTON', dataset: {forever: 'true'}}));
+        env.document.registerSelector('.manual-override-option', [option, foreverOption]);
+        function add(id, options, parent = panel) {
+            return env.document.registerId(parent.appendChild(new FakeNode({ id, ...options })));
+        }
+        error = add('manual-override-error');
         error.hidden = true;
+        warning = add('manual-override-warning', {classes: ['hidden']});
+        warning.textContent = catalog.t('override_forever_warning');
+        confirm = add('btn-manual-override-confirm', {tagName: 'BUTTON', classes: ['hidden']});
+        cancel = add('btn-manual-override-cancel', {tagName: 'BUTTON'});
+        chip = add('manual-override-chip', {}, env.document.body);
+        clear = add('btn-clear-manual-override', {tagName: 'BUTTON'}, chip);
+        globalPanel = add('vm-action-feedback', {}, env.document.body);
+        globalPanel.hidden = true;
+        globalMessage = add('vm-action-feedback-message', {}, globalPanel);
+        initActionFeedback();
         const oldError = console.error;
         console.error = () => {};
         t.after(() => { console.error = oldError; });
@@ -75,8 +89,19 @@ async function setup(t, { withOverride = false } = {}) {
     const mod = await import('../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js?case=' + (++caseId));
     mod.initActivePlan();
     return {
-        list, reply, emit, pill, error,
+        list, reply, emit, pill, error, warning, globalPanel, globalMessage, catalog, overlay, chip,
+        setObservedOverride: mod.renderOverrideStatus,
+        open(plan) { mod.openOverrideModal(plan); },
         choosePerformance() { mod.openOverrideModal('performance'); option.dispatchEvent(event('click')); },
+        chooseForever() { foreverOption.dispatchEvent(event('click')); },
+        confirm() { confirm.dispatchEvent(event('click')); },
+        cancel() { cancel.dispatchEvent(event('click')); },
+        clear() { clear.dispatchEvent(event('click')); },
+        timeout(method) {
+            const timeouts = [...env.timers.entries()].filter(([, timer]) => timer.delay === 120000);
+            assert.ok(list(method).length, method);
+            env.fireTimer(timeouts.at(-1)[0]);
+        },
         assertSelected(plan) {
             const expected = plan ? [plan] : [];
             assert.deepEqual(plans.filter(node => node.classList.contains('text-secondary-container')).map(node => node.dataset.plan), expected);
@@ -187,4 +212,150 @@ test('after acknowledged change, old selection clears until a fresh observation,
     h.reply('getActivePlan', {planId:'performance'});
     await settle();
     h.assertSelected();
+});
+
+test('Dev already keeps the explicit permanent warning separate from a rejected confirmation', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.open('performance');
+    h.chooseForever();
+    const warning = h.warning.textContent;
+    assert.equal(h.warning.classList.contains('hidden'), false);
+    h.confirm();
+    h.reply('setManualOverride', undefined, false);
+    await settle();
+    assert.equal(h.error.hidden, false);
+    assert.ok(h.error.textContent);
+    assert.equal(h.warning.classList.contains('hidden'), false);
+    assert.equal(h.warning.textContent, warning);
+    assert.equal(h.globalPanel.hidden, true);
+});
+
+test('Dev already directs rejection of the clear on the chip to the visible page alert, not the closed dialog', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    assert.equal(h.overlay.classList.contains('hidden'), true);
+    assert.equal(h.error.hidden, true);
+    assert.equal(h.globalPanel.hidden, false);
+    assert.ok(h.globalMessage.textContent);
+});
+
+for (const ok of [true, false]) {
+    test('a late apply ' + (ok ? 'success' : 'failure') + ' cannot alter a different override dialog', async t => {
+        const h = await setup(t, {withOverride: true});
+        h.choosePerformance();
+        h.cancel();
+        h.open('powerSaver'); // Public entry point also used by the Monitoring topbar.
+        assert.equal(h.overlay.classList.contains('hidden'), false);
+        h.reply('setManualOverride', { success: true, override: { plan: 'performance' } }, ok);
+        await settle();
+        assert.equal(h.overlay.classList.contains('hidden'), false);
+        assert.equal(h.error.hidden, true);
+        assert.equal(h.globalPanel.hidden, ok);
+        assert.equal(h.list('setManualOverride').length, 1);
+    });
+}
+
+test('a timed-out permanent override keeps the warning and explains that its outcome was not confirmed', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.open('performance');
+    h.chooseForever();
+    h.confirm();
+    h.timeout('setManualOverride');
+    await settle();
+    assert.equal(h.warning.classList.contains('hidden'), false);
+    assert.equal(h.error.hidden, false);
+    assert.equal(h.error.textContent, h.catalog.t('rpc_timeout'));
+    const copy = h.error.textContent;
+    await h.catalog.onHostLanguageChanged({ language: 'es' });
+    assert.equal(h.error.textContent, h.catalog.t('rpc_timeout'));
+    assert.notEqual(h.error.textContent, copy);
+    assert.equal(h.list('setManualOverride').length, 1);
+});
+
+test('a timed-out clear goes to the page only, retains the observed chip and never replays', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.setObservedOverride({ plan: 'performance' });
+    h.clear();
+    h.timeout('clearManualOverride');
+    await settle();
+    assert.equal(h.error.hidden, true);
+    assert.equal(h.globalPanel.hidden, false);
+    assert.equal(h.globalMessage.textContent, h.catalog.t('rpc_timeout'));
+    assert.equal(h.chip.classList.contains('hidden'), false);
+    const copy = h.globalMessage.textContent;
+    await h.catalog.onHostLanguageChanged({ language: 'es' });
+    assert.equal(h.globalMessage.textContent, h.catalog.t('rpc_timeout'));
+    assert.notEqual(h.globalMessage.textContent, copy);
+    h.reply('clearManualOverride', { success: true, override: null }); // Outdated ACK after timeout.
+    await settle();
+    assert.equal(h.chip.classList.contains('hidden'), false);
+    assert.equal(h.list('clearManualOverride').length, 1);
+});
+
+test('a settled error from clearing an override does not outlive a new successful, explicit clear', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    h.clear();
+    h.reply('clearManualOverride', { success: true, override: null });
+    await settle();
+    assert.equal(h.globalPanel.hidden, true);
+    assert.equal(h.list('clearManualOverride').length, 2);
+});
+
+test('a set retry dismisses only its own prior page failure, and only after a true acknowledgement', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.choosePerformance();
+    h.cancel();
+    h.reply('setManualOverride', undefined, false);
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+
+    h.choosePerformance();
+    h.reply('setManualOverride', { success: false });
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    h.cancel();
+
+    h.choosePerformance();
+    h.reply('setManualOverride', { success: true, override: { plan: 'performance' } });
+    await settle();
+    assert.equal(h.globalPanel.hidden, true);
+    assert.equal(h.list('setManualOverride').length, 3);
+});
+
+test('confirmed clear does not dismiss a newer notice from another action with the same copy', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    h.clear();
+    reportActionFailure(new Error('Synthetic separate source'), 'action_override_failed');
+    h.reply('clearManualOverride', {success:true, override:null});
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    assert.equal(h.globalMessage.textContent, h.catalog.t('action_override_failed'));
+});
+
+test('a clear acknowledgement cannot erase a newer error from a parallel clear', async t => {
+    const h = await setup(t, {withOverride: true});
+    h.clear();
+    h.reply('clearManualOverride', undefined, false);
+    await settle();
+    h.clear();
+    h.clear();
+    h.reply('clearManualOverride', undefined, false, 2);
+    await settle();
+    h.reply('clearManualOverride', {success:true, override:null}, true, 1);
+    await settle();
+    assert.equal(h.globalPanel.hidden, false);
+    // The later failed request still owns the banner and can be acknowledged by a later attempt.
+    h.clear();
+    h.reply('clearManualOverride', {success:true, override:null});
+    await settle();
+    assert.equal(h.globalPanel.hidden, true);
 });

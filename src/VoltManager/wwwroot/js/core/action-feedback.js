@@ -2,27 +2,32 @@ import { Host } from './bridge.js';
 import { byId } from './dom.js';
 import { I18n } from '../i18n/index.js';
 
-let currentKey = null;
+let currentNotice = null;
 
 function renderActionFeedback() {
     const panel = byId('vm-action-feedback');
     const message = byId('vm-action-feedback-message');
     if (!panel || !message) return;
-    panel.hidden = !currentKey;
-    message.textContent = currentKey ? I18n.t(currentKey) : '';
+    panel.hidden = !currentNotice;
+    message.textContent = currentNotice ? I18n.t(currentNotice.key) : '';
 }
 
 export function reportActionFailure(error, key = 'action_failed') {
-    currentKey = key;
+    const notice = { key };
+    currentNotice = notice;
     renderActionFeedback();
     Host?.fail?.(error);
+    // A caller can only dismiss this exact notice, not another with the same copy.
+    return () => { if (currentNotice === notice) clearActionFeedback(); };
+}
+
+function clearActionFeedback() {
+    currentNotice = null;
+    renderActionFeedback();
 }
 
 export function initActionFeedback() {
-    currentKey = null;
-    byId('vm-action-feedback-close')?.addEventListener('click', () => {
-        currentKey = null;
-        renderActionFeedback();
-    });
+    currentNotice = null;
+    byId('vm-action-feedback-close')?.addEventListener('click', clearActionFeedback);
     document.addEventListener('langchanged', renderActionFeedback);
 }
