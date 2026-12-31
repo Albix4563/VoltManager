@@ -21,6 +21,11 @@ public sealed partial class ProtectedFullscreenCoverageService : IDisposable
     private const uint EventObjectHide = 0x8003;
     private const uint EventObjectLocationChange = 0x800B;
     private const int DwmwaCloaked = 14;
+    private const int GwlExStyle = -20;
+    private const int WsExTransparent = 0x00000020;
+    private const int WsExLayered = 0x00080000;
+    private const uint LwaColorKey = 0x1;
+    private const uint LwaAlpha = 0x2;
     private static readonly TimeSpan ScanFallbackInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan EventCoalesceDelay = TimeSpan.FromMilliseconds(150);
     private static readonly EnumWindowsProc CoverageCallback = CollectCoverageWindow;
@@ -157,9 +162,11 @@ public sealed partial class ProtectedFullscreenCoverageService : IDisposable
         catch { protectedPids = new HashSet<int>(); }
 
         var windows = protectedPids.Count == 0 ? new List<CoverageWindow>() : CaptureTopLevelWindows();
+        // One read per eligible HWND across all surfaces, never reuse style evidence across scans.
+        var transparency = new Dictionary<IntPtr, bool>();
         foreach (IntPtr surface in surfaces)
         {
-            bool covered = protectedPids.Count != 0 && IsSurfaceCovered(surface, windows, protectedPids);
+            bool covered = protectedPids.Count != 0 && IsSurfaceCovered(surface, windows, protectedPids, HasTransparency);
             bool changed;
             lock (_gate)
             {
@@ -169,12 +176,20 @@ public sealed partial class ProtectedFullscreenCoverageService : IDisposable
             }
             if (changed) CoverageChanged?.Invoke(surface, covered);
         }
+
+        bool HasTransparency(IntPtr hwnd)
+        {
+            if (!transparency.TryGetValue(hwnd, out bool observed))
+                transparency.Add(hwnd, observed = ReadTransparencyEvidence(hwnd));
+            return observed;
+        }
     }
 
     internal static bool IsSurfaceCovered(
         IntPtr surface,
         IReadOnlyList<CoverageWindow> windows,
-        IReadOnlySet<int> protectedPids)
+        IReadOnlySet<int> protectedPids,
+        Func<IntPtr, bool> hasTransparency)
     {
         CoverageWindow? target = windows.FirstOrDefault(window => window.Hwnd == surface);
         if (target == null || !target.Visible || target.Minimized || target.Cloaked || target.Monitor == IntPtr.Zero)
@@ -202,9 +217,36 @@ public sealed partial class ProtectedFullscreenCoverageService : IDisposable
                     (int)(window.MonitorBounds.X + window.MonitorBounds.Width),
                     (int)(window.MonitorBounds.Y + window.MonitorBounds.Height)))
                 continue;
+            if (hasTransparency(window.Hwnd)) continue;
             return true;
         }
         return false;
+    }
+
+    private static bool ReadTransparencyEvidence(IntPtr hwnd)
+    {
+        int extendedStyle = NativeMethods.GetWindowLong(hwnd, GwlExStyle);
+        // A zero style is valid, but the same return value with an error is no observation.
+        if (extendedStyle == 0 && Marshal.GetLastPInvokeError() != 0) return false;
+
+        return HasTransparencyEvidence(extendedStyle, () =>
+            GetLayeredWindowAttributes(hwnd, IntPtr.Zero, out byte alpha, out uint flags)
+                ? (alpha, flags)
+                : null);
+    }
+
+    internal static bool HasTransparencyEvidence(int extendedStyle, Func<(byte Alpha, uint Flags)?> readLayeredAttributes)
+    {
+        if ((extendedStyle & WsExLayered) == 0) return false;
+        // WS_EX_TRANSPARENT by itself is painting order. Combined with layered
+        // composition it makes the window click-through.
+        if ((extendedStyle & WsExTransparent) != 0) return true;
+
+        // A color key may not appear in the surface. Per-pixel contents may have
+        // no readable uniform attributes. Keep the existing decision in both cases.
+        return readLayeredAttributes() is { } attributes &&
+            (attributes.Flags & ~(LwaAlpha | LwaColorKey)) == 0 &&
+            (attributes.Flags & LwaAlpha) != 0 && attributes.Alpha < byte.MaxValue;
     }
 
     private static List<CoverageWindow> CaptureTopLevelWindows()
@@ -344,6 +386,10 @@ public sealed partial class ProtectedFullscreenCoverageService : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetLayeredWindowAttributes(IntPtr hwnd, IntPtr colorKey, out byte alpha, out uint flags);
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
