@@ -43,6 +43,10 @@ public sealed class VerifiedUpdateDownload : IDisposable
             throw new InvalidDataException($"Update rifiutato: checksum SHA-256 non corrispondente per {AssetName}.");
     }
 
+    // Callers first verify the bytes held by this same read-only stream.
+    internal bool ReadTargetBindingCapability()
+        => TargetBoundSetupCapability.IsSupported(_stream ?? throw new ObjectDisposedException(nameof(VerifiedUpdateDownload)));
+
     internal void MarkLaunched()
     {
         _keepFiles = true;

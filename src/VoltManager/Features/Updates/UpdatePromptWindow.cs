@@ -123,7 +123,14 @@ public sealed class UpdatePromptWindow : Window
 
         buttons.Children.Add(MakeButton(_loc.T("UpdatePrompt_Skip"), () => CloseWith(UpdatePromptAction.Skip), subtle: true));
         buttons.Children.Add(MakeButton(_loc.T("UpdatePrompt_Snooze"), () => CloseWith(UpdatePromptAction.Snooze), subtle: true));
-        buttons.Children.Add(MakeButton(_loc.T("UpdatePrompt_Install"), () => CloseWith(UpdatePromptAction.Install), subtle: false));
+        string action = info.DownloadKind switch
+        {
+            "portableZip" => "UpdatePrompt_PortableZip",
+            "manualInstaller" => "UpdatePrompt_ManualInstaller",
+            "releasePage" => "UpdatePrompt_ReleasePage",
+            _ => "UpdatePrompt_Install",
+        };
+        buttons.Children.Add(MakeButton(_loc.T(action), () => CloseWith(UpdatePromptAction.Install), subtle: false));
         stack.Children.Add(buttons);
 
         return root;

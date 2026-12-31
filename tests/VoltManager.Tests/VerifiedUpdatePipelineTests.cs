@@ -87,7 +87,7 @@ public sealed class VerifiedUpdatePipelineTests
         {
             using VerifiedUpdateDownload download = await downloader.DownloadAsync(
                 InstallerUrl, AssetName, ChecksumsUrl, null, CancellationToken.None);
-            launcher.Launch(download, "/update");
+            await launcher.LaunchVerifiedAsync(download, "/update", null);
         });
 
         Assert.Contains("non corrispondente", ex.Message, StringComparison.OrdinalIgnoreCase);
@@ -142,10 +142,15 @@ public sealed class VerifiedUpdatePipelineTests
         var launcher = new UpdateInstallerLauncher(startProcess: info =>
         {
             observed = info;
+            string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            using var setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
+            setup.SignalVisible();
+            setup.SignalAccepted();
             return Process.GetCurrentProcess();
-        });
+        }, verifyTargetBinding: _ => true);
 
-        launcher.Launch(download, "/update --pid 123 --lang it");
+        download.SupportsInteractiveUpdate = true;
+        await launcher.LaunchVerifiedAsync(download, "/update --pid 123 --lang it", null);
 
         Assert.NotNull(observed);
         Assert.Equal(download.Path, observed.FileName);
@@ -171,9 +176,9 @@ public sealed class VerifiedUpdatePipelineTests
             setup.SignalVisible();
             setup.SignalAccepted();
             return Process.GetCurrentProcess();
-        });
+        }, verifyTargetBinding: _ => true);
 
-        await launcher.LaunchOrLegacyAsync(download, "/update --pid 123 --lang it", null);
+        await launcher.LaunchVerifiedAsync(download, "/update --pid 123 --lang it", null);
 
         Assert.NotNull(observed);
         Assert.Contains(UpdateSessionProtocol.SessionArgument, observed.Arguments);
@@ -194,7 +199,7 @@ public sealed class VerifiedUpdatePipelineTests
             setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
             setup.SignalVisible();
             return Process.GetCurrentProcess();
-        });
+        }, verifyTargetBinding: _ => true);
 
         Task update = launcher.LaunchVerifiedAsync(download, "/update", null, cts.Token);
         Assert.NotNull(setup);
@@ -220,7 +225,7 @@ public sealed class VerifiedUpdatePipelineTests
             setup.SignalVisible();
             setup.SignalAbort();
             return Process.GetCurrentProcess();
-        });
+        }, verifyTargetBinding: _ => true);
 
         await Assert.ThrowsAnyAsync<Exception>(() =>
             launcher.LaunchVerifiedAsync(download, "/update", null));
@@ -235,26 +240,18 @@ public sealed class VerifiedUpdatePipelineTests
         using var download = UpdateTestHelpers.CreateVerifiedDownload();
         int launches = 0;
         var launcher = new UpdateInstallerLauncher(startProcess: _ => { launches++; return Process.GetCurrentProcess(); });
-        try { await launcher.LaunchOrLegacyAsync(download, "/update --pid 123 --lang it", null); }
+        try { await launcher.LaunchVerifiedAsync(download, "/update --pid 123 --lang it", null); }
         catch (InvalidOperationException) { }
         Assert.Equal(0, launches);
     }
 
     [Fact]
-    public async Task Existing_release_still_uses_legacy_update_arguments()
+    public async Task Previously_advertised_windows_protocol_without_target_binding_refuses_before_launch()
     {
         using VerifiedUpdateDownload download = UpdateTestHelpers.CreateVerifiedDownload();
-        ProcessStartInfo? observed = null;
-        var launcher = new UpdateInstallerLauncher(startProcess: info =>
-        {
-            observed = info;
-            return Process.GetCurrentProcess();
-        });
-
-        await launcher.LaunchOrLegacyAsync(download, "/update --pid 123 --lang it", null);
-
-        Assert.NotNull(observed);
-        Assert.Equal("/update --pid 123 --lang it", observed.Arguments);
+        download.SupportsInteractiveUpdate = true; // old v1 metadata from a release
+        var launcher = new UpdateInstallerLauncher(startProcess: _ => throw new InvalidOperationException("Unexpected launch"));
+        await Assert.ThrowsAsync<UpdateRequiresManualDownloadException>(() => launcher.LaunchVerifiedAsync(download, "/update --pid 123 --lang it", null));
     }
 
     [Fact]
@@ -268,7 +265,7 @@ public sealed class VerifiedUpdatePipelineTests
             string[] args = info.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
             throw new InvalidOperationException("UAC denied");
-        });
+        }, verifyTargetBinding: _ => true);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             launcher.LaunchVerifiedAsync(download, "/update", null));
@@ -293,7 +290,7 @@ public sealed class VerifiedUpdatePipelineTests
             setup = UpdateSessionProtocol.OpenSetup(args[Array.IndexOf(args, UpdateSessionProtocol.SessionArgument) + 1].Trim('"'));
             cts.Cancel();
             return Process.GetCurrentProcess();
-        });
+        }, verifyTargetBinding: _ => true);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             launcher.LaunchVerifiedAsync(download, "/update", null, cts.Token));
@@ -325,7 +322,7 @@ public sealed class VerifiedUpdatePipelineTests
             return Process.GetCurrentProcess();
         });
 
-        Assert.Throws<InvalidDataException>(() => launcher.Launch(download, "/update"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => launcher.LaunchVerifiedAsync(download, "/update", null));
 
         Assert.Equal(0, starts);
         Assert.False(fs.HasRunDirectories);
@@ -560,7 +557,7 @@ public sealed class VerifiedUpdatePipelineTests
                     setup.SignalAccepted();
             });
             return Process.GetCurrentProcess();
-        });
+        }, verifyTargetBinding: _ => true);
 
         await launcher.LaunchVerifiedAsync(download, "/update", null);
         if (handshakeTask is not null)

@@ -59,6 +59,10 @@
   <data name="UpdatePrompt_2hours" xml:space="preserve"><value>2 小时</value></data>
   <data name="UpdatePrompt_Skip" xml:space="preserve"><value>跳过此版本</value></data>
   <data name="UpdatePrompt_Snooze" xml:space="preserve"><value>推迟</value></data>
+  <data name="UpdatePrompt_PortableZip" xml:space="preserve"><value>下载便携版 ZIP</value></data>
+  <data name="UpdatePrompt_ManualInstaller" xml:space="preserve"><value>手动下载安装程序</value></data>
+  <data name="UpdatePrompt_ReleasePage" xml:space="preserve"><value>在 GitHub 上打开发布页</value></data>
+  <data name="UpdatePrompt_ManualInstallerNotice" xml:space="preserve"><value>此版本需要手动更新。请自行下载并运行安装程序。</value></data>
   <data name="UpdatePrompt_Install" xml:space="preserve"><value>安装更新</value></data>
   <data name="UpdatePrompt_ND" xml:space="preserve"><value>N/D</value></data>
   <data name="FilePicker_ExportTitle" xml:space="preserve"><value>导出 VoltManager 设置</value></data>

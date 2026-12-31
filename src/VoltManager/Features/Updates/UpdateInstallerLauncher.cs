@@ -9,58 +9,20 @@ internal sealed class UpdateInstallerLauncher
     private static readonly TimeSpan SetupAcceptanceTimeout = TimeSpan.FromSeconds(20);
     private readonly SemaphoreSlim _launchGate = new(1, 1);
     private readonly Func<ProcessStartInfo, Process?> _startProcess;
+    private readonly Func<VerifiedUpdateDownload, bool> _verifyTargetBinding;
     private readonly Action<string> _infoLogger;
     private readonly Action<string> _errorLogger;
 
     internal UpdateInstallerLauncher(
         Func<ProcessStartInfo, Process?>? startProcess = null,
         Action<string>? infoLogger = null,
-        Action<string>? errorLogger = null)
+        Action<string>? errorLogger = null,
+        Func<VerifiedUpdateDownload, bool>? verifyTargetBinding = null)
     {
         _startProcess = startProcess ?? Process.Start;
+        _verifyTargetBinding = verifyTargetBinding ?? (static download => download.ReadTargetBindingCapability());
         _infoLogger = infoLogger ?? Logger.Info;
         _errorLogger = errorLogger ?? Logger.Error;
-    }
-
-    internal void Launch(VerifiedUpdateDownload download, string arguments)
-    {
-        ArgumentNullException.ThrowIfNull(download);
-        try
-        {
-            download.VerifyOrThrow();
-            using Process? process = _startProcess(new ProcessStartInfo(download.Path, arguments)
-            {
-                UseShellExecute = true,
-            });
-            if (process is null)
-                throw new InvalidOperationException("Avvio installer aggiornamento non riuscito.");
-
-            download.MarkLaunched();
-            _infoLogger("Update installer launched; exiting for update.");
-        }
-        catch (Exception ex)
-        {
-            _errorLogger("Update installer launch rejected/failed: " + ex.Message);
-            download.Dispose();
-            throw;
-        }
-    }
-
-    internal Task LaunchOrLegacyAsync(
-        VerifiedUpdateDownload download,
-        string arguments,
-        string? encodedPalette,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(download);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (download.SupportsInteractiveUpdate)
-            return LaunchVerifiedAsync(download, arguments, encodedPalette, cancellationToken);
-
-        // Previously published Setup builds only understand the headless /update
-        // protocol. Do not wait for a window that cannot be displayed by them.
-        Launch(download, arguments);
-        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -83,6 +45,8 @@ internal sealed class UpdateInstallerLauncher
         try
         {
             download.VerifyOrThrow();
+            if (!download.SupportsInteractiveUpdate || !_verifyTargetBinding(download))
+                throw new UpdateRequiresManualDownloadException();
             string sessionId = UpdateSessionProtocol.NewId();
             channels = UpdateSessionProtocol.CreateHost(sessionId);
             string sessionArguments = UpdateSessionProtocol.BuildArguments(

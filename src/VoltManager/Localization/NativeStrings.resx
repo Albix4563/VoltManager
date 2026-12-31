@@ -59,6 +59,10 @@
   <data name="UpdatePrompt_2hours" xml:space="preserve"><value>2 hours</value></data>
   <data name="UpdatePrompt_Skip" xml:space="preserve"><value>Skip version</value></data>
   <data name="UpdatePrompt_Snooze" xml:space="preserve"><value>Snooze</value></data>
+  <data name="UpdatePrompt_PortableZip" xml:space="preserve"><value>Download portable ZIP</value></data>
+  <data name="UpdatePrompt_ManualInstaller" xml:space="preserve"><value>Download Setup manually</value></data>
+  <data name="UpdatePrompt_ReleasePage" xml:space="preserve"><value>Open release on GitHub</value></data>
+  <data name="UpdatePrompt_ManualInstallerNotice" xml:space="preserve"><value>This release needs a manual update. Download Setup and run it yourself.</value></data>
   <data name="UpdatePrompt_Install" xml:space="preserve"><value>Install update</value></data>
   <data name="UpdatePrompt_ND" xml:space="preserve"><value>N/A</value></data>
   <data name="FilePicker_ExportTitle" xml:space="preserve"><value>Export VoltManager settings</value></data>

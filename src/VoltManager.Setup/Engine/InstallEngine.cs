@@ -69,6 +69,10 @@ namespace VoltManager.Setup.Engine
         private readonly InstallPlatform _platform;
         private readonly List<string> _operationWarnings = new List<string>();
 
+        // A Setup process handles one update. Once verified, its target cannot be
+        // replaced by a later registry value, including during relaunch retry.
+        private string? _boundUpdateExecutable;
+
         public event Action<string, double>? Progress; // (statusText, 0-100)
         public SetupWorkflowResult? LastOperationResult { get; private set; }
         public IReadOnlyList<string> LastWarnings => _operationWarnings;
@@ -372,11 +376,49 @@ namespace VoltManager.Setup.Engine
         public void ValidateUpdateTargetBeforeSideEffects()
             => ResolveValidatedUpdateInstallDirectory(out _);
 
-        private string ResolveValidatedUpdateInstallDirectory(out string? priorLanExecutable)
+        internal void BindUpdateCaller(int processId)
+        {
+            if (processId <= 0) throw new InvalidOperationException("The update caller could not be verified.");
+            using Process caller = Process.GetProcessById(processId);
+            _ = caller.Handle; // Hold the original process object while validating its identity.
+            BindUpdateCaller(() => caller.HasExited ? null : caller.MainModule?.FileName);
+        }
+
+        internal void BindUpdateCaller(Func<string?> readCallerImage)
+        {
+            string? before = readCallerImage();
+            if (string.IsNullOrWhiteSpace(before)) throw new InvalidOperationException("The update caller could not be verified.");
+            string callerImage = Path.GetFullPath(before!);
+            ResolveValidatedUpdateInstallDirectory(out _, callerImage);
+            string? after = readCallerImage();
+            if (!string.Equals(before, after, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The update caller changed during verification.");
+            EnsureRegisteredUpdateTarget(callerImage);
+            _boundUpdateExecutable = callerImage;
+        }
+
+        internal void RevalidateBoundUpdateTarget()
+            => EnsureRegisteredUpdateTarget(_boundUpdateExecutable ?? throw new InvalidOperationException("The update caller could not be verified."));
+
+        private void EnsureRegisteredUpdateTarget(string expected)
+        {
+            string? directory = _readInstallLocation();
+            if (string.IsNullOrWhiteSpace(directory) || !string.Equals(Path.Combine(Path.GetFullPath(directory!), AppExe),
+                expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The registered installation changed before the update was authorized.");
+        }
+
+        private string ResolveValidatedUpdateInstallDirectory(out string? priorLanExecutable, string? callerImage = null)
         {
             string? installDir = _readInstallLocation();
             if (string.IsNullOrEmpty(installDir) || !Directory.Exists(installDir))
                 throw new InvalidOperationException("VoltManager install directory not found in registry.");
+            string candidate = Path.Combine(Path.GetFullPath(installDir!), AppExe);
+            if ((_boundUpdateExecutable != null && !string.Equals(candidate, _boundUpdateExecutable, StringComparison.OrdinalIgnoreCase)) ||
+                (callerImage != null && !string.Equals(candidate, callerImage, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("The registered installation does not match the update caller.");
+            if ((_boundUpdateExecutable != null || callerImage != null) && !File.Exists(candidate))
+                throw new FileNotFoundException("The verified update target is missing its application.");
             InstallTargetValidationResult validation = InstallTargetValidator.ValidateInstallTarget(installDir);
             if (!validation.Ok)
                 throw new InvalidOperationException("Unsafe registered install directory: " + validation.Reason);

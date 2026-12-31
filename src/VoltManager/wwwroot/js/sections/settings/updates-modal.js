@@ -38,6 +38,7 @@ export function getDownloadUrl() {
 
 export function setUpdateInfo(info) {
     updateInfo = info;
+    refreshDownloadLabels();
 }
 
 export function getUpdateInfo() {
@@ -50,6 +51,38 @@ export function setDownloadButtonVisible(visible) {
     btnDownload.classList.toggle('flex', visible);
 }
 
+function manualAction(kind) {
+    if (kind === 'portableZip') return 'upd_modal_btn_zip';
+    if (kind === 'manualInstaller') return 'upd_modal_btn_setup';
+    if (kind === 'releasePage') return 'upd_modal_btn_release';
+    return null;
+}
+
+function openOfficialRelease(url) {
+    try {
+        const uri = new URL(url);
+        if (uri.origin === 'https://github.com' && !uri.username && !uri.password &&
+            uri.pathname.startsWith('/Albix4563/VoltManager/releases/'))
+            window.open(uri.href, '_blank', 'noopener,noreferrer');
+    } catch { /* Invalid metadata is not an external navigation. */ }
+}
+
+function refreshDownloadLabels() {
+    const rowAction = manualAction(updateInfo?.downloadKind);
+    if (btnDownloadLabel && !modalBusy) btnDownloadLabel.textContent = rowAction
+        ? tr(rowAction, lt(rowAction)) + (updateInfo?.latestVersion ? ' ' + formatVersion(updateInfo.latestVersion) : '')
+        : updateInfo?.latestVersion ? tr('msg_dl_install', lt('dlInstall')) + formatVersion(updateInfo.latestVersion) : tr('set_btn_download', lt('dlInstall'));
+    const button = document.getElementById('upd-modal-btn-install');
+    if (!button) return;
+    const manual = manualAction(modalRelease?.downloadKind);
+    const label = manual ? tr(manual, lt(manual)) : tr('upd_modal_btn_install', lt('install'));
+    button.innerHTML = '<span class="material-symbols-outlined text-[16px]">download</span>' + esc(label);
+    button.hidden = !modalRelease?.downloadUrl;
+    button.classList.toggle('hidden', button.hidden);
+    button.classList.toggle('flex', !button.hidden);
+    button.disabled = modalBusy || button.hidden;
+}
+
 export function refreshLabels() {
     document.getElementById('upd-modal-notes')?.setAttribute('aria-label',
         I18n.feature('uiReorganization', 'changelog_panel', undefined, 'Changelog'));
@@ -59,6 +92,7 @@ export function refreshLabels() {
         'upd-modal-snooze-30': lt('min30'), 'upd-modal-snooze-60': lt('hour1'), 'upd-modal-snooze-120': lt('hours2'),
     };
     Object.entries(map).forEach(([id, text]) => { const el = document.getElementById(id); if (el) el.textContent = text; });
+    refreshDownloadLabels();
 }
 
 function mountUpdateModalActions() {
@@ -83,14 +117,14 @@ function mountUpdateModalActions() {
 function setModalActionsDisabled(disabled) {
     modalBusy = disabled;
     ['upd-modal-btn-install', 'upd-modal-btn-dismiss', 'upd-modal-btn-snooze', 'upd-modal-btn-skip', 'upd-modal-snooze-minutes']
-        .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = disabled; });
+        .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = disabled || (id === 'upd-modal-btn-install' && el.hidden); });
     if (disabled) modalFocus?.focus(document.getElementById('upd-modal-btn-close'));
 }
 
 export function openUpdateModal(info) {
     info = normalizeUpdateInfo(info);
     updateInfo = info;
-    downloadUrl = info && info.downloadUrl ? info.downloadUrl : downloadUrl;
+    if (Object.hasOwn(info, 'downloadUrl')) downloadUrl = info.downloadUrl;
     const overlay = document.getElementById('update-modal-overlay');
     if (!overlay) return;
     const dialog = dialogFor(overlay);
@@ -137,10 +171,7 @@ export function openUpdateModal(info) {
     if (progBar) progBar.style.width = '0%';
     if (progLabel) progLabel.textContent = '0%';
     if (stateMsg) stateMsg.classList.add('hidden');
-    if (btnInstall) {
-        btnInstall.disabled = false;
-        btnInstall.innerHTML = '<span class="material-symbols-outlined text-[16px]">download</span>' + esc(tr('upd_modal_btn_install', lt('install')));
-    }
+    if (btnInstall) refreshDownloadLabels();
     if (btnDismiss) btnDismiss.textContent = tr('upd_modal_btn_later', lt('later'));
     setModalActionsDisabled(false);
 
@@ -229,6 +260,8 @@ async function skipUpdateFromModal() {
 async function doDownloadAndInstall() {
     const url = modalRelease?.downloadUrl;
     if (modalBusy || !url) return;
+    if (manualAction(modalRelease.downloadKind)) { openOfficialRelease(url); return; }
+    if (modalRelease.downloadKind && modalRelease.downloadKind !== 'inApp') return;
     clearTimeout(installHandoffTimer);
     const progWrap = document.getElementById('upd-modal-progress-wrap');
     const progBar = document.getElementById('upd-modal-bar');
@@ -244,6 +277,18 @@ async function doDownloadAndInstall() {
         // The RPC spans the whole download: the host enforces its own inactivity
         // timeout, so the generic 120s bridge timeout must not cut slow links.
         const result = await Host.call('downloadUpdate', { url }, { timeoutMs: UPDATE_DOWNLOAD_RPC_TIMEOUT_MS });
+        if (result?.manual === true && result.url === url && result.downloadKind === 'manualInstaller') {
+            modalRelease = { ...modalRelease, downloadKind: result.downloadKind };
+            if (updateInfo?.downloadUrl === url) updateInfo = { ...updateInfo, downloadKind: result.downloadKind };
+            if (progWrap) progWrap.classList.add('hidden');
+            setModalActionsDisabled(false);
+            refreshDownloadLabels();
+            if (stateMsg) {
+                stateMsg.textContent = result.message || tr('upd_modal_setup_notice', lt('upd_modal_setup_notice'));
+                stateMsg.classList.remove('hidden');
+            }
+            return;
+        }
         if (result && result.deferred) {
             setModalActionsDisabled(false);
             if (progWrap) progWrap.classList.add('hidden');
@@ -255,6 +300,7 @@ async function doDownloadAndInstall() {
             setStatus(msg, false);
             return;
         }
+        if (result?.success !== true) throw new Error(result?.message || lt('installStuck'));
         if (stateMsg) {
             stateMsg.textContent = tr('upd_modal_installing', lt('installing'));
             stateMsg.classList.remove('hidden');

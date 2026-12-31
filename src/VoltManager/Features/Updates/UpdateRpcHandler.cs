@@ -163,6 +163,12 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
             _actions.RequestExit();
             return new { success = true };
         }
+        catch (UpdateRequiresManualDownloadException ex) when (ex.Url == url)
+        {
+            // The input was authorized by the release cache. This is a new offer,
+            // not a verified installation or a successful handoff.
+            return new { success = false, manual = true, url, downloadKind = "manualInstaller", message = _loc.T("UpdatePrompt_ManualInstallerNotice") };
+        }
         finally
         {
             // A committed window-owned handoff is terminal, even before queued exit runs.

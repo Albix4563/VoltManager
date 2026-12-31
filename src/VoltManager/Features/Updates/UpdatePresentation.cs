@@ -10,8 +10,10 @@ internal static class UpdatePresentation
     internal static string HttpError(int statusCode) => $"GitHub ha risposto {statusCode}.";
     internal static string NoPublishedRelease(string branch)
         => $"Nessuna release pubblicata. Mostro gli ultimi commit del branch {branch}.";
-    internal static string Available(UpdateChannelPolicy policy, string version, bool hasInstaller)
-        => hasInstaller
+    internal static string Available(UpdateChannelPolicy policy, string version, bool hasPackage, UpdateInstallKind kind)
+        => hasPackage
             ? $"Nuova versione {policy.VersionLabel}{version} disponibile."
-            : $"Nuova versione {policy.VersionLabel}{version} disponibile, ma l'asset installer non è presente nella release.";
+            : kind == UpdateInstallKind.Portable
+                ? $"Nuova versione {policy.VersionLabel}{version} disponibile, ma lo ZIP portable non è presente nella release."
+                : $"Nuova versione {policy.VersionLabel}{version} disponibile, ma l'asset installer non è presente nella release.";
 }

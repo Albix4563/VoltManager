@@ -9,19 +9,20 @@ namespace VoltManager.Features.Updates;
 public sealed class UpdateService : IDisposable
 {
     internal const string InteractiveUpdateProtocolMarker = "VoltManagerUpdateUiProtocol-v1.txt";
-    private const int MaxKnownInstallerAssets = 32;
+    private const int MaxKnownAssets = 32;
     private static readonly SearchValues<char> VersionSuffixDelimiters = SearchValues.Create("-+");
     private readonly SettingsService _settings;
     private readonly HttpClient _http;
     private readonly GitHubUpdateClient _github;
     private readonly UpdateDownloadClient _downloader;
     private readonly Func<string> _currentVersion;
+    private readonly Func<UpdateInstallKind> _installKind;
     private readonly bool _ownsHttpClient;
     private readonly object _releaseGate = new();
     // Asset URLs returned by our own release checks: a later (or failed) background
     // check must not invalidate a URL the UI already obtained and is about to download.
-    private readonly Dictionary<string, KnownInstallerAsset> _knownInstallerAssets = new(StringComparer.Ordinal);
-    private readonly LinkedList<string> _knownInstallerOrder = new();
+    private readonly Dictionary<string, KnownAsset> _knownAssets = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _knownOrder = new();
     private int _disposed;
 
     public event Action<double>? DownloadProgress;
@@ -42,7 +43,7 @@ public sealed class UpdateService : IDisposable
         IUpdateFileSystem fileSystem,
         TimeSpan downloadInactivityTimeout,
         Func<string>? currentVersion,
-        bool ownsHttpClient)
+        bool ownsHttpClient, Func<UpdateInstallKind>? installKind = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _http = http ?? throw new ArgumentNullException(nameof(http));
@@ -51,6 +52,7 @@ public sealed class UpdateService : IDisposable
         _currentVersion = currentVersion ?? (() =>
             Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
         _ownsHttpClient = ownsHttpClient;
+        _installKind = installKind ?? UpdatePackagePolicy.CurrentInstall;
     }
 
     public string CurrentVersion => _currentVersion();
@@ -88,29 +90,10 @@ public sealed class UpdateService : IDisposable
         }
 
         string latestVersion = policy.NormalizeVersion(release.TagName);
-        GitHubReleaseAsset? installerAsset = release.Assets
-            .FirstOrDefault(asset => asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
-        string? downloadUrl = installerAsset?.DownloadUrl;
-        if (!string.IsNullOrWhiteSpace(downloadUrl))
-        {
-            lock (_releaseGate)
-            {
-                _knownInstallerOrder.Remove(downloadUrl);
-                _knownInstallerOrder.AddLast(downloadUrl);
-                _knownInstallerAssets[downloadUrl] = new KnownInstallerAsset(
-                    installerAsset!.Name,
-                    release.Sha256SumsAssetUrl,
-                    !string.IsNullOrWhiteSpace(release.Sha256SumsAssetUrl) &&
-                    release.Assets.Any(asset =>
-                        string.Equals(asset.Name, InteractiveUpdateProtocolMarker, StringComparison.Ordinal) &&
-                        !string.IsNullOrWhiteSpace(asset.DownloadUrl)));
-                if (_knownInstallerOrder.Count > MaxKnownInstallerAssets)
-                {
-                    _knownInstallerAssets.Remove(_knownInstallerOrder.First!.Value);
-                    _knownInstallerOrder.RemoveFirst();
-                }
-            }
-        }
+        UpdateInstallKind kind = _installKind();
+        ReleasePackage? package = UpdatePackagePolicy.Select(release, kind);
+        if (package is { Delivery: UpdateDelivery.InApp } && GetKnownAsset(package.Url)?.Package.Delivery == UpdateDelivery.ManualInstaller)
+            package = package with { Delivery = UpdateDelivery.ManualInstaller };
         string currentVersion = CurrentVersion;
         bool updateAvailable = latestVersion.Length > 0 && CompareVersions(latestVersion, currentVersion) > 0;
         var commits = new List<CommitInfo>();
@@ -121,19 +104,21 @@ public sealed class UpdateService : IDisposable
                 commits = result.Value;
         }
 
-        return new UpdateInfo
+        var update = new UpdateInfo
         {
             Status = "ok",
             UpdateAvailable = updateAvailable,
             LatestVersion = latestVersion,
             CurrentVersion = currentVersion,
             ReleaseNotes = release.Body,
-            DownloadUrl = downloadUrl,
+            DownloadUrl = package?.Url,
+            DownloadKind = (package?.Delivery ?? UpdateDelivery.None).DownloadKind(),
             Commits = commits,
             Message = updateAvailable
-                ? UpdatePresentation.Available(policy, latestVersion, !string.IsNullOrWhiteSpace(downloadUrl))
+                ? UpdatePresentation.Available(policy, latestVersion, package != null, kind)
                 : UpdatePresentation.UpToDate,
         };
+        return updateAvailable && package != null ? Remember(package, update) : update;
     }
 
     public Task<ReleaseHistory> GetReleaseHistoryAsync()
@@ -203,29 +188,66 @@ public sealed class UpdateService : IDisposable
     public async Task<VerifiedUpdateDownload> DownloadUpdateAsync(string url, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
-        KnownInstallerAsset asset;
-        lock (_releaseGate)
-        {
-            if (!_knownInstallerAssets.TryGetValue(url, out KnownInstallerAsset? known))
-                throw new InvalidOperationException("URL aggiornamento non autorizzato o metadati release mancanti.");
-            asset = known;
-        }
+        KnownAsset asset = GetKnownAsset(url) ??
+            throw new InvalidOperationException("URL aggiornamento non autorizzato o metadati release mancanti.");
+        if (asset.Package.Delivery != UpdateDelivery.InApp)
+            throw new UpdateRequiresManualDownloadException(url);
+        if (_installKind() != UpdateInstallKind.Installed)
+            throw new InvalidOperationException("The running installation could not be verified. Check for updates again.");
         VerifiedUpdateDownload download = await _downloader.DownloadAsync(
-            url,
-            asset.AssetName,
-            asset.Sha256SumsUrl,
-            progress => DownloadProgress?.Invoke(progress),
-            cancellationToken);
-        download.SupportsInteractiveUpdate = asset.SupportsInteractiveUpdate;
-        return download;
+            url, asset.Package.AssetName!, asset.Package.ChecksumsUrl,
+            progress => DownloadProgress?.Invoke(progress), cancellationToken);
+        try
+        {
+            download.SupportsInteractiveUpdate = true;
+            if (!download.ReadTargetBindingCapability())
+            {
+                Remember(asset.Package with { Delivery = UpdateDelivery.ManualInstaller }, asset.Info);
+                throw new UpdateRequiresManualDownloadException(url);
+            }
+            if (_installKind() != UpdateInstallKind.Installed)
+                throw new InvalidOperationException("The running installation could not be verified. Check for updates again.");
+            return download;
+        }
+        catch { download.Dispose(); throw; }
     }
 
     public bool IsKnownReleaseAssetUrl(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
         lock (_releaseGate)
-            return _knownInstallerAssets.ContainsKey(url) ||
-                _knownInstallerAssets.Values.Any(asset => string.Equals(asset.Sha256SumsUrl, url, StringComparison.Ordinal));
+            return _knownAssets.ContainsKey(url) ||
+                _knownAssets.Values.Any(asset => string.Equals(asset.Package.ChecksumsUrl, url, StringComparison.Ordinal));
+    }
+
+    internal bool IsInAppUpdateUrl(string url) => !string.IsNullOrWhiteSpace(url) && GetKnownAsset(url)?.Package.Delivery == UpdateDelivery.InApp;
+    internal UpdateInfo? GetKnownUpdate(string url) => GetKnownAsset(url)?.Info;
+
+    private KnownAsset? GetKnownAsset(string url)
+    {
+        lock (_releaseGate) return _knownAssets.GetValueOrDefault(url);
+    }
+
+    private UpdateInfo Remember(ReleasePackage package, UpdateInfo info)
+    {
+        lock (_releaseGate)
+        {
+            // A concurrent release check must not promote a read-only rejected
+            // older Setup back to a package eligible for silent installation.
+            if (package.Delivery == UpdateDelivery.InApp &&
+                _knownAssets.GetValueOrDefault(package.Url)?.Package.Delivery == UpdateDelivery.ManualInstaller)
+                package = package with { Delivery = UpdateDelivery.ManualInstaller };
+            _knownOrder.Remove(package.Url);
+            _knownOrder.AddLast(package.Url);
+            info = info with { DownloadKind = package.Delivery.DownloadKind() };
+            _knownAssets[package.Url] = new(package, info);
+            if (_knownOrder.Count > MaxKnownAssets)
+            {
+                _knownAssets.Remove(_knownOrder.First!.Value);
+                _knownOrder.RemoveFirst();
+            }
+            return info;
+        }
     }
 
     internal static string VersionCore(string version)
@@ -330,8 +352,7 @@ public sealed class UpdateService : IDisposable
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed != 0, this);
 
-    private sealed record KnownInstallerAsset(
-        string AssetName, string? Sha256SumsUrl, bool SupportsInteractiveUpdate);
+    private sealed record KnownAsset(ReleasePackage Package, UpdateInfo Info);
 
     private static HttpClient CreateHttpClient()
     {

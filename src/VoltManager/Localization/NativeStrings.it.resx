@@ -59,6 +59,10 @@
   <data name="UpdatePrompt_2hours" xml:space="preserve"><value>2 ore</value></data>
   <data name="UpdatePrompt_Skip" xml:space="preserve"><value>Salta versione</value></data>
   <data name="UpdatePrompt_Snooze" xml:space="preserve"><value>Rimanda</value></data>
+  <data name="UpdatePrompt_PortableZip" xml:space="preserve"><value>Scarica ZIP portable</value></data>
+  <data name="UpdatePrompt_ManualInstaller" xml:space="preserve"><value>Scarica il Setup manualmente</value></data>
+  <data name="UpdatePrompt_ReleasePage" xml:space="preserve"><value>Apri la release su GitHub</value></data>
+  <data name="UpdatePrompt_ManualInstallerNotice" xml:space="preserve"><value>Questa versione richiede un aggiornamento manuale. Scarica il Setup e avvialo tu.</value></data>
   <data name="UpdatePrompt_Install" xml:space="preserve"><value>Installa aggiornamento</value></data>
   <data name="UpdatePrompt_ND" xml:space="preserve"><value>N/D</value></data>
   <data name="FilePicker_ExportTitle" xml:space="preserve"><value>Esporta impostazioni VoltManager</value></data>

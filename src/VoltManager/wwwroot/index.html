@@ -998,7 +998,7 @@
                         </button>
                         <button class="btn-glow hidden items-center justify-center gap-sm bg-secondary-container text-on-secondary-container text-label-md font-bold px-6 py-3 rounded-lg transition-all duration-200 whitespace-nowrap" id="btn-download-update">
                           <span class="material-symbols-outlined text-[18px]">system_update_alt</span>
-                          <span id="btn-download-label" data-i18n="set_btn_download">Scarica e installa</span>
+                          <span id="btn-download-label">Scarica e installa</span>
                         </button>
                       </div>
                     </div>
@@ -1113,15 +1113,14 @@
           <span class="text-label-sm text-on-surface-variant" id="upd-modal-prog-label">0%</span>
         </div>
       </div>
-      <p class="vm-dialog-status text-label-md hidden" id="upd-modal-state-msg" data-i18n="upd_modal_installing">Installazione in corso, l'app si riavvierà…</p>
+      <p class="vm-dialog-status text-label-md hidden" id="upd-modal-state-msg">Installazione in corso, l'app si riavvierà…</p>
     </div>
     <footer class="vm-dialog-footer update-modal-footer">
       <div class="update-modal-actions" id="upd-modal-actions">
         <button id="upd-modal-btn-dismiss"
                 class="btn-ghost rounded-lg py-2.5 px-5 text-label-md" data-i18n="upd_banner_later">Più tardi</button>
         <button id="upd-modal-btn-install"
-                class="btn-glow bg-secondary-container text-on-secondary-container font-bold rounded-lg py-2.5 px-6 text-label-md flex items-center gap-2 cursor-pointer border-0"
-                data-i18n="upd_modal_btn_install">
+                class="btn-glow bg-secondary-container text-on-secondary-container font-bold rounded-lg py-2.5 px-6 text-label-md hidden items-center gap-2 cursor-pointer border-0" hidden>
           <span class="material-symbols-outlined text-[16px]">download</span>
           Scarica e installa
         </button>

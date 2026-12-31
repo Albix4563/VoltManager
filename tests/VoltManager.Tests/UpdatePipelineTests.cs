@@ -188,10 +188,80 @@ public sealed class UpdatePipelineTests
         {
             Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/latest", StringComparison.Ordinal) ? release : "[]"),
         }));
-        using var service = CreateService(http, new MemoryUpdateFileSystem(), "1.0.0");
+        using var service = CreateService(http, new MemoryUpdateFileSystem(), "1.0.0", UpdateInstallKind.Portable);
         UpdateInfo info = await service.CheckForUpdatesAsync();
         Assert.True(info.UpdateAvailable);
         Assert.Equal(prefix + archive, info.DownloadUrl);
+    }
+
+    [Fact]
+    public async Task Portable_offer_deferred_by_a_game_reappears_without_preparing_an_installer()
+    {
+        bool game = false;
+        int checks = 0, assetTransfers = 0;
+        const string zip = "https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManager-portable-2.0.0-win-x64.zip";
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/latest", StringComparison.Ordinal))
+            {
+                if (++checks == 1) game = true;
+                return new(HttpStatusCode.OK) { Content = new StringContent("""
+                    {"tag_name":"v2.0.0","assets":[{"name":"VoltManager-portable-2.0.0-win-x64.zip","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManager-portable-2.0.0-win-x64.zip"}]}
+                    """) };
+            }
+            if (!path.EndsWith("/commits", StringComparison.Ordinal)) assetTransfers++;
+            return new(HttpStatusCode.OK) { Content = new StringContent("[]") };
+        }));
+        var settings = TestSettings.Create();
+        using var updates = new UpdateService(settings, http, new MemoryUpdateFileSystem(), TimeSpan.FromSeconds(1), () => "1.0.0", false, () => UpdateInstallKind.Portable);
+        using var coordinator = new UpdateCoordinator(updates, settings, () => game);
+        var offers = new List<UpdateInfo>();
+        int requests = 0;
+        coordinator.UpdateAvailable += offers.Add;
+        coordinator.InstallRequested += package => { requests++; package.Dispose(); };
+        coordinator.Start();
+        await coordinator.CheckNowAsync(automatic: true);
+        Assert.Empty(offers);
+        game = false;
+        await coordinator.NotifyProtectedWorkloadChangedAsync(active: false);
+        var offered = Assert.Single(offers);
+        Assert.Equal("portableZip", offered.DownloadKind);
+        Assert.Equal(zip, offered.DownloadUrl);
+        Assert.Equal((2, 0, 0), (checks, assetTransfers, requests));
+    }
+
+    [Fact]
+    public async Task Installer_with_v1_release_marker_but_no_pe_capability_is_cached_as_manual()
+    {
+        const string installer = "https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManagerSetup-2.0.0.exe";
+        const string manifest = """
+            {"tag_name":"v2.0.0","assets":[
+              {"name":"VoltManagerSetup-2.0.0.exe","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManagerSetup-2.0.0.exe"},
+              {"name":"SHA256SUMS","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/SHA256SUMS"},
+              {"name":"VoltManagerUpdateUiProtocol-v1.txt","browser_download_url":"https://github.com/Albix4563/VoltManager/releases/download/v2.0.0/VoltManagerUpdateUiProtocol-v1.txt"}]}
+            """;
+        byte[] harmless = Encoding.ASCII.GetBytes("This is not a PE");
+        string checksums = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(harmless)) + "  VoltManagerSetup-2.0.0.exe\n";
+        int transfers = 0;
+        using var http = new HttpClient(new StubHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = request.RequestUri!.AbsoluteUri switch
+            {
+                installer => CountDownload(),
+                var path when path.EndsWith("/SHA256SUMS", StringComparison.Ordinal) => new StringContent(checksums),
+                var path when path.EndsWith("/latest", StringComparison.Ordinal) => new StringContent(manifest),
+                _ => new StringContent("[]"),
+            },
+        }));
+        ByteArrayContent CountDownload() { transfers++; return new(harmless); }
+        using var service = CreateService(http, new TestUpdateFileSystem(), "1.0.0");
+        Assert.Equal("inApp", (await service.CheckForUpdatesAsync()).DownloadKind);
+        await Assert.ThrowsAsync<UpdateRequiresManualDownloadException>(() => service.DownloadUpdateAsync(installer));
+        Assert.Equal("manualInstaller", (await service.CheckForUpdatesAsync()).DownloadKind);
+        Assert.False(service.IsInAppUpdateUrl(installer));
+        await Assert.ThrowsAsync<UpdateRequiresManualDownloadException>(() => service.DownloadUpdateAsync(installer));
+        Assert.Equal(1, transfers);
     }
 
     [Fact]
@@ -237,11 +307,11 @@ public sealed class UpdatePipelineTests
         Assert.False(fs.HasInstaller);
     }
 
-    private static UpdateService CreateService(HttpClient http, IUpdateFileSystem fs, string currentVersion)
+    private static UpdateService CreateService(HttpClient http, IUpdateFileSystem fs, string currentVersion, UpdateInstallKind installKind = UpdateInstallKind.Installed)
     {
         string settingsPath = Path.Combine(Path.GetTempPath(), $"voltmanager-update-pipeline-{Guid.NewGuid():N}.json");
         var settings = new SettingsService(settingsPath);
-        return new UpdateService(settings, http, fs, TimeSpan.FromMilliseconds(100), () => currentVersion, ownsHttpClient: false);
+        return new UpdateService(settings, http, fs, TimeSpan.FromMilliseconds(100), () => currentVersion, ownsHttpClient: false, installKind: () => installKind);
     }
 
     private sealed class StubHandler : HttpMessageHandler

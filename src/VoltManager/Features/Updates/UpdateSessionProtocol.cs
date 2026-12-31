@@ -23,6 +23,8 @@ namespace VoltManager.Features.Updates
         public const string SessionArgument = "--update-session";
         public const string PaletteArgument = "--update-palette";
         public const int PaletteColorCount = 10;
+        internal const string TargetBindingMetadataKey = "VoltManager.UpdateProtocol";
+        internal const string TargetBindingMetadataValue = "target-bound-v2";
 
         public static string NewId() => Guid.NewGuid().ToString("N");
 
