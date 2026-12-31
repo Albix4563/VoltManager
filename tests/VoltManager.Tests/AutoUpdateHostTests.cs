@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using VoltManager.Localization;
@@ -52,7 +53,7 @@ public sealed class AutoUpdateHostTests
                 ShowError = showError ?? (_ => { }),
                 ExitForUpdate = exit ?? (() => { }),
                 Dispatch = action => _ = action(),
-                GetPalette = () => "palette",
+                GetPalette = () => null,
             },
             toastDelay ?? TimeSpan.FromMilliseconds(15));
         return (host, coordinator, updates, http);
@@ -167,48 +168,134 @@ public sealed class AutoUpdateHostTests
         Assert.Null(settings.ReadSnapshot.AutoUpdates.SnoozedUntilUtc);
     }
 
+    private static VerifiedUpdateDownload CreateTargetBoundDownload(TestUpdateFileSystem? fileSystem = null)
+    {
+        // Reuse the harmless managed test image carrying the same capability
+        // metadata as modern Setup. No downloaded program is opened or started.
+        byte[] image = File.ReadAllBytes(typeof(TargetBoundSetupCapabilityTests).Assembly.Location);
+        var download = UpdateTestHelpers.CreateVerifiedDownload(fileSystem, payload: image);
+        download.SupportsInteractiveUpdate = true;
+        return download;
+    }
+
     [Fact]
     public async Task Install_error_is_reported_and_does_not_exit()
     {
         var settings = TestSettings.Create();
         var errors = new List<Exception>();
-        int exits = 0;
+        var failure = new InvalidOperationException("boom");
+        int launches = 0, exits = 0;
 
         var (host, coordinator, updates, http) = CreateHost(
             settings,
-            startProcess: _ => throw new InvalidOperationException("boom"),
+            startProcess: _ => { launches++; throw failure; },
             showError: errors.Add,
             exit: () => exits++);
         using var _ = http;
         using var __ = updates;
         using var ___ = coordinator;
 
-        using var download = UpdateTestHelpers.CreateVerifiedDownload();
+        using var download = CreateTargetBoundDownload();
         await host.LaunchDownloadedInstallerAsync(download);
 
-        Assert.Single(errors);
-        Assert.Equal("boom", errors[0].Message);
+        var reported = Assert.Single(errors);
+        Assert.Same(failure, reported);
+        Assert.Equal("boom", reported.Message);
+        Assert.Equal(1, launches);
         Assert.Equal(0, exits);
     }
 
     [Fact]
-    public async Task Successful_launch_exits_after_installer_completes()
+    public async Task Successful_launch_exits_only_after_setup_accepts_the_handoff()
     {
         var settings = TestSettings.Create();
         var order = new List<string>();
+        var errors = new List<Exception>();
+        var ready = new TaskCompletionSource<UpdateSessionChannels>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = TimeSpan.FromSeconds(5);
+        object acceptanceGate = new();
+        bool acceptedSignaled = false, acceptedAtExit = false;
 
         var (host, coordinator, updates, http) = CreateHost(
             settings,
-            startProcess: _ => { order.Add("launch"); return Process.GetCurrentProcess(); },
-            exit: () => order.Add("exit"));
+            startProcess: args =>
+            {
+                order.Add("launch");
+                string[] parts = args.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int session = Array.IndexOf(parts, UpdateSessionProtocol.SessionArgument);
+                Assert.True(session >= 0 && session + 1 < parts.Length);
+                var setup = UpdateSessionProtocol.OpenSetup(parts[session + 1].Trim('"'));
+                setup.SignalVisible();
+                ready.SetResult(setup);
+                return Process.GetCurrentProcess(); // fake process boundary; nothing is launched
+            },
+            showError: errors.Add,
+            exit: () =>
+            {
+                lock (acceptanceGate)
+                {
+                    acceptedAtExit = acceptedSignaled;
+                    order.Add("exit");
+                }
+            });
         using var _ = http;
         using var __ = updates;
         using var ___ = coordinator;
 
-        using var download = UpdateTestHelpers.CreateVerifiedDownload();
+        using var download = CreateTargetBoundDownload();
+        Task handoff = host.LaunchDownloadedInstallerAsync(download);
+        using var simulatedSetup = await ready.Task.WaitAsync(wait);
+        try
+        {
+            Assert.True(await simulatedSetup.WaitProceedAsync(wait));
+            lock (acceptanceGate)
+            {
+                Assert.False(handoff.IsCompleted);
+                Assert.Equal(["launch"], order);
+                simulatedSetup.SignalAccepted();
+                acceptedSignaled = true;
+            }
+            await handoff.WaitAsync(wait);
+        }
+        finally
+        {
+            if (!handoff.IsCompleted)
+            {
+                simulatedSetup.SignalAbort();
+                await handoff.WaitAsync(wait);
+            }
+        }
+
+        Assert.Empty(errors);
+        Assert.True(acceptedAtExit);
+        Assert.Equal(["launch", "exit"], order);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Unbound_setup_never_launches_or_exits_even_when_one_capability_hint_exists(bool releaseAdvertised)
+    {
+        var fileSystem = new TestUpdateFileSystem();
+        var settings = TestSettings.Create();
+        var errors = new List<Exception>();
+        int launches = 0, exits = 0;
+        var (host, coordinator, updates, http) = CreateHost(settings,
+            startProcess: _ => { launches++; throw new InvalidOperationException("Unbound Setup should not launch."); },
+            showError: errors.Add, exit: () => exits++);
+        using var _ = http;
+        using var __ = updates;
+        using var ___ = coordinator;
+
+        // Advertised v1 but no target-bound PE marker, or the reverse. Either
+        // individual proof is insufficient, and there is no legacy process fallback.
+        using var download = releaseAdvertised ? UpdateTestHelpers.CreateVerifiedDownload(fileSystem) : CreateTargetBoundDownload(fileSystem);
+        download.SupportsInteractiveUpdate = releaseAdvertised;
         await host.LaunchDownloadedInstallerAsync(download);
 
-        Assert.Equal(["launch", "exit"], order);
+        Assert.IsType<UpdateRequiresManualDownloadException>(Assert.Single(errors));
+        Assert.Equal((0, 0), (launches, exits));
+        Assert.False(fileSystem.HasRunDirectories);
     }
 
     [Fact]
