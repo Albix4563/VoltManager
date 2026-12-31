@@ -11,7 +11,7 @@ namespace VoltManager.Setup.Pages
         public bool StartWithWindows => ChkStartup.IsChecked == true;
         public bool LaunchAfterInstall => ChkLaunch.IsChecked == true;
 
-        /// <summary>Chosen release channel: "stable" (default) or "preview".</summary>
+        /// <summary>Payload source: "stable" is the included package; "preview" fetches Beta.</summary>
         public string SelectedChannel => InstallOptions.NormalizeChannel(
             RbnPreview.IsChecked == true ? "preview" : "stable");
 
@@ -23,8 +23,15 @@ namespace VoltManager.Setup.Pages
             InitializeComponent();
             TitleText.Text    = I18n.T("options_title");
             LabelChannel.Text = I18n.T("options_channel");
-            RbnStable.Content  = I18n.T("options_channel_stable");
-            RbnPreview.Content = I18n.T("options_channel_preview");
+            string bundledChannelKey = InstallEngine.EmbeddedPayloadChannel switch
+            {
+                SetupPayloadChannel.Stable => "options_channel_stable",
+                SetupPayloadChannel.Preview => "options_channel_preview",
+                SetupPayloadChannel.Dev => "options_channel_dev",
+                _ => "options_channel_unknown",
+            };
+            RbnStable.Content  = string.Format(I18n.T("options_channel_bundled"), I18n.T(bundledChannelKey));
+            RbnPreview.Content = I18n.T("options_channel_download_preview");
             DescStable.Text    = I18n.T("options_channel_stable_d");
             DescPreview.Text   = I18n.T("options_channel_preview_d");
             LabelFolder.Text  = I18n.T("options_folder");
@@ -36,7 +43,7 @@ namespace VoltManager.Setup.Pages
             DescStartup.Text    = I18n.T("options_startup_d");
             DescLaunch.Text     = I18n.T("options_launch_d");
 
-            // Channel choice: stable by default, preview when previously selected.
+            // Initial source selection is independent of the app's saved update preference.
             bool preview = InstallOptions.NormalizeChannel(opts.UpdateChannel) == "preview";
             RbnStable.IsChecked  = !preview;
             RbnPreview.IsChecked = preview;

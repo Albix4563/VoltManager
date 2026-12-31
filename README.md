@@ -92,18 +92,18 @@ Non serve essere esperti di sistemi: le funzioni automatiche sono opzionali e si
 
 ### Installer (consigliato)
 
-1. Apri la pagina [Releases](../../releases).
-2. Scarica l’ultimo file `VoltManagerSetup-*.exe`.
+1. Apri [l’ultima release stabile](../../releases/latest), non la prima voce nell’elenco di tutte le release.
+2. Scarica `VoltManagerSetup-<versione>.exe` dagli asset di quella release. Evita le release `-alpha` (Dev) e `-beta` (Preview) se vuoi la versione stabile.
 3. Avvia l’installer e conferma il controllo account utente (UAC).
 4. Apri **VoltManager** dal menu Start.
 
-L’installer include i file dell’app. Se manca WebView2, prova a installarlo tramite il bootstrapper incluso, che richiede Internet. Su un PC senza rete, segui la procedura [Installazione senza connessione](#installazione-senza-connessione).
+Il Setup mostra il canale del pacchetto incluso. Puoi usare quel pacchetto o scaricare Preview da GitHub; la scelta non cambia un canale di aggiornamento già salvato. Se il canale non era impostato, il Setup lo inizializza solo quando conosce il canale del pacchetto installato. Se manca WebView2, il bootstrapper incluso richiede Internet. Su un PC senza rete, segui la procedura [Installazione senza connessione](#installazione-senza-connessione).
 
 Il log di installazione e aggiornamento si trova normalmente in `%APPDATA%\VoltManager\logs\setup-update.log`.
 
 ### Versione portable
 
-1. Scarica `VoltManager-portable-*-win-x64.zip` dalla pagina Releases.
+1. Scarica `VoltManager-portable-<versione>-win-x64.zip` dall’[ultima release stabile](../../releases/latest).
 2. Estrai **tutto** l’archivio in una cartella vuota in cui puoi scrivere, anche quando aggiorni la versione portable. Non serve cancellare le impostazioni personali.
 3. Avvia `VoltManager.exe`.
 
@@ -125,7 +125,7 @@ Confronta l’hash di 64 caratteri con quello sulla riga del medesimo file in `S
 
 1. Da un PC con Internet procurati i pacchetti VoltManager e i checksum dalla release scelta. Se mancano sul PC di destinazione, scarica anche [Microsoft .NET Framework 4.8 Offline Installer](https://support.microsoft.com/en-us/servicing/dotnetframework/2019/10/microsoft-net-framework-4-8-offline-installer-for-windows) e [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/it-it/microsoft-edge/webview2/), scegliendo **Programma di installazione autonomo Evergreen → x64** (Evergreen Standalone Installer), non il bootstrapper.
 2. Trasferisci i file già verificati. Sul PC offline installa prima i prerequisiti mancanti e riavvia se richiesto. Per WebView2, [Microsoft spiega come installare il runtime per tutto il PC](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#installing-the-runtime-as-per-machine-or-per-user).
-3. Avvia il Setup con il canale **Stable**, oppure estrai lo ZIP portable e avvia l’app. Se selezioni **Preview** nel Setup, la procedura deve scaricare il relativo pacchetto da GitHub e richiede Internet.
+3. Dal Setup dell’[ultima release stabile](../../releases/latest) scegli il **pacchetto incluso**, oppure estrai lo ZIP portable della stessa release e avvia l’app. L’opzione per scaricare **Preview (Beta)** richiede Internet.
 
 ---
 

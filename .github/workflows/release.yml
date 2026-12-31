@@ -54,6 +54,7 @@ jobs:
           $isPreview = ('${{ github.ref_name }}' -eq 'Preview')
           $isPrerelease = $isDev -or $isPreview
           $suffix = if ($isDev) { '-alpha' } elseif ($isPreview) { '-beta' } else { '' }
+          $setupChannel = if ($isDev) { 'dev' } elseif ($isPreview) { 'preview' } else { 'stable' }
 
           # I numeri delle run possono ricomparire dopo la ricreazione della workflow.
           # Avanza al primo tag libero, evitando di sovrascrivere una release esistente.
@@ -76,6 +77,7 @@ jobs:
           "tag=$tag"                    | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "name=$name"                  | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "is_preview=$($isPrerelease.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "setup_channel=$setupChannel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Release: $name (tag $tag, prerelease=$isPrerelease)"
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
@@ -84,6 +86,8 @@ jobs:
 
       - name: Build release payload and installer
         shell: pwsh
+        env:
+          VoltManagerSetupReleaseChannel: ${{ steps.ver.outputs.setup_channel }}
         run: .\build.ps1 -Version '${{ steps.ver.outputs.version }}'
 
       - name: Build portable zip (self-contained, no installer)
