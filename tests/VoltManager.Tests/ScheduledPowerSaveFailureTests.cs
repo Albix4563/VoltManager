@@ -110,6 +110,118 @@ public sealed class ScheduledPowerSaveFailureTests
         Assert.Equal(0, rig.Executor.Count);
     }
 
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("daily")]
+    [InlineData("relative")]
+    public void Daily_schedule_remains_armed_after_failed_change_and_successful_retry_takes_over(string operation)
+    {
+        using var rig = new Scenario();
+        rig.StartDaily();
+        var oldTick = rig.Time.Tick;
+        byte[] before = File.ReadAllBytes(rig.Path);
+        var existing = rig.Service.GetState();
+        var oldTimer = rig.Time.Latest!;
+        int events = 0;
+        rig.Service.StateChanged += _ => events++;
+        rig.Block();
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.True(Record.Exception(() => Change(rig, operation)) is IOException or UnauthorizedAccessException);
+            Assert.Equal(before, File.ReadAllBytes(rig.Path));
+        }
+        Assert.Equal(0, events);
+        var after = rig.Service.GetState();
+        Assert.True(after.Enabled);
+        Assert.Equal(ScheduledPowerMode.Daily, after.Mode);
+        Assert.Equal(existing.DailyTime, after.DailyTime);
+        Assert.Equal(existing.Action, after.Action);
+
+        rig.Unblock();
+        // Both normal ticks and ticks queued around the failed save use the same durable daily claim.
+        Parallel.Invoke(oldTick, rig.Time.Tick, oldTick);
+        Assert.Equal(ScheduledPowerActionType.Sleep, Assert.Single(rig.Executor.Actions));
+        Assert.Equal(1, rig.Time.TimerCount);
+        Assert.Same(oldTimer, rig.Time.Latest);
+        Assert.False(oldTimer.Disposed);
+        Assert.Equal(LocalDate(rig), new SettingsService(rig.Path).Current.AutoShutdown.LastTriggeredLocalDate);
+        rig.Time.UtcNow = rig.Time.UtcNow.AddDays(1);
+        oldTick();
+        oldTick();
+        Assert.Equal(2, rig.Executor.Count);
+
+        Change(rig, operation);
+        Assert.True(oldTimer.Disposed);
+        rig.Time.UtcNow = rig.Time.UtcNow.AddMinutes(1);
+        oldTick();
+        Assert.Equal(2, rig.Executor.Count);
+        var saved = new SettingsService(rig.Path).Current.AutoShutdown;
+        Assert.Equal(operation != "cancel", saved.Enabled);
+        Assert.Equal(operation == "relative" ? ScheduledPowerMode.Relative : ScheduledPowerMode.Daily, saved.Mode);
+        if (operation != "cancel")
+        {
+            Assert.Equal(ScheduledPowerActionType.Hibernate, saved.Action);
+            rig.Executor.AllowHibernate = true;
+            rig.Time.Tick();
+            rig.Time.Tick();
+            Assert.Equal([ScheduledPowerActionType.Sleep, ScheduledPowerActionType.Sleep, ScheduledPowerActionType.Hibernate], rig.Executor.Actions);
+        }
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("daily")]
+    [InlineData("relative")]
+    public void Failed_change_cannot_revoke_daily_dispatch_after_the_durable_claim(string operation)
+    {
+        using var rig = new Scenario();
+        rig.StartDaily();
+        var claimedTick = rig.Time.Tick;
+        Exception? failure = null;
+        int published = 0;
+        rig.Service.StateChanged += _ =>
+        {
+            // The daily callback has committed its claim but has not reached the dispatch fence.
+            if (++published != 1) return;
+            rig.Block();
+            failure = Record.Exception(() => Change(rig, operation));
+            rig.Unblock();
+        };
+        claimedTick();
+        claimedTick();
+        Assert.True(failure is IOException or UnauthorizedAccessException);
+        Assert.Equal(LocalDate(rig), new SettingsService(rig.Path).Current.AutoShutdown.LastTriggeredLocalDate);
+        Assert.Equal(ScheduledPowerActionType.Sleep, Assert.Single(rig.Executor.Actions));
+        Assert.Equal(1, published);
+    }
+
+    [Fact]
+    public void Successful_cancel_still_revokes_daily_dispatch_after_the_durable_claim()
+    {
+        using var rig = new Scenario();
+        rig.StartDaily();
+        var oldTick = rig.Time.Tick;
+        rig.Service.StateChanged += state => { if (state.Enabled) rig.Service.Cancel(); };
+        oldTick();
+        oldTick();
+        Assert.Equal(0, rig.Executor.Count);
+        Assert.False(rig.Service.GetState().Enabled);
+    }
+
+    private static void Change(Scenario scenario, string operation)
+    {
+        switch (operation)
+        {
+            case "cancel": scenario.Service.Cancel(); break;
+            case "daily": scenario.Service.ScheduleDaily(TimeOnly.FromDateTime(scenario.Time.UtcNow.ToLocalTime().AddMinutes(1)), ScheduledPowerActionType.Hibernate); break;
+            case "relative": scenario.Service.ScheduleAfter(TimeSpan.FromMinutes(1), ScheduledPowerActionType.Hibernate); break;
+            default: throw new ArgumentOutOfRangeException(nameof(operation));
+        }
+    }
+
+    private static string LocalDate(Scenario scenario)
+        => scenario.Time.UtcNow.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     [Fact]
     public void Exit_must_still_cancel_the_persisted_timer_after_each_failed_attempt()
     {
@@ -233,25 +345,33 @@ public sealed class ScheduledPowerSaveFailureTests
     {
         public DateTime UtcNow { get; set; } = new(2025, 1, 15, 12, 0, 0, DateTimeKind.Utc);
         public int TimerCount { get; private set; }
+        public TimerStub? Latest { get; private set; }
         public Action Tick { get; private set; } = () => throw new InvalidOperationException("No timer armed");
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             TimerCount++;
             Tick = () => callback(state); // A queued callback can outlive Dispose.
-            return new TimerStub();
+            return Latest = new TimerStub();
         }
 
-        private sealed class TimerStub : ITimer
+        public sealed class TimerStub : ITimer
         {
+            public bool Disposed { get; private set; }
             public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
-            public void Dispose() { }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public void Dispose() => Disposed = true;
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
         }
     }
 
     private sealed class Executor : IPowerActionExecutor
     {
-        public int Count { get; private set; }
-        public void Execute(ScheduledPowerActionType action) { Assert.Equal(ScheduledPowerActionType.Sleep, action); Count++; }
+        public List<ScheduledPowerActionType> Actions { get; } = [];
+        public int Count => Actions.Count;
+        public bool AllowHibernate { get; set; }
+        public void Execute(ScheduledPowerActionType action)
+        {
+            Assert.Equal(AllowHibernate ? ScheduledPowerActionType.Hibernate : ScheduledPowerActionType.Sleep, action);
+            Actions.Add(action);
+        }
     }
 }
