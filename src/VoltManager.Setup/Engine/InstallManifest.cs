@@ -62,6 +62,15 @@ namespace VoltManager.Setup.Engine
         }
 
         internal static void Write(string installDir, IEnumerable<string> topLevelEntries)
+            => File.WriteAllText(Path.Combine(installDir, FileName), Serialize(topLevelEntries));
+
+        internal static void Write(Stream destination, IEnumerable<string> topLevelEntries)
+        {
+            using var writer = new StreamWriter(destination, new System.Text.UTF8Encoding(false), 1024, leaveOpen: true);
+            writer.Write(Serialize(topLevelEntries));
+        }
+
+        private static string Serialize(IEnumerable<string> topLevelEntries)
         {
             string[] entries = topLevelEntries
                 .Where(IsSafeTopLevelName)
@@ -69,7 +78,7 @@ namespace VoltManager.Setup.Engine
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             var root = new Dictionary<string, object?> { ["entries"] = entries };
-            File.WriteAllText(Path.Combine(installDir, FileName), SettingsJsonUpdater.CreateSerializer().Serialize(root));
+            return SettingsJsonUpdater.CreateSerializer().Serialize(root);
         }
 
         internal static HashSet<string> GetOwnedNamesForReplacement(

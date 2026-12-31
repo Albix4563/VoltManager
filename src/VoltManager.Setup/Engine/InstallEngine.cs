@@ -53,6 +53,11 @@ namespace VoltManager.Setup.Engine
         private const string WEBVIEW2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
 
         private static readonly char[] QuoteSpecialChars = { ' ', '\t', '"' };
+        private static readonly string[] ArpValueNames =
+        {
+            "DisplayName", "DisplayVersion", "Publisher", "InstallLocation", "DisplayIcon", "UninstallString",
+            "QuietUninstallString", "NoModify", "NoRepair", "EstimatedSize", "URLInfoAbout",
+        };
 
         private readonly IInstallProcessOperations _processOperations;
         private readonly IPreviewReleaseClient _previewReleaseClient;
@@ -61,6 +66,7 @@ namespace VoltManager.Setup.Engine
         private readonly Func<string?> _readInstallLocation;
         private readonly Action<string> _requireProtectedInstallLocation;
         private readonly Func<string?> _trustedInstalledPayloadZipPath;
+        private readonly InstallPlatform _platform;
         private readonly List<string> _operationWarnings = new List<string>();
 
         public event Action<string, double>? Progress; // (statusText, 0-100)
@@ -105,7 +111,8 @@ namespace VoltManager.Setup.Engine
             Func<string, CancellationToken, Task<(bool Exited, int ExitCode)?>> runLegacyInnoUninstaller,
             Func<string?> readInstallLocation,
             Action<string> requireProtectedInstallLocation,
-            Func<string?> trustedInstalledPayloadZipPath)
+            Func<string?> trustedInstalledPayloadZipPath,
+            InstallPlatform? platform = null)
         {
             _processOperations = processOperations ?? throw new ArgumentNullException(nameof(processOperations));
             _previewReleaseClient = previewReleaseClient ?? throw new ArgumentNullException(nameof(previewReleaseClient));
@@ -114,6 +121,51 @@ namespace VoltManager.Setup.Engine
             _readInstallLocation = readInstallLocation ?? throw new ArgumentNullException(nameof(readInstallLocation));
             _requireProtectedInstallLocation = requireProtectedInstallLocation ?? throw new ArgumentNullException(nameof(requireProtectedInstallLocation));
             _trustedInstalledPayloadZipPath = trustedInstalledPayloadZipPath ?? throw new ArgumentNullException(nameof(trustedInstalledPayloadZipPath));
+            _platform = platform ?? new InstallPlatform();
+        }
+
+        // Native boundaries are injectable so transaction tests never install a runtime,
+        // touch HKLM, create shell shortcuts or register real startup tasks.
+        internal class InstallPlatform
+        {
+            internal virtual string? StablePayloadZip => null;
+            internal virtual string SettingsDirectory => Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
+            internal virtual string ExtractPreview(PreviewReleaseDownload release, CancellationToken token)
+                => ExtractPreviewPayloadZipIntoDirectory(release.ExePath, release.StagingDirectory, token);
+            internal virtual Task EnsureWebView2(CancellationToken token, Action reportMissing)
+            {
+                if (!WebView2Missing()) return Task.CompletedTask;
+                reportMissing();
+                return InstallWebView2Async(token);
+            }
+            internal virtual void ApplyShortcuts(InstallOptions options) => CreateShortcuts(options);
+            internal virtual void ApplyStartup(string installDir, List<string> warnings) => CreateStartupTask(installDir, warnings);
+            internal virtual void RegisterArp(string installDir, string version) => WriteArpEntry(installDir, version);
+            internal virtual Action CaptureArpRollback() => CaptureArpValuesForRollback();
+            internal virtual void SaveChannel(InstallOptions options) => WriteInitialAppSettings(options, SettingsDirectory);
+            internal virtual void ExtractPayload(string zipPath, string destination) => ZipFile.ExtractToDirectory(zipPath, destination);
+            internal virtual void CopyUninstaller(string source, Stream destination)
+            {
+                using var input = File.OpenRead(source);
+                input.CopyTo(destination);
+            }
+            internal virtual void WriteManifest(Stream destination, string[] entries)
+                => InstallManifest.Write(destination, entries);
+            internal virtual void MovePayloadEntry(string source, string destination) => MoveEntry(source, destination);
+        }
+
+        private sealed class InstallPublication(InstallPlatform platform, string uninstallerSource, string version,
+            Action beforeRegistration, InstallOptions? options = null, Action? verifyTarget = null,
+            Action? afterCommit = null)
+        {
+            internal InstallPlatform Platform { get; } = platform;
+            internal string UninstallerSource { get; } = uninstallerSource;
+            internal string Version { get; } = version;
+            internal Action BeforeRegistration { get; } = beforeRegistration;
+            internal InstallOptions? Options { get; } = options;
+            internal Action? VerifyTarget { get; } = verifyTarget;
+            internal Action? AfterCommit { get; } = afterCommit;
         }
 
         public async Task InstallAsync(InstallOptions opts, string version, CancellationToken ct = default)
@@ -157,6 +209,8 @@ namespace VoltManager.Setup.Engine
                     token.ThrowIfCancellationRequested();
                     return Task.CompletedTask;
                 }),
+                new SetupWorkflowStep("ensure-webview2", token =>
+                    _platform.EnsureWebView2(token, () => Report(I18n.T("status_webview"), 0))),
                 new SetupWorkflowStep("stop-processes", token =>
                 {
                     Report(I18n.T("status_kill"), 0);
@@ -180,59 +234,28 @@ namespace VoltManager.Setup.Engine
                     token.ThrowIfCancellationRequested();
                     // Keep the SHA256-verified Preview installer (and its held read-only
                     // file handle) until the matching uninstaller is registered.
-                    previewPayloadZip = ExtractPreviewPayloadZipIntoDirectory(
-                        previewRelease.ExePath, previewRelease.StagingDirectory, token);
+                    previewPayloadZip = _platform.ExtractPreview(previewRelease, token);
                     effectiveVersion = previewRelease.Version;
                 }),
-                new SetupWorkflowStep("extract-payload", async token =>
+                new SetupWorkflowStep("register-installation", async token =>
                 {
                     Report(I18n.T("status_extract"), 15);
-                    string? backupWarning = await ExtractPayloadAsync(
-                        opts.InstallDir, token, previewPayloadZip, _requireProtectedInstallLocation).ConfigureAwait(false);
+                    var publication = new InstallPublication(_platform,
+                        ResolveUninstallerSource(IsPreviewChannel(opts), previewRelease), effectiveVersion,
+                        () => Report(I18n.T("status_registry"), 85), opts,
+                        afterCommit: () => ApplyInstallOptionsAfterCommit(opts));
+                    string? backupWarning = await ExtractPayloadCoreAsync(
+                        opts.InstallDir, token, previewPayloadZip ?? _platform.StablePayloadZip,
+                        _requireProtectedInstallLocation, _trustedInstalledPayloadZipPath(), publication).ConfigureAwait(false);
                     if (backupWarning != null && backupWarning.Length > 0)
                         _operationWarnings.Add(backupWarning);
-                }),
-                new SetupWorkflowStep("ensure-webview2", async token =>
-                {
-                    if (!WebView2Missing())
-                        return;
-                    Report(I18n.T("status_webview"), 65);
-                    await InstallWebView2Async(token).ConfigureAwait(false);
-                }),
-                new SetupWorkflowStep("create-shortcuts", token =>
-                {
-                    Report(I18n.T("status_shortcuts"), 75);
-                    CreateShortcuts(opts);
-                    token.ThrowIfCancellationRequested();
-                    return Task.CompletedTask;
-                }),
-                new SetupWorkflowStep("configure-startup", token =>
-                {
-                    if (opts.StartWithWindows)
-                    {
-                        Report(I18n.T("status_startup"), 82);
-                        CreateStartupTask(opts.InstallDir, _operationWarnings);
-                    }
-                    token.ThrowIfCancellationRequested();
-                    return Task.CompletedTask;
-                }),
-                new SetupWorkflowStep("register-installation", token =>
-                {
-                    Report(I18n.T("status_registry"), 88);
-                    string uninstallerSource = ResolveUninstallerSource(IsPreviewChannel(opts), previewRelease);
-                    _requireProtectedInstallLocation(opts.InstallDir);
-                    RegisterUninstallerAndArp(opts.InstallDir, _operationWarnings,
-                        uninstallerSource, () => WriteArpEntry(opts.InstallDir, effectiveVersion));
-                    WriteInitialAppSettings(opts);
-                    token.ThrowIfCancellationRequested();
-                    Report("", 100);
-                    return Task.CompletedTask;
                 }),
             };
 
             try
             {
                 CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct).ConfigureAwait(false), ct, priorLanExecutable);
+                NotifyProgress(() => Report("", 100));
             }
             finally
             {
@@ -283,31 +306,33 @@ namespace VoltManager.Setup.Engine
                 new SetupWorkflowStep("extract-payload", async token =>
                 {
                     Report(I18n.T("status_extract"), 0);
-                    string? backupWarning = await ExtractPayloadAsync(
-                        installDir!, token, null, _requireProtectedInstallLocation).ConfigureAwait(false);
+                    var publication = new InstallPublication(_platform, Assembly.GetExecutingAssembly().Location, version,
+                        () =>
+                        {
+                            NotifyUpdateTransition("register-update", false);
+                            Report(I18n.T("status_registry"), 90);
+                        }, verifyTarget: () =>
+                        {
+                            string current = ResolveValidatedUpdateInstallDirectory(out string? prior);
+                            if (!string.Equals(InstallOptions.NormalizeInstallDir(current),
+                                InstallOptions.NormalizeInstallDir(installDir), StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException("Registered installation changed while waiting to update.");
+                            priorLanExecutable = prior;
+                        });
+                    string? backupWarning = await ExtractPayloadCoreAsync(installDir!, token, _platform.StablePayloadZip,
+                        _requireProtectedInstallLocation, _trustedInstalledPayloadZipPath(), publication).ConfigureAwait(false);
                     if (backupWarning != null && backupWarning.Length > 0)
                         _operationWarnings.Add(backupWarning);
-                }),
-                new SetupWorkflowStep("register-update", token =>
-                {
-                    Report(I18n.T("status_registry"), 90);
-                    _requireProtectedInstallLocation(installDir!);
-                    RegisterUninstallerAndArp(installDir!, _operationWarnings,
-                        Assembly.GetExecutingAssembly().Location, () => WriteArpEntry(installDir!, version));
-                    token.ThrowIfCancellationRequested();
-                    return Task.CompletedTask;
-                }),
-                new SetupWorkflowStep("complete-installation", token =>
-                {
-                    Report("", 100);
-                    token.ThrowIfCancellationRequested();
-                    return Task.CompletedTask;
                 }),
             };
 
             CompleteWorkflow(await SetupWorkflowRunner.RunAsync(steps, ct,
-                (name, completed) => UpdateStepTransition?.Invoke(name, completed)).ConfigureAwait(false), ct, priorLanExecutable);
+                NotifyUpdateTransition).ConfigureAwait(false), ct, priorLanExecutable);
             UpdatePayloadInstalled = true;
+            NotifyUpdateTransition("register-update", true);
+            NotifyUpdateTransition("complete-installation", false);
+            NotifyProgress(() => Report("", 100));
+            NotifyUpdateTransition("complete-installation", true);
             if (!ct.IsCancellationRequested)
                 SetupStaging.ScheduleDownloadedUpdateCleanup(
                     Assembly.GetExecutingAssembly().Location, SetupStaging.DefaultUpdatesRoot, Path.GetTempPath(),
@@ -379,6 +404,36 @@ namespace VoltManager.Setup.Engine
             throw new InvalidOperationException(
                 "Setup step '" + (result.FailedStep ?? "unknown") + "' failed: " + result.Summary,
                 result.FailureException);
+        }
+
+        private void NotifyUpdateTransition(string step, bool completed)
+            => NotifyProgress(() => UpdateStepTransition?.Invoke(step, completed));
+
+        private static void NotifyProgress(Action report)
+        {
+            // After commit, a notification callback cannot turn a valid install
+            // into a broken/cancelled one. The observer doesn't own the transaction.
+            try { report(); }
+            catch (Exception ex) { SetupUpdateLog.Warn("Setup progress could not be reported: " + ex.Message); }
+        }
+
+        private void ApplyInstallOptionsAfterCommit(InstallOptions options)
+        {
+            Apply("Shortcuts", "status_shortcuts", 93, () => _platform.ApplyShortcuts(options));
+            if (options.StartWithWindows)
+                Apply("Startup task", "status_startup", 97, () => _platform.ApplyStartup(options.InstallDir, _operationWarnings));
+
+            void Apply(string name, string status, double percentage, Action action)
+            {
+                NotifyProgress(() => Report(I18n.T(status), percentage));
+                try { action(); }
+                catch (Exception ex)
+                {
+                    string warning = name + " could not be configured: " + ex.Message;
+                    SetupUpdateLog.Warn(warning);
+                    _operationWarnings.Add(warning);
+                }
+            }
         }
 
         public static string ResolveInstallDir(string? targetDir = null)
@@ -877,11 +932,14 @@ namespace VoltManager.Setup.Engine
             return (exited, exited ? process.ExitCode : 0);
         }
 
-        private static async Task<string?> ExtractPayloadAsync(string destDir, CancellationToken ct, string? payloadZipPath = null,
+        private static Task<string?> ExtractPayloadAsync(string destDir, CancellationToken ct, string? payloadZipPath = null,
             Action<string>? requireProtectedInstallLocation = null)
-        {
-            Directory.CreateDirectory(destDir);
+            => ExtractPayloadCoreAsync(destDir, ct, payloadZipPath, requireProtectedInstallLocation, null);
 
+        private static async Task<string?> ExtractPayloadCoreAsync(string destDir, CancellationToken ct, string? payloadZipPath,
+            Action<string>? requireProtectedInstallLocation, string? trustedInstalledPayloadZipPath,
+            InstallPublication? publication = null)
+        {
             string? tempZip = payloadZipPath;
             string? ownedTempDir = null;
             string? stagingDir = null;
@@ -916,8 +974,14 @@ namespace VoltManager.Setup.Engine
                 string zipPath = tempZip;
                 return await Task.Run(() =>
                 {
+                    // The ARP key is shared even by installs to different folders.
+                    // Always take that lock before the per-directory lock.
+                    using (publication != null ? InstallDirectoryLock.AcquireRegistration(ct) : null)
                     using (InstallDirectoryLock.Acquire(fullDest, InstallLockTimeout, ct))
                     {
+                        publication?.VerifyTarget?.Invoke();
+                        requireProtectedInstallLocation?.Invoke(fullDest);
+                        Directory.CreateDirectory(parent);
                         string candidate = Path.Combine(parent,
                             "." + installName + ".staging-" + Path.GetRandomFileName());
                         if (Directory.Exists(candidate) || File.Exists(candidate))
@@ -928,19 +992,38 @@ namespace VoltManager.Setup.Engine
                             "." + installName + ".backup-" + Path.GetRandomFileName());
                         string? backupWarning = null;
                         bool swapped = false;
+                        bool retainForRecovery = false;
+                        var stageSnapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                         try
                         {
-                            ZipFile.ExtractToDirectory(zipPath, stagingDir);
-                            ct.ThrowIfCancellationRequested();
+                            if (publication == null) ZipFile.ExtractToDirectory(zipPath, stagingDir);
+                            else publication.Platform.ExtractPayload(zipPath, stagingDir);
+                            // A complete extracted payload can be cleaned after cancellation
+                            // only after it has an authenticated fingerprint in the swap.
+                            if (publication == null) ct.ThrowIfCancellationRequested();
 
                             // Stable uses the embedded ZIP; Preview uses its verified release ZIP.
-                            backupWarning = ReplaceInstallDirectoryContentsCore(
-                                destDir, stagingDir, backupDir, payloadZipPath, MoveEntry, requireProtectedInstallLocation);
+                            Action<string, string> move = publication == null ? MoveEntry : publication.Platform.MovePayloadEntry;
+                            backupWarning = SwapInstallDirectoryContents(destDir, stagingDir, backupDir, payloadZipPath, move,
+                                requireProtectedInstallLocation, trustedInstalledPayloadZipPath, publication, stageSnapshot, ct);
                             swapped = true;
+                            publication?.AfterCommit?.Invoke();
                             return backupWarning;
+                        }
+                        catch (IncompleteInstallRollbackException)
+                        {
+                            retainForRecovery = true;
+                            throw;
                         }
                         finally
                         {
+                            if (publication != null && !swapped && !retainForRecovery && stageSnapshot.Count > 0)
+                            {
+                                // The original payload and generated metadata all have a
+                                // recorded fingerprint. Only discard a fully restored stage.
+                                string[] roots = stageSnapshot.Keys.Select(name => name.Split('/')[0]).Distinct().ToArray();
+                                TryDeleteVerifiedBackupDirectory(stagingDir, roots, stageSnapshot);
+                            }
                             FinishCurrentStaging(stagingDir, parent, installName, swapped,
                                 string.IsNullOrEmpty(backupWarning) ? null : backupDir);
                         }
@@ -1086,6 +1169,17 @@ namespace VoltManager.Setup.Engine
         internal static string? ReplaceInstallDirectoryContentsCore(
             string destDir, string stagingDir, string backupDir, string? trustedPayloadZipPath,
             Action<string, string> moveEntry, Action<string>? requireProtectedInstallLocation = null)
+            => SwapInstallDirectoryContents(destDir, stagingDir, backupDir, trustedPayloadZipPath, moveEntry,
+                requireProtectedInstallLocation, null, null, null, CancellationToken.None);
+
+        private sealed class IncompleteInstallRollbackException(string message, Exception failure)
+            : InvalidOperationException(message, failure);
+
+        private static string? SwapInstallDirectoryContents(
+            string destDir, string stagingDir, string backupDir, string? trustedPayloadZipPath,
+            Action<string, string> moveEntry, Action<string>? requireProtectedInstallLocation,
+            string? trustedInstalledPayloadZipPath, InstallPublication? publication,
+            Dictionary<string, string>? stageSnapshot, CancellationToken cancellationToken)
         {
             if (moveEntry == null) throw new ArgumentNullException(nameof(moveEntry));
             // A matching path may already contain unrelated files or be a reparse point.
@@ -1108,20 +1202,41 @@ namespace VoltManager.Setup.Engine
             // An untrusted/mutable extracted ZIP cannot authenticate itself.
             // Null means use the embedded assembly resource as authority.
             InstallManifest.ValidateStagedPayload(stagingDir, trustedPayloadZipPath);
+            if (publication != null)
+            {
+                foreach (var item in InstallManifest.SnapshotBackupFiles(stagingDir, stagedNames))
+                    stageSnapshot!.Add(item.Key, item.Value);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             // Ogni vecchio file è verificato contro A: ciò permette rimozioni e rinomine
             // in B senza spostare dati estranei presenti nelle directory possedute.
             HashSet<string> ownedNames = InstallManifest.GetOwnedNamesForReplacement(
-                destDir, stagedNames, trustedPayloadZipPath,
+                destDir, stagedNames, trustedPayloadZipPath, trustedInstalledPayloadZipPath,
                 requireProtectedInstallLocation: requireProtectedInstallLocation);
 
             Dictionary<string, string> backupSnapshot = InstallManifest.SnapshotBackupFiles(destDir, ownedNames);
-            Directory.CreateDirectory(destDir);
-            Directory.CreateDirectory(backupDir);
+            if (publication != null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // Generated artifacts are never trusted from the application ZIP.
+                // Prepare them with create-new semantics before touching installed bytes.
+                StageInstallFile(stagingDir, "uninstall.exe", stageSnapshot!, stream =>
+                    publication.Platform.CopyUninstaller(publication.UninstallerSource, stream));
+                StageInstallFile(stagingDir, InstallManifest.FileName, stageSnapshot!, stream =>
+                    publication.Platform.WriteManifest(stream, stagedNames));
+                InstallManifest.ValidateBackupSnapshot(stagingDir, stageSnapshot!);
+            }
+
+            bool destinationExisted = Directory.Exists(destDir);
             var backedUp = new List<string>();
             var installed = new List<string>();
+            Action? restoreArp = null;
 
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                Directory.CreateDirectory(destDir);
+                Directory.CreateDirectory(backupDir);
                 foreach (string path in Directory.GetFileSystemEntries(destDir))
                 {
                     string name = Path.GetFileName(path);
@@ -1131,26 +1246,59 @@ namespace VoltManager.Setup.Engine
                     backedUp.Add(name);
                 }
 
-                foreach (string entry in Directory.GetFileSystemEntries(stagingDir)
-                    .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
+                IEnumerable<string> newEntries = publication == null ? stagedNames
+                    : stagedNames.Concat(new[] { InstallManifest.FileName, "uninstall.exe" });
+                foreach (string name in newEntries.OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
                 {
-                    string name = Path.GetFileName(entry);
-                    moveEntry(entry, Path.Combine(destDir, name));
+                    moveEntry(Path.Combine(stagingDir, name), Path.Combine(destDir, name));
                     installed.Add(name);
                 }
 
-                string marker = Path.Combine(destDir, InstallManifest.FileName);
-                try { InstallManifest.Write(destDir, stagedNames); }
-                finally
+                if (publication == null)
                 {
-                    // A failed manifest write may still have created a partial file;
-                    // track only an entry that actually exists for reverse rollback.
-                    if (File.Exists(marker) || Directory.Exists(marker))
-                        installed.Add(InstallManifest.FileName);
+                    string marker = Path.Combine(destDir, InstallManifest.FileName);
+                    try { InstallManifest.Write(destDir, stagedNames); }
+                    finally
+                    {
+                        if (File.Exists(marker) || Directory.Exists(marker))
+                            installed.Add(InstallManifest.FileName);
+                    }
+                }
+                else
+                {
+                    publication.BeforeRegistration();
+                    requireProtectedInstallLocation?.Invoke(destDir);
+                    Action rollback = publication.Platform.CaptureArpRollback();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    restoreArp = rollback;
+                    publication.Platform.RegisterArp(destDir, publication.Version);
+                    if (publication.Options != null)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        publication.Platform.SaveChannel(publication.Options);
+                    }
+                    // Commit point. No later cancellation check can undo a
+                    // registered update or a successfully saved install channel.
                 }
             }
             catch (Exception installFailure)
             {
+                if (restoreArp != null)
+                {
+                    try { restoreArp(); }
+                    catch (Exception registryFailure)
+                    {
+                        // ARP may still point at the new uninstall.exe. Leave it
+                        // available and preserve the previous version for recovery.
+                        string diagnostic = "Installation failed and registration rollback is incomplete. " +
+                            "Installed files and previous installation backup retained for manual recovery at " + backupDir +
+                            ". Original error: " + installFailure.Message + ". Registration error: " + registryFailure.Message;
+                        SetupUpdateLog.Warn(diagnostic);
+                        throw new IncompleteInstallRollbackException(diagnostic,
+                            new AggregateException(installFailure, registryFailure));
+                    }
+                }
+
                 var rollbackFailures = new List<Exception>();
                 for (int i = installed.Count - 1; i >= 0; i--)
                 {
@@ -1176,19 +1324,42 @@ namespace VoltManager.Setup.Engine
 
                 // Keep the backup on disk if anything could not be put back.
                 if (rollbackFailures.Count == 0)
+                {
                     TryDeleteBackupDirectory(backupDir);
+                    if (!destinationExisted) TryDeleteEmptyStagingDirectory(destDir);
+                }
                 else
                 {
                     SetupUpdateLog.Warn("Previous installation kept in " + backupDir);
-                    throw new InvalidOperationException(
-                        "Installation failed and rollback is incomplete. Previous installation backup retained at " + backupDir +
-                        ". Rollback errors: " + string.Join("; ", rollbackFailures.Select(ex => ex.Message)),
-                        new AggregateException(new[] { installFailure }.Concat(rollbackFailures)));
+                    string diagnostic = "Installation failed and rollback is incomplete. Previous installation backup retained at " + backupDir +
+                        ". Rollback errors: " + string.Join("; ", rollbackFailures.Select(ex => ex.Message));
+                    var failure = new AggregateException(new[] { installFailure }.Concat(rollbackFailures));
+                    if (publication == null) throw new InvalidOperationException(diagnostic, failure);
+                    throw new IncompleteInstallRollbackException(diagnostic, failure);
                 }
                 throw;
             }
 
             return TryDeleteVerifiedBackupDirectory(backupDir, backedUp, backupSnapshot);
+        }
+
+        private static void StageInstallFile(string stage, string name, Dictionary<string, string> stageSnapshot,
+            Action<Stream> write)
+        {
+            using var file = new FileStream(Path.Combine(stage, name), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            try { write(file); }
+            finally
+            {
+                try
+                {
+                    // Even a partially written artifact is ours if the same
+                    // create-new handle can fingerprint the bytes for safe cleanup.
+                    file.Position = 0;
+                    using var hash = System.Security.Cryptography.SHA256.Create();
+                    stageSnapshot.Add(name, BitConverter.ToString(hash.ComputeHash(file)));
+                }
+                catch (Exception ex) { SetupUpdateLog.Warn("Could not verify staged " + name + ": " + ex.Message); }
+            }
         }
 
         private static string? TryDeleteVerifiedBackupDirectory(string backupDir, IEnumerable<string> backedUp,
@@ -1321,8 +1492,14 @@ namespace VoltManager.Setup.Engine
             }
 
             internal static InstallDirectoryLock Acquire(string fullDest, TimeSpan timeout, CancellationToken ct = default)
+                => AcquireNamed(MutexName(fullDest), timeout, ct);
+
+            internal static InstallDirectoryLock AcquireRegistration(CancellationToken ct)
+                => AcquireNamed(@"Global\VoltManagerSetup_InstallationRegistration", InstallLockTimeout, ct);
+
+            private static InstallDirectoryLock AcquireNamed(string name, TimeSpan timeout, CancellationToken ct)
             {
-                var mutex = new Mutex(false, MutexName(fullDest));
+                var mutex = new Mutex(false, name);
                 try
                 {
                     bool acquired = false;
@@ -1609,26 +1786,65 @@ namespace VoltManager.Setup.Engine
 
         private static void WriteArpEntry(string installDir, string version)
         {
-            using var key = Registry.LocalMachine.CreateSubKey(ARP_KEY)!;
-            key.SetValue("DisplayName", AppName);
-            key.SetValue("DisplayVersion", version);
-            key.SetValue("Publisher", "Albix4563");
-            key.SetValue("InstallLocation", installDir);
-            key.SetValue("DisplayIcon", Path.Combine(installDir, AppExe) + ",0");
-            key.SetValue("UninstallString", "\"" + Path.Combine(installDir, "uninstall.exe") + "\" /uninstall");
-            key.SetValue("QuietUninstallString", "\"" + Path.Combine(installDir, "uninstall.exe") + "\" /uninstall /SILENT");
-            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+            string uninstall = "\"" + Path.Combine(installDir, "uninstall.exe") + "\" /uninstall";
             long size = DirSize(new DirectoryInfo(installDir)) / 1024;
-            key.SetValue("EstimatedSize", (int)size, RegistryValueKind.DWord);
-            key.SetValue("URLInfoAbout", "https://github.com/Albix4563/VoltManager");
+            var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["DisplayName"] = AppName, ["DisplayVersion"] = version, ["Publisher"] = "Albix4563",
+                ["InstallLocation"] = installDir, ["DisplayIcon"] = Path.Combine(installDir, AppExe) + ",0",
+                ["UninstallString"] = uninstall, ["QuietUninstallString"] = uninstall + " /SILENT",
+                ["NoModify"] = 1, ["NoRepair"] = 1, ["EstimatedSize"] = (int)size,
+                ["URLInfoAbout"] = "https://github.com/Albix4563/VoltManager",
+            };
+            using var key = Registry.LocalMachine.CreateSubKey(ARP_KEY)
+                ?? throw new IOException("Could not open VoltManager registration for writing.");
+            foreach (string name in ArpValueNames)
+            {
+                object value = values[name];
+                key.SetValue(name, value, value is int ? RegistryValueKind.DWord : RegistryValueKind.String);
+            }
         }
 
-        private static void WriteInitialAppSettings(InstallOptions opts)
+        private static Action CaptureArpValuesForRollback()
         {
-            string settingsDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                AppName);
+            // Capture and rollback under the registration mutex. Do not copy or
+            // overwrite unrelated values/subkeys of the existing record.
+            using var prior = Registry.LocalMachine.OpenSubKey(ARP_KEY);
+            bool existed = prior != null;
+            var values = new Dictionary<string, (object Data, RegistryValueKind Kind)>(StringComparer.OrdinalIgnoreCase);
+            if (prior != null)
+            {
+                var existing = new HashSet<string>(prior.GetValueNames(), StringComparer.OrdinalIgnoreCase);
+                foreach (string name in ArpValueNames.Where(existing.Contains))
+                {
+                    object data = prior.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames)
+                        ?? throw new IOException("Could not capture previous registration value " + name + ".");
+                    values.Add(name, (data, prior.GetValueKind(name)));
+                }
+            }
+
+            return () =>
+            {
+                var key = Registry.LocalMachine.OpenSubKey(ARP_KEY, writable: true);
+                if (key == null && !existed) return;
+                bool removeEmptyRecord;
+                using (key ??= Registry.LocalMachine.CreateSubKey(ARP_KEY)
+                    ?? throw new IOException("Could not reopen VoltManager registration for rollback."))
+                {
+                    foreach (string name in ArpValueNames)
+                    {
+                        if (values.TryGetValue(name, out var previous))
+                            key.SetValue(name, previous.Data, previous.Kind);
+                        else key.DeleteValue(name, throwOnMissingValue: false);
+                    }
+                    removeEmptyRecord = !existed && key.ValueCount == 0 && key.SubKeyCount == 0;
+                }
+                if (removeEmptyRecord) Registry.LocalMachine.DeleteSubKey(ARP_KEY, throwOnMissingSubKey: false);
+            };
+        }
+
+        private static void WriteInitialAppSettings(InstallOptions opts, string settingsDir)
+        {
             Directory.CreateDirectory(settingsDir);
 
             string settingsPath = Path.Combine(settingsDir, "settings.json");
@@ -1637,6 +1853,8 @@ namespace VoltManager.Setup.Engine
             if (malformed && File.Exists(settingsPath))
                 BackupMalformedSettingsSafely(settingsPath);
 
+            if (root.TryGetValue("autoUpdates", out object? autoUpdates) && autoUpdates is not Dictionary<string, object?>)
+                throw new InvalidDataException("Cannot save the update channel: the existing autoUpdates setting is not an object.");
             SettingsJsonUpdater.SetUpdateChannelState(root, IsPreviewChannel(opts) ? "preview" : "stable");
             json = SettingsJsonUpdater.Serialize(root);
 
