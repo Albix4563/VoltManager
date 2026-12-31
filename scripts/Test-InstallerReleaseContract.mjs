@@ -94,3 +94,37 @@ test('the native gate rejects batteries and pre-existing artifacts touched by ac
     assert.doesNotMatch(native, /\/(?:setactive|delete|duplicatescheme)\b/i);
     assert.match(native, /Get-CimInstance Win32_Process -Filter "Name='explorer\.exe' AND SessionId=\$runnerSessionId"/);
 });
+
+test('only a genuine installer-relevant pull-request merge is eligible for the CI smoke step', () => {
+    const ciSteps = steps(ci);
+    const checkout = ciSteps.find(step => /actions\/checkout@/.test(step));
+    const native = ciSteps.find(step => /name: Verify the installer lifecycle on relevant pull requests/.test(step));
+    assert.ok(native, 'no bounded pull-request-only native installer step in the existing job');
+    assert.match(checkout, /persist-credentials: false/);
+    assert.match(checkout, /fetch-depth: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 1 \}\}/);
+    assert.match(native, /^        if: \$\{\{ github\.event_name == 'pull_request' \}\}$/m);
+    assert.match(native, /timeout-minutes: \d+/);
+    assert.match(native, /git rev-list --parents -n 1 HEAD/);
+    assert.match(native, /\$parents\[0\] -ne \$env:GITHUB_SHA/);
+    assert.match(native, /git diff --quiet --no-renames 'HEAD\^1' HEAD -- @installerPaths/);
+    assert.match(native, /Get-InstallerChangeDisposition \$diffExit/);
+    assert.match(native, /Test-InstallerLifecycle\.ps1 -Mode PullRequest/);
+    assert.doesNotMatch(native, /github\.event\.pull_request\.|secrets\.|action-gh-release|upload-artifact|continue-on-error/);
+    assert.doesNotMatch(native, /:\(top,literal\)src\/(?:'|VoltManager\/'|Shared\/'|.*wwwroot\/)/);
+    assert.match(native, /:\(top,literal\)src\/VoltManager\.Setup\//);
+    const setup = read('src/VoltManager.Setup/VoltManager.Setup.csproj');
+    for (const [, include] of setup.matchAll(/<Compile Include="\.\.\\([^"]+)"/g)) {
+        const path = include.replaceAll('\\', '/');
+        assert.ok(native.includes(`':(top,literal)src/${path}'`), path);
+    }
+});
+
+test('the installed Windows harness distinguishes the authorized hosted job and event by explicit mode', () => {
+    const native = read('scripts/Test-InstallerLifecycle.ps1');
+    const functions = read('scripts/InstallerLifecyclePlan.psm1');
+    assert.match(native, /\[ValidateSet\('Release', 'PullRequest'\)\]\[string\]\$Mode = 'Release'/);
+    assert.match(native, /GITHUB_ACTIONS -cne 'true'[\s\S]*?RUNNER_ENVIRONMENT -cne 'github-hosted'/);
+    assert.match(native, /Test-InstallerRunMode -Mode \$Mode -EventName \$env:GITHUB_EVENT_NAME -Job \$env:GITHUB_JOB/);
+    assert.match(functions, /'Release' \{ return \$EventName -ceq 'push' -and \$Job -ceq 'package' \}/);
+    assert.match(functions, /'PullRequest' \{ return \$EventName -ceq 'pull_request' -and \$Job -ceq 'build-and-test' \}/);
+});
