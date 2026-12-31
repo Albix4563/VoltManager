@@ -246,16 +246,21 @@ export function installBridge() {
         },
     };
 
-    function forwardError(message, stack) {
+    function forwardError(message) {
         try {
-            rawCall('logError', { message: String(message || ''), stack: stack ? String(stack) : null }, 5000,
-                { trackLiveness: false }).catch(() => {});
+            rawCall('logError', { message }, 5000, { trackLiveness: false }).catch(() => {});
         } catch (_) {}
     }
 
-    // Forward uncaught JS errors and rejected promises to the host log. A broken
-    // render loop must not turn into an unbounded host-message/log loop.
-    function reportToHost(message, stack) {
+    // Only structural details: native error logs must not inherit UI text,
+    // paths, URLs, or arbitrary contents from a rejected promise.
+    const jsErrorNames = new Set(['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError']);
+    function jsErrorType(error) {
+        return jsErrorNames.has(error?.name) ? error.name : 'unclassified';
+    }
+
+    // A broken render loop must not become an unbounded host-message/log loop.
+    function reportToHost(message) {
         if (!hasWebView) return;
         const now = Date.now();
         if (errorWindowStartedAt === 0 || now - errorWindowStartedAt >= ERROR_FORWARD_WINDOW_MS) {
@@ -266,24 +271,24 @@ export function installBridge() {
 
         if (errorForwarded < ERROR_FORWARD_LIMIT) {
             errorForwarded++;
-            forwardError(message, stack);
+            forwardError(message);
             return;
         }
 
         if (!errorSummaryForwarded) {
             errorSummaryForwarded = true;
-            forwardError('JS error log rate limit reached; suppressing further errors for 60 seconds.', null);
+            forwardError('JS error log rate limit reached; suppressing further errors for 60 seconds.');
         }
     }
 
     window.addEventListener('error', (e) => {
-        const msg = e.message || (e.error && e.error.message) || 'Errore script';
-        reportToHost(msg, e.error && e.error.stack);
+        const location = Number.isSafeInteger(e.lineno) && e.lineno > 0
+            ? ' at line ' + e.lineno + ':' + (Number.isSafeInteger(e.colno) && e.colno > 0 ? e.colno : 0)
+            : '';
+        reportToHost('JS runtime error: ' + jsErrorType(e.error) + location);
     });
     window.addEventListener('unhandledrejection', (e) => {
-        const reason = e.reason;
-        const msg = (reason && reason.message) || String(reason) || 'Promise non gestita';
-        reportToHost('Unhandled rejection: ' + msg, reason && reason.stack);
+        reportToHost('Unhandled JS rejection: ' + jsErrorType(e.reason));
     });
 
     Host = host;

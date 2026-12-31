@@ -238,7 +238,10 @@ public class UpdateRpcHandlerTests
         async Task AssertBusy()
         {
             var duplicate = await afterReopen.DispatchAsync(DownloadRequest, reopened.Token).WaitAsync(Deadline);
-            Assert.Contains("già in preparazione", Assert.IsType<InvalidOperationException>(duplicate.Exception).Message);
+            Assert.NotNull(duplicate.ReplyJson);
+            using var reply = JsonDocument.Parse(duplicate.ReplyJson);
+            Assert.False(reply.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("updateBusy", reply.RootElement.GetProperty("code").GetString());
         }
         await AssertBusy();
         releaseDownload.SetResult();

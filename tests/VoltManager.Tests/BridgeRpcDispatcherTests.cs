@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VoltManager.WebView;
 using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Tests;
@@ -27,7 +28,7 @@ public class BridgeRpcDispatcherTests
         var dispatcher = new BridgeRpcDispatcher(
             [new FakeHandler(["echo"], (_, payload, _) =>
                 Task.FromResult<object?>(new { value = payload.GetProperty("value").GetInt32() }))],
-            method => $"unknown: {method}");
+            key => key);
 
         var result = await dispatcher.DispatchAsync(
             """{"id":"r1","method":"echo","payload":{"value":7}}""", CancellationToken.None);
@@ -44,7 +45,7 @@ public class BridgeRpcDispatcherTests
     {
         var dispatcher = new BridgeRpcDispatcher(
             [new FakeHandler(["boom"], (_, _, _) => throw new InvalidOperationException("failure"))],
-            method => $"unknown: {method}");
+            key => key);
 
         var result = await dispatcher.DispatchAsync(
             """{"id":"r1","method":"boom","payload":{}}""", CancellationToken.None);
@@ -53,7 +54,8 @@ public class BridgeRpcDispatcherTests
         Assert.NotNull(result.ReplyJson);
         using var doc = JsonDocument.Parse(result.ReplyJson!);
         Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
-        Assert.Equal("failure", doc.RootElement.GetProperty("error").GetString());
+        Assert.Equal("operationFailed", doc.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BridgeRpc.DefaultFailureMessage, doc.RootElement.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -80,19 +82,22 @@ public class BridgeRpcDispatcherTests
     [Fact]
     public async Task DispatchAsync_unknown_method_returns_failure_for_valid_id()
     {
-        var dispatcher = new BridgeRpcDispatcher([], method => $"unknown: {method}");
+        var dispatcher = new BridgeRpcDispatcher([], key => key == "Error_UnknownRequest" ? "Solicitud no disponible." : key);
         var result = await dispatcher.DispatchAsync(
-            """{"id":"r2","method":"missing","payload":{}}""", CancellationToken.None);
+            """{"id":"r2","method":"FAKE-PRIVATE-METHOD","payload":{}}""", CancellationToken.None);
 
         using var doc = JsonDocument.Parse(result.ReplyJson!);
         Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
-        Assert.Equal("unknown: missing", doc.RootElement.GetProperty("error").GetString());
+        Assert.Equal("unknownRequest", doc.RootElement.GetProperty("code").GetString());
+        Assert.Equal("Solicitud no disponible.", doc.RootElement.GetProperty("error").GetString());
+        Assert.DoesNotContain("FAKE-PRIVATE-METHOD", result.ReplyJson!);
+        Assert.DoesNotContain("FAKE-PRIVATE-METHOD", result.LogMessage!);
     }
 
     [Fact]
     public async Task DispatchAsync_missing_method_returns_one_failure_for_valid_id()
     {
-        var dispatcher = new BridgeRpcDispatcher([], method => $"unknown: {method}");
+        var dispatcher = new BridgeRpcDispatcher([], key => key);
         var result = await dispatcher.DispatchAsync("""{"id":"r3","payload":{}}""", CancellationToken.None);
 
         Assert.Equal("r3", result.Id);
@@ -104,11 +109,12 @@ public class BridgeRpcDispatcherTests
     [Fact]
     public async Task DispatchAsync_malformed_json_has_no_reply()
     {
-        var dispatcher = new BridgeRpcDispatcher([], method => $"unknown: {method}");
+        var dispatcher = new BridgeRpcDispatcher([], key => key);
         var result = await dispatcher.DispatchAsync("{", CancellationToken.None);
         Assert.Null(result.Id);
         Assert.Null(result.ReplyJson);
-        Assert.NotNull(result.Exception);
+        Assert.NotNull(result.LogMessage);
+        Assert.Contains("Json", result.LogMessage);
     }
 
     [Fact]
@@ -163,5 +169,6 @@ public class BridgeRpcDispatcherTests
 
         Assert.Equal("cancel-id", result.Id);
         Assert.Null(result.ReplyJson);
+        Assert.Null(result.LogMessage);
     }
 }
