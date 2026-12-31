@@ -47,8 +47,6 @@ export default {
     "setup_restore_error": "无法恢复缺失的计划。请重试。",
     "msg_check_update": "正在检查更新…",
     "msg_check_err": "检查更新时出错。",
-    "msg_err": "错误：",
-    "msg_dl_fail": "下载失败：",
     "msg_dl_prog": "正在下载… ",
     "msg_latest_commits": "最新提交（main）",
     "msg_no_info": "没有可用信息。",

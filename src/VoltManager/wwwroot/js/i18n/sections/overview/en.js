@@ -47,8 +47,6 @@ export default {
     "setup_restore_error": "The missing plans could not be restored. Try again.",
     "msg_check_update": "Checking for updates…",
     "msg_check_err": "Error checking updates.",
-    "msg_err": "Error: ",
-    "msg_dl_fail": "Download failed: ",
     "msg_dl_prog": "Downloading… ",
     "msg_latest_commits": "Latest commits (main)",
     "msg_no_info": "No information available.",

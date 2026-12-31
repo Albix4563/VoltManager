@@ -114,7 +114,6 @@ export default {
     "checkErr": "Unable to check for updates.",
     "dlInstall": "Download and install ",
     "dlProg": "Download… ",
-    "dlFail": "Download failed: ",
     "installing": "Installing, the app will restart…",
     "deferredGame": "A game is running. The update will install after you close the game.",
     "installStuck": "The installer did not start. Try again, or download and run the setup manually from the releases page.",

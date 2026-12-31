@@ -114,7 +114,6 @@ export default {
     "checkErr": "Impossibile controllare gli aggiornamenti.",
     "dlInstall": "Scarica e installa ",
     "dlProg": "Download… ",
-    "dlFail": "Download non riuscito: ",
     "installing": "Installazione in corso, l'app si riavvierà…",
     "deferredGame": "C'è un gioco in esecuzione. L'aggiornamento verrà installato alla chiusura del gioco.",
     "installStuck": "L'installazione non è partita. Riprova oppure scarica e avvia manualmente il setup dalla pagina delle release.",

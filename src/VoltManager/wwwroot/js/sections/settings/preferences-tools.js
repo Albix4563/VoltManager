@@ -38,12 +38,17 @@ function autostartNotice(value, code, errorCode) {
     }
 }
 
+function syncAutostart(api = getSettingsStore()) {
+    if (!api) return;
+    showAutostart(api.startWithWindows, autostartNotice(
+        api.startWithWindows, api.startWithWindowsNoticeCode, api.startWithWindowsErrorCode));
+}
+
 function syncPreferences() {
     const api = getSettingsStore();
     const settings = currentSettings();
     if (!api || !settings) return;
-    showAutostart(api.startWithWindows, autostartNotice(
-        api.startWithWindows, api.startWithWindowsNoticeCode, api.startWithWindowsErrorCode));
+    syncAutostart(api);
     setToggle(document.getElementById('toggle-start-maximized'), !!settings.startMaximized);
     setToggle(document.getElementById('toggle-tray'), !!settings.closeToTray);
 }
@@ -182,7 +187,7 @@ function init() {
     initialized = true;
     listen(document, 'settingsloaded', syncPreferences);
     listen(document, 'langchanged', () => {
-        syncPreferences();
+        syncAutostart();
         for (const [id, copy] of feedbackCopy) renderFeedback(id, copy);
     });
     listen(document.getElementById('pref-autostart'), 'click', onAutostart);

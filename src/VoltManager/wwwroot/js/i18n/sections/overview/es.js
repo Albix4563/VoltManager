@@ -47,8 +47,6 @@ export default {
     "setup_restore_error": "No se pudieron restaurar los planes que faltan. Inténtalo de nuevo.",
     "msg_check_update": "Buscando actualizaciones…",
     "msg_check_err": "Error al buscar actualizaciones.",
-    "msg_err": "Error: ",
-    "msg_dl_fail": "Descarga fallida: ",
     "msg_dl_prog": "Descargando… ",
     "msg_latest_commits": "Últimos commits (main)",
     "msg_no_info": "No hay información disponible.",

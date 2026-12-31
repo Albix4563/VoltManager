@@ -114,7 +114,6 @@ export default {
     "checkErr": "No se pudieron buscar actualizaciones.",
     "dlInstall": "Descargar e instalar ",
     "dlProg": "Descargando… ",
-    "dlFail": "Descarga fallida: ",
     "installing": "Instalando, la aplicación se reiniciará…",
     "deferredGame": "Hay un juego en ejecución. La actualización se instalará al cerrar el juego.",
     "installStuck": "La instalación no se ha iniciado. Vuelve a intentarlo o descarga y ejecuta manualmente el instalador desde la página de versiones.",

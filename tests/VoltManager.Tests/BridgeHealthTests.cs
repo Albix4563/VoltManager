@@ -71,9 +71,11 @@ public sealed class BridgeHealthTests
             """{"id":"second","method":"ok","payload":{}}""",
             CancellationToken.None);
 
-        Assert.NotNull(failed.Exception);
+        Assert.NotNull(failed.LogMessage);
+        Assert.Contains(nameof(InvalidOperationException), failed.LogMessage);
+        Assert.Contains("\"code\":\"operationFailed\"", failed.ReplyJson);
         Assert.Contains("\"ok\":false", failed.ReplyJson);
-        Assert.Null(succeeded.Exception);
+        Assert.Null(succeeded.LogMessage);
         Assert.Contains("\"ok\":true", succeeded.ReplyJson);
     }
 

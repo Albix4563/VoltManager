@@ -114,7 +114,6 @@ export default {
     "checkErr": "无法检查更新。",
     "dlInstall": "下载并安装 ",
     "dlProg": "正在下载… ",
-    "dlFail": "下载失败：",
     "installing": "正在安装，应用将重启…",
     "deferredGame": "检测到游戏正在运行。关闭游戏后将自动安装更新。",
     "installStuck": "安装程序未能启动。请重试，或从发布页面手动下载并运行安装程序。",

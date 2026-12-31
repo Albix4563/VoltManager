@@ -27,7 +27,7 @@ test('bridge clears a rejected RPC timeout immediately', async (t) => {
 
   bridge.respond({ id: bridge.sent[0].id, ok: false, error: 'failure' });
 
-  await assert.rejects(result, /failure/);
+  await assert.rejects(result, error => error?.code === 'operationFailed' && !error.message.includes('failure'));
   assert.equal(bridge.timers.size, 0);
 });
 

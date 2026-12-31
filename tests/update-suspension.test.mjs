@@ -144,10 +144,10 @@ test('manual update check remains wired to the normal checkForUpdates RPC', asyn
 
     const req = env.sent.find(m => m.method === 'checkForUpdates');
     assert.ok(req, 'clicking #btn-check-updates must send checkForUpdates RPC');
-    env.respond({ id: req.id, ok: true, result: { status: 'ok', updateAvailable: false, message: 'Up to date' } });
+    env.respond({ id: req.id, ok: true, result: { status: 'ok', updateAvailable: false, latestVersion: '1.0.0', message: 'FAKE-PRIVATE-CONTEXT' } });
     await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(btnCheck.disabled, false);
     assert.equal(icon.classList.contains('spinning'), false);
-    assert.equal(status.textContent, 'Up to date');
+    assert.equal(status.textContent, i18n.t('upd_status_current'));
 });

@@ -14,11 +14,22 @@ const PROBE_DELAYS_MS = [1000, 2000, 5000, 10000];
 const ERROR_FORWARD_LIMIT = 20;
 const ERROR_FORWARD_WINDOW_MS = 60000;
 
-const nativeErrorCodes = new Set([
-    'operationFailed', 'operationTimedOut', 'invalidRequest', 'unknownRequest',
-    'updateMissingUrl', 'updateOfferExpired', 'updateBusy', 'missingUpdateVersion',
-    'invalidLanguage', 'invalidSettings', 'invalidBackupFile', 'importBackupNotSaved',
-    'invalidPowerAction', 'invalidPowerTime', 'invalidScheduleMode',
+const nativeErrorKeys = new Map([
+    ['operationFailed', 'rpc_operationFailed'],
+    ['operationTimedOut', 'rpc_operationTimedOut'],
+    ['invalidRequest', 'rpc_invalidRequest'],
+    ['unknownRequest', 'rpc_unknownRequest'],
+    ['updateMissingUrl', 'rpc_updateMissingUrl'],
+    ['updateOfferExpired', 'rpc_updateOfferExpired'],
+    ['updateBusy', 'rpc_updateBusy'],
+    ['missingUpdateVersion', 'rpc_missingUpdateVersion'],
+    ['invalidLanguage', 'rpc_invalidLanguage'],
+    ['invalidSettings', 'rpc_invalidSettings'],
+    ['invalidBackupFile', 'rpc_invalidBackupFile'],
+    ['importBackupNotSaved', 'rpc_importBackupNotSaved'],
+    ['invalidPowerAction', 'rpc_invalidPowerAction'],
+    ['invalidPowerTime', 'rpc_invalidPowerTime'],
+    ['invalidScheduleMode', 'rpc_invalidScheduleMode'],
 ]);
 const transportErrorKeys = new Map([
     ['timeout', 'rpc_timeout'], ['bridge_degraded', 'rpc_bridgeDegraded'],
@@ -27,7 +38,7 @@ const transportErrorKeys = new Map([
 
 export function publicErrorText(error, fallback) {
     const code = error?.code;
-    const key = nativeErrorCodes.has(code) ? 'rpc_' + code : transportErrorKeys.get(code);
+    const key = nativeErrorKeys.get(code) ?? transportErrorKeys.get(code);
     if (key && code !== 'operationFailed') {
         const message = I18n?.t(key);
         if (message && message !== key) return message;
@@ -149,7 +160,7 @@ export function installBridge() {
             clearTimeout(entry.timeout);
             markHealthy();
             if (msg.ok) entry.resolve(msg.result);
-            else entry.reject(bridgeError(nativeErrorCodes.has(msg.code) ? msg.code : 'operationFailed'));
+            else entry.reject(bridgeError(nativeErrorKeys.has(msg.code) ? msg.code : 'operationFailed'));
         });
     }
 
