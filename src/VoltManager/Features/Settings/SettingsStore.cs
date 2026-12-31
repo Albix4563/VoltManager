@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using VoltManager.Models;
 using VoltManager.Host;
@@ -16,7 +17,8 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
 
     private bool _mainKnownGood;
     private bool _backupKnownGood;
-    private bool _backupUnreadable;
+    private bool _backupNeedsPreservation;
+    private Guid? _backupRecoveryMarker;
     private string BackupPath => path + ".bak";
 
     internal AppSettings Load(out bool needsThemeMigrationSave)
@@ -28,8 +30,8 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             _mainKnownGood = true;
             SettingsLoadResult backupStatus = ReadBackup(out _, out _, retryTransient: false);
             // Do not turn a locked backup into a failing save from the constructor.
-            needsThemeMigrationSave = needsMigration && !_backupUnreadable;
-            if (backupStatus is SettingsLoadResult.Missing or SettingsLoadResult.Corrupt)
+            needsThemeMigrationSave = needsMigration && !_backupNeedsPreservation;
+            if (!_backupNeedsPreservation && backupStatus is (SettingsLoadResult.Missing or SettingsLoadResult.Corrupt))
                 RefreshBackupFromKnownGoodMain();
             return loaded!;
         }
@@ -47,7 +49,7 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
         {
             Logger.Warn("Loaded settings from last-known-good backup: " + BackupPath);
             if (main != SettingsLoadResult.Unreadable && RestoreMainFromBackup())
-                needsThemeMigrationSave = backupNeedsMigration;
+                needsThemeMigrationSave = backupNeedsMigration && !_backupNeedsPreservation;
             return backup!;
         }
 
@@ -58,7 +60,18 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
     {
         SettingsLoadResult result = TryLoadSettings(BackupPath, out backup, out needsMigration, out _, retryTransient);
         _backupKnownGood = result == SettingsLoadResult.Loaded;
-        _backupUnreadable = result == SettingsLoadResult.Unreadable;
+        _backupNeedsPreservation = result == SettingsLoadResult.Unreadable;
+        try
+        {
+            _backupRecoveryMarker = ReadBackupRecoveryMarker();
+            _backupNeedsPreservation |= _backupRecoveryMarker != null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An inaccessible marker is not evidence that protection was never set.
+            _backupNeedsPreservation = true;
+            Logger.Warn("Could not read settings backup recovery marker: " + ex.Message);
+        }
         return result;
     }
 
@@ -186,25 +199,37 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
     private void CommitWithUnreadBackup(AppSettings settings)
         => WithStagedFile("recovery", stream => JsonSerializer.Serialize(stream, settings, JsonOptions), temporary =>
         {
+            bool rotated = false;
             WithStagedFile("recovery-backup", stream =>
             {
                 using var main = File.OpenRead(path);
                 main.CopyTo(stream);
-            }, RotateUnreadBackup);
+            }, stagedBackup => rotated = TryRotateUnreadBackup(stagedBackup));
+
+            if (!rotated)
+            {
+                // A blocked .bak can stay in place. Commit only if the previous
+                // main is saved by the same replacement; keep .bak pending.
+                Guid marker = EnsureBackupRecoveryMarker();
+                string recovery = Path.Combine(SettingsBackupFolder, $"settings-before-recovery-main-{marker:N}.json");
+                replaceFile(temporary, path, recovery);
+                return;
+            }
 
             // The previous main is already in .bak. Do not have File.Replace
             // write to .bak again: another writer might have made a new backup.
             File.Move(temporary, path, overwrite: true);
         });
 
-    private void RotateUnreadBackup(string stagedBackup)
+    private bool TryRotateUnreadBackup(string stagedBackup)
     {
         try
         {
             File.Move(stagedBackup, BackupPath, overwrite: false);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            string? archived = null;
             try
             {
                 // Preserve the actual backup being displaced before committing the main.
@@ -214,20 +239,27 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
 
                 string recovery = CreateBackupPath("before-recovery-backup");
                 File.Move(BackupPath, recovery, overwrite: false);
-                Logger.Warn("Preserved unread settings backup in recovery backup: " + recovery);
+                archived = recovery;
             }
             catch (FileNotFoundException)
             {
                 // It disappeared after the first move attempt. Still never overwrite.
             }
+            catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warn("Settings backup rotation deferred: " + backupError.Message);
+                return false;
+            }
+            if (archived != null)
+                Logger.Warn("Preserved unread settings backup in recovery backup: " + archived);
 
             // If another writer placed a backup here, this fails without changing
             // either the new backup or the main. Keep the pending protection for a retry.
             File.Move(stagedBackup, BackupPath, overwrite: false);
         }
 
-        _backupKnownGood = true;
-        _backupUnreadable = false;
+        ConfirmBackupRotation();
+        return true;
     }
 
     private void WithStagedFile(string purpose, Action<Stream> stage, Action<string> commit)
@@ -270,10 +302,69 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
 
     internal const string ImportBackupFolder = VoltManagerArtifacts.SettingsImportBackupDirectoryName;
 
+    // This profile directory also survives uninstall when the user keeps data.
+    private string SettingsBackupFolder => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ImportBackupFolder);
+    private string BackupRecoveryMarkerPath => Path.Combine(SettingsBackupFolder, "settings-backup-preservation.pending");
+
+    private Guid? ReadBackupRecoveryMarker()
+    {
+        try
+        {
+            string value = File.ReadAllText(BackupRecoveryMarkerPath);
+            if (value.Length != 32 || !Guid.TryParseExact(value, "N", out Guid marker) || marker == Guid.Empty)
+                throw new IOException("Invalid settings backup recovery marker.");
+            return marker;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private Guid EnsureBackupRecoveryMarker()
+    {
+        if (ReadBackupRecoveryMarker() is Guid existing)
+        {
+            _backupRecoveryMarker = existing;
+            return existing;
+        }
+
+        Directory.CreateDirectory(SettingsBackupFolder);
+        Guid marker = Guid.NewGuid();
+        // Persist the intent before replacing the main so unlock + restart cannot
+        // discard the original backup. The marker owns one rotating main slot.
+        WithStagedFile("recovery-marker", stream => stream.Write(Encoding.ASCII.GetBytes(marker.ToString("N"))),
+            temporary => File.Move(temporary, BackupRecoveryMarkerPath, overwrite: false));
+        _backupRecoveryMarker = marker;
+        return marker;
+    }
+
+    private void ConfirmBackupRotation()
+    {
+        _backupKnownGood = true;
+        _backupNeedsPreservation = false;
+        if (_backupRecoveryMarker is not Guid expected) return;
+
+        try
+        {
+            Guid? current = ReadBackupRecoveryMarker();
+            if (current == expected)
+                File.Delete(BackupRecoveryMarkerPath); // Never remove any of the archived settings.
+            else if (current != null)
+                _backupNeedsPreservation = true;
+
+            _backupRecoveryMarker = current == expected ? null : current;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _backupNeedsPreservation = true;
+            Logger.Warn("Could not clear settings backup recovery marker: " + ex.Message);
+        }
+    }
+
     private string CreateBackupPath(string purpose)
     {
-        // This profile directory also survives uninstall when the user keeps data.
-        string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ImportBackupFolder);
+        string folder = SettingsBackupFolder;
         Directory.CreateDirectory(folder);
         string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
         return Path.Combine(folder, $"settings-{purpose}-{stamp}-{Guid.NewGuid():N}.json");
@@ -330,14 +421,11 @@ internal sealed class SettingsStore(string path, Action<string, string, string> 
             CommitUnconfirmedMain(stream => JsonSerializer.Serialize(stream, settings, JsonOptions));
             // Do not rotate (or overwrite) the backup that recovery may depend on.
             if (!_backupKnownGood && TryCopyAtomically(path, BackupPath, overwrite: false))
-            {
-                _backupKnownGood = true;
-                _backupUnreadable = false;
-            }
+                ConfirmBackupRotation();
             return;
         }
 
-        if (_backupUnreadable)
+        if (_backupNeedsPreservation)
         {
             CommitWithUnreadBackup(settings);
             return;

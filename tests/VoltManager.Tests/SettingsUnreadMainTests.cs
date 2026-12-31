@@ -328,18 +328,142 @@ public sealed class SettingsUnreadMainTests
         var settings = sample.LoadWithBackupLocked();
         settings.Update(state => state.Language = "es");
         byte[] firstMain = File.ReadAllBytes(sample.Path);
-        File.Delete(sample.Backup);
-        Directory.CreateDirectory(sample.Backup);
-        string sentinel = System.IO.Path.Combine(sample.Backup, "keep.txt");
-        File.WriteAllText(sentinel, "synthetic directory contents");
+        string sentinel = sample.OccupyBackupPathWithDirectory();
 
-        Assert.True(Record.Exception(() => settings.Update(state => state.Language = "zh"))
-                is IOException or UnauthorizedAccessException);
+        settings.Update(state => state.Language = "zh");
 
         Assert.Equal("synthetic directory contents", File.ReadAllText(sentinel));
-        Assert.Equal(firstMain, File.ReadAllBytes(sample.Path));
-        Assert.Equal("es", settings.Current.Language);
+        Assert.Equal(firstMain, File.ReadAllBytes(Assert.Single(sample.Archives())));
+        Assert.Equal("zh", new SettingsService(sample.Path).Current.Language);
         Assert.Empty(sample.TemporaryFiles());
+    }
+
+    [Fact]
+    public void Healthy_main_saves_with_persistently_unusable_backup_and_reuses_one_recovery_slot()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteNewerMain(hasBackup: true);
+        string sentinel = sample.OccupyBackupPathWithDirectory();
+        var settings = new SettingsService(sample.Path);
+
+        string? firstSlot = null;
+        for (int i = 0; i < 5; i++)
+        {
+            if (i == 3) settings = new SettingsService(sample.Path);
+            byte[] previous = File.ReadAllBytes(sample.Path);
+            int index = i;
+            settings.Update(state => state.PlanGuidMap["test"] = index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+            string currentSlot = Assert.Single(sample.Archives());
+            firstSlot ??= currentSlot;
+            Assert.Equal(firstSlot, currentSlot);
+            Assert.Equal(previous, File.ReadAllBytes(currentSlot));
+            Assert.Equal("synthetic directory contents", File.ReadAllText(sentinel));
+            Assert.Empty(sample.TemporaryFiles());
+        }
+
+        Assert.Equal("4", new SettingsService(sample.Path).Current.PlanGuidMap["test"]);
+    }
+
+    [Fact]
+    public void Healthy_main_archives_the_actual_bytes_at_replace_boundary()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteNewerMain(hasBackup: true);
+        string sentinel = sample.OccupyBackupPathWithDirectory();
+        byte[] refreshed = "{\"language\":\"zh\",\"themeColor\":\"Blue\"}\n "u8.ToArray();
+        var settings = new SettingsService(sample.Path, (source, destination, archive) =>
+        {
+            Assert.Equal(sample.Path, destination);
+            Assert.NotEqual(sample.Backup, archive);
+            File.WriteAllBytes(destination, refreshed);
+            File.Replace(source, destination, archive);
+        });
+
+        settings.Update(state => state.Language = "es");
+
+        Assert.Equal(refreshed, File.ReadAllBytes(Assert.Single(sample.Archives())));
+        Assert.Equal("synthetic directory contents", File.ReadAllText(sentinel));
+        Assert.Equal("es", settings.Current.Language);
+    }
+
+    [Fact]
+    public void Unavailable_backup_and_failed_main_archive_do_not_publish_and_allow_retry()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteNewerMain(hasBackup: true);
+        string sentinel = sample.OccupyBackupPathWithDirectory();
+        byte[] previous = File.ReadAllBytes(sample.Path);
+        bool fail = true;
+        var settings = new SettingsService(sample.Path, (source, destination, archive) =>
+        {
+            if (fail) throw new IOException("Synthetic protected main replacement refusal");
+            File.Replace(source, destination, archive);
+        });
+        int changes = 0;
+        settings.SettingsChanged += _ => changes++;
+
+        Assert.Throws<IOException>(() => settings.Update(state => state.Language = "es"));
+        Assert.Equal(previous, File.ReadAllBytes(sample.Path));
+        Assert.Equal("synthetic directory contents", File.ReadAllText(sentinel));
+        Assert.Equal("it", settings.Current.Language);
+        Assert.Equal(0, changes);
+        Assert.Empty(sample.Archives());
+
+        fail = false;
+        settings.Update(state => state.Language = "es");
+        Assert.Equal(previous, File.ReadAllBytes(Assert.Single(sample.Archives())));
+        Assert.Equal("es", settings.Current.Language);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public void Backup_unavailable_during_degraded_save_is_still_archived_after_unlock_and_restart()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteNewerMain(hasBackup: true);
+        byte[] originalBackup = File.ReadAllBytes(sample.Backup);
+        string sentinel = sample.OccupyBackupPathWithDirectory();
+        byte[] originalMain = File.ReadAllBytes(sample.Path);
+
+        var degraded = new SettingsService(sample.Path);
+        degraded.Update(state => state.Language = "es");
+        string mainRecovery = Assert.Single(sample.Archives());
+        Assert.Equal(originalMain, File.ReadAllBytes(mainRecovery));
+        Assert.True(File.Exists(sample.PendingMarker));
+
+        File.Delete(sentinel);
+        Directory.Delete(sample.Backup);
+        File.WriteAllBytes(sample.Backup, originalBackup);
+        var restarted = new SettingsService(sample.Path);
+        Assert.Equal("es", restarted.Current.Language);
+
+        restarted.Update(state => state.Language = "zh");
+
+        Assert.False(File.Exists(sample.PendingMarker));
+        Assert.Equal(originalMain, File.ReadAllBytes(mainRecovery));
+        Assert.Single(sample.Archives(), file => originalBackup.SequenceEqual(File.ReadAllBytes(file)));
+        Assert.Equal("es", sample.ReadBackupLanguage());
+        Assert.Equal("zh", new SettingsService(sample.Path).Current.Language);
+    }
+
+    [Fact]
+    public void Unavailable_backup_and_occupied_marker_path_fail_without_replacing_main()
+    {
+        using var sample = new FakeProfile();
+        sample.WriteNewerMain(hasBackup: true);
+        string sentinel = sample.OccupyBackupPathWithDirectory();
+        byte[] previous = File.ReadAllBytes(sample.Path);
+        Directory.CreateDirectory(sample.ArchiveDirectory);
+        File.WriteAllText(sample.PendingMarker, "not a recovery transaction id");
+        var settings = new SettingsService(sample.Path);
+
+        Assert.True(Record.Exception(() => settings.Update(state => state.Language = "es"))
+            is IOException or UnauthorizedAccessException);
+        Assert.Equal(previous, File.ReadAllBytes(sample.Path));
+        Assert.Equal("synthetic directory contents", File.ReadAllText(sentinel));
+        Assert.Equal("not a recovery transaction id", File.ReadAllText(sample.PendingMarker));
+        Assert.Equal("it", settings.Current.Language);
     }
 
     [Fact]
@@ -365,6 +489,7 @@ public sealed class SettingsUnreadMainTests
         public string Path => System.IO.Path.Combine(_root, "settings.json");
         public string Backup => Path + ".bak";
         public string ArchiveDirectory => System.IO.Path.Combine(_root, SettingsStore.ImportBackupFolder);
+        public string PendingMarker => System.IO.Path.Combine(ArchiveDirectory, "settings-backup-preservation.pending");
         public IEnumerable<string> Archives() => Directory.Exists(ArchiveDirectory)
             ? Directory.EnumerateFiles(ArchiveDirectory, "settings-before-recovery-*.json")
             : [];
@@ -381,6 +506,15 @@ public sealed class SettingsUnreadMainTests
             });
             File.AppendAllText(Path, "\r\n  \r\n");
             if (!hasBackup) File.Delete(Backup);
+        }
+
+        public string OccupyBackupPathWithDirectory()
+        {
+            File.Delete(Backup);
+            Directory.CreateDirectory(Backup);
+            string sentinel = System.IO.Path.Combine(Backup, "keep.txt");
+            File.WriteAllText(sentinel, "synthetic directory contents");
+            return sentinel;
         }
 
         public string? ReadBackupLanguage()
