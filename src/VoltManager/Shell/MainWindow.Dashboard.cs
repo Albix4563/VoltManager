@@ -25,7 +25,6 @@ public partial class MainWindow
     private Task<CoreWebView2Environment>? _failedDashboardEnvironment;
     private CancellationTokenSource? _controllerLifetime;
     private long _dashboardRevision;
-    private long _explicitOpenRevision, _hardCloseRevision;
     private HostBridge? _bridge;
     private bool _hostEventsWired;
     private bool _webViewReady;
@@ -133,12 +132,12 @@ public partial class MainWindow
         _bridge.ExitRequested += RequestExitFromBridge;
         _bridge.MinimizeToTrayRequested += () =>
         {
-            long request = _explicitOpenRevision;
+            long request = _presentation.OpenIntentRevision;
             // Do not dispose the controller from inside its own RPC callback. The
             // queued request also loses authority to a later open or replacement.
             Dispatcher.BeginInvoke(() =>
             {
-                if (request == _explicitOpenRevision && IsCurrentDashboard(control, epoch) &&
+                if (request == _presentation.OpenIntentRevision && IsCurrentDashboard(control, epoch) &&
                     _webViewLifecycleBinding.IsCurrent(core))
                     HideToTray();
             });

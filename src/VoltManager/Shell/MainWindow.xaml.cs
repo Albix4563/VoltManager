@@ -26,12 +26,10 @@ public partial class MainWindow : Window
     private readonly UpdateLifecycleCoordinator _updateLifecycle;
     private readonly UpdateReadyNotifier _updateReady;
     private int _gamingReminderPromptRunning;
-    private bool _initialLaunchAllowed = true;
+    private readonly MainWindowPresentationState _presentation = new();
     private bool _exiting;
     private readonly bool _justUpdated;
     private readonly bool _startMinimized;
-    private bool _hasShownWindow;
-    private WindowState _lastVisibleWindowState = WindowState.Normal;
     private int _runtimeStopped;
 
     internal GamingModeController GamingMode => _gamingMode;
@@ -105,7 +103,7 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) => UpdateWebViewVisibility();
         StateChanged += (_, _) =>
         {
-            _lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(WindowState, _lastVisibleWindowState);
+            _presentation.RememberVisibleState(WindowState);
             UpdateWebViewVisibility();
             if (WindowState == WindowState.Normal) UpdateAdaptiveMinimumSize();
         };
@@ -149,8 +147,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            _hasShownWindow = true;
-            _lastVisibleWindowState = MainWindowStatePolicy.RememberVisibleState(initialState, _lastVisibleWindowState);
+            _presentation.RecordInitialPresentationDecision(initialState);
             WindowState = initialState;
         }
     }
@@ -158,7 +155,7 @@ public partial class MainWindow : Window
     private async void OnFirstDashboardLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnFirstDashboardLoaded;
-        if (_initialLaunchAllowed && !_startMinimized && IsVisible)
+        if (_presentation.InitialLaunchAllowed && !_startMinimized && IsVisible)
             await ShowFromTrayWithFeedbackAsync(activateWindow: false);
     }
 

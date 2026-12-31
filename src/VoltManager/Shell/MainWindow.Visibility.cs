@@ -44,9 +44,7 @@ public partial class MainWindow
 
     private void HideToTray()
     {
-        ++_explicitOpenRevision;
-        ++_hardCloseRevision;
-        _initialLaunchAllowed = false;
+        _presentation.RecordHardHide();
         _webViewTray.HideToTray(beforeHardHide: () =>
         {
             // Only interrupted/failed opens release the document and roll back their route.
@@ -66,7 +64,7 @@ public partial class MainWindow
         if (_exiting || _runtimeStopped != 0) return;
         if (activateWindow)
         {
-            ++_explicitOpenRevision;
+            _presentation.RecordExplicitOpen();
             if (_webViewTray.IsParked)
             {
                 if (_webViewTray.TryShowParkedDashboard())
@@ -103,9 +101,9 @@ public partial class MainWindow
         Task restore = _webViewTray.ShowFromTrayAsync(activateWindow);
         if (!_webViewTray.TryGetActiveEpoch(out var epoch)) return;
         long revision = _dashboardRevision;
-        long visibility = _webViewTray.VisibilityRevision, intent = _explicitOpenRevision;
+        long visibility = _webViewTray.VisibilityRevision, intent = _presentation.OpenIntentRevision;
         bool Current() => revision == _dashboardRevision && visibility == _webViewTray.VisibilityRevision &&
-                          intent == _explicitOpenRevision && _webViewTray.CanPresent(epoch);
+                          intent == _presentation.OpenIntentRevision && _webViewTray.CanPresent(epoch);
         try
         {
             if (!Current()) return;
@@ -126,16 +124,11 @@ public partial class MainWindow
     private void ShowWindowShell()
     {
         if (_exiting || _runtimeStopped != 0) return;
-        long beforeShow = _hardCloseRevision;
+        long beforeShow = _presentation.HardHideRevision;
         var open = _trayOpen;
-        bool Current() => !_exiting && _runtimeStopped == 0 && beforeShow == _hardCloseRevision &&
+        bool Current() => !_exiting && _runtimeStopped == 0 && beforeShow == _presentation.HardHideRevision &&
             (open == null || OwnsTrayOpen(open) && !_dashboardLoadFailed);
-        WindowState targetState = MainWindowStatePolicy.GetRestoreFromTrayState(
-            _hasShownWindow,
-            !_hasShownWindow && _app.Settings.ReadSnapshot.StartMaximized,
-            _lastVisibleWindowState);
-        _hasShownWindow = true;
-        _lastVisibleWindowState = targetState;
+        WindowState targetState = _presentation.PrepareRestore(() => _app.Settings.ReadSnapshot.StartMaximized);
         WindowState = targetState;
         if (!Current()) return;
         ShowInTaskbar = true;
