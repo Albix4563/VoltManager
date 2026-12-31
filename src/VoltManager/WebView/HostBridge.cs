@@ -67,7 +67,7 @@ public class HostBridge : IDisposable
                 () => MinimizeToTrayRequested?.Invoke(),
                 () => FreshStateRequested?.Invoke(),
                 dashboardUpdates),
-            method => _loc.T("Error_UnknownMethod", method));
+            key => _loc.T(key));
     }
 
     public void Attach()
@@ -101,7 +101,7 @@ public class HostBridge : IDisposable
         catch { source = ""; }
         if (!WebViewNavigationPolicy.IsTrustedAppUri(source))
         {
-            Logger.Warn("Web message ignored from unexpected source: " + source);
+            Logger.Warn("Web message ignored from unexpected source");
             return;
         }
 
@@ -109,7 +109,7 @@ public class HostBridge : IDisposable
         try { json = e.WebMessageAsJson; }
         catch (Exception ex)
         {
-            Logger.Error("Could not read web message", ex);
+            Logger.Error(BridgeRpc.FormatDiagnostic("Could not read web message", ex));
             return;
         }
 
@@ -140,8 +140,8 @@ public class HostBridge : IDisposable
     private async Task HandleMessageAsync(string json)
     {
         BridgeRpcDispatchResult result = await _dispatcher.DispatchAsync(json, _lifetime.Token);
-        if (result.Exception != null && result.LogMessage != null)
-            Logger.Error(result.LogMessage, result.Exception);
+        if (result.LogMessage != null)
+            Logger.Error(result.LogMessage);
 
         if (!IsStopped && result.ReplyJson != null)
             PostReplyJson(result.ReplyJson);

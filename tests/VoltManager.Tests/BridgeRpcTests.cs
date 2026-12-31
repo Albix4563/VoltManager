@@ -19,16 +19,20 @@ public class BridgeRpcTests
 
         Assert.True(failure.ShouldReply);
         Assert.Equal("rpc-42", failure.Id);
-        Assert.Equal("plan switch denied", failure.ErrorMessage);
-        Assert.Contains("rpc-42", failure.LogMessage);
+        Assert.Equal(BridgeRpc.ErrorCode.OperationFailed, failure.Code);
+        Assert.Equal(BridgeRpc.DefaultFailureMessage, failure.ErrorMessage);
+        Assert.Contains(nameof(InvalidOperationException), failure.LogMessage);
+        Assert.DoesNotContain("rpc-42", failure.LogMessage);
+        Assert.DoesNotContain("plan switch denied", failure.LogMessage);
 
-        string json = BridgeRpc.FormatFailure(failure.Id!, failure.ErrorMessage);
+        string json = BridgeRpc.FormatFailure(failure);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
         Assert.Equal("rpc-42", root.GetProperty("id").GetString());
         Assert.False(root.GetProperty("ok").GetBoolean());
-        Assert.Equal("plan switch denied", root.GetProperty("error").GetString());
+        Assert.Equal("operationFailed", root.GetProperty("code").GetString());
+        Assert.Equal(BridgeRpc.DefaultFailureMessage, root.GetProperty("error").GetString());
         Assert.False(root.TryGetProperty("result", out _));
     }
 
@@ -39,8 +43,9 @@ public class BridgeRpcTests
 
         Assert.False(failure.ShouldReply);
         Assert.Null(failure.Id);
-        Assert.Equal("malformed", failure.ErrorMessage);
-        Assert.Contains("none", failure.LogMessage);
+        Assert.Equal(BridgeRpc.DefaultFailureMessage, failure.ErrorMessage);
+        Assert.Contains("Bridge request failed", failure.LogMessage);
+        Assert.DoesNotContain("malformed", failure.LogMessage);
     }
 
     [Fact]
@@ -61,12 +66,12 @@ public class BridgeRpcTests
         var ex = new ArgumentException("bad payload");
         string viaHelper = BridgeRpc.FormatFailure("rpc-9", ex);
         var failure = BridgeRpc.OnDispatchException("rpc-9", ex);
-        string viaFailure = BridgeRpc.FormatFailure(failure.Id!, failure.ErrorMessage);
+        string viaFailure = BridgeRpc.FormatFailure(failure);
 
         Assert.Equal(viaFailure, viaHelper);
         using var doc = JsonDocument.Parse(viaHelper);
         Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
-        Assert.Equal("bad payload", doc.RootElement.GetProperty("error").GetString());
+        Assert.Equal(BridgeRpc.DefaultFailureMessage, doc.RootElement.GetProperty("error").GetString());
     }
 
     [Fact]
@@ -143,14 +148,14 @@ public class BridgeRpcTests
         Exception thrown = new Exception("method blew up");
 
         BridgeRpc.DispatchFailure failure = BridgeRpc.OnDispatchException(id, thrown);
-        // Caller logs failure.LogMessage + exception; process continues.
-        Assert.Contains("Bridge message handling failed", failure.LogMessage);
+        // Caller logs only technical metadata; process continues.
+        Assert.Contains("Bridge request failed", failure.LogMessage);
 
         Assert.True(failure.ShouldReply);
-        string reply = BridgeRpc.FormatFailure(failure.Id!, failure.ErrorMessage);
+        string reply = BridgeRpc.FormatFailure(failure);
 
         using var doc = JsonDocument.Parse(reply);
         Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
-        Assert.Equal("method blew up", doc.RootElement.GetProperty("error").GetString());
+        Assert.Equal(BridgeRpc.DefaultFailureMessage, doc.RootElement.GetProperty("error").GetString());
     }
 }

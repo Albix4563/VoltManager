@@ -47,8 +47,6 @@ export default {
     "setup_restore_error": "Impossibile ripristinare i piani mancanti. Riprova.",
     "msg_check_update": "Controllo aggiornamenti in corso…",
     "msg_check_err": "Errore durante il controllo.",
-    "msg_err": "Errore: ",
-    "msg_dl_fail": "Download fallito: ",
     "msg_dl_prog": "Download… ",
     "msg_latest_commits": "Ultimi commit (main)",
     "msg_no_info": "Nessuna informazione disponibile.",

@@ -76,16 +76,23 @@
   <data name="Plan_Balanced" xml:space="preserve"><value>Balanced</value></data>
   <data name="Plan_Performance" xml:space="preserve"><value>Performance</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Error_OperationFailed" xml:space="preserve"><value>The operation could not be completed. Try again.</value></data>
+  <data name="Error_OperationTimedOut" xml:space="preserve"><value>The operation took too long. Try again.</value></data>
+  <data name="Error_InvalidRequest" xml:space="preserve"><value>This request could not be processed.</value></data>
+  <data name="Error_UnknownRequest" xml:space="preserve"><value>This operation is not available.</value></data>
+  <data name="Error_UpdateMissingUrl" xml:space="preserve"><value>The download link is missing. Check for updates again.</value></data>
+  <data name="Error_UpdateOfferExpired" xml:space="preserve"><value>This update could not be verified. Check for updates again.</value></data>
+  <data name="Error_UpdateBusy" xml:space="preserve"><value>An update is already being prepared. Wait for it to finish.</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>Unknown method: {0}</value></data>
   <data name="Error_InvalidLanguage" xml:space="preserve"><value>Select a supported language.</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>Unknown power plan: {0}</value></data>
-  <data name="Error_InvalidSettings" xml:space="preserve"><value>Invalid settings</value></data>
+  <data name="Error_InvalidSettings" xml:space="preserve"><value>The settings are not valid.</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Gaming mode control unavailable</value></data>
-  <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Missing update version</value></data>
+  <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>The update version is missing. Check for updates again.</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>Missing planGuid</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>Missing settingKey</value></data>
   <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>The previous settings could not be backed up. No settings were changed.</value></data>
-  <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Invalid backup file</value></data>
+  <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Choose a valid VoltManager settings backup.</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Schedule PC action</value></data>
   <data name="Tray_ScheduleShutdown" xml:space="preserve"><value>Shut down</value></data>
@@ -116,9 +123,9 @@
   <data name="Schedule_ScheduledAt" xml:space="preserve"><value>scheduled at</value></data>
   <data name="Dialog_ScheduleExitWarning" xml:space="preserve"><value>A scheduled action is active.\n\nExiting VoltManager will cancel the schedule.\n\nExit anyway?</value></data>
   <data name="Dialog_ReplaceScheduledAction" xml:space="preserve"><value>A schedule is already active. Replace it with the new one?</value></data>
-  <data name="Error_InvalidPowerAction" xml:space="preserve"><value>Invalid power action.</value></data>
-  <data name="Error_InvalidPowerTime" xml:space="preserve"><value>Invalid time format. Use HH:mm.</value></data>
-  <data name="Error_InvalidScheduleMode" xml:space="preserve"><value>Invalid schedule mode. Use 'relative' or 'daily'.</value></data>
+  <data name="Error_InvalidPowerAction" xml:space="preserve"><value>Select a supported power action.</value></data>
+  <data name="Error_InvalidPowerTime" xml:space="preserve"><value>Enter a time in HH:mm format.</value></data>
+  <data name="Error_InvalidScheduleMode" xml:space="preserve"><value>Choose a countdown or a daily time.</value></data>
   <data name="JumpList_Shutdown30" xml:space="preserve"><value>Shutdown in 30 min</value></data>
   <data name="JumpList_Shutdown60" xml:space="preserve"><value>Shutdown in 1h</value></data>
   <data name="JumpList_Sleep30" xml:space="preserve"><value>Sleep in 30 min</value></data>

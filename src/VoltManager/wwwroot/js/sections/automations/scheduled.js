@@ -2,7 +2,7 @@
  * Automations: scheduled shutdown/restart/sleep form, deadline countdown,
  * immediate power actions, and host synchronization.
  */
-import { Host } from '../../core/bridge.js';
+import { Host, publicErrorText } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../../core/dom.js';
 import { installLifecycle } from '../../core/lifecycle.js';
@@ -17,6 +17,8 @@ let pending = false, editing = false, mode = 'relative', preset = '30';
 let draftActions = { relative: 'shutdown', daily: 'shutdown' }, cleanDraft;
 let notice = { key: '', detail: '', error: false };
 let countdownTimer = null, routeVisible = false, wired = false;
+let systemStatusCopy = null;
+let systemStatusTimer = null;
 
 function t(key) {
     return I18n.feature('system', key, I18n.getLang());
@@ -79,6 +81,7 @@ export function refreshLabels() {
     });
     Object.entries({ '.sys-opt-shutdown': 'shutdown', '.sys-opt-restart': 'restart', '.sys-opt-sleep': 'sleep' })
         .forEach(([sel, key]) => document.querySelectorAll(sel).forEach(el => { el.textContent = t(key); }));
+    renderSystemStatus();
     const panel = byId('schedule-panel');
     if (panel) {
         panel.querySelectorAll('[data-schedule-label]').forEach(el => { el.textContent = t(el.dataset.scheduleLabel); });
@@ -128,7 +131,7 @@ export function renderSchedule() {
     if (restart) restart.hidden = restart.disabled = !daily;
     if (action.value !== draftActions[mode]) action.value = draftActions[mode];
 
-    let msg = notice.key ? t(notice.key) : notice.detail;
+    let msg = notice.key ? t(notice.key) : (typeof notice.detail === 'function' ? notice.detail() : notice.detail);
     if (!known) msg = t(reading && Host.available ? 'awaitingHost' : 'stateUnavailable');
     else if (pending && !msg) msg = t('awaitingHost');
     const feedback = byId('schedule-feedback'), retry = byId('btn-check-schedule');
@@ -270,9 +273,9 @@ async function changeSchedule(request) {
             } else setFeedback('scheduleChanged');
         }
     } catch (error) {
-        if (/timeout/i.test(error?.message || '') || error?.code === 'timeout') {
+        if (error?.code === 'timeout' || error?.code === 'operationTimedOut') {
             setFeedback('unconfirmedChange', '', true); known = false; await readSchedule();
-        } else setFeedback('', error?.message || t('stateUnavailable'), true);
+        } else setFeedback('', () => publicErrorText(error, t('stateUnavailable')), true);
     } finally {
         pending = false;
         renderSchedule();
@@ -283,13 +286,25 @@ async function changeSchedule(request) {
     }
 }
 
-function setSystemStatus(text, isError) {
+function renderSystemStatus() {
     const el = byId('system-status');
     if (!el) return;
-    el.textContent = text;
-    el.classList.remove('hidden', 'ok', 'err');
-    el.classList.add(isError ? 'err' : 'ok');
-    if (text) setTimeout(() => { if (el.textContent === text) el.classList.add('hidden'); }, 4000);
+    el.textContent = systemStatusCopy?.() || '';
+    el.classList.toggle('hidden', !systemStatusCopy);
+    el.classList.toggle('err', Boolean(systemStatusCopy));
+    if (systemStatusCopy) el.classList.remove('ok');
+}
+
+function setSystemStatus(copy) {
+    clearTimeout(systemStatusTimer);
+    systemStatusCopy = copy;
+    renderSystemStatus();
+    systemStatusTimer = setTimeout(() => {
+        if (systemStatusCopy !== copy) return;
+        systemStatusCopy = null;
+        systemStatusTimer = null;
+        renderSystemStatus();
+    }, 4000);
 }
 
 function wireUi() {
@@ -340,7 +355,7 @@ function wireUi() {
         if (!window.confirm(t(btn.dataset.powerAction === 'restart' ? 'confirmRestart' : 'confirmShutdown'))) return;
         btn.disabled = true;
         try { await Host.call('executePowerAction', { action: btn.dataset.powerAction }); }
-        catch (err) { setSystemStatus(err.message, true); }
+        catch (err) { setSystemStatus(() => publicErrorText(err)); }
         finally { btn.disabled = false; }
     });
 }

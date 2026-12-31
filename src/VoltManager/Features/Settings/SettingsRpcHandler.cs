@@ -3,6 +3,7 @@ using System.Text.Json;
 using VoltManager.Features.SystemTools;
 using VoltManager.Localization;
 using VoltManager.Models;
+using VoltManager.WebView;
 using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Features.Settings;
@@ -56,6 +57,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                     settings = _settings.Current,
                     startWithWindows = observed,
                     startWithWindowsNotice = observed.HasValue ? null : _loc.T("Startup_StatusUnknown"),
+                    startWithWindowsNoticeCode = observed.HasValue ? null : "statusUnknown",
                     theme = _actions.GetWebTheme(),
                     themeCatalog = _actions.GetWebThemeCatalog(),
                     resolvedLanguage = _loc.CurrentLanguage,
@@ -73,7 +75,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             case "saveSettings":
             {
                 AppSettings settings = BridgePayload.Deserialize<AppSettings>(
-                    payload, _loc.T("Error_InvalidSettings"));
+                    payload, BridgeRpc.ErrorCode.InvalidSettings);
                 SettingsImport.PreserveRuntimeOwnedSettings(settings, _settings.Current);
                 _settings.Update(settings);
                 _actions.RefreshAppPowerProfiles();
@@ -84,9 +86,10 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             case "setLanguage":
             {
                 string lang = BridgePayload.RequiredString(
-                    payload, "language", _loc.T("Error_InvalidLanguage"));
+                    payload, "language", BridgeRpc.ErrorCode.InvalidLanguage);
                 if (!LanguageResolver.IsSupported(lang))
-                    throw new ArgumentException(_loc.T("Error_InvalidLanguage"));
+                    throw BridgeRpc.WithPublicError(new ArgumentException("Unsupported language."),
+                        BridgeRpc.ErrorCode.InvalidLanguage);
                 string normalized = LanguageResolver.Normalize(lang);
                 _settings.Update(state => state.Language = normalized);
                 ApplyRuntimeLanguage(normalized);
@@ -97,19 +100,25 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             {
                 bool enable = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
                 bool okStart;
-                string? message = null;
+                string? noticeCode = null;
                 try { okStart = await Task.Run(() => _actions.SetStartWithWindows(enable), cancellationToken); }
                 catch (StartupService.LocationRefusedException)
                 {
                     okStart = false;
-                    message = _loc.T("Startup_UseInstaller");
+                    noticeCode = "useInstaller";
                 }
                 bool? actualEnabled = okStart
                     ? enable
                     : await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken);
                 if (actualEnabled is bool confirmed) _settings.Update(state => state.StartWithWindows = confirmed);
-                if (!actualEnabled.HasValue && message == null) message = _loc.T("Startup_StatusUnknown");
-                return new { success = okStart, enabled = actualEnabled, message };
+                if (!actualEnabled.HasValue && noticeCode == null) noticeCode = "statusUnknown";
+                string? message = noticeCode switch
+                {
+                    "useInstaller" => _loc.T("Startup_UseInstaller"),
+                    "statusUnknown" => _loc.T("Startup_StatusUnknown"),
+                    _ => null,
+                };
+                return new { success = okStart, enabled = actualEnabled, noticeCode, message };
             }
 
             case "setStartMaximized":
@@ -178,12 +187,18 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             return new { success = false, cancelled = true };
 
         string json = await File.ReadAllTextAsync(path, cancellationToken);
-        AppSettings imported = SettingsImport.Parse(json, _loc.T("Error_InvalidBackupFile"));
+        AppSettings imported;
+        try { imported = SettingsImport.Parse(json, _loc.T("Error_InvalidBackupFile")); }
+        catch (ArgumentException ex)
+        {
+            throw BridgeRpc.WithPublicError(ex, BridgeRpc.ErrorCode.InvalidBackupFile);
+        }
         string backupPath;
         try { backupPath = _settings.Import(imported, _loc.CurrentLanguage, cancellationToken); }
         catch (SettingsImportBackupException ex)
         {
-            throw new IOException(_loc.T("Error_ImportBackupNotSaved"), ex);
+            throw BridgeRpc.WithPublicError(new IOException(_loc.T("Error_ImportBackupNotSaved"), ex),
+                BridgeRpc.ErrorCode.ImportBackupNotSaved);
         }
 
         if (LanguageResolver.IsSupported(imported.Language))

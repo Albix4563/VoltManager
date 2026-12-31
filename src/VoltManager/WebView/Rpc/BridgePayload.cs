@@ -55,6 +55,24 @@ public static class BridgePayload
         }
     }
 
+    internal static string RequiredString(JsonElement payload, string propertyName, BridgeRpc.ErrorCode code)
+        => MarkValidationFailure(code, () => RequiredString(payload, propertyName, code.ToString()));
+
+    internal static bool RequiredBoolean(JsonElement payload, string propertyName, BridgeRpc.ErrorCode code)
+        => MarkValidationFailure(code, () => RequiredBoolean(payload, propertyName, code.ToString()));
+
+    internal static int RequiredInt32(JsonElement payload, string propertyName, BridgeRpc.ErrorCode code)
+        => MarkValidationFailure(code, () => RequiredInt32(payload, propertyName, code.ToString()));
+
+    internal static T Deserialize<T>(JsonElement payload, BridgeRpc.ErrorCode code)
+        => MarkValidationFailure(code, () => Deserialize<T>(payload, code.ToString()));
+
+    private static T MarkValidationFailure<T>(BridgeRpc.ErrorCode code, Func<T> validate)
+    {
+        try { return validate(); }
+        catch (ArgumentException ex) { throw BridgeRpc.WithPublicError(ex, code); }
+    }
+
     private static JsonElement RequiredProperty(JsonElement payload, string propertyName, string errorMessage)
     {
         if (payload.ValueKind != JsonValueKind.Object

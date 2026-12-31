@@ -20,16 +20,11 @@ function formatVersion(ver) {
 }
 
 function errorMessage(data) {
-    const map = {
-        offline: 'changelog_offline',
-        ratelimited: 'changelog_ratelimited',
-        error: 'changelog_error',
-    };
-    const key = map[data.status];
-    const fallback = data.message || I18n.t('changelog_error');
-    if (!key) return fallback;
-    const translated = I18n.t(key);
-    return translated === key ? fallback : translated;
+    switch (data.status) {
+        case 'offline': return I18n.t('changelog_offline');
+        case 'ratelimited': return I18n.t('changelog_ratelimited');
+        default: return I18n.t('changelog_error');
+    }
 }
 
 function releaseHtml(rel) {
@@ -97,8 +92,9 @@ export function initChangelog() {
             return;
         }
         if (data.status === 'norelease') {
-            setStatus(data.message || '', false);
-            listEl.innerHTML = (data.commits && data.commits.length)
+            const hasCommits = Array.isArray(data.commits) && data.commits.length > 0;
+            setStatus(I18n.t(hasCommits ? 'changelog_commits_only' : 'upd_status_no_release'), false);
+            listEl.innerHTML = hasCommits
                 ? commitsHtml(data.commits)
                 : '<p class="text-body-md text-on-surface-variant">' + esc(I18n.t('changelog_empty')) + '</p>';
             return;
@@ -120,9 +116,9 @@ export function initChangelog() {
             const data = await Host.call('getReleaseHistory');
             render(data);
             lastData = data;
-        } catch (err) {
-            setStatus(I18n.t('changelog_error') + ' ' + err.message, true);
-            listEl.innerHTML = '<p class="text-body-md text-on-surface-variant">' + esc(I18n.t('changelog_error')) + '</p>';
+        } catch {
+            lastData = { status: 'error' };
+            render(lastData);
         } finally {
             loading = false;
         }

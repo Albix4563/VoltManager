@@ -148,19 +148,20 @@ test('host event listeners are isolated, can be removed once and still notify th
   assert.equal(bridge.documentEvents.filter(event => event.type === 'demoEvent').length, 3);
 });
 
-test('Host.fail surfaces the message once, returns it and never masks the original failure', (t) => {
+test('Host.fail surfaces safe copy once, returns it and tolerates a broken status hook', (t) => {
   const bridge = createBridge(t);
   const shown = [];
+  const fallback = 'The operation could not be completed. Try again.';
 
   assert.equal(
     bridge.window.Host.fail(new Error('bridge exploded'), (message, isError) => shown.push([message, isError])),
-    'bridge exploded'
+    fallback
   );
-  assert.deepEqual(shown, [['bridge exploded', true]]);
-  assert.equal(bridge.window.Host.fail(null), 'Error');
+  assert.deepEqual(shown, [[fallback, true]]);
+  assert.equal(bridge.window.Host.fail(null), fallback);
   assert.equal(
     bridge.window.Host.fail(new Error('still returned'), () => { throw new Error('status UI broke'); }),
-    'still returned'
+    fallback
   );
 });
 

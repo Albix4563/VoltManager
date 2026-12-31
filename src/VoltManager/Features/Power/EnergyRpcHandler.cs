@@ -39,7 +39,7 @@ public sealed class EnergyRpcHandler : IBridgeRpcHandler
         new BatteryAndBrightnessRpcHandler(actions, loc, dialogs),
         new PowerPlanRpcHandler(actions),
         new PowerAutomationRpcHandler(actions, settings, loc),
-        new ScheduledPowerRpcHandler(actions, loc),
+        new ScheduledPowerRpcHandler(actions),
         new PowerPlanParameterRpcHandler(actions, loc),
     ];
 }

@@ -1,7 +1,7 @@
 /**
  * Update modal UI, download/install handoff, snooze/skip actions, and welcome-queued handoff.
  */
-import { Host } from '../../core/bridge.js';
+import { Host, publicErrorText } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { createModalFocus } from '../../core/overlays/modal-focus.js';
 import { isWelcomeOpen } from '../../core/overlays/welcome.js';
@@ -20,6 +20,7 @@ let installHandoffTimer = 0;
 let modalFocus = null;
 let modalBusy = false;
 let modalRelease = null;
+let modalNotice = null;
 
 function dialogFor(overlay) {
     return modalFocus ??= createModalFocus(overlay, {
@@ -93,6 +94,7 @@ export function refreshLabels() {
     };
     Object.entries(map).forEach(([id, text]) => { const el = document.getElementById(id); if (el) el.textContent = text; });
     refreshDownloadLabels();
+    renderModalNotice();
 }
 
 function mountUpdateModalActions() {
@@ -145,7 +147,6 @@ export function openUpdateModal(info) {
     const progWrap = document.getElementById('upd-modal-progress-wrap');
     const progBar = document.getElementById('upd-modal-bar');
     const progLabel = document.getElementById('upd-modal-prog-label');
-    const stateMsg = document.getElementById('upd-modal-state-msg');
     const btnInstall = document.getElementById('upd-modal-btn-install');
     const btnDismiss = document.getElementById('upd-modal-btn-dismiss');
 
@@ -170,7 +171,7 @@ export function openUpdateModal(info) {
     if (progWrap) progWrap.classList.add('hidden');
     if (progBar) progBar.style.width = '0%';
     if (progLabel) progLabel.textContent = '0%';
-    if (stateMsg) stateMsg.classList.add('hidden');
+    setModalNotice(null);
     if (btnInstall) refreshDownloadLabels();
     if (btnDismiss) btnDismiss.textContent = tr('upd_modal_btn_later', lt('later'));
     setModalActionsDisabled(false);
@@ -213,12 +214,17 @@ export function closeUpdateModal() {
     modalFocus?.close();
 }
 
-function showUpdateModalError(stateMsg, msg) {
-    if (stateMsg) {
-        stateMsg.textContent = msg;
-        stateMsg.classList.remove('hidden');
-    }
-    setStatus(msg, true);
+function renderModalNotice() {
+    const node = document.getElementById('upd-modal-state-msg');
+    if (!node) return;
+    node.textContent = modalNotice?.() || '';
+    node.classList.toggle('hidden', !modalNotice);
+}
+
+function setModalNotice(copy, statusError = null) {
+    modalNotice = copy;
+    renderModalNotice();
+    if (statusError !== null) setStatus(copy, statusError);
 }
 
 async function snoozeUpdateFromModal() {
@@ -226,13 +232,14 @@ async function snoozeUpdateFromModal() {
     const select = document.getElementById('upd-modal-snooze-minutes');
     const minutes = parseInt(select?.value || '30', 10) || 30;
     setModalActionsDisabled(true);
+    setModalNotice(null);
     try {
         await Host.call('snoozeUpdate', { minutes });
         modalBusy = false;
         closeUpdateModal();
-        setStatus(lt('snoozed'), false);
+        setStatus(() => lt('snoozed'), false);
     } catch (err) {
-        setStatus(tr('msg_err', lt('err')) + err.message, true);
+        setModalNotice(() => publicErrorText(err), true);
         setModalActionsDisabled(false);
     }
 }
@@ -242,6 +249,7 @@ async function skipUpdateFromModal() {
     const version = normalizeVersion(modalRelease?.latestVersion);
     if (!version) return;
     setModalActionsDisabled(true);
+    setModalNotice(null);
     try {
         await Host.call('skipUpdateVersion', { version });
         if (normalizeVersion(updateInfo?.latestVersion) === version) {
@@ -250,9 +258,9 @@ async function skipUpdateFromModal() {
         }
         modalBusy = false;
         closeUpdateModal();
-        setStatus(lt('skipped'), false);
+        setStatus(() => lt('skipped'), false);
     } catch (err) {
-        setStatus(tr('msg_err', lt('err')) + err.message, true);
+        setModalNotice(() => publicErrorText(err), true);
         setModalActionsDisabled(false);
     }
 }
@@ -266,12 +274,11 @@ async function doDownloadAndInstall() {
     const progWrap = document.getElementById('upd-modal-progress-wrap');
     const progBar = document.getElementById('upd-modal-bar');
     const progLabel = document.getElementById('upd-modal-prog-label');
-    const stateMsg = document.getElementById('upd-modal-state-msg');
 
     if (progWrap) progWrap.classList.remove('hidden');
     setModalActionsDisabled(true);
     if (progLabel) progLabel.textContent = tr('msg_dl_prog', lt('dlProg')) + '0%';
-    if (stateMsg) stateMsg.classList.add('hidden');
+    setModalNotice(null);
 
     try {
         // The RPC spans the whole download: the host enforces its own inactivity
@@ -283,39 +290,34 @@ async function doDownloadAndInstall() {
             if (progWrap) progWrap.classList.add('hidden');
             setModalActionsDisabled(false);
             refreshDownloadLabels();
-            if (stateMsg) {
-                stateMsg.textContent = result.message || tr('upd_modal_setup_notice', lt('upd_modal_setup_notice'));
-                stateMsg.classList.remove('hidden');
-            }
+            setModalNotice(() => I18n.t('upd_modal_setup_notice'));
             return;
         }
-        if (result && result.deferred) {
+        if (result?.deferred === true) {
             setModalActionsDisabled(false);
             if (progWrap) progWrap.classList.add('hidden');
-            const msg = result.message || lt('deferredGame');
-            if (stateMsg) {
-                stateMsg.textContent = msg;
-                stateMsg.classList.remove('hidden');
-            }
-            setStatus(msg, false);
+            const heavyAppActive = result.reason === 'heavyAppActive';
+            setModalNotice(() => heavyAppActive ? lt('deferredGame') : I18n.t('upd_status_postponed'), false);
             return;
         }
-        if (result?.success !== true) throw new Error(result?.message || lt('installStuck'));
-        if (stateMsg) {
-            stateMsg.textContent = tr('upd_modal_installing', lt('installing'));
-            stateMsg.classList.remove('hidden');
+        if (result?.success !== true) {
+            setModalActionsDisabled(false);
+            if (progWrap) progWrap.classList.add('hidden');
+            setModalNotice(() => lt('installStuck'), true);
+            return;
         }
+        setModalNotice(() => tr('upd_modal_installing', lt('installing')));
         if (progBar) progBar.style.width = '100%';
         // A successful install closes this app; if we are still alive the
         // installer never took over, so surface it instead of sitting at 100%.
         installHandoffTimer = setTimeout(() => {
             setModalActionsDisabled(false);
-            showUpdateModalError(stateMsg, lt('installStuck'));
+            setModalNotice(() => lt('installStuck'), true);
         }, UPDATE_INSTALL_HANDOFF_TIMEOUT_MS);
     } catch (err) {
         setModalActionsDisabled(false);
         if (progWrap) progWrap.classList.add('hidden');
-        showUpdateModalError(stateMsg, tr('msg_dl_fail', lt('dlFail')) + err.message);
+        setModalNotice(() => publicErrorText(err, I18n.t('upd_status_download_failed')), true);
     }
 }
 
@@ -353,4 +355,5 @@ export function initUpdatesModal() {
     });
 
     document.addEventListener('welcomeclosed', flushQueuedWelcomeUpdate);
+    document.addEventListener('langchanged', refreshLabels);
 }

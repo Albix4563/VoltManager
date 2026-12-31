@@ -1,10 +1,11 @@
 /** Settings preferences and maintenance tools owned by the Settings route. */
-import { Host } from '../../core/bridge.js';
+import { Host, publicErrorText } from '../../core/bridge.js';
 import { installLifecycle } from '../../core/lifecycle.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
-import { lt, tr, setStatus, setToggle } from './core.js';
+import { tr, setStatus, setToggle } from './core.js';
 
 const disposers = [];
+const feedbackCopy = new Map();
 let initialized = false;
 
 function listen(target, type, handler, options) {
@@ -28,11 +29,26 @@ function showAutostart(value, notice = '') {
     if (status) status.textContent = notice || '';
 }
 
+function autostartNotice(value, code, errorCode) {
+    switch (code) {
+        case 'useInstaller': return tr('startup_use_installer', 'Install VoltManager using Setup and try again.');
+        case 'statusUnknown': return tr('startup_status_unknown', 'Retry to check Windows startup without changing anything.');
+        default: return errorCode ? publicErrorText({ code: errorCode }) : typeof value === 'boolean' ? '' :
+            tr('startup_status_unknown', 'Retry to check Windows startup without changing anything.');
+    }
+}
+
+function syncAutostart(api = getSettingsStore()) {
+    if (!api) return;
+    showAutostart(api.startWithWindows, autostartNotice(
+        api.startWithWindows, api.startWithWindowsNoticeCode, api.startWithWindowsErrorCode));
+}
+
 function syncPreferences() {
     const api = getSettingsStore();
     const settings = currentSettings();
     if (!api || !settings) return;
-    showAutostart(api.startWithWindows, api.startWithWindowsNotice);
+    syncAutostart(api);
     setToggle(document.getElementById('toggle-start-maximized'), !!settings.startMaximized);
     setToggle(document.getElementById('toggle-tray'), !!settings.closeToTray);
 }
@@ -45,22 +61,26 @@ async function onAutostart() {
     const reread = toggle?.dataset.on === 'unknown';
     const api = getSettingsStore();
     const settings = currentSettings();
-    function apply(value, notice) {
-        if (api) { api.startWithWindows = value; api.startWithWindowsNotice = notice; }
+    function apply(value, code, errorCode) {
+        if (api) {
+            api.startWithWindows = value;
+            api.startWithWindowsNoticeCode = code;
+            api.startWithWindowsErrorCode = errorCode;
+        }
         if (settings && typeof value === 'boolean') settings.startWithWindows = value;
-        showAutostart(value, notice);
+        showAutostart(value, autostartNotice(value, code, errorCode));
     }
     try {
         if (reread) {
             const res = await Host.call('getSettings');
-            apply(res?.startWithWindows, res?.startWithWindowsNotice);
+            apply(res?.startWithWindows, res?.startWithWindowsNoticeCode);
         } else {
             const res = await Host.call('setStartWithWindows', { enabled: toggle?.dataset.on !== 'true' });
-            apply(res?.enabled, res?.message || (res?.success === false ? tr('msg_err', lt('err')) : ''));
+            apply(res?.enabled, res?.noticeCode, res?.success === false ? 'operationFailed' : null);
         }
     } catch (err) {
         // A missing acknowledgement does not say whether the write took effect.
-        Host.fail(err, msg => apply(null, tr('msg_err', lt('err')) + msg));
+        apply(null, null, err?.code || 'operationFailed');
     } finally { autostartBusy = false; }
 }
 
@@ -72,14 +92,14 @@ async function onStartMaximized() {
         const res = await Host.call('setStartMaximized', { enabled: enable });
         if (res && res.success === false) {
             setToggle(toggle, !enable);
-            setStatus(tr('msg_err', lt('err')) + (res.message || ''), true);
+            setStatus(() => publicErrorText(), true);
             return;
         }
         const settings = currentSettings();
         if (settings) settings.startMaximized = enable;
     } catch (err) {
         setToggle(toggle, !enable);
-        Host.fail(err, msg => setStatus(tr('msg_err', lt('err')) + msg, true));
+        setStatus(() => publicErrorText(err), true);
     }
 }
 
@@ -93,13 +113,26 @@ async function onTray() {
         if (settings) settings.closeToTray = enable;
     } catch (err) {
         setToggle(toggle, !enable);
-        Host.fail(err, msg => setStatus(tr('msg_err', lt('err')) + msg, true));
+        setStatus(() => publicErrorText(err), true);
     }
 }
 
-function feedback(id, key, fallback, detail) {
+function renderFeedback(id, copy) {
     const node = document.getElementById(id);
-    if (node) node.textContent = tr(key, fallback) + (detail ? ' ' + detail : '');
+    if (node) node.textContent = copy();
+}
+
+function setFeedback(id, copy) {
+    feedbackCopy.set(id, copy);
+    renderFeedback(id, copy);
+}
+
+function feedback(id, key, fallback, path) {
+    setFeedback(id, () => tr(key, fallback) + (path ? ' ' + path : ''));
+}
+
+function feedbackError(id, error, key, fallback) {
+    setFeedback(id, () => publicErrorText(error, tr(key, fallback)));
 }
 
 async function onExportSettings() {
@@ -108,9 +141,9 @@ async function onExportSettings() {
         const result = await Host.call('exportSettings', undefined, { timeoutMs: 0 });
         if (result?.cancelled) feedback(id, 'set_diagnostics_cancelled', 'Export cancelled.');
         else if (result?.success) feedback(id, 'set_backup_export_ok', 'Settings exported.', result.path);
-        else feedback(id, 'set_backup_export_fail', 'Could not export settings.', result?.error);
+        else feedback(id, 'set_backup_export_fail', 'Could not export settings.');
     } catch (err) {
-        Host.fail(err, msg => feedback(id, 'set_backup_export_fail', 'Could not export settings.', msg));
+        feedbackError(id, err, 'set_backup_export_fail', 'Could not export settings.');
     }
 }
 
@@ -120,9 +153,9 @@ async function onImportSettings() {
         const result = await Host.call('importSettings', undefined, { timeoutMs: 0 });
         if (result?.cancelled) feedback(id, 'set_backup_import_cancelled', 'Import cancelled.');
         else if (result?.success) location.reload();
-        else feedback(id, 'set_backup_import_fail', 'Could not import settings.', result?.error);
+        else feedback(id, 'set_backup_import_fail', 'Could not import settings.');
     } catch (err) {
-        Host.fail(err, msg => feedback(id, 'set_backup_import_fail', 'Could not import settings.', msg));
+        feedbackError(id, err, 'set_backup_import_fail', 'Could not import settings.');
     }
 }
 
@@ -132,9 +165,9 @@ async function onExportDiagnostics() {
         const result = await Host.call('exportDiagnostics', undefined, { timeoutMs: 0 });
         if (result?.cancelled) feedback(id, 'set_diagnostics_cancelled', 'Export cancelled.');
         else if (result?.success) feedback(id, 'set_diagnostics_ok', 'Diagnostics exported.', result.path);
-        else feedback(id, 'set_diagnostics_fail', 'Could not export diagnostics.', result?.error);
+        else feedback(id, 'set_diagnostics_fail', 'Could not export diagnostics.');
     } catch (err) {
-        Host.fail(err, msg => feedback(id, 'set_diagnostics_fail', 'Could not export diagnostics.', msg));
+        feedbackError(id, err, 'set_diagnostics_fail', 'Could not export diagnostics.');
     }
 }
 
@@ -143,9 +176,9 @@ async function onOpenLogs() {
     try {
         const result = await Host.call('openLogFolder');
         if (result?.success) feedback(id, 'set_logs_ok', 'Log folder opened.');
-        else feedback(id, 'set_logs_fail', 'Could not open log folder.', result?.error);
+        else feedback(id, 'set_logs_fail', 'Could not open log folder.');
     } catch (err) {
-        Host.fail(err, msg => feedback(id, 'set_logs_fail', 'Could not open log folder.', msg));
+        feedbackError(id, err, 'set_logs_fail', 'Could not open log folder.');
     }
 }
 
@@ -153,6 +186,10 @@ function init() {
     if (initialized) return;
     initialized = true;
     listen(document, 'settingsloaded', syncPreferences);
+    listen(document, 'langchanged', () => {
+        syncAutostart();
+        for (const [id, copy] of feedbackCopy) renderFeedback(id, copy);
+    });
     listen(document.getElementById('pref-autostart'), 'click', onAutostart);
     listen(document.getElementById('pref-start-maximized'), 'click', onStartMaximized);
     listen(document.getElementById('pref-tray'), 'click', onTray);

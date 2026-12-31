@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using VoltManager.Models;
+using VoltManager.Host;
 
 namespace VoltManager.Features.Power;
 
@@ -90,7 +91,8 @@ public class PowerPlanParameterService
         }
         catch (Exception ex)
         {
-            return new PowerPlanTimeoutSet { Error = ex.Message };
+            Logger.Error($"Could not read plan timeouts: {ex.GetType().Name} (0x{ex.HResult:X8})");
+            return new PowerPlanTimeoutSet { Error = "read_failed" };
         }
     }
 
@@ -142,7 +144,8 @@ public class PowerPlanParameterService
         }
         catch (Exception ex)
         {
-            return new PlanParameterSet { Error = ex.Message };
+            Logger.Error($"Could not read advanced plan parameters: {ex.GetType().Name} (0x{ex.HResult:X8})");
+            return new PlanParameterSet { Error = "read_failed" };
         }
     }
 

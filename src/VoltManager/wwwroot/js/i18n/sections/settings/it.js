@@ -1,5 +1,12 @@
 export default {
   "core": {
+    "upd_status_postponed": "L’aggiornamento è stato rimandato.",
+    "upd_status_available": "È disponibile la versione {version}.",
+    "upd_status_no_package": "È disponibile la versione {version}, ma questa release non offre un download compatibile.",
+    "upd_status_current": "VoltManager è aggiornato.",
+    "upd_status_no_release": "Su questo canale non è stata pubblicata alcuna release.",
+    "upd_status_download_failed": "Impossibile scaricare o avviare l’aggiornamento. Riprova o scarica Setup dalla pagina delle release.",
+    "changelog_commits_only": "Non ci sono ancora release pubblicate. Mostro gli ultimi commit.",
     "changelog_loading": "Caricamento…",
     "changelog_empty": "Nessuna nota di rilascio disponibile.",
     "changelog_error": "Impossibile caricare il changelog.",
@@ -107,7 +114,6 @@ export default {
     "checkErr": "Impossibile controllare gli aggiornamenti.",
     "dlInstall": "Scarica e installa ",
     "dlProg": "Download… ",
-    "dlFail": "Download non riuscito: ",
     "installing": "Installazione in corso, l'app si riavvierà…",
     "deferredGame": "C'è un gioco in esecuzione. L'aggiornamento verrà installato alla chiusura del gioco.",
     "installStuck": "L'installazione non è partita. Riprova oppure scarica e avvia manualmente il setup dalla pagina delle release.",

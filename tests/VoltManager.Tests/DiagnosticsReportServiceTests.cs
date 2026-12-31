@@ -57,7 +57,7 @@ public sealed class DiagnosticsReportServiceTests
                 _ => throw new InvalidOperationException("simulated launch failure"));
 
             Assert.False(ok);
-            Assert.Equal("simulated launch failure", error);
+            Assert.Equal("open_log_folder_failed", error);
         }
         finally
         {

@@ -20,39 +20,107 @@ public static class BridgeRpc
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    /// <summary>
-    /// Outcome of a failed bridge dispatch. Logging is the caller's responsibility;
-    /// this type only decides the reply shape so the process never crashes solely
-    /// because a method threw.
-    /// </summary>
-    public sealed record DispatchFailure(string? Id, string ErrorMessage, string LogMessage)
+    public enum ErrorCode
+    {
+        OperationFailed,
+        OperationTimedOut,
+        InvalidRequest,
+        UnknownRequest,
+        UpdateMissingUrl,
+        UpdateOfferExpired,
+        UpdateBusy,
+        MissingUpdateVersion,
+        InvalidLanguage,
+        InvalidSettings,
+        InvalidBackupFile,
+        ImportBackupNotSaved,
+        InvalidPowerAction,
+        InvalidPowerTime,
+        InvalidScheduleMode,
+    }
+
+    private static readonly object PublicErrorMarker = new();
+    internal const string DefaultFailureMessage = "The operation could not be completed. Try again.";
+
+    // Only the handler that knows the error is suitable for the user can opt in.
+    // The marker is private, not part of the RPC payload or inferred from exception text.
+    internal static T WithPublicError<T>(T exception, ErrorCode code) where T : Exception
+    {
+        exception.Data[PublicErrorMarker] = code;
+        return exception;
+    }
+
+    public sealed record DispatchFailure(string? Id, ErrorCode Code, string ErrorMessage, string LogMessage)
     {
         public bool ShouldReply => Id != null;
     }
 
-    public static DispatchFailure OnDispatchException(string? id, Exception ex)
+    public static DispatchFailure OnDispatchException(
+        string? id, Exception ex, Func<string, string>? localize = null, string? registeredMethod = null)
     {
         ArgumentNullException.ThrowIfNull(ex);
-        string message = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+        var code = ex.Data[PublicErrorMarker] is ErrorCode publicCode && Enum.IsDefined(publicCode)
+            ? publicCode
+            : ex is TimeoutException ? ErrorCode.OperationTimedOut : ErrorCode.OperationFailed;
         return new DispatchFailure(
             Id: id,
-            ErrorMessage: message,
-            LogMessage: "Bridge message handling failed (id: " + (id ?? "none") + ")");
+            Code: code,
+            ErrorMessage: LocalizeError(code, localize),
+            LogMessage: FormatDiagnostic(registeredMethod is null
+                ? "Bridge request failed"
+                : "Bridge operation failed (" + registeredMethod + ")", ex));
+    }
+
+    private static string LocalizeError(ErrorCode code, Func<string, string>? localize)
+    {
+        if (localize is not null)
+        {
+            try
+            {
+                string key = "Error_" + code;
+                string message = localize(key);
+                if (!string.IsNullOrWhiteSpace(message) && message != key) return message;
+
+                const string genericKey = "Error_" + nameof(ErrorCode.OperationFailed);
+                message = localize(genericKey);
+                if (!string.IsNullOrWhiteSpace(message) && message != genericKey) return message;
+            }
+            catch { /* Missing localization must not prevent a failure reply. */ }
+        }
+        return DefaultFailureMessage;
+    }
+
+    // Exception messages, filenames, URLs and arbitrary RPC ids may carry private data.
+    // Keep diagnostic structure, not the contents of user requests or exception messages.
+    internal static string FormatDiagnostic(string operation, Exception ex)
+    {
+        var summary = new StringBuilder(operation);
+        Exception? current = ex;
+        for (int depth = 0; current is not null && depth < 3; depth++, current = current.InnerException)
+        {
+            summary.Append(depth == 0 ? ": " : " <- ")
+                .Append(current.GetType().FullName ?? current.GetType().Name)
+                .Append(" (0x").Append(current.HResult.ToString("X8")).Append(')');
+            if (current.TargetSite is { } site)
+                summary.Append(" at ").Append(site.DeclaringType?.FullName).Append('.').Append(site.Name);
+        }
+        return SanitizeUiLogText(summary.ToString());
     }
 
     public static string FormatSuccess(string id, object? result)
         => JsonSerializer.Serialize(new { id, ok = true, result }, JsonOpts);
 
-    public static string FormatFailure(string id, string? errorMessage)
+    public static string FormatFailure(DispatchFailure failure)
         => JsonSerializer.Serialize(new
         {
-            id,
+            id = failure.Id,
             ok = false,
-            error = string.IsNullOrWhiteSpace(errorMessage) ? "errore" : errorMessage,
+            code = failure.Code,
+            error = failure.ErrorMessage,
         }, JsonOpts);
 
     public static string FormatFailure(string id, Exception ex)
-        => FormatFailure(id, OnDispatchException(id, ex).ErrorMessage);
+        => FormatFailure(OnDispatchException(id, ex));
 
     public static string FormatEvent(string name, object data)
         => JsonSerializer.Serialize(new { @event = name, data }, JsonOpts);

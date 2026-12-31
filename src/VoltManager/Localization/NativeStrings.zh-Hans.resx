@@ -76,16 +76,23 @@
   <data name="Plan_Balanced" xml:space="preserve"><value>平衡</value></data>
   <data name="Plan_Performance" xml:space="preserve"><value>高性能</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>未知</value></data>
+  <data name="Error_OperationFailed" xml:space="preserve"><value>无法完成操作，请重试。</value></data>
+  <data name="Error_OperationTimedOut" xml:space="preserve"><value>操作超时，请重试。</value></data>
+  <data name="Error_InvalidRequest" xml:space="preserve"><value>无法处理此请求。</value></data>
+  <data name="Error_UnknownRequest" xml:space="preserve"><value>此操作不可用。</value></data>
+  <data name="Error_UpdateMissingUrl" xml:space="preserve"><value>缺少下载链接，请重新检查更新。</value></data>
+  <data name="Error_UpdateOfferExpired" xml:space="preserve"><value>无法验证此更新，请重新检查更新。</value></data>
+  <data name="Error_UpdateBusy" xml:space="preserve"><value>正在准备另一项更新，请等待其完成。</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>未知方法：{0}</value></data>
-  <data name="Error_InvalidLanguage" xml:space="preserve"><value>请选择支持的语言。</value></data>
+  <data name="Error_InvalidLanguage" xml:space="preserve"><value>请选择受支持的语言。</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>未知电源计划：{0}</value></data>
-  <data name="Error_InvalidSettings" xml:space="preserve"><value>无效设置</value></data>
+  <data name="Error_InvalidSettings" xml:space="preserve"><value>设置无效。</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>游戏模式控件不可用</value></data>
-  <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>更新版本缺失</value></data>
+  <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>缺少更新版本，请重新检查更新。</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid 缺失</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey 缺失</value></data>
-  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>无法备份之前的设置。未更改任何设置。</value></data>
-  <data name="Error_InvalidBackupFile" xml:space="preserve"><value>无效的备份文件</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>无法备份原有设置，未更改任何设置。</value></data>
+  <data name="Error_InvalidBackupFile" xml:space="preserve"><value>请选择有效的 VoltManager 设置备份。</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>计划电脑操作</value></data>
   <data name="Tray_ScheduleShutdown" xml:space="preserve"><value>关机</value></data>
@@ -116,9 +123,9 @@
   <data name="Schedule_ScheduledAt" xml:space="preserve"><value>计划于</value></data>
   <data name="Dialog_ScheduleExitWarning" xml:space="preserve"><value>有一个计划中的操作。\n\n退出 VoltManager 将取消该计划。\n\n仍然退出？</value></data>
   <data name="Dialog_ReplaceScheduledAction" xml:space="preserve"><value>已有一个活动计划。替换成新的吗？</value></data>
-  <data name="Error_InvalidPowerAction" xml:space="preserve"><value>不支持的电源操作。</value></data>
-  <data name="Error_InvalidPowerTime" xml:space="preserve"><value>时间格式无效。请使用 HH:mm。</value></data>
-  <data name="Error_InvalidScheduleMode" xml:space="preserve"><value>计划模式无效。请使用 'relative' 或 'daily'。</value></data>
+  <data name="Error_InvalidPowerAction" xml:space="preserve"><value>请选择受支持的电源操作。</value></data>
+  <data name="Error_InvalidPowerTime" xml:space="preserve"><value>请按 HH:mm 格式输入时间。</value></data>
+  <data name="Error_InvalidScheduleMode" xml:space="preserve"><value>请选择倒计时或每日时间。</value></data>
   <data name="JumpList_Shutdown30" xml:space="preserve"><value>30 分钟后关机</value></data>
   <data name="JumpList_Shutdown60" xml:space="preserve"><value>1 小时后关机</value></data>
   <data name="JumpList_Sleep30" xml:space="preserve"><value>30 分钟后睡眠</value></data>

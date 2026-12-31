@@ -108,6 +108,7 @@ async function createHarness(t, {
     document,
     settings,
     elements,
+    i18n,
     calls,
     registered,
     getReloads: () => reloads,
@@ -189,16 +190,23 @@ test('lost reply keeps the saved state without claiming the toggle state', async
   assert.equal(h.window.__voltSettings.startWithWindows, null);
   assert.equal(h.settings.startWithWindows, false);
   assert.notEqual(h.elements.get('autostart-status').textContent, '');
-  assert.ok(h.elements.get('autostart-status').textContent.includes('bridge unavailable'));
+  assert.equal(h.elements.get('autostart-status').textContent, h.i18n.t('rpc_operationFailed'));
+  await h.i18n.onHostLanguageChanged({ language: 'es' });
+  assert.equal(h.elements.get('autostart-status').textContent, h.i18n.t('rpc_operationFailed'));
+  assert.equal(h.calls.length, 1);
 });
 
 test('unverified readback preserves the saved preference; retry only reads and restores the control', async (t) => {
   const h = await createHarness(t, { startWithWindows: true, callHandler: async method =>
-    method === 'getSettings' ? { startWithWindows: true } : { success: false, enabled: null, message: 'Verification unavailable.' } });
+    method === 'getSettings' ? { startWithWindows: true } : { success: false, enabled: null, noticeCode: 'statusUnknown', message: 'FAKE-PRIVATE-STARTUP' } });
   await h.elements.get('pref-autostart').trigger('click');
   assert.equal(h.elements.get('toggle-autostart').hidden, true);
   assert.equal(h.elements.get('autostart-retry').hidden, false);
-  assert.equal(h.elements.get('autostart-status').textContent, 'Verification unavailable.');
+  assert.equal(h.elements.get('autostart-status').textContent, h.i18n.t('startup_status_unknown'));
+  await h.i18n.onHostLanguageChanged({ language: 'zh' });
+  assert.equal(h.elements.get('autostart-status').textContent, h.i18n.t('startup_status_unknown'));
+  assert.match(h.elements.get('autostart-status').textContent, /Windows/);
+  assert.equal(h.calls.length, 1);
   assert.equal(h.settings.startWithWindows, true);
   h.registered.activate();
   await h.elements.get('pref-autostart').trigger('click');
@@ -243,7 +251,7 @@ test('pref-start-maximized syncs initial value, persists clicks, and rolls back 
   assert.equal(h.elements.get('toggle-start-maximized').dataset.on, 'false');
   assert.equal(h.settings.startMaximized, false);
   assert.equal(h.isErrorStatus(), true);
-  assert.ok(h.elements.get('update-status').textContent.includes('disk full'));
+  assert.equal(h.elements.get('update-status').textContent, h.i18n.t('rpc_operationFailed'));
 });
 
 test('dispose removes preference click listeners cleanly', async (t) => {
@@ -269,10 +277,10 @@ test('maintenance replies only update their originating live region; import relo
     ['btn-export-settings', 'exportSettings', { success: false, cancelled: true }, /annull|cancel/i, 'backup'],
     ['btn-export-settings', 'exportSettings', null, /impossibil|could not/i, 'backup'],
     ['btn-import-settings', 'importSettings', { success: false, cancelled: true }, /annull|cancel/i, 'backup'],
-    ['btn-import-settings', 'importSettings', new Error('Invalid settings'), /Invalid settings/, 'backup'],
+    ['btn-import-settings', 'importSettings', Object.assign(new Error('synthetic private detail'), { code: 'invalidBackupFile' }), /backup/, 'backup'],
     ['btn-export-diagnostics', 'exportDiagnostics', { success: true, path: 'test.txt' }, /test\.txt/, 'diagnostics'],
     ['btn-export-diagnostics', 'exportDiagnostics', undefined, /impossibil|could not/i, 'diagnostics'],
-    ['btn-open-logs', 'openLogFolder', { success: false, error: 'Unavailable' }, /Unavailable/, 'diagnostics'],
+    ['btn-open-logs', 'openLogFolder', { success: false, error: 'Synthetic folder error' }, /log/i, 'diagnostics'],
   ]) {
     reply = result;
     await h.elements.get(button).trigger('click');
@@ -281,6 +289,8 @@ test('maintenance replies only update their originating live region; import relo
     assert.equal(h.elements.get('update-status').textContent, 'Current release up to date');
     assert.equal(h.getReloads(), 0);
   }
+  assert.doesNotMatch(h.elements.get('vm-backup-status').textContent, /synthetic private detail/);
+  assert.doesNotMatch(h.elements.get('vm-diagnostics-status').textContent, /Synthetic folder error/);
   reply = { success: true };
   await h.elements.get('btn-import-settings').trigger('click');
   assert.equal(h.getReloads(), 1);
@@ -293,10 +303,10 @@ test('real bridge accepts import success, cancellation and error after the norma
   let expectedReloads = 0;
   for (const [response, addsReload, status] of [
     [{ ok: true, result: { success: false, cancelled: true } }, false, /annull|cancel/i],
-    [{ ok: false, error: 'Synthetic invalid backup' }, false, /Synthetic invalid backup/],
+    [{ ok: false, code: 'invalidBackupFile', error: 'Synthetic invalid backup' }, false, /backup/],
     [{ ok: true, result: { success: true } }, true],
   ]) {
-    const ordinary = assert.rejects(h.window.Host.call('getSettings'), /Timeout: getSettings/);
+    const ordinary = assert.rejects(h.window.Host.call('getSettings'), error => error?.code === 'timeout' && !error.message.includes('getSettings'));
     await h.elements.get('btn-import-settings').trigger('click');
     const rpc = h.env.sent.at(-1);
     assert.equal(rpc.method, 'importSettings');

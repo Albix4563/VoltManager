@@ -23,7 +23,7 @@ function createBridge(t, session = 'session-a') {
 async function timeoutCall(bridge, method = 'backgroundWork') {
     const promise = bridge.window.Host.call(method, {}, { timeoutMs: 10, background: true });
     bridge.fireFirstDelay(10);
-    await assert.rejects(promise, /Timeout:/);
+    await assert.rejects(promise, err => err?.code === 'timeout' && !err.message.includes(method));
 }
 
 test('request ids are unique across page sessions', (t) => {
@@ -135,7 +135,7 @@ test('late response after timeout is ignored', async (t) => { const bridge = cre
     const old = bridge.window.Host.call('oldMethod', {}, { timeoutMs: 10 });
     const oldId = bridge.sent.at(-1).id;
     bridge.fireFirstDelay(10);
-    await assert.rejects(old, /Timeout:/);
+    await assert.rejects(old, err => err?.code === 'timeout');
 
     bridge.respond({ id: oldId, ok: true, result: 'too-late' });
     const current = bridge.window.Host.call('newMethod');
@@ -157,4 +157,16 @@ test('javascript error forwarding is limited to 20 per minute plus one summary',
     assert.equal(
         bridge.sent.filter(message => message.method === 'logError').length,
         22);
+});
+
+test('the browser log boundary sends only runtime type and location, not arbitrary detail', t => {
+    const bridge = createBridge(t);
+    const secret = 'fixture-local-path-and-token';
+    bridge.emitWindow('error', { filename: secret, message: secret, error: new TypeError(secret), lineno: 23, colno: 9 });
+    bridge.emitWindow('unhandledrejection', { reason: { name: secret, message: secret, stack: secret } });
+    const logs = bridge.sent.filter(message => message.method === 'logError').map(message => message.payload);
+    assert.deepEqual(logs, [
+        { message: 'JS runtime error: TypeError at line 23:9' },
+        { message: 'Unhandled JS rejection: unclassified' },
+    ]);
 });
