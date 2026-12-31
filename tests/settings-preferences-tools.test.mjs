@@ -352,3 +352,19 @@ test('other native file pickers opt out at their actual call sites', () => {
     assert.match(source, new RegExp(`Host\\.call\\('${method}', undefined, \\{ timeoutMs: 0 \\}\\)`));
   }
 });
+
+test('a pending maintenance action marks only its own button and does not send repeated activation', async t => {
+  const h = await createHarness(t, { realBridge: true });
+  const button = h.elements.get('btn-open-logs');
+  const other = h.elements.get('btn-import-settings');
+  await button.trigger('click');
+  const request = h.env.sent.at(-1);
+  assert.equal(request.method, 'openLogFolder');
+  assert.equal(button.getAttribute('aria-busy'), 'true');
+  assert.notEqual(other.getAttribute('aria-busy'), 'true');
+  await button.trigger('click');
+  assert.equal(h.env.sent.length, 1);
+  h.env.respond({ id: request.id, ok: true, result: { success: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(button.getAttribute('aria-busy'), 'true');
+});

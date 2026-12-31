@@ -170,3 +170,42 @@ test('the browser log boundary sends only runtime type and location, not arbitra
         { message: 'Unhandled JS rejection: unclassified' },
     ]);
 });
+
+test('tracked timeouts publish health transitions; a correlated reply clears the outage without replay', async t => {
+    const bridge = createBridge(t);
+    const host = bridge.window.Host;
+    const observed = [];
+    host.on('bridge:healthChanged', state => observed.push(state));
+    const first = host.call('openLogFolder').catch(e => e.code);
+    const original = bridge.sent.at(-1);
+    bridge.fireFirstDelay(120000);
+    assert.equal(await first, 'timeout');
+    assert.deepEqual(observed, ['unresponsive']);
+    await timeoutCall(bridge);
+    await timeoutCall(bridge);
+    assert.equal(host.health, 'degraded');
+    bridge.respond({ id: original.id, ok: true });
+    assert.equal(host.health, 'degraded');
+    bridge.fireFirstDelay(1000);
+    const ping = bridge.sent.at(-1);
+    assert.equal(ping.method, 'bridge.ping');
+    bridge.respond({ id: ping.id, ok: true });
+    assert.deepEqual(observed, ['unresponsive', 'degraded', 'healthy']);
+    assert.equal(bridge.sent.filter(m => m.method === original.method).length, 1);
+});
+
+test('send failure with a WebView reports disconnection; it does not discard an outstanding picker', async t => {
+    const bridge = createBridge(t);
+    const host = bridge.window.Host;
+    const picker = host.call('exportSettings', {}, { timeoutMs: 0 });
+    const pickerId = bridge.sent[0].id;
+    const send = bridge.window.chrome.webview.postMessage;
+    bridge.window.chrome.webview.postMessage = () => { throw Error('private fixture'); };
+    await assert.rejects(host.call('openLogFolder'), e => !e.message.includes('private fixture'));
+    assert.equal(host.health, 'disconnected');
+    bridge.window.chrome.webview.postMessage = send;
+    bridge.respond({ id: pickerId, ok: true, result: { cancelled: true } });
+    assert.deepEqual(await picker, { cancelled: true });
+    assert.equal(host.health, 'healthy');
+    assert.deepEqual(bridge.sent.map(m => m.method), ['exportSettings', 'bridge.requestFreshState']);
+});
