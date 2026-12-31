@@ -1,5 +1,6 @@
 using VoltManager.Features.Monitoring;
 using VoltManager.Host;
+using VoltManager.Models;
 
 namespace VoltManager.Features.Power;
 
@@ -19,7 +20,7 @@ public sealed partial class PowerRequestCoordinator
     private int _maintenanceQueued;
 
     private sealed record SamplingUpdate(Action<TimeSpan> SetMonitorInterval, CancellationToken Epoch);
-    private sealed record PlanEvent(CancellationToken Epoch, Action Deliver);
+    private sealed record PlanEvent(CancellationToken Epoch, Action Deliver, Action? Complete);
 
     private T RunPlanDecision<T>(Func<T> decision, Func<T> onReentry)
     {
@@ -110,6 +111,11 @@ public sealed partial class PowerRequestCoordinator
     private void EnqueuePlanEvent<T>(Action<T>? handlers, T payload)
     {
         if (handlers == null || !TryGetEpoch(out CancellationToken epoch)) return;
+        QueuePlanEvent(epoch, handlers, payload);
+    }
+
+    private void QueuePlanEvent<T>(CancellationToken epoch, Action<T> handlers, T payload, Action? complete = null)
+    {
         _planEvents.Enqueue(new PlanEvent(epoch, () =>
         {
             foreach (Action<T> subscriber in handlers.GetInvocationList())
@@ -117,7 +123,33 @@ public sealed partial class PowerRequestCoordinator
                 try { subscriber(payload); }
                 catch (Exception ex) { Logger.Error("Power-plan event subscriber failed", ex); }
             }
-        }));
+        }, complete));
+    }
+
+    private bool DeferForExpiryObservers(CancellationToken epoch, DateTime now, Action resume)
+    {
+        if (ManualOverrideChanged is not { } subscribers) return false;
+
+        // Expiry observers can replace the override before dependent votes. Preserve
+        // FIFO order and the tick owner, but do not hold the decision gate for observers.
+        QueuePlanEvent(epoch, subscribers, (ManualOverride?)null, () =>
+        {
+            try
+            {
+                if (!_lifecycle.IsCurrent(epoch)) return;
+                RunPlanDecision(() =>
+                {
+                    if (!_lifecycle.IsCurrent(epoch)) return;
+                    PublishCpuAutomationState(now);
+                    resume();
+                });
+            }
+            finally
+            {
+                EndAutomationTick(epoch);
+            }
+        });
+        return true;
     }
 
     private void DeliverPlanEvents()
@@ -142,7 +174,16 @@ public sealed partial class PowerRequestCoordinator
                 }
                 next = _planEvents.Dequeue();
             }
-            if (_lifecycle.IsCurrent(next.Epoch)) next.Deliver();
+            try
+            {
+                if (_lifecycle.IsCurrent(next.Epoch)) next.Deliver();
+            }
+            finally
+            {
+                // A skipped expiry still owns a retired tick until its completion.
+                try { next.Complete?.Invoke(); }
+                catch (Exception ex) { Logger.Error("Power-plan event continuation failed", ex); }
+            }
         }
     }
 

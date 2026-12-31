@@ -487,6 +487,190 @@ public sealed class PowerRequestCoordinatorSerializationTests
         Assert.Equal("performance", rig.Settings.ReadSnapshot.Override?.Plan);
     }
 
+    [Fact]
+    public async Task Expiry_observer_pauses_votes_without_blocking_a_new_manual_commit()
+    {
+        using var rig = new FakePlans(useAcPolicy: true);
+        rig.ExpireOverride();
+        var entered = Pending();
+        using var release = new ManualResetEventSlim();
+        rig.Coordinator.ManualOverrideChanged += value =>
+        {
+            if (value != null) return;
+            entered.TrySetResult();
+            WaitFor(release);
+        };
+
+        Task sample = Task.Run(rig.Sample);
+        try
+        {
+            await entered.Task.WaitAsync(Limit);
+            Assert.Empty(rig.AppliedSources());
+            Assert.True(await Task.Run(() => rig.Coordinator.SetManualOverride(PlanId.PowerSaver, null)).WaitAsync(Limit));
+        }
+        finally
+        {
+            release.Set();
+            await sample.WaitAsync(Limit);
+        }
+
+        Assert.Equal("manual", Assert.Single(rig.AppliedSources()));
+        Assert.Equal(PlanId.PowerSaver, rig.Power.GetActivePlan()?.PlanId);
+        Assert.Equal("manualOverride", rig.Coordinator.GetActivePlanReason().Source);
+        Assert.True(rig.Source.Current.ManualOverrideActive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Queued_expiry_waits_for_prior_notices_and_owns_the_tick_until_completion(bool restart)
+    {
+        using var rig = new FakePlans(useAcPolicy: true);
+        var entered = Pending();
+        using var release = new ManualResetEventSlim();
+        var overrides = new ConcurrentQueue<string>();
+        int votes = 0;
+        rig.BeforeSourceRead = () => Interlocked.Increment(ref votes);
+        rig.Coordinator.ActivePlanChanged += plan =>
+        {
+            if (plan?.PlanId != PlanId.Performance) return;
+            entered.TrySetResult();
+            WaitFor(release);
+        };
+        rig.Coordinator.ManualOverrideChanged += value =>
+        {
+            overrides.Enqueue(value?.Plan ?? "expired");
+            if (value == null)
+                rig.Settings.Update(s => s.Override = new ManualOverride { Plan = "performance" });
+        };
+
+        Task<bool> older = Task.Run(() => rig.Coordinator.SetManualOverride(PlanId.Performance, null));
+        try
+        {
+            await entered.Task.WaitAsync(Limit);
+            rig.ExpireOverride();
+            rig.Sample();
+            rig.Sample(); // Neither the first nor this duplicate may vote before expiry delivery.
+            Assert.Equal(0, Volatile.Read(ref votes));
+            Assert.Empty(overrides);
+
+            if (restart)
+            {
+                Assert.True(rig.Coordinator.Stop());
+                rig.Coordinator.Start();
+                rig.Sample();
+                Assert.Equal(1, Volatile.Read(ref votes));
+            }
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(await older.WaitAsync(Limit));
+        }
+
+        Assert.Equal(1, votes);
+        if (restart)
+        {
+            Assert.Empty(overrides);
+            Assert.Null(rig.Settings.ReadSnapshot.Override);
+        }
+        else
+        {
+            Assert.Equal(new[] { "performance", "expired" }, overrides);
+            Assert.True(rig.Coordinator.CpuAutomationState.ManualOverrideActive);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Throwing_expiry_observer_does_not_skip_the_next_observer_or_leave_the_tick_owned(bool replace)
+    {
+        using var rig = new FakePlans();
+        rig.ExpireOverride();
+        var overrides = new List<string>();
+        rig.Coordinator.ManualOverrideChanged += value =>
+        {
+            if (value == null) throw new InvalidOperationException("Synthetic expiry observer failure");
+        };
+        rig.Coordinator.ManualOverrideChanged += value =>
+        {
+            overrides.Add(value?.Plan ?? "expired");
+            if (value == null && replace) rig.Settings.Update(s => s.Override = new ManualOverride { Plan = "balanced" });
+        };
+
+        rig.Sample();
+        Assert.Equal(replace ? "manualOverride" : "system", rig.Coordinator.GetActivePlanReason().Source);
+        Assert.Equal(replace, rig.Coordinator.CpuAutomationState.ManualOverrideActive);
+        Assert.Equal(replace ? "balanced" : null, rig.Settings.ReadSnapshot.Override?.Plan);
+        Assert.True(rig.Coordinator.SetManualOverride(PlanId.PowerSaver, null));
+        rig.Settings.Update(s => s.Override = null);
+        rig.Sample();
+        Assert.False(rig.Coordinator.CpuAutomationState.ManualOverrideActive);
+        Assert.Equal(new[] { "expired", "powerSaver" }, overrides);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Startup_with_queued_expiry_sets_sampling_interval_without_voting_before_the_observer(bool useSamplingWorker)
+    {
+        var queued = new ConcurrentQueue<Action>();
+        var monitorIntervals = new List<TimeSpan>();
+        using var rig = new FakePlans(queueMaintenance: queued.Enqueue);
+        if (useSamplingWorker)
+            rig.Settings.SnapshotChanged += _ => rig.Coordinator.RequestSamplingPeriodUpdate(monitorIntervals.Add);
+        var entered = Pending();
+        using var release = new ManualResetEventSlim();
+        int votes = 0;
+        rig.BeforeSourceRead = () => Interlocked.Increment(ref votes);
+        rig.Coordinator.ActivePlanChanged += _ =>
+        {
+            entered.TrySetResult();
+            WaitFor(release);
+        };
+        rig.Coordinator.ManualOverrideChanged += value =>
+        {
+            if (value == null) rig.Settings.Update(s =>
+            {
+                s.Override = new ManualOverride { Plan = "performance" };
+                s.CpuAutomation.SampleIntervalSeconds = 9;
+            });
+        };
+
+        Task<bool> older = Task.Run(() => rig.Coordinator.SetManualOverride(PlanId.Performance, null));
+        try
+        {
+            await entered.Task.WaitAsync(Limit);
+            Assert.True(rig.Coordinator.Stop());
+            rig.ExpireOverride();
+            rig.Settings.Update(s => s.CpuAutomation.SampleIntervalSeconds = 7);
+            rig.Coordinator.Start();
+
+            Assert.Equal(TimeSpan.FromSeconds(7), rig.Coordinator.CurrentSamplingInterval);
+            rig.Sample();
+            Assert.Equal(0, Volatile.Read(ref votes));
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(await older.WaitAsync(Limit));
+        }
+
+        Assert.Equal(TimeSpan.FromSeconds(9), rig.Coordinator.CurrentSamplingInterval);
+        if (useSamplingWorker)
+        {
+            Assert.True(queued.TryDequeue(out var update));
+            update();
+            Assert.Equal(TimeSpan.FromSeconds(9), Assert.Single(monitorIntervals));
+        }
+        Assert.Empty(queued);
+        Assert.True(rig.Coordinator.CpuAutomationState.ManualOverrideActive);
+        Assert.Equal("manualOverride", rig.Coordinator.GetActivePlanReason().Source);
+        rig.Sample();
+        Assert.Equal(1, votes);
+    }
+
     private static TaskCompletionSource Pending() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static void WaitFor(ManualResetEventSlim barrier)
@@ -526,6 +710,7 @@ public sealed class PowerRequestCoordinatorSerializationTests
         internal readonly PowerRequestCoordinator Coordinator;
         internal PowerSourceSnapshot SourceSnapshot = new(true, 100);
         internal Action<Guid>? BeforeApply;
+        internal Action? BeforeSourceRead;
 
         internal FakePlans(bool useAcPolicy = false, Action<Action>? queueMaintenance = null,
             Action<bool>? setAwakeRequest = null)
@@ -543,7 +728,11 @@ public sealed class PowerRequestCoordinatorSerializationTests
             _awake = new PowerAwakeService(Settings, () => false, () => Now);
             _profiles = new AppPowerProfileService(Settings);
             _heavy = new HeavyAppDetectionService(Settings);
-            Source = new PowerSourcePlanService(Settings, () => SourceSnapshot);
+            Source = new PowerSourcePlanService(Settings, () =>
+            {
+                BeforeSourceRead?.Invoke();
+                return SourceSnapshot;
+            });
             Coordinator = new PowerRequestCoordinator(Settings, Power, _awake, new AutomationEngine(),
                 _profiles, _heavy, Source, () => null, queueMaintenance, setAwakeRequest);
             Coordinator.Start();
@@ -568,6 +757,9 @@ public sealed class PowerRequestCoordinatorSerializationTests
             typeof(AppPowerProfileService).GetField("_current", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(_profiles, new AppPowerProfileState { Enabled = true, Active = true, KeepAwakeRequested = true });
         }
+
+        internal void ExpireOverride() => Settings.Update(s =>
+            s.Override = new ManualOverride { Plan = "balanced", ExpiresAtUtc = Now });
 
         internal void Sample() => Coordinator.ProcessMetrics(new MetricsSnapshot { Cpu = 20 }, Now);
         internal IEnumerable<string> AppliedSources() => Power.History.GetSnapshot().Entries.Reverse().Select(x => x.Source);

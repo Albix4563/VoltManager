@@ -26,6 +26,7 @@ public sealed partial class PowerRequestCoordinator : IDisposable
     private CancellationToken? _epochToken;
     private CancellationToken? _automationTickOwner;
     private double _lastAverageCpu;
+    private bool _samplingIntervalNeedsSync;
     private ActivePlanReasonState _lastPublishedPlanReason = new();
     private ActivePlanReasonState _fallbackPlanReason = new();
 
@@ -110,13 +111,49 @@ public sealed partial class PowerRequestCoordinator : IDisposable
             if (revision != _stopRevision) return;
             epoch = _lifecycle.Start();
             _epochToken = epoch;
+            _automationTickOwner = epoch;
         }
 
-        DateTime now = DateTime.UtcNow;
-        ClearExpiredManualOverride(now);
+        bool deferred = false;
+        try
+        {
+            DateTime now = DateTime.UtcNow;
+            bool expired = ClearExpiredManualOverride(now, epoch);
+            if (!_lifecycle.IsCurrent(epoch)) return;
+            // Keep the interval usable by Monitor.Start even if expiry waits in the FIFO.
+            CurrentSamplingInterval = CpuAutomationSampleInterval();
+            _samplingIntervalNeedsSync = false;
+            if (expired)
+            {
+                deferred = DeferForExpiryObservers(epoch, now, () =>
+                {
+                    RefreshStartupInterval();
+                    CompleteStart(now, epoch);
+                });
+                if (deferred) return;
+            }
+            CompleteStart(now, epoch);
+        }
+        finally
+        {
+            if (!deferred) EndAutomationTick(epoch);
+        }
+    }
+
+    private void RefreshStartupInterval()
+    {
+        TimeSpan interval = CpuAutomationSampleInterval();
+        if (interval == CurrentSamplingInterval) return;
+        CurrentSamplingInterval = interval;
+        // Monitor.Start may already have consumed the bootstrap interval. Do not mask
+        // the settings callback's worker by making its equality check see this new value.
+        _samplingIntervalNeedsSync = true;
+    }
+
+    private void CompleteStart(DateTime now, CancellationToken epoch)
+    {
         if (!_lifecycle.IsCurrent(epoch)) return;
         _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, now);
-        CurrentSamplingInterval = CpuAutomationSampleInterval();
         PublishCpuAutomationState(now);
     }
 
@@ -128,24 +165,21 @@ public sealed partial class PowerRequestCoordinator : IDisposable
     {
         if (!TryBeginAutomationTick(out CancellationToken epoch)) return;
 
+        bool deferred = false;
         try
         {
             RunPlanDecision(() =>
             {
-                if (!_lifecycle.IsCurrent(epoch))
-                    return;
+                if (!_lifecycle.IsCurrent(epoch)) return;
 
                 _lastAverageCpu = Automation.AddSample(metrics.Cpu, nowUtc);
-                // Even serialized, stages must read their own snapshots: a policy callback
-                // can synchronously publish settings changes.
-                ClearExpiredManualOverride(nowUtc);
-                if (!_lifecycle.IsCurrent(epoch)) return;
-                _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, nowUtc);
-                SyncAppProfileKeepAwakeRequest(nowUtc);
-                if (!_lifecycle.IsCurrent(epoch)) return;
-                _pipeline.OnSample(metrics, nowUtc, _callbackIsCurrent);
-                PublishCpuAutomationState(nowUtc);
-                PublishActivePlanReason();
+                if (ClearExpiredManualOverride(nowUtc, epoch))
+                {
+                    deferred = DeferForExpiryObservers(epoch, nowUtc, () => CompleteSample(metrics, nowUtc, epoch));
+                    if (deferred) return;
+                    PublishCpuAutomationState(nowUtc);
+                }
+                CompleteSample(metrics, nowUtc, epoch);
             });
         }
         catch (Exception ex)
@@ -154,17 +188,36 @@ public sealed partial class PowerRequestCoordinator : IDisposable
         }
         finally
         {
-            lock (_epochGate)
-            {
-                if (_automationTickOwner == epoch) _automationTickOwner = null;
-            }
+            if (!deferred) EndAutomationTick(epoch);
+        }
+    }
+
+    private void CompleteSample(MetricsSnapshot metrics, DateTime nowUtc, CancellationToken epoch)
+    {
+        if (!_lifecycle.IsCurrent(epoch)) return;
+
+        // Policy observers can synchronously publish settings changes; refresh from
+        // the latest committed override and let each stage read its own snapshot.
+        _planGuard.RefreshManualOverride(Settings.ReadPowerPolicy().Override, nowUtc);
+        SyncAppProfileKeepAwakeRequest(nowUtc);
+        if (!_lifecycle.IsCurrent(epoch)) return;
+        _pipeline.OnSample(metrics, nowUtc, _callbackIsCurrent);
+        PublishCpuAutomationState(nowUtc);
+        PublishActivePlanReason();
+    }
+
+    private void EndAutomationTick(CancellationToken epoch)
+    {
+        lock (_epochGate)
+        {
+            if (_automationTickOwner == epoch) _automationTickOwner = null;
         }
     }
 
     private void UpdateSamplingPeriodCore(Action<TimeSpan> setMonitorInterval)
     {
         TimeSpan interval = CpuAutomationSampleInterval();
-        if (interval == CurrentSamplingInterval)
+        if (interval == CurrentSamplingInterval && !_samplingIntervalNeedsSync)
         {
             PublishCpuAutomationState(DateTime.UtcNow);
             return;
@@ -172,6 +225,7 @@ public sealed partial class PowerRequestCoordinator : IDisposable
 
         setMonitorInterval(interval);
         CurrentSamplingInterval = interval;
+        _samplingIntervalNeedsSync = false;
         Automation.Reset();
         PublishCpuAutomationState(DateTime.UtcNow);
     }
@@ -342,18 +396,17 @@ public sealed partial class PowerRequestCoordinator : IDisposable
     private bool CanPublish() => CallbackIsCurrent();
 
 
-    private void ClearExpiredManualOverride(DateTime now)
+    private bool ClearExpiredManualOverride(DateTime now, CancellationToken epoch)
     {
         var currentOverride = Settings.ReadPowerPolicy().Override;
-        if (currentOverride?.ExpiresAtUtc == null || currentOverride.ExpiresAtUtc > now || !CallbackIsCurrent())
-            return;
+        if (currentOverride?.ExpiresAtUtc == null || currentOverride.ExpiresAtUtc > now || !_lifecycle.IsCurrent(epoch))
+            return false;
 
         Settings.Update(state => state.Override = null);
-        if (!CallbackIsCurrent()) return;
+        if (!_lifecycle.IsCurrent(epoch)) return false;
         _planGuard.ClearExpected("manualOverride");
         Automation.Reset();
-        EnqueuePlanEvent(ManualOverrideChanged, null);
-        PublishCpuAutomationState(now);
+        return true;
     }
 
     private void PublishActivePlanReason()
