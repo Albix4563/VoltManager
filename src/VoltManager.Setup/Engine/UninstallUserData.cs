@@ -148,8 +148,9 @@ namespace VoltManager.Setup.Engine
             "e9a42b02-d5df-448d-aa00-03f14749eb61",
         };
 
-        private static readonly Regex GuidRegex = new Regex(
-            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        // A scheme GUID precedes the friendly name, which can itself contain GUIDs.
+        private static readonly Regex SchemeLine = new Regex(
+            @"^[^:\r\n：()]+[:：][ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?=[ \t]*(?:\(|\r?$))",
             RegexOptions.None,
             TimeSpan.FromSeconds(1));
 
@@ -157,8 +158,8 @@ namespace VoltManager.Setup.Engine
         {
             try
             {
-                Match match = GuidRegex.Match(powercfgOutput ?? "");
-                return match.Success ? match.Value.ToLowerInvariant() : null;
+                Match match = SchemeLine.Match(powercfgOutput ?? "");
+                return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
             }
             catch (RegexMatchTimeoutException)
             {
@@ -181,7 +182,7 @@ namespace VoltManager.Setup.Engine
                 Dictionary<string, object?> root = SettingsJsonUpdater.ParseRootOrEmpty(File.ReadAllText(path), out _);
                 if (!root.TryGetValue("planGuidMap", out object? map) || !(map is Dictionary<string, object?> plans))
                     return Array.Empty<string>();
-                return plans.Values.OfType<string>().Where(IsGuidMatch).ToArray();
+                return plans.Values.OfType<string>().Where(IsExactGuid).ToArray();
             }
             catch
             {
@@ -189,17 +190,32 @@ namespace VoltManager.Setup.Engine
             }
         }
 
-        private static bool IsGuidMatch(string value)
+        internal static IReadOnlyCollection<string> ReadCreatedPlanGuids(string appData)
         {
+            string path = Path.Combine(appData, "settings.json");
+            string json;
             try
             {
-                return GuidRegex.IsMatch(value);
+                if (UninstallAppData.HasLinkedAncestor(appData) ||
+                    (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Linked power plan settings were not read.");
+                json = File.ReadAllText(path);
             }
-            catch (RegexMatchTimeoutException)
-            {
-                return false;
-            }
+            catch (FileNotFoundException) { return Array.Empty<string>(); }
+            catch (DirectoryNotFoundException) { return Array.Empty<string>(); }
+
+            var root = SettingsJsonUpdater.ParseRootOrEmpty(json, out bool malformed);
+            if (malformed) throw new InvalidDataException("Invalid settings.json.");
+            if (!root.TryGetValue("createdPlanGuids", out object? value) || !(value is object[] plans))
+                return Array.Empty<string>();
+            return plans.OfType<string>()
+                .Where(guid => IsExactGuid(guid) && !CanonicalPlanGuids.Contains(guid))
+                .Select(guid => guid.ToLowerInvariant()).Distinct().ToArray();
         }
+
+        private static bool IsExactGuid(string value)
+            => Guid.TryParseExact(value, "D", out Guid guid) &&
+               string.Equals(value, guid.ToString("D"), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

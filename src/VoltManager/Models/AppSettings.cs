@@ -17,6 +17,7 @@ public partial class AppSettings
         copy.CpuAutomation = CpuAutomation?.DeepClone()!;
         copy.GlobalHotkeys = GlobalHotkeys?.DeepClone()!;
         copy.PlanGuidMap = PlanGuidMap == null ? null! : new(PlanGuidMap);
+        copy.CreatedPlanGuids = CreatedPlanGuids == null ? null! : new(CreatedPlanGuids);
         copy.DismissedExtraPlanGuids = DismissedExtraPlanGuids == null ? null! : new(DismissedExtraPlanGuids);
         copy.Override = Override?.DeepClone();
         return copy;
@@ -46,6 +47,7 @@ public partial class AppSettings
     [JsonPropertyName("globalHotkeys")] public GlobalHotkeySettings GlobalHotkeys { get; set; } = new();
     // duplicatescheme assigns new GUIDs; map canonical plan -> actual GUID on this machine.
     [JsonPropertyName("planGuidMap")] public Dictionary<string, string> PlanGuidMap { get; set; } = new();
+    [JsonPropertyName("createdPlanGuids")] public List<string> CreatedPlanGuids { get; set; } = new();
     [JsonPropertyName("dismissedExtraPlanGuids")] public List<string> DismissedExtraPlanGuids { get; set; } = new();
     [JsonPropertyName("override")] public ManualOverride? Override { get; set; }
     [JsonPropertyName("welcomeCompleted")] public bool WelcomeCompleted { get; set; } = false;

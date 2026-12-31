@@ -60,6 +60,7 @@ public sealed class SettingsImportTests
             state.ThemeColor = AppThemeColor.White;
             state.CloseToTray = true;
             state.PlanGuidMap["balanced"] = "foreign-test-plan";
+            state.CreatedPlanGuids = new() { "bbbbbbbb-1111-2222-3333-444444444444" };
         });
         await exportSource.Handler.HandleAsync("exportSettings", default, CancellationToken.None);
         string previousJson = File.ReadAllText(sample.SettingsPath);
@@ -76,6 +77,7 @@ public sealed class SettingsImportTests
         Assert.Equal(previousJson, File.ReadAllText(safetyCopy));
         Assert.Equal(AppThemeColor.White, sample.Settings.Current.ThemeColor);
         Assert.Equal("machine-local-test-guide", sample.Settings.Current.PlanGuidMap["balanced"]);
+        Assert.Equal("aaaaaaaa-1111-2222-3333-444444444444", Assert.Single(sample.Settings.Current.CreatedPlanGuids));
         Assert.Equal("16:30", sample.Settings.Current.AutoShutdown.Time);
         Assert.Equal("1.0.8", sample.Settings.Current.AutoUpdates.SkippedVersion);
         Assert.Equal(1, sample.Changes);
@@ -340,6 +342,7 @@ public sealed class SettingsImportTests
                 state.StartMaximized = true;
                 state.CloseToTray = false;
                 state.PlanGuidMap["balanced"] = "machine-local-test-guide";
+                state.CreatedPlanGuids.Add("aaaaaaaa-1111-2222-3333-444444444444");
                 state.AutoShutdown.Time = "16:30";
                 state.AutoUpdates.SkippedVersion = "1.0.8";
             });

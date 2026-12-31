@@ -163,6 +163,7 @@ public sealed class PowerPlanServiceTests
 
         Assert.Equal(1, saverRestoreCount);
         Assert.Equal(restoredSaverGuid, settings.Current.PlanGuidMap["PowerSaver"]);
+        Assert.Equal(restoredSaverGuid, Assert.Single(settings.Current.CreatedPlanGuids));
     }
 
     [Fact]
@@ -522,6 +523,7 @@ public sealed class PowerPlanServiceTests
         ]));
         Assert.Equal(ExtraBalanced1, settings.Current.PlanGuidMap["PowerSaver"]);
         Assert.Equal(ExtraBalanced2, settings.Current.PlanGuidMap["Performance"]);
+        Assert.Empty(settings.Current.CreatedPlanGuids);
         Assert.DoesNotContain(calls, call => call.Contains("duplicatescheme", StringComparison.OrdinalIgnoreCase));
 
         var freshSettings = TestSettings.Create();

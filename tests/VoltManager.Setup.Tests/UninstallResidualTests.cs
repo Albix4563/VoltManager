@@ -328,6 +328,117 @@ namespace VoltManager.Setup.Tests
         }
 
         [Fact]
+        public void Restore_switches_to_Balanced_when_active_plan_is_only_in_created_list()
+        {
+            const string created = "aaaaaaaa-1111-2222-3333-444444444444";
+            const string balanced = SystemUninstallSystemOperations.BalancedPlanGuid;
+            string root = CreateTempDirectory();
+            try
+            {
+                File.WriteAllText(Path.Combine(root, "settings.json"), $"{{\"createdPlanGuids\":[\"{created}\"]}}");
+                var result = new UninstallResult();
+                string active = created;
+                SystemUninstallSystemOperations.RestoreDefaultPowerPlan(root, result, args =>
+                {
+                    if (args == "/setactive " + balanced) { active = balanced; return ""; }
+                    Assert.Equal("/getactivescheme", args);
+                    return $"Power Scheme GUID: {active} (Plan)";
+                });
+
+                Assert.Equal(balanced, active);
+                Assert.Empty(result.Warnings);
+            }
+            finally { Cleanup(root); }
+        }
+
+        [Theory]
+        [InlineData(null, false)]
+        [InlineData("{\"planGuidMap\":{\"Balanced\":\"aaaaaaaa-1111-2222-3333-444444444444\"}}", false)]
+        [InlineData("{\"createdPlanGuids\":null}", false)]
+        [InlineData("not JSON", true)]
+        public void Purge_does_not_run_powercfg_without_a_readable_created_list(string? settings, bool warns)
+        {
+            string root = CreateTempDirectory();
+            try
+            {
+                if (settings != null) File.WriteAllText(Path.Combine(root, "settings.json"), settings);
+                var result = new UninstallResult();
+                int calls = 0;
+                SystemUninstallSystemOperations.DeleteCreatedPowerPlans(root, result, _ => { calls++; return ""; });
+
+                Assert.Equal(0, calls);
+                Assert.Equal(warns ? 1 : 0, result.Warnings.Count);
+                Assert.Empty(result.Failures);
+            }
+            finally { Cleanup(root); }
+        }
+
+        [Theory]
+        [InlineData("deleted")]
+        [InlineData("active")]
+        [InlineData("unreadable")]
+        [InlineData("unreadable-list")]
+        [InlineData("unreadable-verification")]
+        [InlineData("stays")]
+        [InlineData("error")]
+        [InlineData("absent")]
+        public void Purge_targets_only_installed_inactive_created_plans(string scenario)
+        {
+            const string created = "aaaaaaaa-1111-2222-3333-444444444444";
+            const string mapped = "bbbbbbbb-1111-2222-3333-444444444444";
+            const string malformed = "cccccccc-1111-2222-3333-444444444444";
+            const string balanced = SystemUninstallSystemOperations.BalancedPlanGuid;
+            string root = CreateTempDirectory();
+            try
+            {
+                File.WriteAllText(Path.Combine(root, "settings.json"), $$"""
+                    {
+                      "planGuidMap": { "Performance": "{{mapped}}" },
+                      "createdPlanGuids": ["{{created}}", "{{created.ToUpperInvariant()}}", "{{balanced}}",
+                                           "{{malformed}} /x", " {{malformed}}", null, 123]
+                    }
+                    """);
+                var result = new UninstallResult();
+                var deleted = new List<string>();
+                bool present = scenario != "absent";
+                int lists = 0;
+                SystemUninstallSystemOperations.DeleteCreatedPowerPlans(root, result, args =>
+                {
+                    switch (args)
+                    {
+                        case "/list":
+                            lists++;
+                            if (scenario == "unreadable-list" ||
+                                (scenario == "unreadable-verification" && lists > 1)) return "";
+                            return $"Power Scheme GUID: {balanced} (Balanced)\r\n" +
+                                   $"Power Scheme GUID: {mapped} (VoltManager {created})\r\n" +
+                                   $"Power Scheme GUID: {malformed} (User plan)\r\n" +
+                                   (present ? $"Power Scheme GUID: {created} (Created)\r\n" : "");
+                        case "/getactivescheme":
+                            return scenario == "unreadable" ? $"Error involving {balanced}" :
+                                $"Power Scheme GUID: {(scenario == "active" ? created : balanced)} (Active)";
+                        default:
+                            deleted.Add(args);
+                            if (scenario == "error") throw new IOException("Synthetic powercfg failure");
+                            if (scenario != "stays") present = false;
+                            return "";
+                    }
+                });
+
+                if (scenario is "deleted" or "stays" or "error" or "unreadable-verification")
+                    Assert.Equal("/delete " + created, Assert.Single(deleted));
+                else
+                    Assert.Empty(deleted);
+                if (scenario is "deleted" or "stays") Assert.True(lists >= 2);
+                if (scenario is "active" or "unreadable" or "unreadable-list" or "unreadable-verification" or "stays" or "error")
+                    Assert.Single(result.Warnings);
+                else Assert.Empty(result.Warnings);
+                Assert.Empty(result.Failures);
+            }
+            finally { Cleanup(root); }
+        }
+
+        [Fact]
         public void Interactive_profile_helpers_compare_sids_and_compose_roaming_path()
         {
             Assert.False(InteractiveUserProfile.IsDifferentUser("S-1-5-21-1", "s-1-5-21-1"));

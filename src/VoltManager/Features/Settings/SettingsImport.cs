@@ -56,6 +56,7 @@ internal static class SettingsImport
     internal static void PreserveRuntimeOwnedSettings(AppSettings settings, AppSettings current)
     {
         settings.PlanGuidMap = current.PlanGuidMap;
+        settings.CreatedPlanGuids = current.CreatedPlanGuids;
         settings.DismissedExtraPlanGuids = current.DismissedExtraPlanGuids;
         settings.Override = current.Override;
         settings.AutostartTaskSchemaVersion = current.AutostartTaskSchemaVersion;

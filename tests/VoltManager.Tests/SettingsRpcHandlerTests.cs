@@ -97,6 +97,7 @@ public class SettingsRpcHandlerTests
         settings.Update(s =>
         {
             s.PlanGuidMap["Balanced"] = "machine-guid";
+            s.CreatedPlanGuids.Add("aaaaaaaa-1111-2222-3333-444444444444");
             s.DismissedExtraPlanGuids.Add("dismissed-guid");
             s.AutostartTaskSchemaVersion = 7;
             s.Language = "it";
@@ -109,6 +110,7 @@ public class SettingsRpcHandlerTests
             CloseToTray = false,
             Language = "",
             PlanGuidMap = new Dictionary<string, string> { ["Balanced"] = "foreign-guid" },
+            CreatedPlanGuids = new List<string> { "bbbbbbbb-1111-2222-3333-444444444444" },
             AutostartTaskSchemaVersion = 0,
         };
 
@@ -116,6 +118,7 @@ public class SettingsRpcHandlerTests
 
         Assert.False(settings.Current.CloseToTray);
         Assert.Equal("machine-guid", settings.Current.PlanGuidMap["Balanced"]);
+        Assert.Equal("aaaaaaaa-1111-2222-3333-444444444444", Assert.Single(settings.Current.CreatedPlanGuids));
         Assert.Equal(ExpectedDismissedExtraPlanGuids, settings.Current.DismissedExtraPlanGuids);
         Assert.Equal(7, settings.Current.AutostartTaskSchemaVersion);
         Assert.Equal("it", settings.Current.Language);

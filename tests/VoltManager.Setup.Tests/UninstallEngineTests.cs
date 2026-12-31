@@ -14,7 +14,6 @@ namespace VoltManager.Setup.Tests
     {
         private static readonly string[] ExpectedProcessResidual = { "Owned VoltManager process remains after uninstall" };
         private static readonly string[] DllOnlyManifest = { "VoltManager.dll" };
-        private static readonly string[] ExpectedCleanupOrder = { "task", "shortcuts", "registry", "files" };
         private static readonly string[] DllAndExeManifest = { "VoltManager.dll", "VoltManager.exe" };
         [Theory]
         [InlineData(false)]
@@ -586,8 +585,9 @@ namespace VoltManager.Setup.Tests
                 Assert.Equal(1, operations.RestorePowerPlanCalls);
                 Assert.Equal(purge ? Array.Empty<string>() : HardenedInstallEngine.KeptUserDataEntries, operations.LastKeep);
                 Assert.Equal(operations.LastKeep, operations.KeptAppDataEntries);
-                // Task, shortcuts and ARP are removed before any install file.
-                Assert.Equal(ExpectedCleanupOrder, operations.Order);
+                Assert.Equal(purge
+                    ? new[] { "task", "shortcuts", "registry", "restore-plan", "delete-plans", "files", "app-data" }
+                    : new[] { "task", "shortcuts", "registry", "restore-plan", "files", "app-data" }, operations.Order);
             }
             finally { Cleanup(root); }
         }
@@ -629,13 +629,11 @@ namespace VoltManager.Setup.Tests
         {
             System.Diagnostics.ProcessStartInfo? observed = null;
 
-            string output = SystemUninstallSystemOperations.RunPowercfg("/getactivescheme", psi =>
+            Assert.Throws<InvalidOperationException>(() => SystemUninstallSystemOperations.RunPowercfg("/getactivescheme", psi =>
             {
                 observed = psi;
                 return null;
-            });
-
-            Assert.Equal("", output);
+            }));
             Assert.NotNull(observed);
             Assert.Equal(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "powercfg.exe"),
@@ -689,7 +687,12 @@ namespace VoltManager.Setup.Tests
             }
             public IEnumerable<string> CleanupOwnedTempArtifacts(string currentExecutable) => Array.Empty<string>();
             public int RestorePowerPlanCalls { get; private set; }
-            public void RestoreDefaultPowerPlan(string appData, UninstallResult result) => RestorePowerPlanCalls++;
+            public void RestoreDefaultPowerPlan(string appData, UninstallResult result)
+            {
+                RestorePowerPlanCalls++;
+                Order.Add("restore-plan");
+            }
+            public void DeleteCreatedPowerPlans(string appData, UninstallResult result) => Order.Add("delete-plans");
             public UninstallCleanupResult DeleteInstallFiles(string installDir, string? trustedPayloadZipPath)
             {
                 Order.Add("files");
@@ -702,6 +705,7 @@ namespace VoltManager.Setup.Tests
                 string appData, IReadOnlyCollection<string> keep, UninstallResult result)
             {
                 DeleteDirectoryCalls++;
+                Order.Add("app-data");
                 LastKeep = keep;
                 return Array.Empty<string>();
             }

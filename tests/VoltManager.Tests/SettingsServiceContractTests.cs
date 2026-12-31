@@ -23,6 +23,7 @@ public sealed class SettingsServiceContractTests
                   "closeToTray": false,
                   "widgets": { "enabled": false },
                   "planGuidMap": { "Balanced": "machine-guid" },
+                  "createdPlanGuids": null,
                   "standbyAutoCleaner": {{cleaner}}
                 }
                 """;
@@ -43,6 +44,7 @@ public sealed class SettingsServiceContractTests
             Assert.Equal("es", reloaded.Language);
             Assert.False(reloaded.CloseToTray);
             Assert.Equal("machine-guid", reloaded.PlanGuidMap["Balanced"]);
+            Assert.Empty(reloaded.CreatedPlanGuids);
         }
         finally
         {
@@ -140,9 +142,11 @@ public sealed class SettingsServiceContractTests
             var snapshot = settings.Current;
             snapshot.Language = "it";
             snapshot.PlanGuidMap["PowerSaver"] = "snapshot-only";
+            snapshot.CreatedPlanGuids.Add("aaaaaaaa-1111-2222-3333-444444444444");
 
             Assert.Equal("", settings.Current.Language);
             Assert.False(settings.Current.PlanGuidMap.ContainsKey("PowerSaver"));
+            Assert.Empty(settings.Current.CreatedPlanGuids);
         }
         finally
         {

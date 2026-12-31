@@ -418,7 +418,10 @@ public partial class PowerPlanService
                     owner._settings.Update(state =>
                     {
                         foreach (var (plan, guid) in discoveredMappings)
+                        {
                             state.PlanGuidMap[plan] = guid;
+                            state.CreatedPlanGuids.Add(guid);
+                        }
                     });
                 }
                 return ok;

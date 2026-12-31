@@ -145,6 +145,7 @@ namespace VoltManager.Setup.Engine
             string appData = _systemOperations.AppDataDirectory;
             // Read before AppData goes away: the plan map lives in settings.json.
             _systemOperations.RestoreDefaultPowerPlan(appData, result);
+            if (PurgeUserData) _systemOperations.DeleteCreatedPowerPlans(appData, result);
 
             UninstallCleanupResult installCleanup = _systemOperations.DeleteInstallFiles(installDir, _trustedPayloadZipPath);
             foreach (string failure in installCleanup.Failures)

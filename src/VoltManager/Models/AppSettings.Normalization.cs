@@ -22,6 +22,7 @@ public partial class AppSettings
         settings.GlobalHotkeys ??= new GlobalHotkeySettings();
         settings.CpuAutomation ??= new CpuAutomationSettings();
         settings.PlanGuidMap ??= new Dictionary<string, string>();
+        settings.CreatedPlanGuids ??= new List<string>();
         settings.DismissedExtraPlanGuids = (settings.DismissedExtraPlanGuids ?? new List<string>())
             .Where(guid => !string.IsNullOrWhiteSpace(guid))
             .Select(guid => guid.Trim().ToLowerInvariant())

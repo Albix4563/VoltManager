@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -22,6 +23,7 @@ namespace VoltManager.Setup.Engine
         void RemoveRegistryEntries(UninstallResult result);
         void RemoveLanRemoteControlArtifacts(UninstallResult result);
         void RestoreDefaultPowerPlan(string appData, UninstallResult result);
+        void DeleteCreatedPowerPlans(string appData, UninstallResult result);
         UninstallCleanupResult DeleteInstallFiles(string installDir, string? trustedPayloadZipPath);
         IReadOnlyList<string> DeleteSwapLeftovers(string installDir, string? trustedPayloadZipPath);
         /// <summary>Deletes AppData except the kept top-level names; returns the names kept.</summary>
@@ -59,14 +61,18 @@ namespace VoltManager.Setup.Engine
             => UninstallAppData.DeleteEntries(appData, keep, result);
 
         public void RestoreDefaultPowerPlan(string appData, UninstallResult result)
+            => RestoreDefaultPowerPlan(appData, result, RunPowercfg);
+
+        internal static void RestoreDefaultPowerPlan(string appData, UninstallResult result, Func<string, string> runPowercfg)
         {
             try
             {
-                string? active = PowerPlanRestore.ParseActiveGuid(RunPowercfg("/getactivescheme"));
-                if (!PowerPlanRestore.ShouldRestore(active, PowerPlanRestore.ReadManagedPlanGuids(appData)))
+                string? active = PowerPlanRestore.ParseActiveGuid(runPowercfg("/getactivescheme"));
+                if (active == null || (!PowerPlanRestore.ShouldRestore(active, PowerPlanRestore.ReadManagedPlanGuids(appData)) &&
+                    !PowerPlanRestore.ShouldRestore(active, PowerPlanRestore.ReadCreatedPlanGuids(appData))))
                     return;
-                RunPowercfg("/setactive " + BalancedPlanGuid);
-                if (!string.Equals(PowerPlanRestore.ParseActiveGuid(RunPowercfg("/getactivescheme")),
+                runPowercfg("/setactive " + BalancedPlanGuid);
+                if (!string.Equals(PowerPlanRestore.ParseActiveGuid(runPowercfg("/getactivescheme")),
                         BalancedPlanGuid, StringComparison.OrdinalIgnoreCase))
                     result.AddWarning("Could not re-activate the Windows Balanced power plan.");
             }
@@ -74,6 +80,50 @@ namespace VoltManager.Setup.Engine
             {
                 result.AddWarning("Power plan restore: " + ex.Message);
             }
+        }
+
+        public void DeleteCreatedPowerPlans(string appData, UninstallResult result)
+            => DeleteCreatedPowerPlans(appData, result, RunPowercfg);
+
+        internal static void DeleteCreatedPowerPlans(string appData, UninstallResult result, Func<string, string> runPowercfg)
+        {
+            try
+            {
+                var created = PowerPlanRestore.ReadCreatedPlanGuids(appData);
+                if (created.Count == 0) return;
+                foreach (string guid in created.Intersect(ReadInstalledPowerPlans(runPowercfg)))
+                {
+                    string? active = PowerPlanRestore.ParseActiveGuid(runPowercfg("/getactivescheme"));
+                    if (active == null)
+                        throw new InvalidOperationException("Could not identify the active power plan.");
+                    if (guid == active)
+                    {
+                        result.AddWarning("The active power plan " + guid + " was not removed.");
+                        continue;
+                    }
+                    try
+                    {
+                        runPowercfg("/delete " + guid);
+                        if (ReadInstalledPowerPlans(runPowercfg).Contains(guid))
+                            result.AddWarning("Could not remove power plan " + guid + ".");
+                    }
+                    catch (Exception ex)
+                    {
+                        result.AddWarning("Power plan cleanup (" + guid + "): " + ex.Message);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                result.AddWarning("Power plan cleanup: " + ex.Message);
+            }
+        }
+
+        private static IReadOnlyCollection<string> ReadInstalledPowerPlans(Func<string, string> runPowercfg)
+        {
+            var plans = runPowercfg("/list").Split('\n')
+                .Select(PowerPlanRestore.ParseActiveGuid).OfType<string>().ToArray();
+            return plans.Length != 0 ? plans : throw new InvalidOperationException("Could not list Windows power plans.");
         }
 
         private static string RunPowercfg(string arguments)
@@ -95,14 +145,16 @@ namespace VoltManager.Setup.Engine
             };
             using (var process = (startProcess ?? System.Diagnostics.Process.Start)(psi))
             {
-                if (process == null) return "";
+                if (process == null) throw new InvalidOperationException("Could not start powercfg.");
                 Task<string> output = process.StandardOutput.ReadToEndAsync();
                 if (!process.WaitForExit(10000))
                 {
                     try { process.Kill(); } catch { /* best-effort: timed-out powercfg may already have exited. */ }
-                    return "";
+                    throw new TimeoutException("powercfg did not exit in time.");
                 }
-                return output.Wait(1000) ? output.Result : "";
+                if (process.ExitCode != 0)
+                    throw new InvalidOperationException("powercfg failed with exit code " + process.ExitCode + ".");
+                return output.Wait(1000) ? output.Result : throw new TimeoutException("Could not read powercfg output in time.");
             }
         }
 
