@@ -9,6 +9,7 @@
   <data name="Dashboard_Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="Tray_Open" xml:space="preserve"><value>Open VoltManager</value></data>
   <data name="Tray_RelativeScheduleDiscarded" xml:space="preserve"><value>The scheduled power action was skipped because its scheduled time could not be met. Set a new timer if needed.</value></data>
+  <data name="Tray_DailyScheduleSaveFailed" xml:space="preserve"><value>VoltManager could not save the daily timer state. The action did not run on this attempt; retries are limited to the scheduled minute.</value></data>
   <data name="Tray_ActionFailed" xml:space="preserve"><value>The tray action failed. Check the log for details.</value></data>
   <data name="Tray_PowerPlanCategory" xml:space="preserve"><value>Power plan</value></data>
   <data name="Tray_PcControlsCategory" xml:space="preserve"><value>PC controls</value></data>

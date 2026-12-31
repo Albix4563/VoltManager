@@ -94,24 +94,18 @@ public partial class MainWindow
     private async void TrayGamingPlan_Click(object sender, RoutedEventArgs e)
     {
         bool enable = TrayGamingPlanItem.IsChecked;
-        bool applied = enable
-            ? await _gamingMode.SetEnabledAsync(true)
-            : await _gamingMode.SetEnabledAsync(false);
-
+        await RunTrayActionAsync("set gaming mode", () => _gamingMode.SetEnabledAsync(enable),
+            restore: () => TrayGamingPlanItem.IsChecked = _gamingMode.IsActive,
+            showFailure: enable ? () => MessageBox.Show(
+                _app.Loc.T("Dialog_GamingActivationFailed"), _app.Loc.T("Dialog_GamingModeTitle"),
+                MessageBoxButton.OK, MessageBoxImage.Warning) : null);
         TrayGamingPlanItem.IsChecked = _gamingMode.IsActive;
-        if (applied || !enable) return;
-
-        MessageBox.Show(
-            _app.Loc.T("Dialog_GamingActivationFailed"),
-            _app.Loc.T("Dialog_GamingModeTitle"),
-            MessageBoxButton.OK,
-            MessageBoxImage.Warning);
     }
 
     private void TrayPlanDuration_Click(object sender, RoutedEventArgs e)
     {
         _gamingMode.StopReminder();
-        if (sender is not System.Windows.Controls.MenuItem { Tag: string tag } item) return;
+        if (sender is not System.Windows.Controls.MenuItem { Tag: string tag }) return;
         var parts = tag.Split('|');
         if (parts.Length != 2 || !int.TryParse(parts[1], out int hours)) return;
 
@@ -123,11 +117,8 @@ public partial class MainWindow
         };
         TimeSpan? duration = hours == 0 ? null : TimeSpan.FromHours(hours);
         // SetManualOverride shells out to powercfg; keep it off the UI thread.
-        _ = RunTrayActionAsync(
-            "set manual power-plan override",
-            () => Task.Run(() => _app.PowerRequests.SetManualOverride(plan, duration)),
-            item,
-            item.IsChecked);
+        _ = RunTrayActionAsync("set manual power-plan override",
+            () => Task.Run(() => _app.PowerRequests.SetManualOverride(plan, duration)));
     }
 
     private void TrayKeepAwake_Click(object sender, RoutedEventArgs e)
@@ -136,8 +127,7 @@ public partial class MainWindow
         _ = RunTrayActionAsync(
             "set keep-awake state",
             () => Task.Run(() => _app.Awake.SetEnabled(enable)),
-            TrayKeepAwakeItem,
-            !enable);
+            () => TrayKeepAwakeItem.IsChecked = _app.Awake.GetState().Enabled);
     }
 
     private void TrayClearOverride_Click(object sender, RoutedEventArgs e)
@@ -146,44 +136,28 @@ public partial class MainWindow
         _ = RunTrayActionAsync("clear manual power-plan override", () => Task.Run(_app.PowerRequests.ClearManualOverride));
     }
 
-    private async Task RunTrayActionAsync(
-        string operation,
-        Func<Task> action,
-        System.Windows.Controls.MenuItem? checkItem = null,
-        bool? restoreChecked = null)
-    {
-        try
+    private Task<bool> RunTrayActionAsync(string operation, Func<Task> action, Action? restore = null) =>
+        RunTrayActionAsync(operation, async () => { await action(); return true; }, restore);
+
+    private Task<bool> RunTrayActionAsync(string operation, Func<Task<bool>> action,
+        Action? restore = null, Action? showFailure = null) =>
+        TrayActionBoundary.TryAsync(action, async error =>
         {
-            await action();
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("Tray action failed: " + operation, ex);
+            if (error is null) Logger.Warn("Tray action was not applied: " + operation);
+            else Logger.Error("Tray action failed: " + operation, error);
             try
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    if (checkItem != null && restoreChecked.HasValue)
-                        checkItem.IsChecked = restoreChecked.Value;
-
-                    TrayIcon.ShowNotification(
-                        "VoltManager",
-                        _app.Loc.T("Tray_ActionFailed"),
-                        H.NotifyIcon.Core.NotificationIcon.Error,
-                        null,
-                        false,
-                        true,
-                        false,
-                        true,
-                        null);
+                    restore?.Invoke();
+                    if (showFailure is not null) showFailure();
+                    else
+                        TrayIcon.ShowNotification("VoltManager", _app.Loc.T("Tray_ActionFailed"),
+                            H.NotifyIcon.Core.NotificationIcon.Error, null, false, true, false, realtime: false, null);
                 });
             }
-            catch (Exception notificationEx)
-            {
-                Logger.Warn("Tray action failure notification could not be shown: " + notificationEx.Message);
-            }
-        }
-    }
+            catch (Exception ex) { Logger.Warn("Tray action warning could not be shown: " + ex.Message); }
+        });
 
     internal void NotifyRelativeScheduleDiscarded()
     {
@@ -197,17 +171,31 @@ public partial class MainWindow
         catch (Exception ex) { Logger.Warn("Scheduled power warning could not be shown: " + ex.Message); }
     }
 
-    private void TrayAutomation_Click(object sender, RoutedEventArgs e)
+    internal void NotifyDailyScheduleSaveFailed()
     {
-        _app.Settings.Update(state =>
-            state.MasterAutomationEnabled = TrayAutomationItem.IsChecked);
+        if (_runtimeStopped != 0 || _exiting) return;
+        try
+        {
+            TrayIcon.ShowNotification("VoltManager", _app.Loc.T("Tray_DailyScheduleSaveFailed"),
+                H.NotifyIcon.Core.NotificationIcon.Warning, null, false, true, false, realtime: false, null);
+        }
+        catch (Exception ex) { Logger.Warn("Daily schedule warning could not be shown: " + ex.Message); }
     }
 
-    private void TrayExit_Click(object sender, RoutedEventArgs e)
+    private void TrayAutomation_Click(object sender, RoutedEventArgs e)
+    {
+        bool requested = TrayAutomationItem.IsChecked;
+        _ = RunTrayActionAsync("set master automation", () =>
+        {
+            _app.Settings.Update(state => state.MasterAutomationEnabled = requested);
+            return Task.CompletedTask;
+        }, () => TrayAutomationItem.IsChecked = _app.Settings.ReadSnapshot.MasterAutomationEnabled);
+    }
+
+    private async void TrayExit_Click(object sender, RoutedEventArgs e)
     {
         // Warn if a relative schedule is active; closing exits the process so the timer dies.
-        var state = _app.ScheduledPowerActions.GetState();
-        if (state.Enabled && state.Mode == ScheduledPowerMode.Relative)
+        if (_app.ScheduledPowerActions.HasRelativeScheduleToCancelOnExit)
         {
             var result = MessageBox.Show(
                 _app.Loc.T("Dialog_ScheduleExitWarning"),
@@ -216,7 +204,11 @@ public partial class MainWindow
                 MessageBoxImage.Warning);
             if (result != MessageBoxResult.Yes)
                 return;
-            _app.ScheduledPowerActions.Cancel();
+            if (!await RunTrayActionAsync("cancel scheduled power action before exit", () =>
+            {
+                _app.ScheduledPowerActions.Cancel();
+                return Task.CompletedTask;
+            })) return;
         }
         _exiting = true;
         _app.ExitApp();
@@ -316,5 +308,19 @@ public partial class MainWindow
             return $"{actionName} {_app.Loc.T("Tray_ScheduledAt")} {state.DailyTime}";
 
         return actionName;
+    }
+}
+
+
+// Shared by shell callbacks returning a plain Task or a checked bool result.
+internal static class TrayActionBoundary
+{
+    internal static async Task<bool> TryAsync(Func<Task<bool>> action, Func<Exception?, Task> reportFailure)
+    {
+        Exception? failure = null;
+        try { if (await action()) return true; }
+        catch (Exception ex) { failure = ex; }
+        await reportFailure(failure);
+        return false;
     }
 }

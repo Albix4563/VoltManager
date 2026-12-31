@@ -143,6 +143,9 @@ public partial class App
         var missedPowerNotice = new DeferredTrayNotice();
         ScheduledPowerActions.RelativeScheduleDiscarded += () =>
             Dispatcher.BeginInvoke((Action)missedPowerNotice.Request);
+        var dailySaveNotice = new DeferredTrayNotice();
+        ScheduledPowerActions.DailyScheduleSaveFailed += () =>
+            Dispatcher.BeginInvoke((Action)dailySaveNotice.Request);
         _remoteCommands = new RemoteCommandService();
         _sessionStateCoordinator = new SessionStateCoordinator(
             new SystemSessionSwitchEventSource(),
@@ -157,6 +160,7 @@ public partial class App
         Mark("MainWindow");
         if (!startMinimized) _mainWindow.Show();
         missedPowerNotice.Attach(_mainWindow.NotifyRelativeScheduleDiscarded);
+        dailySaveNotice.Attach(_mainWindow.NotifyDailyScheduleSaveFailed);
         Mark("Show");
         StartupValidationProbe.Mark("tray_ready");
 
