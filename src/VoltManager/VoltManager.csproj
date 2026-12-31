@@ -33,6 +33,7 @@
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
     <Compile Include="..\Shared\GitHubReleasePaging.cs" Link="Updates\GitHubReleasePaging.cs" />
     <Compile Include="..\Shared\StartupTaskDefinition.cs" Link="Startup\StartupTaskDefinition.cs" />
+    <Compile Include="..\Shared\StartupLocationPolicy.cs" Link="Startup\StartupLocationPolicy.cs" />
   </ItemGroup>
 
   <ItemGroup>

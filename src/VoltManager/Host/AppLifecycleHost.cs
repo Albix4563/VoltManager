@@ -67,18 +67,16 @@ public partial class App
 
     private void MaybeMigrateAutostartTask()
     {
-        // Cheap gate first: after the one-time migration this costs an int compare.
-        if (!StartupService.NeedsMigration(Settings.ReadSnapshot.AutostartTaskSchemaVersion))
-            return;
-
-        // Everything below spawns schtasks.exe (IsEnabled included) — never on the UI thread.
+        // Validate the named registration once per launch, including current-schema tasks.
+        // Scheduler I/O must never block the UI thread.
         _ = Task.Run(() =>
         {
             try
             {
                 // Autostart off: nothing to migrate, and a task registered later is already
                 // built from the current schema — stamp anyway, or this retries every launch.
-                if (!AutoStart.MigrateTaskIfNeeded(Settings.ReadSnapshot.AutostartTaskSchemaVersion)) return;
+                int schema = Settings.ReadSnapshot.AutostartTaskSchemaVersion;
+                if (!AutoStart.MigrateTaskIfNeeded(schema) || !StartupService.NeedsMigration(schema)) return;
                 Settings.Update(state =>
                     state.AutostartTaskSchemaVersion = StartupService.CurrentTaskSchemaVersion);
                 Logger.Info("Autostart task schema now v" + StartupService.CurrentTaskSchemaVersion);

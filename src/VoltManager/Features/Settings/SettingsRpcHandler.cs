@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using VoltManager.Features.SystemTools;
 using VoltManager.Localization;
 using VoltManager.Models;
 using VoltManager.WebView.Rpc;
@@ -12,7 +13,7 @@ public sealed record SettingsRpcActions(
     Action RefreshAppPowerProfiles,
     Action RefreshHeavyAppDetection,
     Action RebuildJumpList,
-    Func<bool> IsStartWithWindowsEnabled,
+    Func<bool?> IsStartWithWindowsEnabled,
     Func<bool, bool> SetStartWithWindows,
     Func<DateTime> UtcNow);
 
@@ -49,10 +50,12 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
         switch (method)
         {
             case "getSettings":
+                bool? observed = await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken);
                 return new
                 {
                     settings = _settings.Current,
-                    startWithWindows = await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken),
+                    startWithWindows = observed,
+                    startWithWindowsNotice = observed.HasValue ? null : _loc.T("Startup_StatusUnknown"),
                     theme = _actions.GetWebTheme(),
                     themeCatalog = _actions.GetWebThemeCatalog(),
                     resolvedLanguage = _loc.CurrentLanguage,
@@ -93,12 +96,20 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             case "setStartWithWindows":
             {
                 bool enable = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
-                bool okStart = await Task.Run(() => _actions.SetStartWithWindows(enable), cancellationToken);
-                bool actualEnabled = okStart
+                bool okStart;
+                string? message = null;
+                try { okStart = await Task.Run(() => _actions.SetStartWithWindows(enable), cancellationToken); }
+                catch (StartupService.LocationRefusedException)
+                {
+                    okStart = false;
+                    message = _loc.T("Startup_UseInstaller");
+                }
+                bool? actualEnabled = okStart
                     ? enable
                     : await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken);
-                _settings.Update(state => state.StartWithWindows = actualEnabled);
-                return new { success = okStart, enabled = actualEnabled };
+                if (actualEnabled is bool confirmed) _settings.Update(state => state.StartWithWindows = confirmed);
+                if (!actualEnabled.HasValue && message == null) message = _loc.T("Startup_StatusUnknown");
+                return new { success = okStart, enabled = actualEnabled, message };
             }
 
             case "setStartMaximized":

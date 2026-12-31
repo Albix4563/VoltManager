@@ -23,7 +23,8 @@ public sealed class StartupTaskDefinitionTests
             var expected = XDocument.Parse(StartupTaskDefinition.ForApp(executable, fakeAccount));
             Assert.True(XNode.DeepEquals(expected.Root, actual.Root));
             return 0;
-        }, () => executable, accountProvider: () => fakeAccount);
+        }, () => executable, accountProvider: () => fakeAccount, inspect: _ => StartupLocation.Protected,
+            readTask: () => new(null));
 
         Assert.True(app.SetStartWithWindows(true));
         Assert.NotNull(seenTaskPath);

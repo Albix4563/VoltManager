@@ -127,4 +127,6 @@
   <data name="JumpList_OpenSchedulerDesc" xml:space="preserve"><value>Open the scheduler window</value></data>
   <data name="JumpList_CategorySchedule" xml:space="preserve"><value>Timer PC</value></data>
   <data name="Dashboard_Loading" xml:space="preserve"><value>Loading interface…</value></data>
+  <data name="Startup_UseInstaller" xml:space="preserve"><value>Windows startup requires a protected installation folder. Install VoltManager using Setup and try again.</value></data>
+  <data name="Startup_StatusUnknown" xml:space="preserve"><value>Windows startup status could not be verified. Retry to check it without changing anything.</value></data>
 </root>

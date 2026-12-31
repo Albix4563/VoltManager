@@ -17,6 +17,7 @@
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
     <Compile Include="..\Shared\GitHubReleasePaging.cs" Link="Updates\GitHubReleasePaging.cs" />
     <Compile Include="..\Shared\StartupTaskDefinition.cs" Link="Startup\StartupTaskDefinition.cs" />
+    <Compile Include="..\Shared\StartupLocationPolicy.cs" Link="Startup\StartupLocationPolicy.cs" />
     <Compile Include="..\VoltManager\Host\VoltManagerArtifacts.cs" Link="Engine\VoltManagerArtifacts.cs" />
     <Compile Include="..\VoltManager\Features\Updates\UpdateSessionProtocol.cs" Link="Engine\UpdateSessionProtocol.cs" />
   </ItemGroup>

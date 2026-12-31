@@ -31,7 +31,7 @@ public class SettingsRpcHandlerTests
         Action? refreshProfiles = null,
         Action? refreshHeavy = null,
         Func<bool, bool>? setStartup = null,
-        Func<bool>? isStartupEnabled = null)
+        Func<bool?>? isStartupEnabled = null)
     {
         var loc = new LocalizationService();
         var actions = new SettingsRpcActions(
@@ -145,6 +145,34 @@ public class SettingsRpcHandlerTests
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
         Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
         Assert.False(doc.RootElement.GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Installation_refusal_returns_actionable_localized_guidance_and_preserves_observed_state()
+    {
+        var settings = TestSettings.Create();
+        var handler = CreateHandler(settings, setStartup: _ => throw new VoltManager.Features.SystemTools.StartupService.LocationRefusedException(),
+            isStartupEnabled: () => true);
+        var result = await handler.HandleAsync("setStartWithWindows", Payload(new { enabled = true }), CancellationToken.None);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
+        Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("enabled").GetBoolean());
+        Assert.Contains("programma di installazione", doc.RootElement.GetProperty("message").GetString());
+        Assert.True(settings.Current.StartWithWindows);
+    }
+
+    [Fact]
+    public async Task Unavailable_readback_keeps_saved_preference_and_returns_unknown()
+    {
+        var settings = TestSettings.Create();
+        settings.Update(state => state.StartWithWindows = true);
+        var handler = CreateHandler(settings, setStartup: _ => false, isStartupEnabled: () => null);
+        var result = await handler.HandleAsync("setStartWithWindows", Payload(new { enabled = false }), CancellationToken.None);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
+        Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("enabled").ValueKind);
+        Assert.Contains("verificare", doc.RootElement.GetProperty("message").GetString());
+        Assert.True(settings.Current.StartWithWindows);
     }
 
     [Fact]

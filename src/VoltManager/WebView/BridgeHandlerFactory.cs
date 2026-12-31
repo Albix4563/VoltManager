@@ -40,7 +40,7 @@ internal static partial class BridgeHandlerFactory
                 () => { app.PowerRequests.RefreshAppPowerProfiles(); },
                 () => { app.PowerRequests.RefreshHeavyAppDetection(); },
                 () => app.Dispatcher.Invoke(app.SetupJumpListPublic),
-                startup.IsEnabled,
+                startup.ReadEnabled,
                 startup.SetStartWithWindows,
                 () => DateTime.UtcNow),
             dialogs);

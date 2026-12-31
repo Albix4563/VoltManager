@@ -22,6 +22,8 @@ async function createHarness(t, {
 
   const ids = [
     ['pref-autostart'],
+    ['autostart-status'],
+    ['autostart-retry'],
     ['toggle-autostart', false],
     ['pref-start-maximized'],
     ['toggle-start-maximized', false],
@@ -166,13 +168,13 @@ test('pref-autostart rolls back and aligns state when host returns success: fals
   assert.equal(h.elements.get('toggle-autostart').dataset.on, 'true');
   assert.equal(h.window.__voltSettings.startWithWindows, true);
   assert.equal(h.settings.startWithWindows, true);
-  assert.equal(h.isErrorStatus(), true);
+  assert.notEqual(h.elements.get('autostart-status').textContent, '');
 
   h.registered.activate();
   assert.equal(h.elements.get('toggle-autostart').dataset.on, 'true');
 });
 
-test('pref-autostart rolls back toggle when Host.call rejects', async (t) => {
+test('lost reply keeps the saved state without claiming the toggle state', async (t) => {
   const h = await createHarness(t, {
     startWithWindows: false,
     callHandler: async () => {
@@ -182,11 +184,28 @@ test('pref-autostart rolls back toggle when Host.call rejects', async (t) => {
 
   await h.elements.get('pref-autostart').trigger('click');
 
-  assert.equal(h.elements.get('toggle-autostart').dataset.on, 'false');
-  assert.equal(h.window.__voltSettings.startWithWindows, false);
+  assert.equal(h.elements.get('toggle-autostart').dataset.on, 'unknown');
+  assert.equal(h.elements.get('autostart-retry').hidden, false);
+  assert.equal(h.window.__voltSettings.startWithWindows, null);
   assert.equal(h.settings.startWithWindows, false);
-  assert.equal(h.isErrorStatus(), true);
-  assert.ok(h.elements.get('update-status').textContent.includes('bridge unavailable'));
+  assert.notEqual(h.elements.get('autostart-status').textContent, '');
+  assert.ok(h.elements.get('autostart-status').textContent.includes('bridge unavailable'));
+});
+
+test('unverified readback preserves the saved preference; retry only reads and restores the control', async (t) => {
+  const h = await createHarness(t, { startWithWindows: true, callHandler: async method =>
+    method === 'getSettings' ? { startWithWindows: true } : { success: false, enabled: null, message: 'Verification unavailable.' } });
+  await h.elements.get('pref-autostart').trigger('click');
+  assert.equal(h.elements.get('toggle-autostart').hidden, true);
+  assert.equal(h.elements.get('autostart-retry').hidden, false);
+  assert.equal(h.elements.get('autostart-status').textContent, 'Verification unavailable.');
+  assert.equal(h.settings.startWithWindows, true);
+  h.registered.activate();
+  await h.elements.get('pref-autostart').trigger('click');
+  assert.deepEqual(h.calls.map(c => c.method), ['setStartWithWindows', 'getSettings']);
+  assert.equal(h.elements.get('toggle-autostart').dataset.on, 'true');
+  assert.equal(h.elements.get('toggle-autostart').hidden, false);
+  assert.equal(h.elements.get('autostart-retry').hidden, true);
 });
 
 test('pref-start-maximized syncs initial value, persists clicks, and rolls back on failure', async (t) => {

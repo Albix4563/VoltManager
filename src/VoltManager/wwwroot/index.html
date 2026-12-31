@@ -785,8 +785,10 @@
                       <div>
                         <p class="text-body-md text-on-surface group-hover:text-secondary-fixed transition-colors" id="autostart-label" data-i18n="set_pref_autostart">Start with Windows</p>
                         <p class="text-label-sm text-on-surface-variant" id="autostart-description" data-i18n="set_pref_autostart_sub">Avvio automatico ridotto a icona</p>
+                        <p id="autostart-status" class="text-label-sm" role="status" aria-live="polite"></p>
                       </div>
-                      <button type="button" class="mini-toggle" data-on="false" id="toggle-autostart" role="switch" aria-checked="false" aria-labelledby="autostart-label" aria-describedby="autostart-description"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
+                      <button type="button" class="mini-toggle" data-on="false" id="toggle-autostart" role="switch" aria-checked="false" aria-labelledby="autostart-label" aria-describedby="autostart-description autostart-status"><span class="mini-toggle-knob" aria-hidden="true"></span></button>
+                      <button type="button" class="hidden" hidden id="autostart-retry" data-i18n="settings_recovery_retry" aria-describedby="autostart-status">Riprova</button>
                     </div>
                     <div class="flex items-center justify-between group cursor-pointer vm-legacy-embedded vm-settings-row" id="pref-start-maximized">
                       <div>
