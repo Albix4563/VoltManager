@@ -50,7 +50,7 @@ internal sealed partial class WebViewSurface
             };
             if (result == null) refused.Add(method.GetString() ?? "(missing)");
             if (method.GetString() == "getReleaseHistory") historyReads++;
-            core.PostWebMessageAsJson(result == null ? BridgeRpc.FormatFailure(id, "Not allowed by settings smoke") : BridgeRpc.FormatSuccess(id, result));
+            core.PostWebMessageAsJson(result == null ? BridgeRpc.FormatFailure(id, new InvalidOperationException("Not allowed by settings smoke")) : BridgeRpc.FormatSuccess(id, result));
             if (method.GetString() == "bridge.ping" && req.TryGetProperty("payload", out var payload)
                 && payload.TryGetProperty("uiSmoke", out var marker) && marker.GetString() == "settings-index-complete") drained.TrySetResult();
         }

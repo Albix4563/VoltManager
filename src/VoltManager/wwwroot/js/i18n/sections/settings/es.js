@@ -1,5 +1,11 @@
 export default {
   "core": {
+    "upd_status_available": "La versión {version} está disponible.",
+    "upd_status_no_package": "La versión {version} está disponible, pero no ofrece una descarga compatible.",
+    "upd_status_current": "VoltManager está actualizado.",
+    "upd_status_no_release": "No se ha publicado ninguna versión en este canal.",
+    "upd_status_download_failed": "No se pudo descargar o iniciar la actualización. Inténtalo de nuevo o descarga Setup desde la página de versiones.",
+    "changelog_commits_only": "Aún no se ha publicado ninguna versión. Se muestran los últimos commits.",
     "changelog_loading": "Cargando…",
     "changelog_empty": "No hay notas de versión disponibles.",
     "changelog_error": "No se pudo cargar el registro de cambios.",

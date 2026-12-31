@@ -3,7 +3,7 @@
  * Deletion only happens after an explicit user click.
  */
 import { createModalFocus } from './modal-focus.js';
-import { Host } from '../bridge.js';
+import { Host, publicErrorText } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
 import { ui } from '../ui.js';
@@ -45,6 +45,8 @@ export function initSetupExtraPlans() {
     let busy = false;
     let closing = false;
     let closeTimer = null;
+    let statusCopy;
+    let statusError;
     const dialog = createModalFocus(overlay, {
         initialFocus: () => list.querySelector('input[type="checkbox"]') ?? btnLater,
         onEscape: () => { if (!busy) close(); },
@@ -82,10 +84,17 @@ export function initSetupExtraPlans() {
         busy = false;
     }
 
-    function setStatus(message, isError) {
+    function renderStatus() {
+        const message = typeof statusCopy === 'function' ? statusCopy() : statusCopy;
         status.textContent = message || '';
         status.classList.toggle('hidden', !message);
-        status.classList.toggle('is-error', !!isError);
+        status.classList.toggle('is-error', !!statusError);
+    }
+
+    function setStatus(copy, isError) {
+        statusCopy = copy;
+        statusError = isError;
+        renderStatus();
     }
 
     function updateDeleteButton() {
@@ -188,7 +197,7 @@ export function initSetupExtraPlans() {
             const result = await Host.call('deleteExtraPlans', { guids });
             const deletedCount = Array.isArray(result?.deleted) ? result.deleted.length : 0;
             const failedCount = Array.isArray(result?.failed) ? result.failed.length : 0;
-            setStatus(format('extra_plans_result', { deleted: deletedCount, failed: failedCount }), failedCount > 0);
+            setStatus(() => format('extra_plans_result', { deleted: deletedCount, failed: failedCount }), failedCount > 0);
             await refreshAdvancedPlans();
 
             if (failedCount === 0) {
@@ -200,7 +209,7 @@ export function initSetupExtraPlans() {
                 renderReport(fresh);
             }
         } catch (err) {
-            setStatus(t('msg_err') + (err?.message || err), true);
+            setStatus(() => publicErrorText(err), true);
         } finally {
             busy = false;
             updateDeleteButton();
@@ -220,7 +229,7 @@ export function initSetupExtraPlans() {
             await Host.call('dismissExtraPlans', { guids });
             close();
         } catch (err) {
-            setStatus(t('msg_err') + (err?.message || err), true);
+            setStatus(() => publicErrorText(err), true);
         } finally {
             busy = false;
             updateDeleteButton();
@@ -235,7 +244,7 @@ export function initSetupExtraPlans() {
             show();
         } catch (err) {
             renderReport({ extras: [] });
-            setStatus(t('msg_err') + (err?.message || err), true);
+            setStatus(() => publicErrorText(err), true);
             show();
         }
     }
@@ -262,6 +271,7 @@ export function initSetupExtraPlans() {
     document.addEventListener('langchanged', () => {
         if (!currentReport || isHidden(overlay)) return;
         renderReport(currentReport);
+        renderStatus();
     });
 
     openManualFn = openManual;

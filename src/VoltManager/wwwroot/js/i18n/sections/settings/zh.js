@@ -1,5 +1,11 @@
 export default {
   "core": {
+    "upd_status_available": "版本 {version} 已发布。",
+    "upd_status_no_package": "版本 {version} 已发布，但此版本没有兼容的下载文件。",
+    "upd_status_current": "VoltManager 已是最新版本。",
+    "upd_status_no_release": "此渠道尚未发布版本。",
+    "upd_status_download_failed": "无法下载或启动更新。请重试，或从发布页面下载安装程序。",
+    "changelog_commits_only": "尚未发布版本，以下是最近的提交。",
     "changelog_loading": "正在加载…",
     "changelog_empty": "没有可用的发布说明。",
     "changelog_error": "无法加载更新日志。",

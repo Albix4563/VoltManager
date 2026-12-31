@@ -2,6 +2,7 @@ using System.Text.Json;
 using VoltManager.Localization;
 using VoltManager.Features.Settings;
 using VoltManager.Host;
+using VoltManager.WebView;
 using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Features.Updates;
@@ -43,7 +44,7 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
             "checkForUpdates" => await _actions.CheckForUpdates(),
             "getReleaseHistory" => await _actions.GetReleaseHistory(),
             "downloadUpdate" => await DownloadUpdateAsync(
-                BridgePayload.RequiredString(payload, "url", "URL mancante"),
+                BridgePayload.RequiredString(payload, "url", BridgeRpc.ErrorCode.UpdateMissingUrl),
                 cancellationToken),
             _ => HandlePreference(method, payload),
         };
@@ -57,7 +58,7 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
         {
             case "setAutoUpdateChecks":
             {
-                bool enable = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
+                bool enable = BridgePayload.RequiredBoolean(payload, "enabled", BridgeRpc.ErrorCode.InvalidRequest);
                 settings.Update(state =>
                 {
                     state.AutoUpdates.Enabled = enable;
@@ -69,14 +70,14 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
 
             case "setSilentAutoUpdates":
             {
-                bool enable = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
+                bool enable = BridgePayload.RequiredBoolean(payload, "enabled", BridgeRpc.ErrorCode.InvalidRequest);
                 settings.Update(state => state.AutoUpdates.SilentInstallEnabled = enable);
                 return new { success = true, autoUpdates = settings.ReadSnapshot.AutoUpdates.DeepClone() };
             }
 
             case "setUpdateChannel":
             {
-                string channel = BridgePayload.RequiredString(payload, "channel", "Missing update channel");
+                string channel = BridgePayload.RequiredString(payload, "channel", BridgeRpc.ErrorCode.InvalidRequest);
                 settings.Update(state => state.AutoUpdates.UpdateChannel = channel);
                 return new { success = true, autoUpdates = settings.ReadSnapshot.AutoUpdates.DeepClone() };
             }
@@ -93,10 +94,11 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
             case "skipUpdateVersion":
             {
                 string version = BridgePayload.RequiredString(
-                    payload, "version", _loc.T("Error_MissingUpdateVersion"))
+                    payload, "version", BridgeRpc.ErrorCode.MissingUpdateVersion)
                     .Trim().TrimStart('v', 'V').Trim();
                 if (version.Length == 0)
-                    throw new ArgumentException(_loc.T("Error_MissingUpdateVersion"));
+                    throw BridgeRpc.WithPublicError(new ArgumentException("No version after normalization."),
+                        BridgeRpc.ErrorCode.MissingUpdateVersion);
                 settings.Update(state =>
                 {
                     state.AutoUpdates.SkippedVersion = version;
@@ -113,7 +115,8 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
     private async Task<object> DownloadUpdateAsync(string url, CancellationToken cancellationToken)
     {
         if (!_actions.IsDownloadUrlAllowed(url))
-            throw new InvalidOperationException("URL aggiornamento non autorizzato.");
+            throw BridgeRpc.WithPublicError(new InvalidOperationException("Unrecognized update URL."),
+                BridgeRpc.ErrorCode.UpdateOfferExpired);
 
         cancellationToken.ThrowIfCancellationRequested();
         if (_dashboardShutdown is not { } shutdown)
@@ -134,14 +137,15 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
     {
         try { await install.ConfigureAwait(false); }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { /* app shutdown */ }
-        catch (Exception ex) { Logger.Error("Manual update failed after dashboard closed", ex); }
+        catch (Exception ex) { Logger.Error(BridgeRpc.FormatDiagnostic("Manual update failed after dashboard closed", ex)); }
     }
 
     private async Task<object> InstallKnownUpdateAsync(string url, CancellationToken cancellationToken)
     {
         // A second RPC must never start another installer while the first one awaits readiness.
         if (!await _installGate.WaitAsync(0, cancellationToken))
-            throw new InvalidOperationException("Un aggiornamento è già in preparazione.");
+            throw BridgeRpc.WithPublicError(new InvalidOperationException("Manual update gate is busy."),
+                BridgeRpc.ErrorCode.UpdateBusy);
         bool committed = false;
         try
         {

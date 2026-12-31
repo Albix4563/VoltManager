@@ -5,6 +5,7 @@
  */
 import { getResourceProfile } from './state.js';
 import { publish } from './host-globals.js';
+import { I18n } from '../i18n/index.js';
 
 const DEFAULT_RPC_TIMEOUT_MS = 120000;
 const DEGRADED_TIMEOUT_THRESHOLD = 3;
@@ -12,6 +13,32 @@ const PROBE_TIMEOUT_MS = 2000;
 const PROBE_DELAYS_MS = [1000, 2000, 5000, 10000];
 const ERROR_FORWARD_LIMIT = 20;
 const ERROR_FORWARD_WINDOW_MS = 60000;
+
+const nativeErrorCodes = new Set([
+    'operationFailed', 'operationTimedOut', 'invalidRequest', 'unknownRequest',
+    'updateMissingUrl', 'updateOfferExpired', 'updateBusy', 'missingUpdateVersion',
+    'invalidLanguage', 'invalidSettings', 'invalidBackupFile', 'importBackupNotSaved',
+    'invalidPowerAction', 'invalidPowerTime', 'invalidScheduleMode',
+]);
+const transportErrorKeys = new Map([
+    ['timeout', 'rpc_timeout'], ['bridge_degraded', 'rpc_bridgeDegraded'],
+    ['bridge_unavailable', 'rpc_bridgeUnavailable'],
+]);
+
+export function publicErrorText(error, fallback) {
+    const code = error?.code;
+    const key = nativeErrorCodes.has(code) ? 'rpc_' + code : transportErrorKeys.get(code);
+    if (key && code !== 'operationFailed') {
+        const message = I18n?.t(key);
+        if (message && message !== key) return message;
+    }
+    const message = I18n?.t('rpc_operationFailed');
+    return fallback || (message && message !== 'rpc_operationFailed' ? message : 'The operation could not be completed. Try again.');
+}
+
+function bridgeError(code) {
+    return Object.assign(new Error(publicErrorText({ code })), { code });
+}
 
 export let Host = null;
 
@@ -103,10 +130,8 @@ export function installBridge() {
         return method === 'getTopProcesses' || !!(options && options.background === true);
     }
 
-    function degradedError(method) {
-        const error = new Error('Bridge degraded: ' + method);
-        error.code = 'bridge_degraded';
-        return error;
+    function degradedError() {
+        return bridgeError('bridge_degraded');
     }
 
     if (hasWebView) {
@@ -124,18 +149,13 @@ export function installBridge() {
             clearTimeout(entry.timeout);
             markHealthy();
             if (msg.ok) entry.resolve(msg.result);
-            else {
-                const err = new Error(msg.error || 'Bridge error');
-                err.code = msg.code || 'unknown';
-                err.detail = msg.error || '';
-                entry.reject(err);
-            }
+            else entry.reject(bridgeError(nativeErrorCodes.has(msg.code) ? msg.code : 'operationFailed'));
         });
     }
 
     function rawCall(method, payload, timeoutMs, meta) {
         if (!hasWebView)
-            return Promise.reject(new Error('Bridge non disponibile (anteprima browser)'));
+            return Promise.reject(bridgeError('bridge_unavailable'));
 
         const metadata = meta || {};
         return new Promise((resolve, reject) => {
@@ -145,15 +165,15 @@ export function installBridge() {
                 if (!pending.has(id)) return;
                 pending.delete(id);
                 if (metadata.trackLiveness !== false) noteTimeout();
-                reject(new Error('Timeout: ' + method));
+                reject(bridgeError('timeout'));
             }, timeoutMs > 0 ? timeoutMs : DEFAULT_RPC_TIMEOUT_MS);
             pending.set(id, { resolve, reject, timeout });
             try {
                 window.chrome.webview.postMessage({ id, method, payload: payload || {} });
-            } catch (err) {
+            } catch {
                 pending.delete(id);
                 clearTimeout(timeout);
-                reject(err);
+                reject(bridgeError('bridge_unavailable'));
             }
         });
     }
@@ -173,7 +193,7 @@ export function installBridge() {
         const policy = topProcessPolicy();
         if (!policy.allowed) return Promise.resolve(topProcessesCache);
         if (shouldFailFast('getTopProcesses', options))
-            return Promise.reject(degradedError('getTopProcesses'));
+            return Promise.reject(degradedError());
 
         const now = Date.now();
         if (topProcessesInFlight) return topProcessesInFlight;
@@ -196,7 +216,7 @@ export function installBridge() {
         available: hasWebView,
         call(method, payload, options) {
             if (method === 'getTopProcesses') return callTopProcesses(payload, options);
-            if (shouldFailFast(method, options)) return Promise.reject(degradedError(method));
+            if (shouldFailFast(method, options)) return Promise.reject(degradedError());
             return rawCall(method, payload, options && options.timeoutMs);
         },
         on(eventName, handler) {
@@ -217,11 +237,11 @@ export function installBridge() {
          * Returns the message string for callers that also need it.
          */
         fail(err, show) {
-            var msg = (err && err.message) ? err.message : String(err || 'Error');
+            const msg = publicErrorText(err);
             try {
                 if (typeof show === 'function') show(msg, true);
             } catch (_) { /* status UI must not mask the original error */ }
-            try { console.error(msg, err); } catch (_) {}
+            try { console.error(msg); } catch (_) {}
             return msg;
         },
     };

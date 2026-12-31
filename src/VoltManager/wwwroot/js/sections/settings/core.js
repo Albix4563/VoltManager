@@ -20,12 +20,20 @@ export function tr(key, fallback) {
     return value === key ? fallback : value;
 }
 
-export function setStatus(text, isError) {
+let currentStatus = null;
+
+export function refreshStatus() {
     const statusEl = document.getElementById('update-status');
-    if (!statusEl) return;
-    statusEl.textContent = text || '';
+    if (!statusEl || !currentStatus) return;
+    const { copy, isError } = currentStatus;
+    statusEl.textContent = (typeof copy === 'function' ? copy() : copy) || '';
     statusEl.classList.remove('hidden', 'ok', 'err');
     statusEl.classList.add(isError ? 'err' : 'ok');
+}
+
+export function setStatus(copy, isError) {
+    currentStatus = { copy, isError };
+    refreshStatus();
 }
 
 export function normalizeUpdateInfo(info) {

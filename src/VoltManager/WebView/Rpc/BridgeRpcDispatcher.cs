@@ -8,12 +8,12 @@ public sealed class BridgeRpcDispatcher
 {
     private readonly ReadOnlyDictionary<string, IBridgeRpcHandler> _handlers;
     private readonly IReadOnlyCollection<string> _methods;
-    private readonly Func<string, string> _unknownMethodMessage;
+    private readonly Func<string, string> _localizeError;
 
-    public BridgeRpcDispatcher(IEnumerable<IBridgeRpcHandler> handlers, Func<string, string> unknownMethodMessage)
+    public BridgeRpcDispatcher(IEnumerable<IBridgeRpcHandler> handlers, Func<string, string> localizeError)
     {
         ArgumentNullException.ThrowIfNull(handlers);
-        ArgumentNullException.ThrowIfNull(unknownMethodMessage);
+        ArgumentNullException.ThrowIfNull(localizeError);
 
         var map = new Dictionary<string, IBridgeRpcHandler>(StringComparer.Ordinal);
         foreach (IBridgeRpcHandler handler in handlers)
@@ -30,7 +30,7 @@ public sealed class BridgeRpcDispatcher
 
         _handlers = new ReadOnlyDictionary<string, IBridgeRpcHandler>(map);
         _methods = Array.AsReadOnly(map.Keys.ToArray());
-        _unknownMethodMessage = unknownMethodMessage;
+        _localizeError = localizeError;
     }
 
     public IReadOnlyCollection<string> Methods => _methods;
@@ -38,6 +38,7 @@ public sealed class BridgeRpcDispatcher
     public async Task<BridgeRpcDispatchResult> DispatchAsync(string json, CancellationToken cancellationToken)
     {
         string? id = null;
+        string? registeredMethod = null;
         try
         {
             using JsonDocument doc = JsonDocument.Parse(json);
@@ -47,16 +48,18 @@ public sealed class BridgeRpcDispatcher
 
             if (!root.TryGetProperty("id", out JsonElement idElement)
                 || idElement.ValueKind != JsonValueKind.String
-                || string.IsNullOrWhiteSpace(id = idElement.GetString()))
+                || string.IsNullOrWhiteSpace(idElement.GetString()))
             {
                 throw new ArgumentException("Missing RPC id.");
             }
 
+            id = idElement.GetString()!;
             if (!root.TryGetProperty("method", out JsonElement methodElement)
                 || methodElement.ValueKind != JsonValueKind.String
                 || string.IsNullOrWhiteSpace(methodElement.GetString()))
             {
-                throw new ArgumentException("Missing RPC method.");
+                throw BridgeRpc.WithPublicError(new ArgumentException("Missing RPC method."),
+                    BridgeRpc.ErrorCode.InvalidRequest);
             }
 
             string method = methodElement.GetString()!;
@@ -65,8 +68,10 @@ public sealed class BridgeRpcDispatcher
                 : default;
 
             if (!_handlers.TryGetValue(method, out IBridgeRpcHandler? handler))
-                throw new ArgumentException(_unknownMethodMessage(method));
+                throw BridgeRpc.WithPublicError(new ArgumentException("Unknown RPC method."),
+                    BridgeRpc.ErrorCode.UnknownRequest);
 
+            registeredMethod = method;
             object? result = await handler.HandleAsync(method, payload, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return BridgeRpcDispatchResult.Success(id, BridgeRpc.FormatSuccess(id, result));
@@ -77,14 +82,10 @@ public sealed class BridgeRpcDispatcher
         }
         catch (Exception ex)
         {
-            BridgeRpc.DispatchFailure failure = BridgeRpc.OnDispatchException(id, ex);
+            BridgeRpc.DispatchFailure failure = BridgeRpc.OnDispatchException(id, ex, _localizeError, registeredMethod);
             return failure.ShouldReply
-                ? BridgeRpcDispatchResult.Failure(
-                    failure.Id!,
-                    BridgeRpc.FormatFailure(failure.Id!, failure.ErrorMessage),
-                    failure.LogMessage,
-                    ex)
-                : BridgeRpcDispatchResult.UncorrelatedFailure(failure.LogMessage, ex);
+                ? new BridgeRpcDispatchResult(failure.Id, BridgeRpc.FormatFailure(failure), failure.LogMessage)
+                : new BridgeRpcDispatchResult(null, null, failure.LogMessage);
         }
     }
 }

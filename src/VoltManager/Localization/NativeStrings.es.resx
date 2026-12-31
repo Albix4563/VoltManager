@@ -76,16 +76,23 @@
   <data name="Plan_Balanced" xml:space="preserve"><value>Equilibrado</value></data>
   <data name="Plan_Performance" xml:space="preserve"><value>Alto rendimiento</value></data>
   <data name="Plan_Unknown" xml:space="preserve"><value>Desconocido</value></data>
+  <data name="Error_OperationFailed" xml:space="preserve"><value>No se pudo completar la operación. Inténtalo de nuevo.</value></data>
+  <data name="Error_OperationTimedOut" xml:space="preserve"><value>La operación tardó demasiado. Inténtalo de nuevo.</value></data>
+  <data name="Error_InvalidRequest" xml:space="preserve"><value>No se pudo procesar esta solicitud.</value></data>
+  <data name="Error_UnknownRequest" xml:space="preserve"><value>Esta operación no está disponible.</value></data>
+  <data name="Error_UpdateMissingUrl" xml:space="preserve"><value>Falta el enlace de descarga. Vuelve a buscar actualizaciones.</value></data>
+  <data name="Error_UpdateOfferExpired" xml:space="preserve"><value>No se pudo verificar esta actualización. Vuelve a buscar actualizaciones.</value></data>
+  <data name="Error_UpdateBusy" xml:space="preserve"><value>Ya se está preparando una actualización. Espera a que termine.</value></data>
   <data name="Error_UnknownMethod" xml:space="preserve"><value>Método desconocido: {0}</value></data>
   <data name="Error_InvalidLanguage" xml:space="preserve"><value>Selecciona un idioma compatible.</value></data>
   <data name="Error_UnknownPlan" xml:space="preserve"><value>Plan de energía desconocido: {0}</value></data>
-  <data name="Error_InvalidSettings" xml:space="preserve"><value>Configuración no válida</value></data>
+  <data name="Error_InvalidSettings" xml:space="preserve"><value>La configuración no es válida.</value></data>
   <data name="Error_GamingControlUnavailable" xml:space="preserve"><value>Control de modo de juego no disponible</value></data>
-  <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Versión de actualización faltante</value></data>
+  <data name="Error_MissingUpdateVersion" xml:space="preserve"><value>Falta la versión de la actualización. Vuelve a buscar actualizaciones.</value></data>
   <data name="Error_MissingPlanGuid" xml:space="preserve"><value>planGuid faltante</value></data>
   <data name="Error_MissingSettingKey" xml:space="preserve"><value>settingKey faltante</value></data>
-  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>No se pudo crear una copia de la configuración anterior. No se modificó ningún ajuste.</value></data>
-  <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Archivo de respaldo no válido</value></data>
+  <data name="Error_ImportBackupNotSaved" xml:space="preserve"><value>No se pudo guardar una copia de la configuración anterior. No se cambió ningún ajuste.</value></data>
+  <data name="Error_InvalidBackupFile" xml:space="preserve"><value>Elige una copia de seguridad válida de la configuración de VoltManager.</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancelar</value></data>
   <data name="Tray_Schedule" xml:space="preserve"><value>Programar acción del PC</value></data>
   <data name="Tray_ScheduleShutdown" xml:space="preserve"><value>Apagar</value></data>
@@ -116,9 +123,9 @@
   <data name="Schedule_ScheduledAt" xml:space="preserve"><value>programado a las</value></data>
   <data name="Dialog_ScheduleExitWarning" xml:space="preserve"><value>Hay una acción programada activa.\n\nSalir de VoltManager cancelará la programación.\n\n¿Salir de todos modos?</value></data>
   <data name="Dialog_ReplaceScheduledAction" xml:space="preserve"><value>Ya hay una programación activa. ¿Reemplazarla con la nueva?</value></data>
-  <data name="Error_InvalidPowerAction" xml:space="preserve"><value>Acción de energía no válida.</value></data>
-  <data name="Error_InvalidPowerTime" xml:space="preserve"><value>Formato de hora no válido. Usa HH:mm.</value></data>
-  <data name="Error_InvalidScheduleMode" xml:space="preserve"><value>Modo de programación no válido. Usa 'relative' o 'daily'.</value></data>
+  <data name="Error_InvalidPowerAction" xml:space="preserve"><value>Selecciona una acción de energía compatible.</value></data>
+  <data name="Error_InvalidPowerTime" xml:space="preserve"><value>Introduce una hora con el formato HH:mm.</value></data>
+  <data name="Error_InvalidScheduleMode" xml:space="preserve"><value>Elige una cuenta regresiva o una hora diaria.</value></data>
   <data name="JumpList_Shutdown30" xml:space="preserve"><value>Apagar en 30 min</value></data>
   <data name="JumpList_Shutdown60" xml:space="preserve"><value>Apagar en 1h</value></data>
   <data name="JumpList_Sleep30" xml:space="preserve"><value>Suspender en 30 min</value></data>

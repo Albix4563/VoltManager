@@ -3,6 +3,7 @@ using System.Text.Json;
 using VoltManager.Features.SystemTools;
 using VoltManager.Localization;
 using VoltManager.Models;
+using VoltManager.WebView;
 using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Features.Settings;
@@ -73,7 +74,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             case "saveSettings":
             {
                 AppSettings settings = BridgePayload.Deserialize<AppSettings>(
-                    payload, _loc.T("Error_InvalidSettings"));
+                    payload, BridgeRpc.ErrorCode.InvalidSettings);
                 SettingsImport.PreserveRuntimeOwnedSettings(settings, _settings.Current);
                 _settings.Update(settings);
                 _actions.RefreshAppPowerProfiles();
@@ -84,9 +85,10 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             case "setLanguage":
             {
                 string lang = BridgePayload.RequiredString(
-                    payload, "language", _loc.T("Error_InvalidLanguage"));
+                    payload, "language", BridgeRpc.ErrorCode.InvalidLanguage);
                 if (!LanguageResolver.IsSupported(lang))
-                    throw new ArgumentException(_loc.T("Error_InvalidLanguage"));
+                    throw BridgeRpc.WithPublicError(new ArgumentException("Unsupported language."),
+                        BridgeRpc.ErrorCode.InvalidLanguage);
                 string normalized = LanguageResolver.Normalize(lang);
                 _settings.Update(state => state.Language = normalized);
                 ApplyRuntimeLanguage(normalized);
@@ -178,12 +180,18 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             return new { success = false, cancelled = true };
 
         string json = await File.ReadAllTextAsync(path, cancellationToken);
-        AppSettings imported = SettingsImport.Parse(json, _loc.T("Error_InvalidBackupFile"));
+        AppSettings imported;
+        try { imported = SettingsImport.Parse(json, "Settings backup validation failed."); }
+        catch (ArgumentException ex)
+        {
+            throw BridgeRpc.WithPublicError(ex, BridgeRpc.ErrorCode.InvalidBackupFile);
+        }
         string backupPath;
         try { backupPath = _settings.Import(imported, _loc.CurrentLanguage, cancellationToken); }
         catch (SettingsImportBackupException ex)
         {
-            throw new IOException(_loc.T("Error_ImportBackupNotSaved"), ex);
+            throw BridgeRpc.WithPublicError(new IOException("Settings backup could not be saved.", ex),
+                BridgeRpc.ErrorCode.ImportBackupNotSaved);
         }
 
         if (LanguageResolver.IsSupported(imported.Language))

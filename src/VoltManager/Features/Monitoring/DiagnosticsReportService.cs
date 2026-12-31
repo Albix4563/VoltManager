@@ -172,7 +172,8 @@ public sealed class DiagnosticsReportService
         }
         catch (Exception ex)
         {
-            error = ex.Message;
+            Logger.Error($"Could not open log folder: {ex.GetType().Name} (0x{ex.HResult:X8})");
+            error = "open_log_folder_failed";
             return false;
         }
     }

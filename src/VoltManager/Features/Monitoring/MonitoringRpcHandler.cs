@@ -48,7 +48,12 @@ public sealed class MonitoringRpcHandler : IBridgeRpcHandler
             case "openLogFolder":
             {
                 var state = _actions.OpenLogFolder();
-                return new { success = state.success, path = state.path, error = state.error };
+                return new
+                {
+                    success = state.success,
+                    path = state.success ? state.path : null,
+                    error = state.success ? null : "open_log_folder_failed",
+                };
             }
             case "exportDiagnostics":
                 return await ExportDiagnosticsAsync(cancellationToken);

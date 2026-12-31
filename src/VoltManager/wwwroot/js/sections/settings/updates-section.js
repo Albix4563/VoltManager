@@ -2,14 +2,17 @@
  * Updates section controls: manual update check, auto-update toggles,
  * channel selector with risk confirmation, and post-update toast.
  */
-import { Host } from '../../core/bridge.js';
+import { Host, publicErrorText } from '../../core/bridge.js';
 import { currentSettings } from '../../core/state.js';
 import { ui } from '../../core/ui.js';
+import { I18n } from '../../i18n/index.js';
 import {
     lt,
     tr,
     esc,
     setStatus,
+    refreshStatus,
+    formatVersion,
     setToggle,
     normalizeUpdateInfo,
     showRiskConfirm,
@@ -103,7 +106,7 @@ async function applyUpdateChannel(channel, previousChannel) {
     } catch (error) {
         setChannelUi(previousChannel);
         normalizeAutoUpdates(settings).updateChannel = previousChannel;
-        setStatus(tr('msg_err', lt('err')) + error.message, true);
+        setStatus(() => publicErrorText(error), true);
     }
 }
 
@@ -210,10 +213,23 @@ export function syncFromSettings(settings) {
     wireAutoUpdateUi();
 }
 
+function updateCheckStatus(info) {
+    switch (info.status) {
+        case 'ok':
+            if (info.updateAvailable) return I18n.format(I18n.t(info.downloadUrl
+                ? 'upd_status_available' : 'upd_status_no_package'), { version: formatVersion(info.latestVersion) });
+            return I18n.t(info.latestVersion ? 'upd_status_current' : 'upd_status_no_release');
+        case 'offline': return I18n.t('changelog_offline');
+        case 'ratelimited': return I18n.t('changelog_ratelimited');
+        default: return tr('msg_check_err', lt('checkErr'));
+    }
+}
+
 export function initUpdatesSection() {
     if (!Host.available) return;
 
     btnCheck = document.getElementById('btn-check-updates');
+    document.addEventListener('langchanged', refreshStatus);
 
     btnCheck?.addEventListener('click', async () => {
         btnCheck.disabled = true;
@@ -222,12 +238,12 @@ export function initUpdatesSection() {
             icon.classList.add('spinning');
             icon.textContent = 'progress_activity';
         }
-        setStatus(tr('msg_check_update', lt('check')), false);
+        setStatus(() => tr('msg_check_update', lt('check')), false);
         try {
             const info = normalizeUpdateInfo(await Host.call('checkForUpdates'));
             setUpdateInfo(info);
             if (info.status === 'ok') {
-                setStatus(info.message, false);
+                setStatus(() => updateCheckStatus(info), false);
                 if (info.updateAvailable && info.downloadUrl) {
                     setDownloadUrl(info.downloadUrl);
                     setDownloadButtonVisible(true);
@@ -236,12 +252,12 @@ export function initUpdatesSection() {
                     setDownloadButtonVisible(false);
                 }
             } else {
-                setStatus(info.message || tr('msg_check_err', lt('checkErr')), true);
+                setStatus(() => updateCheckStatus(info), true);
                 setDownloadUrl(null);
                 setDownloadButtonVisible(false);
             }
         } catch (err) {
-            setStatus(tr('msg_err', lt('err')) + err.message, true);
+            setStatus(() => publicErrorText(err, tr('msg_check_err', lt('checkErr'))), true);
         } finally {
             btnCheck.disabled = false;
             if (icon) {
