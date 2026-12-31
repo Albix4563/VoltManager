@@ -57,6 +57,7 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
                     settings = _settings.Current,
                     startWithWindows = observed,
                     startWithWindowsNotice = observed.HasValue ? null : _loc.T("Startup_StatusUnknown"),
+                    startWithWindowsNoticeCode = observed.HasValue ? null : "statusUnknown",
                     theme = _actions.GetWebTheme(),
                     themeCatalog = _actions.GetWebThemeCatalog(),
                     resolvedLanguage = _loc.CurrentLanguage,
@@ -99,19 +100,25 @@ public sealed class SettingsRpcHandler : IBridgeRpcHandler
             {
                 bool enable = BridgePayload.RequiredBoolean(payload, "enabled", "Missing enabled");
                 bool okStart;
-                string? message = null;
+                string? noticeCode = null;
                 try { okStart = await Task.Run(() => _actions.SetStartWithWindows(enable), cancellationToken); }
                 catch (StartupService.LocationRefusedException)
                 {
                     okStart = false;
-                    message = _loc.T("Startup_UseInstaller");
+                    noticeCode = "useInstaller";
                 }
                 bool? actualEnabled = okStart
                     ? enable
                     : await Task.Run(_actions.IsStartWithWindowsEnabled, cancellationToken);
                 if (actualEnabled is bool confirmed) _settings.Update(state => state.StartWithWindows = confirmed);
-                if (!actualEnabled.HasValue && message == null) message = _loc.T("Startup_StatusUnknown");
-                return new { success = okStart, enabled = actualEnabled, message };
+                if (!actualEnabled.HasValue && noticeCode == null) noticeCode = "statusUnknown";
+                string? message = noticeCode switch
+                {
+                    "useInstaller" => _loc.T("Startup_UseInstaller"),
+                    "statusUnknown" => _loc.T("Startup_StatusUnknown"),
+                    _ => null,
+                };
+                return new { success = okStart, enabled = actualEnabled, noticeCode, message };
             }
 
             case "setStartMaximized":

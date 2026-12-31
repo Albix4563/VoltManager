@@ -2,7 +2,7 @@
 import { Host, publicErrorText } from '../../core/bridge.js';
 import { installLifecycle } from '../../core/lifecycle.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
-import { lt, tr, setStatus, setToggle } from './core.js';
+import { tr, setStatus, setToggle } from './core.js';
 
 const disposers = [];
 const feedbackCopy = new Map();
@@ -29,11 +29,21 @@ function showAutostart(value, notice = '') {
     if (status) status.textContent = notice || '';
 }
 
+function autostartNotice(value, code, errorCode) {
+    switch (code) {
+        case 'useInstaller': return tr('startup_use_installer', 'Install VoltManager using Setup and try again.');
+        case 'statusUnknown': return tr('startup_status_unknown', 'Retry to check Windows startup without changing anything.');
+        default: return errorCode ? publicErrorText({ code: errorCode }) : typeof value === 'boolean' ? '' :
+            tr('startup_status_unknown', 'Retry to check Windows startup without changing anything.');
+    }
+}
+
 function syncPreferences() {
     const api = getSettingsStore();
     const settings = currentSettings();
     if (!api || !settings) return;
-    showAutostart(api.startWithWindows, api.startWithWindowsNotice);
+    showAutostart(api.startWithWindows, autostartNotice(
+        api.startWithWindows, api.startWithWindowsNoticeCode, api.startWithWindowsErrorCode));
     setToggle(document.getElementById('toggle-start-maximized'), !!settings.startMaximized);
     setToggle(document.getElementById('toggle-tray'), !!settings.closeToTray);
 }
@@ -46,22 +56,26 @@ async function onAutostart() {
     const reread = toggle?.dataset.on === 'unknown';
     const api = getSettingsStore();
     const settings = currentSettings();
-    function apply(value, notice) {
-        if (api) { api.startWithWindows = value; api.startWithWindowsNotice = notice; }
+    function apply(value, code, errorCode) {
+        if (api) {
+            api.startWithWindows = value;
+            api.startWithWindowsNoticeCode = code;
+            api.startWithWindowsErrorCode = errorCode;
+        }
         if (settings && typeof value === 'boolean') settings.startWithWindows = value;
-        showAutostart(value, notice);
+        showAutostart(value, autostartNotice(value, code, errorCode));
     }
     try {
         if (reread) {
             const res = await Host.call('getSettings');
-            apply(res?.startWithWindows, res?.startWithWindowsNotice);
+            apply(res?.startWithWindows, res?.startWithWindowsNoticeCode);
         } else {
             const res = await Host.call('setStartWithWindows', { enabled: toggle?.dataset.on !== 'true' });
-            apply(res?.enabled, res?.message || (res?.success === false ? tr('msg_err', lt('err')) : ''));
+            apply(res?.enabled, res?.noticeCode, res?.success === false ? 'operationFailed' : null);
         }
     } catch (err) {
         // A missing acknowledgement does not say whether the write took effect.
-        apply(null, publicErrorText(err));
+        apply(null, null, err?.code || 'operationFailed');
     } finally { autostartBusy = false; }
 }
 
@@ -168,6 +182,7 @@ function init() {
     initialized = true;
     listen(document, 'settingsloaded', syncPreferences);
     listen(document, 'langchanged', () => {
+        syncPreferences();
         for (const [id, copy] of feedbackCopy) renderFeedback(id, copy);
     });
     listen(document.getElementById('pref-autostart'), 'click', onAutostart);

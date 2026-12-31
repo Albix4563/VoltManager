@@ -1,4 +1,6 @@
 export default {
+  "startup_use_installer": "Per l’avvio con Windows serve una cartella di installazione protetta. Installa VoltManager con il programma di installazione e riprova.",
+  "startup_status_unknown": "Non è stato possibile verificare lo stato dell’avvio con Windows. Riprova per controllarlo senza modificare nulla.",
   "rpc_operationFailed": "Impossibile completare l’operazione. Riprova.",
   "rpc_operationTimedOut": "L’operazione ha richiesto troppo tempo. Riprova.",
   "rpc_invalidRequest": "Impossibile elaborare questa richiesta.",

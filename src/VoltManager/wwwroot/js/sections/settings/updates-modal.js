@@ -232,13 +232,14 @@ async function snoozeUpdateFromModal() {
     const select = document.getElementById('upd-modal-snooze-minutes');
     const minutes = parseInt(select?.value || '30', 10) || 30;
     setModalActionsDisabled(true);
+    setModalNotice(null);
     try {
         await Host.call('snoozeUpdate', { minutes });
         modalBusy = false;
         closeUpdateModal();
         setStatus(() => lt('snoozed'), false);
     } catch (err) {
-        setStatus(() => publicErrorText(err), true);
+        setModalNotice(() => publicErrorText(err), true);
         setModalActionsDisabled(false);
     }
 }
@@ -248,6 +249,7 @@ async function skipUpdateFromModal() {
     const version = normalizeVersion(modalRelease?.latestVersion);
     if (!version) return;
     setModalActionsDisabled(true);
+    setModalNotice(null);
     try {
         await Host.call('skipUpdateVersion', { version });
         if (normalizeVersion(updateInfo?.latestVersion) === version) {
@@ -258,7 +260,7 @@ async function skipUpdateFromModal() {
         closeUpdateModal();
         setStatus(() => lt('skipped'), false);
     } catch (err) {
-        setStatus(() => publicErrorText(err), true);
+        setModalNotice(() => publicErrorText(err), true);
         setModalActionsDisabled(false);
     }
 }
@@ -291,10 +293,11 @@ async function doDownloadAndInstall() {
             setModalNotice(() => I18n.t('upd_modal_setup_notice'));
             return;
         }
-        if (result && result.deferred) {
+        if (result?.deferred === true) {
             setModalActionsDisabled(false);
             if (progWrap) progWrap.classList.add('hidden');
-            setModalNotice(() => lt('deferredGame'), false);
+            const heavyAppActive = result.reason === 'heavyAppActive';
+            setModalNotice(() => heavyAppActive ? lt('deferredGame') : I18n.t('upd_status_postponed'), false);
             return;
         }
         if (result?.success !== true) {

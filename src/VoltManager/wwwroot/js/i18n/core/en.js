@@ -1,4 +1,6 @@
 export default {
+  "startup_use_installer": "Windows startup requires a protected installation folder. Install VoltManager using Setup and try again.",
+  "startup_status_unknown": "Windows startup status could not be verified. Retry to check it without changing anything.",
   "rpc_operationFailed": "The operation could not be completed. Try again.",
   "rpc_operationTimedOut": "The operation took too long. Try again.",
   "rpc_invalidRequest": "This request could not be processed.",

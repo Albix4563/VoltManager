@@ -18,6 +18,7 @@ let draftActions = { relative: 'shutdown', daily: 'shutdown' }, cleanDraft;
 let notice = { key: '', detail: '', error: false };
 let countdownTimer = null, routeVisible = false, wired = false;
 let systemStatusCopy = null;
+let systemStatusTimer = null;
 
 function t(key) {
     return I18n.feature('system', key, I18n.getLang());
@@ -80,7 +81,7 @@ export function refreshLabels() {
     });
     Object.entries({ '.sys-opt-shutdown': 'shutdown', '.sys-opt-restart': 'restart', '.sys-opt-sleep': 'sleep' })
         .forEach(([sel, key]) => document.querySelectorAll(sel).forEach(el => { el.textContent = t(key); }));
-    if (systemStatusCopy) setSystemStatus(systemStatusCopy);
+    renderSystemStatus();
     const panel = byId('schedule-panel');
     if (panel) {
         panel.querySelectorAll('[data-schedule-label]').forEach(el => { el.textContent = t(el.dataset.scheduleLabel); });
@@ -285,14 +286,25 @@ async function changeSchedule(request) {
     }
 }
 
-function setSystemStatus(copy) {
-    systemStatusCopy = copy;
+function renderSystemStatus() {
     const el = byId('system-status');
     if (!el) return;
-    el.textContent = copy();
-    el.classList.remove('hidden', 'ok', 'err');
-    el.classList.add('err');
-    if (text) setTimeout(() => { if (el.textContent === text) el.classList.add('hidden'); }, 4000);
+    el.textContent = systemStatusCopy?.() || '';
+    el.classList.toggle('hidden', !systemStatusCopy);
+    el.classList.toggle('err', Boolean(systemStatusCopy));
+    if (systemStatusCopy) el.classList.remove('ok');
+}
+
+function setSystemStatus(copy) {
+    clearTimeout(systemStatusTimer);
+    systemStatusCopy = copy;
+    renderSystemStatus();
+    systemStatusTimer = setTimeout(() => {
+        if (systemStatusCopy !== copy) return;
+        systemStatusCopy = null;
+        systemStatusTimer = null;
+        renderSystemStatus();
+    }, 4000);
 }
 
 function wireUi() {

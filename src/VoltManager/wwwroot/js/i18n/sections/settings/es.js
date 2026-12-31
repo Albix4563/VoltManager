@@ -1,5 +1,6 @@
 export default {
   "core": {
+    "upd_status_postponed": "Se ha pospuesto la actualización.",
     "upd_status_available": "La versión {version} está disponible.",
     "upd_status_no_package": "La versión {version} está disponible, pero no ofrece una descarga compatible.",
     "upd_status_current": "VoltManager está actualizado.",

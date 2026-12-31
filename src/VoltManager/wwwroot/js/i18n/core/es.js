@@ -1,4 +1,6 @@
 export default {
+  "startup_use_installer": "El inicio con Windows requiere una carpeta de instalación protegida. Instala VoltManager con el instalador y vuelve a intentarlo.",
+  "startup_status_unknown": "No se pudo verificar el estado del inicio con Windows. Vuelve a comprobarlo sin cambiar nada.",
   "rpc_operationFailed": "No se pudo completar la operación. Inténtalo de nuevo.",
   "rpc_operationTimedOut": "La operación tardó demasiado. Inténtalo de nuevo.",
   "rpc_invalidRequest": "No se pudo procesar esta solicitud.",

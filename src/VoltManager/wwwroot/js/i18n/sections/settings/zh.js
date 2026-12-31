@@ -1,5 +1,6 @@
 export default {
   "core": {
+    "upd_status_postponed": "更新已推迟。",
     "upd_status_available": "版本 {version} 已发布。",
     "upd_status_no_package": "版本 {version} 已发布，但此版本没有兼容的下载文件。",
     "upd_status_current": "VoltManager 已是最新版本。",

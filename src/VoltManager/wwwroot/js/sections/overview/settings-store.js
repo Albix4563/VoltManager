@@ -197,7 +197,8 @@ export function syncMonitoringFromHost() {
         const current = window.__voltSettings.get();
         if (current && typeof current === 'object') Object.assign(current, res.settings);
         if ('startWithWindows' in res) {
-            window.__voltSettings.startWithWindowsNotice = res.startWithWindowsNotice;
+            window.__voltSettings.startWithWindowsNoticeCode = res.startWithWindowsNoticeCode;
+            window.__voltSettings.startWithWindowsErrorCode = null;
             startWithWindows = res.startWithWindows;
             window.__voltSettings.startWithWindows = startWithWindows;
         }
@@ -233,7 +234,8 @@ function exposeStore(res) {
         get: () => settings,
         save: saveSettings,
         saveNow: saveSettingsNow,
-        startWithWindowsNotice: res.startWithWindowsNotice,
+        startWithWindowsNoticeCode: res.startWithWindowsNoticeCode,
+        startWithWindowsErrorCode: null,
         startWithWindows,
     });
 }

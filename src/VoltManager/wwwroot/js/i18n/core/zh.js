@@ -1,4 +1,6 @@
 export default {
+  "startup_use_installer": "随 Windows 启动需要受保护的安装文件夹。请使用安装程序安装 VoltManager，然后重试。",
+  "startup_status_unknown": "无法确认随 Windows 启动的状态。请重试检查，不会更改任何设置。",
   "rpc_operationFailed": "无法完成操作，请重试。",
   "rpc_operationTimedOut": "操作超时，请重试。",
   "rpc_invalidRequest": "无法处理此请求。",

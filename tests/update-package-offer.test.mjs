@@ -24,9 +24,8 @@ async function scenario(t, reply) {
     return reply;
   };
   env.window.open = url => windows.push(url);
-  const { initUpdatesModal, openUpdateModal, refreshLabels } = await import('../src/VoltManager/wwwroot/js/sections/settings/updates-modal.js?test=' + ++run);
+  const { initUpdatesModal, openUpdateModal } = await import('../src/VoltManager/wwwroot/js/sections/settings/updates-modal.js?test=' + ++run);
   initUpdatesModal();
-  env.document.addEventListener('langchanged', refreshLabels);
   env.document.dispatchEvent({ type: 'DOMContentLoaded' });
   function offer(downloadUrl, downloadKind) { openUpdateModal({ downloadUrl, downloadKind, currentVersion: '1.0', latestVersion: '2.0' }); }
   async function click() { nodes.get('upd-modal-btn-install').dispatchEvent({ type: 'click' }); await new Promise(resolve => setImmediate(resolve)); }
@@ -66,7 +65,10 @@ test('legacy result is an explicit manual offer, not successful installation or 
   await h.click();
   assert.deepEqual(h.calls, [['downloadUpdate', { url }]]);
   assert.deepEqual(h.windows, []);
-  assert.equal(h.nodes.get('upd-modal-state-msg').textContent, 'Manual install required');
+  assert.equal(h.nodes.get('upd-modal-state-msg').textContent, h.i18n.t('upd_modal_setup_notice'));
+  await h.i18n.onHostLanguageChanged({ language: 'es' });
+  assert.equal(h.nodes.get('upd-modal-state-msg').textContent, h.i18n.t('upd_modal_setup_notice'));
+  assert.match(h.nodes.get('upd-modal-state-msg').textContent, /manual/);
   assert.equal(h.nodes.get('upd-modal-btn-install').disabled, false);
   await h.click();
   assert.deepEqual(h.calls, [['downloadUpdate', { url }]]);
@@ -83,7 +85,30 @@ test('installer rejection displays localized copy, not raw diagnostic details, a
   assert.match(status, /descarga|actualizaci[oó]n|instal/i);
   assert.doesNotMatch(status, new RegExp(hint));
   assert.equal(h.nodes.get('upd-modal-btn-install').disabled, false);
+  await h.i18n.onHostLanguageChanged({ language: 'zh' });
+  assert.match(h.nodes.get('upd-modal-state-msg').textContent, /更新/);
+  assert.notEqual(h.nodes.get('upd-modal-state-msg').textContent, status);
   await h.click();
   assert.equal(h.calls.length, 2);
   assert.deepEqual(h.windows, []);
+});
+
+test('only the known update deferral reason promises to install after a game', async t => {
+  const unknown = await scenario(t, { success: false, deferred: true, reason: 'future', message: 'FAKE-PRIVATE' });
+  await unknown.i18n.onHostLanguageChanged({ language: 'es' });
+  unknown.offer(base + 'VoltManagerSetup-2.0.0.exe', 'inApp');
+  await unknown.click();
+  const status = unknown.nodes.get('upd-modal-state-msg');
+  assert.equal(status.textContent, unknown.i18n.t('upd_status_postponed'));
+  assert.doesNotMatch(status.textContent, /juego|FAKE-PRIVATE/);
+  assert.equal(unknown.nodes.get('upd-modal-btn-install').disabled, false);
+  assert.deepEqual(unknown.windows, []);
+
+  const known = await scenario(t, { success: false, deferred: true, reason: 'heavyAppActive', message: 'FAKE-PRIVATE' });
+  await known.i18n.onHostLanguageChanged({ language: 'es' });
+  known.offer(base + 'VoltManagerSetup-2.0.0.exe', 'inApp');
+  await known.click();
+  assert.match(known.nodes.get('upd-modal-state-msg').textContent, /juego/);
+  assert.equal(known.calls.length, 1);
+  assert.deepEqual(known.windows, []);
 });
