@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { initSettingsStore, loadSettings, saveSettingsNow } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
-import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
+import { initSettingsStore } from '../src/VoltManager/wwwroot/js/sections/settings/settings-recovery.js';
+import { loadSettings, saveSettingsNow } from '../src/VoltManager/wwwroot/js/shared/settings-store.js';
+import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/shared/monitoring-actions.js';
 import { installBrowser } from './helpers/browser-env.mjs';
 import { FakeNode } from './helpers/dom-harness.mjs';
 

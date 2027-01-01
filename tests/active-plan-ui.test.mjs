@@ -6,7 +6,8 @@ import { event, FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { initActionFeedback, reportActionFailure } from '../src/VoltManager/wwwroot/js/core/action-feedback.js';
-import { initSettingsStore, loadSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { initSettingsStore } from '../src/VoltManager/wwwroot/js/sections/settings/settings-recovery.js';
+import { loadSettings } from '../src/VoltManager/wwwroot/js/shared/settings-store.js';
 
 const html = readFileSync(new URL('../src/VoltManager/wwwroot/index.html', import.meta.url), 'utf8');
 const selectorMarkup = html.slice(html.indexOf('id="plan-control"'), html.indexOf('id="manual-override-chip"'));

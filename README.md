@@ -302,7 +302,8 @@ I namespace seguono le cartelle (`Features/Power` → `VoltManager.Features.Powe
 - I moduli comunicano con `import`/`export`. Le sole globali `window.*` sono quelle lette da host C#, harness e `theme.js`, elencate in `js/core/host-globals.js` e pubblicate con `publish(...)`, che rifiuta ogni altro nome.
 - Ogni modulo ha un solo URL, senza `?v=`: con due URL diversi il browser lo caricherebbe due volte. Dopo un aggiornamento la cache su disco viene svuotata da `WebView/WebViewBuildCache.cs`.
 - Timer, polling e ascoltatori legati a una vista si registrano con `installLifecycle().register(...)` (`js/core/lifecycle.js`), così si fermano quando si cambia vista. La finestra nascosta va gestita nel modulo (`document.hidden`, `getResourceProfile()`), come in `js/sections/monitoring/processes.js`.
-- I tre editor dei piani (`plan-catalog.js`, `timeouts.js`, `advanced-params.js`) si caricano solo al bisogno da `js/sections/overview/shell.js`: non importarli in modo statico da codice eseguito all'avvio.
+- Lo store delle impostazioni e le azioni di monitoraggio usate da più viste vivono in `js/shared/`. Il pannello di recupero e i selettori degli editor rimangono in `js/sections/settings/settings-recovery.js`.
+- I tre editor dei piani (`plan-catalog.js`, `timeouts.js`, `advanced-params.js`) si caricano solo al bisogno da `js/shared/power-editor-loader.js`: non importarli in modo statico da codice eseguito all'avvio.
 - I test importano i moduli reali con `installBrowser()` di `tests/helpers/browser-env.mjs`; `tests/module-graph.test.mjs` verifica import senza effetti, globali e caricamento al bisogno.
 
 ### Aggiungere una RPC

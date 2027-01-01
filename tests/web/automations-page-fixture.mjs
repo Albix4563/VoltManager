@@ -1,6 +1,6 @@
 import { initRules } from '../../src/VoltManager/wwwroot/js/sections/automations/rules.js';
 import { readSchedule } from '../../src/VoltManager/wwwroot/js/sections/automations/scheduled.js';
-import { loadSettings } from '../../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { loadSettings } from '../../src/VoltManager/wwwroot/js/shared/settings-store.js';
 
 const settings = {
   welcomeCompleted:true, tourCompleted:true, masterAutomationEnabled:true,

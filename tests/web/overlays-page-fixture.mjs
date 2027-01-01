@@ -1,5 +1,5 @@
 import { initRules } from '../../src/VoltManager/wwwroot/js/sections/automations/rules.js';
-import { loadSettings } from '../../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { loadSettings } from '../../src/VoltManager/wwwroot/js/shared/settings-store.js';
 import { openOverrideModal } from '../../src/VoltManager/wwwroot/js/sections/power-plans/active-plan.js';
 import { showRiskConfirm } from '../../src/VoltManager/wwwroot/js/sections/settings/core.js';
 import { initUpdatesModal, openUpdateModal, openUpdateModalAfterWelcome } from '../../src/VoltManager/wwwroot/js/sections/settings/updates-modal.js';

@@ -1,33 +1,22 @@
 /**
- * Settings store and system info bootstrap for Overview and shared consumers.
+ * Settings store and system info bootstrap for dashboard consumers.
  * CRITICAL: Never initializes window.__voltSettings until Host.call('getSettings') resolves.
  */
-import { Host } from '../../core/bridge.js';
-import { I18n } from '../../i18n/index.js';
-import { byId, setText } from '../../core/dom.js';
-import { apply as applyFont } from '../../core/font.js';
-import { publish } from '../../core/host-globals.js';
+import { Host } from '../core/bridge.js';
+import { I18n } from '../i18n/index.js';
+import { byId, setText } from '../core/dom.js';
+import { apply as applyFont } from '../core/font.js';
+import { publish } from '../core/host-globals.js';
 
 const SAVE_DEBOUNCE_MS = 400;
 const loadHooks = [];
 const afterSaveHooks = [];
-const monitoringLocks = new WeakSet();
-const EDITOR_SELECTORS = [
-    '#view-overview .vm-quick-grid',
-    '#plan-control', '#btn-clear-manual-override', '#vm-power-source', '#vm-keep-awake',
-    '#vm-panel-automations-rules .vm-row-panel', '#vm-rules-sampling', '#vm-automation-profiles',
-    '#vm-automation-gaming', '#vm-detail-panel-gaming-detection', '#vm-detail-panel-gaming-rules',
-    '#view-settings .vm-detail-pane[data-vm-detail-panel="window"]',
-    '#view-settings .vm-detail-pane[data-vm-detail-panel="shortcuts"]', '#vm-detail-panel-general-interface',
-    '#vm-panel-settings-appearance', '#vm-detail-panel-maintenance-backup', '#vm-detail-panel-maintenance-auto',
-    '#view-settings .update-channel-field',
-].join(',');
-
 let settings = null;
 let startWithWindows = false;
 let saveTimer = null;
 let loadPromise = null;
 let settingsStatus = 'idle';
+let renderRecovery = () => {};
 let hasLoadedSettings = false;
 let settingsEpoch = 0;
 let saveInFlight = null;
@@ -69,39 +58,12 @@ export function getSettings() {
     return settings;
 }
 
-export function isSettingsLoaded() {
-    return settingsStatus === 'ready' && !!settings;
+export function getSettingsStatus() {
+    return settingsStatus;
 }
 
-function renderRecovery() {
-    if (typeof document === 'undefined') return;
-    const locked = !!Host?.available && !isSettingsLoaded();
-    const monitoring = byId('btn-monitoring-toggle');
-    if (monitoring) {
-        // Keep the standalone control discoverable, but never activate it without
-        // settings. Only release a disabled state acquired by this settings gate.
-        if (locked && !monitoring.disabled) {
-            monitoringLocks.add(monitoring);
-            monitoring.disabled = true;
-        } else if (!locked && monitoringLocks.delete(monitoring)) {
-            monitoring.disabled = false;
-        }
-        monitoring.toggleAttribute('data-vm-settings-locked', locked);
-    }
-    for (const editor of document.querySelectorAll(EDITOR_SELECTORS)) {
-        editor.inert = locked;
-        editor.toggleAttribute('data-vm-settings-locked', locked);
-    }
-    const panel = byId('vm-settings-recovery');
-    const message = byId('vm-settings-recovery-message');
-    const retry = byId('vm-settings-retry');
-    if (!panel || !message || !retry) return;
-    const loading = settingsStatus === 'loading' || settingsStatus === 'idle';
-    message.textContent = locked ? I18n.t(loading ? 'settings_recovery_loading'
-        : settingsStatus === 'save-error' ? 'settings_recovery_save' : 'settings_recovery_read') : '';
-    retry.disabled = loading;
-    retry.hidden = settingsStatus === 'idle';
-    panel.hidden = !locked;
+export function isSettingsLoaded() {
+    return settingsStatus === 'ready' && !!settings;
 }
 
 function setSettingsStatus(next) {
@@ -110,23 +72,6 @@ function setSettingsStatus(next) {
     const recoveryKey = next === 'save-error' ? 'settings_recovery_save'
         : next === 'read-error' ? 'settings_recovery_read' : null;
     dispatch('voltsettingsaccesschanged', { ready: isSettingsLoaded(), recoveryKey });
-}
-
-function installRecoveryUi() {
-    const retry = byId('vm-settings-retry');
-    retry?.addEventListener('click', () => {
-        if (settingsStatus !== 'read-error' && settingsStatus !== 'save-error') return;
-        const hadFocus = document.activeElement === retry;
-        void loadSettings().then(result => {
-            if (!hadFocus || (document.activeElement !== retry && document.activeElement !== document.body)) return;
-            if (result) {
-                const activeLink = document.querySelector('#nav-list [aria-current="page"]')
-                    ?? document.querySelector('#nav-list a[data-view]');
-                activeLink?.focus();
-            } else retry.focus();
-        });
-    });
-    renderRecovery();
 }
 
 const settingsUnavailable = () => new Error('Settings are not ready to save.');
@@ -343,7 +288,8 @@ export function registerSaveHook(hook) {
     };
 }
 
-export function initSettingsStore() {
+export function initializeSettingsStore(recoveryView) {
+    renderRecovery = recoveryView.renderRecovery;
     clearTimeout(saveTimer);
     saveTimer = null;
     settings = null;
@@ -360,7 +306,7 @@ export function initSettingsStore() {
     afterSaveHooks.length = 0;
 
     if (typeof document !== 'undefined') {
-        installRecoveryUi();
+        recoveryView.installRecoveryUi();
         document.addEventListener('langchanged', () => {
             renderRecovery();
             if (window.VoltSystemInfo) renderVersionBadge(window.VoltSystemInfo);

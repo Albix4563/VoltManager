@@ -9,7 +9,7 @@ import { createRouterFeedback } from './router-feedback.js';
 import { createRouterActions } from './router-actions.js';
 import { wireRouterInteractions } from './router-events.js';
 import { installLifecycle } from './lifecycle.js';
-import { ensurePowerScripts, isPowerScriptsLoaded } from '../sections/overview/shell.js';
+import { ensurePowerScripts, isPowerScriptsLoaded } from '../shared/power-editor-loader.js';
 import { ui } from './ui.js';
 
 export { DETAIL_ROUTES, ROUTES, ALIASES, LEGACY_VIEWS, resolveRoute };

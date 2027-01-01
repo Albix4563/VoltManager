@@ -1,5 +1,5 @@
 /** Game/heavy application detection module. */
-import { isSettingsLoaded } from '../overview/settings-store.js';
+import { isSettingsLoaded } from '../../shared/settings-store.js';
 import { Host } from '../../core/bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId, esc, escAttr } from '../../core/dom.js';

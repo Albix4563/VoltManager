@@ -2,7 +2,7 @@ import { ui } from '../../core/ui.js';
 import { Host as bridgeHost } from '../../core/bridge.js';
 import { getResourceProfile } from '../../core/state.js';
 import { dashboardMetrics } from '../monitoring/metrics.js';
-import { isGamingModeActive } from './shell.js';
+import { isGamingModeActive } from '../../shared/monitoring-actions.js';
 
 /**
  * Overview and top-bar status projection.

@@ -8,7 +8,6 @@ import {
   jsRoot,
   toRel,
   stripComments,
-  extractSpecifiers,
   pageModuleEntries,
   walkGraph,
   listFiles,
@@ -43,14 +42,8 @@ test('no page or C# file adds ?v= to a js or css asset', () => {
 
 test('nothing imports main.js', () => {
   const allJs = listFiles(jsRoot, file => file.endsWith('.js'));
-  for (const file of allJs) {
-    const rel = toRel(file);
-    if (rel === 'main.js') continue;
-    const { staticSpecs, dynamicSpecs } = extractSpecifiers(readFileSync(file, 'utf8'));
-    for (const spec of [...staticSpecs, ...dynamicSpecs]) {
-      const target = toRel(path.resolve(path.dirname(file), spec));
-      assert.notEqual(target, 'main.js', `${rel}: must not import main.js`);
-    }
+  for (const { from, to } of walkGraph(allJs).edges) {
+    if (from !== 'main.js') assert.notEqual(to, 'main.js', from + ': must not import main.js');
   }
 });
 
