@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jsRoot, listFiles, extractSpecifiers, walkGraph } from './helpers/module-graph.mjs';
+import { jsRoot, listFiles, readStaticSpecifiers, walkGraph } from './helpers/module-graph.mjs';
 
 // A back-edge on the current DFS path is a cycle; sharing a finished dependency is not.
 function findCycle(edges) {
@@ -42,8 +42,14 @@ test('static cycles include re-exports, but not dynamic imports', () => {
     ['b', "export { x } from './c';"],
     ['c', "export const x = 1;\nexport * from './a';"],
   ]);
-  const dependencies = () => [...cycle].flatMap(([from, src]) =>
-    extractSpecifiers(src).staticSpecs.map(spec => ({ from, to: spec.slice(2) })));
+  const dependencies = () => [...readStaticSpecifiers(cycle)].flatMap(([from, specs]) =>
+    specs.map(spec => ({ from, to: spec.slice(2) })));
+  assert.deepEqual(findCycle(dependencies()), ['a', 'b', 'c', 'a']);
+  // Both of these used to be invisible to the regex: one side-effect edge
+  // before a named import, and a whitespace-free named re-export.
+  cycle.set('a', "import './b'; import { utility } from './other';");
+  assert.deepEqual(findCycle(dependencies()), ['a', 'b', 'c', 'a']);
+  cycle.set('a', "export{x}from './b';");
   assert.deepEqual(findCycle(dependencies()), ['a', 'b', 'c', 'a']);
   cycle.set('c', "export const x = () => import('./a');");
   assert.equal(findCycle(dependencies()), undefined);

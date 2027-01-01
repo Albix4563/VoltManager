@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,17 +15,29 @@ export function stripComments(source) {
     .replace(/^\s*\/\/.*$/gm, '');
 }
 
-export function extractSpecifiers(source) {
-  const clean = stripComments(source);
-  const staticSpecs = [];
-  const dynamicSpecs = [];
-  for (const match of clean.matchAll(/(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g)) {
-    staticSpecs.push(match[1]);
-  }
-  for (const match of clean.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
-    dynamicSpecs.push(match[1]);
-  }
-  return { staticSpecs, dynamicSpecs };
+const parser = fileURLToPath(new URL('./static-specifiers.mjs', import.meta.url));
+
+export function readStaticSpecifiers(sources) {
+  const parsed = execFileSync(process.execPath, ['--no-warnings', '--experimental-vm-modules', parser], {
+    input: JSON.stringify([...sources]), encoding: 'utf8',
+  });
+  return new Map(JSON.parse(parsed));
+}
+
+function literalDynamicImports(source) {
+  return [...stripComments(source).matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map(match => match[1]);
+}
+
+let catalog;
+function readModuleCatalog() {
+  if (catalog) return catalog;
+  const files = listFiles(jsRoot, f => f.endsWith('.js'));
+  const sources = files.map(file => [file, readFileSync(file, 'utf8')]);
+  const statics = readStaticSpecifiers(sources);
+  catalog = new Map(sources.map(([file, source]) => [file, {
+    staticSpecs: statics.get(file), dynamicSpecs: literalDynamicImports(source),
+  }]));
+  return catalog;
 }
 
 export function pageModuleEntries(htmlFile) {
@@ -42,14 +55,14 @@ export function walkGraph(entryFiles, { includeDynamic = true } = {}) {
   const visited = new Set();
   const edges = [];
   const stack = [...entryFiles];
+  const modules = readModuleCatalog();
 
   while (stack.length > 0) {
     const file = stack.pop();
     if (visited.has(file)) continue;
     visited.add(file);
 
-    const source = readFileSync(file, 'utf8');
-    const { staticSpecs, dynamicSpecs } = extractSpecifiers(source);
+    const { staticSpecs, dynamicSpecs } = modules.get(file);
     const specs = includeDynamic ? [...staticSpecs, ...dynamicSpecs] : staticSpecs;
 
     for (const spec of specs) {
