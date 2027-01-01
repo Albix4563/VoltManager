@@ -114,7 +114,7 @@ namespace VoltManager.Setup.Tests
         }
 
         [Fact]
-        public void Swap_leftovers_require_matching_content_not_only_familiar_names()
+        public void Swap_leftovers_with_only_known_names_are_deleted_and_any_foreign_entry_retains_the_whole_directory()
         {
             string root = CreateTempDirectory();
             try
@@ -123,22 +123,116 @@ namespace VoltManager.Setup.Tests
                 string known = Path.Combine(root, ".synthetic-install.backup-old");
                 Directory.CreateDirectory(known);
                 File.WriteAllText(Path.Combine(known, "VoltManager.dll"), "payload");
-                string modified = Path.Combine(root, ".synthetic-install.backup-modified");
-                Directory.CreateDirectory(modified);
-                File.WriteAllText(Path.Combine(modified, "VoltManager.dll"), "foreign content, familiar name");
+                // Previous release: other bytes, a file since dropped from the payload, read-only entries.
+                string previous = Path.Combine(root, ".synthetic-install.backup-previous");
+                string nested = Path.Combine(previous, "retired");
+                Directory.CreateDirectory(nested);
+                File.WriteAllText(Path.Combine(previous, "VoltManager.dll"), "previous version");
+                File.WriteAllText(Path.Combine(previous, "uninstall.exe"), "previous uninstaller");
+                File.WriteAllText(Path.Combine(nested, "old.js"), "previous asset");
+                InstallManifest.Write(previous, new[] { "VoltManager.dll", "retired" });
+                File.SetAttributes(Path.Combine(nested, "old.js"), FileAttributes.ReadOnly);
+                File.SetAttributes(Path.Combine(previous, InstallManifest.FileName), FileAttributes.ReadOnly);
+                string badMarker = Path.Combine(root, ".synthetic-install.backup-bad-marker");
+                Directory.CreateDirectory(badMarker);
+                File.WriteAllText(Path.Combine(badMarker, "retired.js"), "keep");
+                File.WriteAllText(Path.Combine(badMarker, InstallManifest.FileName), "not JSON");
                 string foreign = Path.Combine(root, ".synthetic-install.staging-foreign");
                 Directory.CreateDirectory(foreign);
                 File.WriteAllText(Path.Combine(foreign, "private.txt"), "keep");
+                File.WriteAllText(Path.Combine(foreign, "VoltManager.dll"), "payload");
 
                 IReadOnlyList<string> retained = InstallManifest.DeleteVerifiedSwapLeftovers(
                     installDir, zip, requireProtectedLocation: false);
 
                 Assert.False(Directory.Exists(known));
-                Assert.Equal(new[] { modified, foreign }.OrderBy(path => path), retained.OrderBy(path => path));
-                Assert.Equal("foreign content, familiar name", File.ReadAllText(Path.Combine(modified, "VoltManager.dll")));
+                Assert.False(Directory.Exists(previous));
+                Assert.Equal(new[] { badMarker, foreign }.OrderBy(path => path), retained.OrderBy(path => path));
+                Assert.Equal("keep", File.ReadAllText(Path.Combine(badMarker, "retired.js")));
                 Assert.Equal("keep", File.ReadAllText(Path.Combine(foreign, "private.txt")));
+                Assert.Equal("payload", File.ReadAllText(Path.Combine(foreign, "VoltManager.dll")));
             }
             finally { Cleanup(root); }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Swap_leftover_containing_a_link_is_retained_untouched(bool junction)
+        {
+            string root = CreateTempDirectory();
+            string outside = Path.Combine(root, "outside");
+            string leftover = Path.Combine(root, ".synthetic-install.backup-linked");
+            string folder = Path.Combine(leftover, "assets");
+            string link = Path.Combine(folder, "link");
+            try
+            {
+                (string installDir, string zip) = CreateInstall(root);
+                Directory.CreateDirectory(outside);
+                Directory.CreateDirectory(folder);
+                string victim = Path.Combine(outside, "personal.txt");
+                File.WriteAllText(victim, "foreign");
+                File.WriteAllText(Path.Combine(leftover, "VoltManager.dll"), "previous version");
+                InstallManifest.Write(leftover, new[] { "VoltManager.dll", "assets" });
+                if (junction) CreateJunction(link, outside);
+                else Assert.True(CreateHardLink(link, victim, IntPtr.Zero));
+
+                Assert.Equal(leftover, Assert.Single(InstallManifest.DeleteVerifiedSwapLeftovers(
+                    installDir, zip, requireProtectedLocation: false)));
+
+                Assert.Equal("previous version", File.ReadAllText(Path.Combine(leftover, "VoltManager.dll")));
+                Assert.True(junction ? Directory.Exists(link) : File.Exists(link));
+                Assert.Equal("foreign", File.ReadAllText(victim));
+            }
+            finally
+            {
+                try { if (junction && Directory.Exists(link)) Directory.Delete(link, false); } catch { }
+                Cleanup(root);
+            }
+        }
+
+        [Fact]
+        public void Only_stale_protected_run_directories_are_deleted()
+        {
+            string root = CreateTempDirectory();
+            string updates = Path.Combine(root, "Updates");
+            string linked = Path.Combine(updates, Guid.NewGuid().ToString("N"));
+            try
+            {
+                string AddRun(string name)
+                {
+                    string run = Path.Combine(updates, name);
+                    Directory.CreateDirectory(run);
+                    File.WriteAllText(Path.Combine(run, "content.exe"), "content");
+                    return run;
+                }
+                string own = AddRun(Guid.NewGuid().ToString("N"));
+                string stale = AddRun(Guid.NewGuid().ToString("N"));
+                string unprotected = AddRun(Guid.NewGuid().ToString("N"));
+                string unreadable = AddRun(Guid.NewGuid().ToString("N"));
+                string foreign = AddRun("personal");
+                string file = Path.Combine(updates, Guid.NewGuid().ToString("N"));
+                File.WriteAllText(file, "keep");
+                CreateJunction(linked, foreign);
+
+                HardenedInstallEngine.DeleteStaleRunDirectories(updates, Path.Combine(own, "content.exe"),
+                    (run, image) =>
+                    {
+                        Assert.Null(image);
+                        if (run == unreadable) throw new UnauthorizedAccessException("synthetic");
+                        return run != unprotected;
+                    });
+
+                Assert.False(Directory.Exists(stale));
+                foreach (string kept in new[] { own, unprotected, unreadable, foreign, linked })
+                    Assert.Equal("content", File.ReadAllText(Path.Combine(kept, "content.exe")));
+                Assert.Equal("keep", File.ReadAllText(file));
+            }
+            finally
+            {
+                try { if (Directory.Exists(linked)) Directory.Delete(linked, false); } catch { }
+                Cleanup(root);
+            }
         }
 
         [Fact]

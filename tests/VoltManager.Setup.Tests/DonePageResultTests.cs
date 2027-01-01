@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using VoltManager.Setup.Engine;
 using VoltManager.Setup.Pages;
+using VoltManager.Setup.Windows;
 
 namespace VoltManager.Setup.Tests
 {
@@ -57,6 +58,35 @@ namespace VoltManager.Setup.Tests
                         Assert.Equal(I18n.T(uninstall ? "uninst_done" : "done_title"), Text(page, "TitleText"));
                         Assert.Equal(I18n.T(uninstall ? "uninst_notes" : "done_warning") + "\n" + note, Text(page, "ErrText"));
                     }
+                }
+                finally { I18n.Initialize("en"); }
+            });
+        }
+
+        [Theory]
+        [InlineData("it")]
+        [InlineData("en")]
+        [InlineData("es")]
+        [InlineData("zh-Hans")]
+        public void Uninstall_steps_and_progress_never_use_install_captions(string language)
+        {
+            _host.Run(() =>
+            {
+                try
+                {
+                    I18n.Initialize(language);
+                    var window = new SetupWindow(SetupArgs.Parse(new[] { "/uninstall" }));
+                    try
+                    {
+                        var labels = ((Panel)window.FindName("StepPanel")).Children.Cast<Grid>()
+                            .Select(tab => ((TextBlock)((Grid)tab.Children[0]).Children[1]).Text).ToArray();
+                        Assert.Equal(new[] { I18n.T("uninst_title"), I18n.T("uninst_progress"), I18n.T("uninst_result") }, labels);
+                        foreach (string key in new[] { "progress_title", "done_title", "done_title_err" })
+                            Assert.DoesNotContain(I18n.T(key), labels);
+                        // Detached page: navigating to Progress would start a real uninstall.
+                        Assert.Equal(labels[1], ((TextBlock)new ProgressPage(uninstall: true).FindName("TitleText")).Text);
+                    }
+                    finally { window.Close(); }
                 }
                 finally { I18n.Initialize("en"); }
             });

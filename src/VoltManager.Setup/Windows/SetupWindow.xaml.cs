@@ -62,7 +62,7 @@ namespace VoltManager.Setup.Windows
         private void BuildSteps()
         {
             _stepLabels = _isUninstall
-                ? new[] { I18n.T("uninst_title"), I18n.T("progress_title"), I18n.T("done_title") }
+                ? new[] { I18n.T("uninst_title"), I18n.T("uninst_progress"), I18n.T("uninst_result") }
                 : new[] { I18n.T("welcome_title"), I18n.T("options_title"), I18n.T("progress_title"), I18n.T("done_title") };
             StepPanel.Children.Clear();
             for (int i = 0; i < _stepLabels.Length; i++)
@@ -267,7 +267,7 @@ namespace VoltManager.Setup.Windows
                     BtnNext.IsEnabled = true;
                     break;
                 case Step.Progress:
-                    _progress = new ProgressPage();
+                    _progress = new ProgressPage(uninstall: true);
                     PageHost.Content = _progress;
                     HighlightStep(1);
                     BtnCancel.Visibility = Visibility.Collapsed;
@@ -276,7 +276,7 @@ namespace VoltManager.Setup.Windows
                     _ = StartUninstall();
                     break;
                 case Step.Done:
-                    _done = new DonePage(null);
+                    _done = new DonePage(null, uninstall: true);
                     PageHost.Content = _done;
                     HighlightStep(2);
                     BtnCancel.Visibility = Visibility.Collapsed;

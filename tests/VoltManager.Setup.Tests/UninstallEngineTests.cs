@@ -586,8 +586,8 @@ namespace VoltManager.Setup.Tests
                 Assert.Equal(purge ? Array.Empty<string>() : HardenedInstallEngine.KeptUserDataEntries, operations.LastKeep);
                 Assert.Equal(operations.LastKeep, operations.KeptAppDataEntries);
                 Assert.Equal(purge
-                    ? new[] { "task", "shortcuts", "registry", "restore-plan", "delete-plans", "files", "app-data" }
-                    : new[] { "task", "shortcuts", "registry", "restore-plan", "files", "app-data" }, operations.Order);
+                    ? new[] { "task", "shortcuts", "restore-plan", "delete-plans", "files", "registry", "app-data" }
+                    : new[] { "task", "shortcuts", "restore-plan", "files", "registry", "app-data" }, operations.Order);
             }
             finally { Cleanup(root); }
         }
@@ -612,14 +612,142 @@ namespace VoltManager.Setup.Tests
                 UninstallResult result = await engine.UninstallAsync(installDir);
 
                 Assert.Empty(result.Failures);
-                Assert.False(result.Success);
-                Assert.Contains(result.Residuals, residual => residual.Contains(Path.GetFileName(retained)));
+                Assert.True(result.Success, result.Summary);
+                Assert.Contains(Path.GetFileName(retained), Assert.Single(result.Warnings));
+                Assert.Equal(0, App.GetSilentUninstallExitCode(result, Array.Empty<string>()));
                 Assert.Equal("personal content", File.ReadAllText(retained));
                 Assert.False(File.Exists(Path.Combine(installDir, "VoltManager.dll")));
                 Assert.Equal(1, operations.RemoveRegistryEntriesCalls);
                 Assert.Equal(1, operations.DeleteStartupTaskCalls);
                 Assert.Equal(1, operations.RemoveLanRemoteControlArtifactsCalls);
                 Assert.Equal(1, operations.DeleteDirectoryCalls);
+            }
+            finally { Cleanup(root); }
+        }
+
+        [Fact]
+        public async Task Remaining_leftovers_are_reported_once_as_warnings_not_failures()
+        {
+            string root = CreateTempDirectory();
+            try
+            {
+                (string installDir, string zip) = CreateVerifiedSyntheticInstall(root);
+                string swap = Path.Combine(root, ".synthetic-install.backup-old");
+                string run = Path.Combine(root, "Updates", "stale-run");
+                string updates = VoltManager.Host.VoltManagerArtifacts.UpdatesDirectory;
+                var operations = new FakeUninstallOperations
+                {
+                    SwapLeftovers = new[] { swap },
+                    TempFailures = new[] { "Updates directory: synthetic nonempty directory" },
+                    Residuals = new[]
+                    {
+                        HardenedInstallEngine.SwapResidualPrefix + swap,
+                        HardenedInstallEngine.ProgramDataResidualPrefix + run,
+                        HardenedInstallEngine.TempResidualPrefix + updates,
+                    },
+                };
+                var engine = new HardenedInstallEngine(operations,
+                    () => Path.Combine(root, "synthetic-uninstaller.exe"), zip);
+
+                UninstallResult result = await engine.UninstallAsync(installDir);
+
+                Assert.True(result.Success, result.Summary);
+                Assert.Equal(3, result.Warnings.Count);
+                foreach (string path in new[] { swap, run, updates })
+                    Assert.Single(result.Warnings, warning => warning.EndsWith(path, StringComparison.Ordinal));
+                Assert.Equal(0, App.GetSilentUninstallExitCode(result, Array.Empty<string>()));
+            }
+            finally { Cleanup(root); }
+        }
+
+        [Fact]
+        public async Task Apps_entry_survives_a_failed_file_deletion_and_the_retry_completes()
+        {
+            string root = CreateTempDirectory();
+            try
+            {
+                (string installDir, string zip) = CreateVerifiedSyntheticInstall(root);
+                string uninstaller = Path.Combine(installDir, "uninstall.exe");
+                File.Copy(typeof(InstallManifest).Assembly.Location, uninstaller);
+                var operations = new FakeUninstallOperations();
+                var engine = new HardenedInstallEngine(operations,
+                    () => Path.Combine(root, "synthetic-uninstaller.exe"), zip);
+
+                // Readable (the ownership gate passes) but not deletable.
+                using (new FileStream(Path.Combine(installDir, "VoltManager.dll"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    UninstallResult failed = await engine.UninstallAsync(installDir);
+                    Assert.False(failed.Success);
+                    Assert.Contains(failed.Failures, failure => failure.Contains("VoltManager.dll"));
+                }
+                Assert.Equal(0, operations.RemoveRegistryEntriesCalls);
+                Assert.True(File.Exists(uninstaller));
+                Assert.True(File.Exists(Path.Combine(installDir, InstallManifest.FileName)));
+
+                UninstallResult retried = await engine.UninstallAsync(installDir);
+
+                Assert.True(retried.Success, retried.Summary);
+                Assert.Equal(1, operations.RemoveRegistryEntriesCalls);
+                Assert.False(Directory.Exists(installDir));
+            }
+            finally { Cleanup(root); }
+        }
+
+        [Fact]
+        public async Task Apps_entry_is_removed_when_only_an_emptied_payload_directory_is_left()
+        {
+            string root = CreateTempDirectory();
+            try
+            {
+                string installDir = Path.Combine(root, "synthetic-install");
+                string source = Path.Combine(root, "synthetic-payload");
+                foreach (string tree in new[] { installDir, source })
+                {
+                    Directory.CreateDirectory(Path.Combine(tree, "wwwroot"));
+                    File.WriteAllText(Path.Combine(tree, "wwwroot", "app.js"), "synthetic asset");
+                }
+                string zip = Path.Combine(root, "verified-payload.zip");
+                ZipFile.CreateFromDirectory(source, zip);
+                InstallManifest.Write(installDir, new[] { "wwwroot" });
+                File.Copy(typeof(InstallManifest).Assembly.Location, Path.Combine(installDir, "uninstall.exe"));
+                var operations = new FakeUninstallOperations();
+                var engine = new HardenedInstallEngine(operations,
+                    () => Path.Combine(root, "synthetic-uninstaller.exe"), zip);
+
+                // GENERIC_READ, share read+write but not delete, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS.
+                using (var handle = CreateFile(Path.Combine(installDir, "wwwroot"), 0x80000000, 3, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+                {
+                    Assert.False(handle.IsInvalid);
+                    UninstallResult result = await engine.UninstallAsync(installDir);
+                    Assert.False(result.Success);
+                    Assert.Contains(result.Failures, failure => failure.Contains("wwwroot"));
+                }
+
+                Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(installDir, "wwwroot")));
+                Assert.True(File.Exists(Path.Combine(installDir, "uninstall.exe")));
+                Assert.Throws<InvalidDataException>(() => InstallManifest.RequireUninstallOwnership(installDir, zip));
+                Assert.Equal(1, operations.RemoveRegistryEntriesCalls);
+            }
+            finally { Cleanup(root); }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
+            string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [Fact]
+        public async Task Apps_entry_is_removed_when_the_uninstaller_is_no_longer_there_to_retry()
+        {
+            string root = CreateTempDirectory();
+            try
+            {
+                (string installDir, string zip) = CreateVerifiedSyntheticInstall(root);
+                var operations = new FakeUninstallOperations();
+                var engine = new HardenedInstallEngine(operations,
+                    () => Path.Combine(root, "synthetic-uninstaller.exe"), zip);
+                using (new FileStream(Path.Combine(installDir, "VoltManager.dll"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                    Assert.False((await engine.UninstallAsync(installDir)).Success);
+                Assert.Equal(1, operations.RemoveRegistryEntriesCalls);
             }
             finally { Cleanup(root); }
         }
@@ -685,7 +813,9 @@ namespace VoltManager.Setup.Tests
                 if (LanRemoteCleanupError != null)
                     result.Add("LAN remote certificate cleanup: " + LanRemoteCleanupError);
             }
-            public IEnumerable<string> CleanupOwnedTempArtifacts(string currentExecutable) => Array.Empty<string>();
+            public IReadOnlyList<string> TempFailures { get; set; } = Array.Empty<string>();
+            public IReadOnlyList<string> SwapLeftovers { get; set; } = Array.Empty<string>();
+            public IEnumerable<string> CleanupOwnedTempArtifacts(string currentExecutable) => TempFailures;
             public int RestorePowerPlanCalls { get; private set; }
             public void RestoreDefaultPowerPlan(string appData, UninstallResult result)
             {
@@ -699,7 +829,7 @@ namespace VoltManager.Setup.Tests
                 return InstallManifest.DeleteOwnedEntriesTolerant(installDir, trustedPayloadZipPath);
             }
             public IReadOnlyList<string> DeleteSwapLeftovers(string installDir, string? trustedPayloadZipPath)
-                => Array.Empty<string>();
+                => SwapLeftovers;
             public IReadOnlyCollection<string>? LastKeep { get; private set; }
             public IReadOnlyList<string> DeleteAppDataEntries(
                 string appData, IReadOnlyCollection<string> keep, UninstallResult result)

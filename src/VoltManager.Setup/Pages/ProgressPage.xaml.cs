@@ -5,10 +5,10 @@ namespace VoltManager.Setup.Pages
 {
     public partial class ProgressPage : UserControl
     {
-        public ProgressPage()
+        public ProgressPage(bool uninstall = false)
         {
             InitializeComponent();
-            TitleText.Text = I18n.T("progress_title");
+            TitleText.Text = I18n.T(uninstall ? "uninst_progress" : "progress_title");
             WaitText.Text  = I18n.T("progress_wait");
             PctText.Text   = "0%";
         }

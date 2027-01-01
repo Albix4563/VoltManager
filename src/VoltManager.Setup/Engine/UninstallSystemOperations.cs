@@ -188,7 +188,11 @@ namespace VoltManager.Setup.Engine
         }
 
         public IEnumerable<string> CleanupOwnedTempArtifacts(string currentExecutable)
-            => VoltManagerArtifacts.CleanupOwnedTempArtifacts(Path.GetTempPath(), currentExecutable);
+        {
+            // Elevated recursive delete: never follow the user-settable validation root.
+            HardenedInstallEngine.DeleteStaleRunDirectories(SetupStaging.DefaultUpdatesRoot, currentExecutable);
+            return VoltManagerArtifacts.CleanupOwnedTempArtifacts(Path.GetTempPath(), currentExecutable);
+        }
 
         public IReadOnlyList<string> FindResidualArtifacts(string installDir, string appData, string currentExecutable)
             => HardenedInstallEngine.FindResidualArtifacts(installDir, appData, currentExecutable,

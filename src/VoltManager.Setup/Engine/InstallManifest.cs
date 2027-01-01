@@ -367,34 +367,29 @@ namespace VoltManager.Setup.Engine
                 {
                     try
                     {
-                        // A familiar folder/name and an admin-owned parent do not prove ownership.
-                        // Old releases without a matching trusted inventory stay for manual review.
+                        // A backup holds the PREVIOUS release, so its bytes never match our inventory.
+                        // Only admins can write here and setup fills these dirs exclusively with
+                        // hash-verified content: known top-level names are enough. One foreign
+                        // entry keeps the whole directory.
                         ValidateInstallRoot(dir);
                         if (requireProtectedLocation)
                             InstallDirectorySecurity.RequireProtectedElevatedUninstallerLocation(dir);
                         if (SetupStaging.ContainsReparsePointInTree(dir))
                             throw LinkedEntry("reparse point");
                         ThrowIfLinkedFileInTree(dir);
-                        foreach (string entry in Directory.GetFileSystemEntries(dir))
-                        {
-                            string entryName = Path.GetFileName(entry);
-                            if (string.Equals(entryName, FileName, StringComparison.OrdinalIgnoreCase))
-                                continue;
-                            if (inventory == null)
-                                throw new InvalidDataException("no trusted payload inventory");
-                            ValidateManagedEntry(entry, entryName, inventory, requireContentHash: true);
-                        }
-                        foreach (string entry in Directory.GetFileSystemEntries(dir))
-                        {
-                            string entryName = Path.GetFileName(entry);
-                            if (string.Equals(entryName, FileName, StringComparison.OrdinalIgnoreCase)) continue;
-                            var cleanup = new UninstallCleanupResult();
-                            DeleteVerifiedEntry(entry, entryName, inventory, cleanup);
-                            if (cleanup.Retained.Count > 0 || cleanup.Failures.Count > 0)
-                                throw new IOException("swap contents changed during cleanup");
-                        }
+                        var known = new HashSet<string>(KnownAppFileNames, StringComparer.OrdinalIgnoreCase);
+                        if (inventory != null) known.UnionWith(inventory.TopLevelNames);
+                        try { known.UnionWith(ReadOwnedEntries(dir)); }
+                        catch (InvalidDataException) { /* An unreadable marker adds no names. */ }
                         string marker = Path.Combine(dir, FileName);
-                        if (File.Exists(marker)) File.Delete(marker);
+                        string[] entries = Directory.GetFileSystemEntries(dir)
+                            .Where(entry => !string.Equals(entry, marker, StringComparison.OrdinalIgnoreCase)).ToArray();
+                        string? foreign = entries.FirstOrDefault(entry => !known.Contains(Path.GetFileName(entry)));
+                        if (foreign != null || Directory.Exists(marker))
+                            throw new InvalidDataException("unknown entry " + Path.GetFileName(foreign ?? marker));
+                        // The marker goes last, so an interrupted cleanup can still be recognized.
+                        foreach (string entry in entries) DeleteTreeWithoutLinks(entry);
+                        if (File.Exists(marker)) DeleteTreeWithoutLinks(marker);
                         Directory.Delete(dir, recursive: false);
                     }
                     catch (Exception ex)
@@ -405,6 +400,23 @@ namespace VoltManager.Setup.Engine
                 }
             }
             return retained;
+        }
+
+        // Rechecks every entry right before removing it; a link aborts instead of being followed.
+        private static void DeleteTreeWithoutLinks(string path)
+        {
+            ThrowIfReparsePoint(path);
+            bool directory = Directory.Exists(path);
+            if (directory)
+                foreach (string child in Directory.GetFileSystemEntries(path))
+                    DeleteTreeWithoutLinks(child);
+            else
+                ValidateSingleFile(path);
+            FileAttributes attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+            if (directory) Directory.Delete(path, recursive: false);
+            else File.Delete(path);
         }
 
         // Capture only entries whose contents already passed the installed-version inventory check.
@@ -443,6 +455,23 @@ namespace VoltManager.Setup.Engine
             if (actual.Count != expected.Count || actual.Any(entry =>
                     !expected.TryGetValue(entry.Key, out string hash) || hash != entry.Value))
                 throw new InvalidDataException("Backup contents changed since ownership verification.");
+        }
+
+        /// <summary>
+        /// True when a failed removal can be started again: the uninstaller, the marker and a
+        /// hash-verified payload file are still there, as RequireUninstallOwnership demands.
+        /// </summary>
+        internal static bool CanRetryUninstall(string installDir, string? trustedPayloadZipPath = null)
+        {
+            if (!File.Exists(Path.Combine(installDir, "uninstall.exe"))) return false;
+            try
+            {
+                PayloadInventory? inventory = LoadTrustedPayload(trustedPayloadZipPath);
+                return inventory != null && ReadOwnedEntries(installDir).Any(name =>
+                    HasHashVerifiedFile(Path.Combine(installDir, name), name, inventory));
+            }
+            // Locked, linked or unreadable right now: the retry can pass once that is resolved.
+            catch { return true; }
         }
 
         internal static bool HasOwnedArtifacts(string installDir)

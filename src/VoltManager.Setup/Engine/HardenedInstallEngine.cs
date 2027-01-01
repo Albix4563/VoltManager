@@ -126,16 +126,12 @@ namespace VoltManager.Setup.Engine
                 return result;
             }
 
-            // Launch sources go first: a later failure must not leave a task, shortcut
-            // or Apps & features entry pointing at an already deleted executable.
+            // Launch sources go first: a later failure must not leave a task or shortcut
+            // pointing at an already deleted executable.
             ct.ThrowIfCancellationRequested();
-            Report(I18n.T("status_startup"), 25);
+            Report(I18n.T("status_uninst_files"), 25);
             _systemOperations.DeleteStartupTask(result);
             _systemOperations.RemoveShortcuts(result);
-
-            ct.ThrowIfCancellationRequested();
-            Report(I18n.T("status_uninst_reg"), 35);
-            _systemOperations.RemoveRegistryEntries(result);
 
             ct.ThrowIfCancellationRequested();
             _systemOperations.RemoveLanRemoteControlArtifacts(result);
@@ -151,12 +147,21 @@ namespace VoltManager.Setup.Engine
             foreach (string failure in installCleanup.Failures)
                 result.Add("Install directory: " + failure);
             if (installCleanup.Retained.Count > 0)
-                result.AddResidual("Kept in " + installDir + " (not installed by VoltManager or modified): " +
-                                   string.Join(", ", installCleanup.Retained));
+                result.AddWarning(string.Format(I18n.T("uninst_foreign"), installDir,
+                    string.Join(", ", installCleanup.Retained)));
             foreach (string pending in installCleanup.PendingReboot)
                 result.AddWarning(string.Format(I18n.T("uninst_reboot"), pending));
-            foreach (string retained in _systemOperations.DeleteSwapLeftovers(installDir, _trustedPayloadZipPath))
-                result.AddResidual("Update leftover retained for manual review: " + retained);
+
+            // The Apps & features entry is the user's only way to retry a failed removal.
+            if (installCleanup.Failures.Count == 0 || !InstallManifest.CanRetryUninstall(installDir, _trustedPayloadZipPath))
+            {
+                Report(I18n.T("status_uninst_reg"), 60);
+                _systemOperations.RemoveRegistryEntries(result);
+            }
+
+            // The app itself is gone: what setup could not verify here is a note, not a failure.
+            var leftovers = new HashSet<string>(
+                _systemOperations.DeleteSwapLeftovers(installDir, _trustedPayloadZipPath), StringComparer.OrdinalIgnoreCase);
 
             ct.ThrowIfCancellationRequested();
             Report(I18n.T("status_uninst_files"), 70);
@@ -165,7 +170,9 @@ namespace VoltManager.Setup.Engine
             ct.ThrowIfCancellationRequested();
             Report(I18n.T("status_uninst_files"), 92);
             foreach (string failure in _systemOperations.CleanupOwnedTempArtifacts(currentExecutable))
-                result.Add("Temp artifact: " + failure);
+                // A retained Updates directory is a ProgramData leftover, collected below.
+                if (!failure.StartsWith("Updates directory: ", StringComparison.Ordinal))
+                    result.Add("Temp artifact: " + failure);
 
             _systemOperations.KeptAppDataEntries = PurgeUserData ? Array.Empty<string>() : KeptUserDataEntries;
             foreach (string residual in _systemOperations.FindResidualArtifacts(installDir, appData, currentExecutable))
@@ -176,8 +183,17 @@ namespace VoltManager.Setup.Engine
                     continue;
                 if (result.PendingReboot.Any(path => residual == "AppData entry still exists: " + path))
                     continue;
-                result.AddResidual(residual);
+                string? prefix = new[] { SwapResidualPrefix, ProgramDataResidualPrefix }
+                    .FirstOrDefault(value => residual.StartsWith(value, StringComparison.Ordinal));
+                if (prefix != null)
+                    leftovers.Add(residual.Substring(prefix.Length));
+                else if (residual == TempResidualPrefix + VoltManagerArtifacts.UpdatesDirectory)
+                    leftovers.Add(VoltManagerArtifacts.UpdatesDirectory);
+                else
+                    result.AddResidual(residual);
             }
+            foreach (string leftover in leftovers)
+                result.AddWarning(string.Format(I18n.T("uninst_leftover"), leftover));
 
             Report("", 100);
             return result;
@@ -202,6 +218,9 @@ namespace VoltManager.Setup.Engine
         }
 
         private const string OwnedInstallResidualPrefix = "Owned install artifacts still exist in: ";
+        internal const string SwapResidualPrefix = "Update leftover still exists: ";
+        internal const string ProgramDataResidualPrefix = "ProgramData leftover still exists: ";
+        internal const string TempResidualPrefix = "Temp artifact still exists: ";
 
         /// <summary>
         /// Schedules deletion of the temp uninstaller after the setup process exits.
@@ -486,9 +505,9 @@ namespace VoltManager.Setup.Engine
             foreach (string entry in RemainingAppDataEntries(appData, keptAppDataEntries))
                 residuals.Add("AppData entry still exists: " + entry);
             foreach (string swap in FindSwapLeftovers(installDir))
-                residuals.Add("Update leftover still exists: " + swap);
+                residuals.Add(SwapResidualPrefix + swap);
             foreach (string stale in FindProgramDataLeftovers(currentExecutable))
-                residuals.Add("ProgramData leftover still exists: " + stale);
+                residuals.Add(ProgramDataResidualPrefix + stale);
             if (SystemUninstallSystemOperations.LanRemoteFirewallRuleExists())
                 residuals.Add("LAN remote firewall rule still present");
             if (checkCurrentUserCertificate && SystemUninstallSystemOperations.LanRemoteCertificateExists())
@@ -505,7 +524,7 @@ namespace VoltManager.Setup.Engine
                 residuals.Add("Legacy ARP registry entry still exists");
 
             foreach (string path in VoltManagerArtifacts.FindOwnedTempArtifacts(Path.GetTempPath(), currentExecutable))
-                residuals.Add("Temp artifact still exists: " + path);
+                residuals.Add(TempResidualPrefix + path);
 
             return residuals;
         }
@@ -537,6 +556,32 @@ namespace VoltManager.Setup.Engine
             {
                 return Array.Empty<string>();
             }
+        }
+
+        /// <summary>
+        /// Deletes the run dirs of earlier updates and uninstall attempts. Anything that is not
+        /// a protected run dir of ours, and the running uninstaller's own dir, is left alone.
+        /// </summary>
+        internal static void DeleteStaleRunDirectories(string updatesRoot, string currentExecutable,
+            Func<string, string?, bool>? protectedDownload = null)
+        {
+            try
+            {
+                if (!Directory.Exists(updatesRoot)) return;
+                string? ownRunDir = Path.GetDirectoryName(Path.GetFullPath(currentExecutable));
+                foreach (string run in Directory.GetDirectories(updatesRoot))
+                {
+                    try
+                    {
+                        if (!string.Equals(run, ownRunDir, StringComparison.OrdinalIgnoreCase) &&
+                            VoltManagerArtifacts.IsDownloadRun(run, updatesRoot) &&
+                            (protectedDownload ?? VoltManagerArtifacts.HasProtectedDownloadPath)(run, null))
+                            SetupStaging.DeleteRunDirectoryBestEffort(run, SetupUpdateLog.Warn);
+                    }
+                    catch (Exception ex) { SetupUpdateLog.Warn("Stale run directory retained (" + ex.Message + "): " + run); }
+                }
+            }
+            catch (Exception ex) { SetupUpdateLog.Warn("Could not scan for stale run directories: " + ex.Message); }
         }
 
         // The running uninstaller's own run dir is scheduled for reboot deletion, not a residual.

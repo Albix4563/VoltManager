@@ -8,7 +8,7 @@ namespace VoltManager.Setup.Engine
     {
         public List<string> Failures { get; } = new List<string>();
         public List<string> Residuals { get; } = new List<string>();
-        // Non-blocking notes (kept user data, removals pending a restart).
+        // Non-blocking notes (kept user data or foreign files, leftovers, removals pending a restart).
         public List<string> Warnings { get; } = new List<string>();
         internal List<string> PendingReboot { get; } = new List<string>();
         public bool HasResiduals => Residuals.Count > 0;

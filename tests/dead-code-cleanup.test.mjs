@@ -147,5 +147,4 @@ test('removed host members stay removed', () => {
     assert.doesNotMatch(source('src/VoltManager/Features/Power/PowerSourcePlanService.cs'), /\bClearSession\s*\(/, 'PowerSourcePlanService.cs');
     assert.doesNotMatch(bridge, /_attachedCore/);
     assert.doesNotMatch(source('src/VoltManager.Supervisor/SupervisorContracts.cs'), /class\s+ProcessChild\b/);
-    assert.doesNotMatch(source('src/VoltManager.Setup/Engine/I18n.cs'), /uninst_progress/);
 });
