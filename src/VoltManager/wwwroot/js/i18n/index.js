@@ -22,9 +22,8 @@ export async function loadSurfaceCatalogs(language, surface) {
     ]);
     const current = { core: { ...shared } };
     for (const page of pages) {
-        Object.assign(current.core, page.core);
         for (const [name, strings] of Object.entries(page)) {
-            if (name !== 'core') current[name] = strings;
+            Object.assign(current[name] ??= {}, strings);
         }
     }
     return current;

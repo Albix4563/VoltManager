@@ -87,7 +87,16 @@ export default {
     "set_diagnostics_fail": "无法导出诊断。",
     "set_logs_ok": "已打开日志文件夹。",
     "set_logs_fail": "无法打开日志文件夹。",
-    "set_backup_import": "导入"
+    "set_backup_import": "导入",
+    "specimen_preview_title": "字体样式预览",
+    "specimen_preview_text": "Volt Manager · Aa 123",
+    "msg_check_update": "正在检查更新…",
+    "msg_check_err": "检查更新时出错。",
+    "msg_dl_prog": "正在下载… ",
+    "msg_no_info": "没有可用信息。",
+    "msg_dl_install": "下载并安装 v",
+    "startup_use_installer": "随 Windows 启动需要受保护的安装文件夹。请使用安装程序安装 VoltManager，然后重试。",
+    "startup_status_unknown": "无法确认随 Windows 启动的状态。请重试检查，不会更改任何设置。"
   },
   "settings": {
     "autoUpdates": "自动检查更新",
@@ -154,5 +163,25 @@ export default {
     "disabled": "自动更新检查已关闭。",
     "until": "更新已暂停至 {date}。",
     "failed": "无法更改更新暂停状态。"
+  },
+  "uiReorganization": {
+    "settings_window_group": "启动与窗口",
+    "settings_controls_group": "界面与指南",
+    "settings_title": "设置",
+    "settings_subtitle": "应用偏好、外观、更新和信息。",
+    "tab_general": "常规",
+    "tab_appearance": "外观与语言",
+    "tab_maintenance": "备份与诊断",
+    "tab_updates": "更新与信息",
+    "tab_info": "信息",
+    "detail_updates": "更新",
+    "detail_backup": "备份",
+    "detail_automatic": "自动更新",
+    "detail_diagnostics": "诊断",
+    "detail_system_info": "系统信息",
+    "detail_shortcuts": "快捷键",
+    "changelog_compact_hint": "仅在需要时打开完整历史。",
+    "settings_appearance_hint": "主题和语言更改会立即应用。",
+    "changelog_panel": "更新日志"
   }
 };

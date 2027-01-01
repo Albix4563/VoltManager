@@ -1,6 +1,4 @@
 export default {
-  "startup_use_installer": "El inicio con Windows requiere una carpeta de instalación protegida. Instala VoltManager con el instalador y vuelve a intentarlo.",
-  "startup_status_unknown": "No se pudo verificar el estado del inicio con Windows. Vuelve a comprobarlo sin cambiar nada.",
   "rpc_operationFailed": "No se pudo completar la operación. Inténtalo de nuevo.",
   "rpc_operationTimedOut": "La operación tardó demasiado. Inténtalo de nuevo.",
   "rpc_invalidRequest": "No se pudo procesar esta solicitud.",
@@ -35,20 +33,7 @@ export default {
   "action_gaming_failed": "No se pudo cambiar el modo de juego.",
   "action_override_failed": "No se pudo cambiar el plan de energía.",
   "action_keep_awake_failed": "No se pudo actualizar Mantener despierto.",
-  "action_power_source_failed": "No se pudo actualizar el cambio de plan según la alimentación.",
   "action_tray_failed": "No se pudo minimizar la aplicación en el área de notificación.",
-  "plan_value_unavailable": "No disponible para este plan",
-  "plan_reason_title": "Controlado por",
-  "plan_reason_manual": "Control manual",
-  "plan_reason_low_battery": "Protección de batería baja",
-  "plan_reason_power_source": "Automatización de CA",
-  "plan_reason_app_profile": "Perfil de aplicación",
-  "plan_reason_heavy_app": "Juego / app pesada",
-  "plan_reason_cpu": "Automatización de CPU",
-  "plan_reason_system": "Sin automatización activa",
-  "dash_plan_saver": "Ahorro de energía",
-  "dash_plan_balanced": "Equilibrado",
-  "dash_plan_performance": "Alto rendimiento",
   "override_title": "¿Cuánto tiempo debe mantenerse este plan?",
   "override_1h": "1 hora",
   "override_10h": "10 horas",
@@ -56,6 +41,5 @@ export default {
   "override_forever": "Siempre",
   "override_forever_warning": "La aplicación ya no cambiará el plan automáticamente hasta que canceles.",
   "override_confirm": "Confirmar",
-  "override_cancel": "Cancelar",
-  "plan_history_link": "Historial"
+  "override_cancel": "Cancelar"
 };
