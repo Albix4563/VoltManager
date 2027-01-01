@@ -32,7 +32,6 @@ namespace VoltManager.Setup.Engine
         private readonly IInstallProcessOperations _processOperations;
         private readonly IPreviewReleaseClient _previewReleaseClient;
         private readonly Func<string?> _findLegacyInnoUninstaller;
-        private readonly Func<string, CancellationToken, Task<(bool Exited, int ExitCode)?>> _runLegacyInnoUninstaller;
         private readonly Func<string?> _readInstallLocation;
         private readonly Action<string> _requireProtectedInstallLocation;
         private readonly Func<string?> _trustedInstalledPayloadZipPath;
@@ -61,16 +60,15 @@ namespace VoltManager.Setup.Engine
         }
 
         internal InstallEngine(IInstallProcessOperations processOperations, IPreviewReleaseClient previewReleaseClient)
-            : this(processOperations, previewReleaseClient, FindLegacyInnoUninstaller, RunLegacyInnoUninstallerAsync)
+            : this(processOperations, previewReleaseClient, FindLegacyInnoUninstaller)
         {
         }
 
         internal InstallEngine(
             IInstallProcessOperations processOperations,
             IPreviewReleaseClient previewReleaseClient,
-            Func<string?> findLegacyInnoUninstaller,
-            Func<string, CancellationToken, Task<(bool Exited, int ExitCode)?>> runLegacyInnoUninstaller)
-            : this(processOperations, previewReleaseClient, findLegacyInnoUninstaller, runLegacyInnoUninstaller,
+            Func<string?> findLegacyInnoUninstaller)
+            : this(processOperations, previewReleaseClient, findLegacyInnoUninstaller,
                 ReadInstallLocation, InstallDirectorySecurity.RequireProtectedElevatedUninstallerLocation,
                 () => null)
         {
@@ -82,7 +80,6 @@ namespace VoltManager.Setup.Engine
             IInstallProcessOperations processOperations,
             IPreviewReleaseClient previewReleaseClient,
             Func<string?> findLegacyInnoUninstaller,
-            Func<string, CancellationToken, Task<(bool Exited, int ExitCode)?>> runLegacyInnoUninstaller,
             Func<string?> readInstallLocation,
             Action<string> requireProtectedInstallLocation,
             Func<string?> trustedInstalledPayloadZipPath,
@@ -91,7 +88,6 @@ namespace VoltManager.Setup.Engine
             _processOperations = processOperations ?? throw new ArgumentNullException(nameof(processOperations));
             _previewReleaseClient = previewReleaseClient ?? throw new ArgumentNullException(nameof(previewReleaseClient));
             _findLegacyInnoUninstaller = findLegacyInnoUninstaller ?? throw new ArgumentNullException(nameof(findLegacyInnoUninstaller));
-            _runLegacyInnoUninstaller = runLegacyInnoUninstaller ?? throw new ArgumentNullException(nameof(runLegacyInnoUninstaller));
             _readInstallLocation = readInstallLocation ?? throw new ArgumentNullException(nameof(readInstallLocation));
             _requireProtectedInstallLocation = requireProtectedInstallLocation ?? throw new ArgumentNullException(nameof(requireProtectedInstallLocation));
             _trustedInstalledPayloadZipPath = trustedInstalledPayloadZipPath ?? throw new ArgumentNullException(nameof(trustedInstalledPayloadZipPath));

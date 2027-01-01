@@ -4,6 +4,7 @@
  */
 import { Host, publicErrorText } from '../../core/bridge.js';
 import { pendingButtonAction } from '../../core/bridge-feedback.js';
+import { normalizeAutoUpdates } from '../../core/auto-update-settings.js';
 import { currentSettings } from '../../core/state.js';
 import { ui } from '../../core/ui.js';
 import { I18n } from '../../i18n/index.js';
@@ -26,18 +27,6 @@ import {
 } from './updates-modal.js';
 
 let autoUpdatesWired = false;
-
-export function normalizeAutoUpdates(settings) {
-    if (!settings.autoUpdates) {
-        settings.autoUpdates = { enabled: true, silentInstallEnabled: true, updateChannel: 'stable', intervalMinutes: 30, snoozedUntilUtc: null, skippedVersion: null };
-    }
-    if (typeof settings.autoUpdates.silentInstallEnabled !== 'boolean') settings.autoUpdates.silentInstallEnabled = true;
-    if (!Number.isFinite(settings.autoUpdates.intervalMinutes) || settings.autoUpdates.intervalMinutes < 5) settings.autoUpdates.intervalMinutes = 30;
-    if (!['stable', 'preview', 'dev'].includes(settings.autoUpdates.updateChannel)) {
-        settings.autoUpdates.updateChannel = settings.autoUpdates.previewChannel ? 'preview' : 'stable';
-    }
-    return settings.autoUpdates;
-}
 
 export function refreshLabels() {
     const title = document.getElementById('pref-auto-updates-title');

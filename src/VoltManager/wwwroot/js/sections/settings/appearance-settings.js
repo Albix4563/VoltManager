@@ -7,6 +7,7 @@ import { I18n } from '../../i18n/index.js';
 import { getSettingsStore, currentSettings } from '../../core/state.js';
 import { apply as applyFont, stackFor as fontStackFor } from '../../core/font.js';
 import { exceedsHardwareLimit, resolveLevel } from '../../core/animation-level.js';
+import { normalizeAutoUpdates } from '../../core/auto-update-settings.js';
 import { hardwareTier as perfHardwareTier, recommended as perfRecommended } from '../../core/perf-guard.js';
 import { tr, showRiskConfirm } from './core.js';
 import { mountGlobalHotkeysUi, refreshLabels as refreshHotkeyLabels } from './hotkeys.js';
@@ -14,7 +15,6 @@ import { refreshLabels as refreshUpdatesModalLabels } from './updates-modal.js';
 import {
     syncFromSettings as syncUpdatesFromSettings,
     refreshLabels as refreshUpdatesLabels,
-    normalizeAutoUpdates,
     setChannelUi,
 } from './updates-section.js';
 import {

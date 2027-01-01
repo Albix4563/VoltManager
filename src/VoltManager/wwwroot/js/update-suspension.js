@@ -7,6 +7,7 @@
  */
 import { Host } from './core/bridge.js';
 import { I18n } from './i18n/index.js';
+import { normalizeAutoUpdates } from './core/auto-update-settings.js';
 import { currentSettings, getSettingsStore } from './core/state.js';
 import { syncAutoUpdateToggles } from './sections/settings/updates-section.js';
 
@@ -25,16 +26,7 @@ function t(key) {
 
 function getAutoUpdates() {
     const settings = currentSettings();
-    if (!settings) return null;
-    settings.autoUpdates = settings.autoUpdates || {
-        enabled: true,
-        silentInstallEnabled: true,
-        updateChannel: 'stable',
-        intervalMinutes: 15,
-        snoozedUntilUtc: null,
-        skippedVersion: null,
-    };
-    return settings.autoUpdates;
+    return settings ? normalizeAutoUpdates(settings) : null;
 }
 
 function parseDeadline(value) {

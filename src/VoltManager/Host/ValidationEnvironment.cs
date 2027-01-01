@@ -1,7 +1,5 @@
 using System.IO;
 using System.IO.MemoryMappedFiles;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace VoltManager.Host;
 
@@ -51,10 +49,7 @@ internal static class ValidationEnvironment
 #if !VOLTMANAGER_VALIDATION_HOOKS
         return productionName;
 #else
-        string? validationRoot = Environment.GetEnvironmentVariable(RootVariable);
-        if (string.IsNullOrWhiteSpace(validationRoot)) return productionName;
-        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(validationRoot).ToUpperInvariant()));
-        return productionName + "_Validation_" + Convert.ToHexString(digest.AsSpan(0, 6));
+        return NamedObjects.ForValidationRoot(productionName);
 #endif
     }
 

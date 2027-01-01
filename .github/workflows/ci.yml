@@ -173,6 +173,7 @@ jobs:
             ':(top,literal)src/Shared/AppThemeColor.cs', ':(top,literal)src/Shared/AppThemeColorPalette.cs',
             ':(top,literal)src/Shared/GitHubReleasePaging.cs', ':(top,literal)src/Shared/StartupTaskDefinition.cs',
             ':(top,literal)src/Shared/StartupLocationPolicy.cs',
+            ':(top,literal)src/Shared/Sha256SumsParser.cs', ':(top,literal)src/Shared/NamedObjects.cs',
             ':(top,literal)src/VoltManager/Host/VoltManagerArtifacts.cs',
             ':(top,literal)src/VoltManager/Features/Updates/UpdateSessionProtocol.cs')
           $nativeErrorPreference = $PSNativeCommandUseErrorActionPreference

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using VoltManager.Host;
+using VoltManager.Updates;
 
 namespace VoltManager.Features.Updates;
 

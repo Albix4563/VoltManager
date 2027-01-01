@@ -241,35 +241,5 @@ namespace VoltManager.Setup.Engine
                 throw new InvalidOperationException("Legacy Inno uninstaller was not found at '" + unins + "'.");
             return unins;
         }
-
-        private static async Task<(bool Exited, int ExitCode)?> RunLegacyInnoUninstallerAsync(string unins, CancellationToken ct)
-        {
-            ct.ThrowIfCancellationRequested();
-            var psi = new ProcessStartInfo(unins, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
-            { UseShellExecute = true };
-            using var process = Process.Start(psi);
-            if (process == null)
-                return null;
-
-            // Wait in short slices so cancellation is observed without leaving the workflow
-            // blocked for 60 seconds. Do not kill a legacy uninstaller mid-operation.
-            bool exited = await Task.Run(() =>
-            {
-                var elapsed = Stopwatch.StartNew();
-                while (true)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    long remaining = 60_000 - elapsed.ElapsedMilliseconds;
-                    if (remaining <= 0)
-                        return false;
-                    if (process.WaitForExit((int)Math.Min(250, remaining)))
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        return true;
-                    }
-                }
-            }, ct).ConfigureAwait(false);
-            return (exited, exited ? process.ExitCode : 0);
-        }
     }
 }

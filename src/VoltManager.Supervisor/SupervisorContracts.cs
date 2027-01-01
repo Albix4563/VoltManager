@@ -1,21 +1,12 @@
-using System.Security.Cryptography;
-using System.Text;
+using VoltManager.Host;
 
 namespace VoltManager.Supervisor;
 
 public static class SupervisorNames
 {
-    public static string SupervisorMutex => ValidationName("VoltManager_Supervisor_Mutex");
-    public static string WakeEvent => ValidationName("VoltManager_Supervisor_Wake_Event");
-    internal static string BlockedNoticeMutex => ValidationName("VoltManager_Supervisor_BlockedNotice_Mutex");
-
-    private static string ValidationName(string productionName)
-    {
-        string? root = Environment.GetEnvironmentVariable("VOLTMANAGER_VALIDATION_ROOT");
-        if (string.IsNullOrWhiteSpace(root)) return productionName;
-        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(root).ToUpperInvariant()));
-        return productionName + "_Validation_" + Convert.ToHexString(digest.AsSpan(0, 6));
-    }
+    public static string SupervisorMutex => NamedObjects.ForValidationRoot(NamedObjects.SupervisorMutex);
+    public static string WakeEvent => NamedObjects.ForValidationRoot(NamedObjects.SupervisorWakeEvent);
+    internal static string BlockedNoticeMutex => NamedObjects.ForValidationRoot("VoltManager_Supervisor_BlockedNotice_Mutex");
 }
 
 public static class SupervisorExitCodes

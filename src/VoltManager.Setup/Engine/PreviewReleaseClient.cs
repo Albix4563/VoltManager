@@ -54,7 +54,6 @@ namespace VoltManager.Setup.Engine
     {
         private const string UpdateRepo = "Albix4563/VoltManager";
         private const int MaxChecksumsBytes = 64 * 1024;
-        private static readonly char[] LineFeedSeparator = { '\n' };
 
         private readonly Func<HttpClient> _httpFactory;
         private readonly string _updatesRoot;
@@ -279,34 +278,14 @@ namespace VoltManager.Setup.Engine
 
         internal static IReadOnlyDictionary<string, string> ParseSha256Sums(string text)
         {
-            if (text == null)
-                throw new ArgumentNullException(nameof(text));
-
-            var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            string[] lines = text.Split(LineFeedSeparator);
-            for (int index = 0; index < lines.Length; index++)
+            try
             {
-                string line = lines[index];
-                if (line.EndsWith("\r", StringComparison.Ordinal))
-                    line = line.Substring(0, line.Length - 1);
-
-                bool isFinalEmptyLine = index == lines.Length - 1 && line.Length == 0;
-                if (isFinalEmptyLine)
-                    continue;
-                if (line.Length < 67 || line[64] != ' ' || line[65] != ' ')
-                    throw MalformedChecksums();
-
-                string hash = line.Substring(0, 64);
-                string name = line.Substring(66);
-                if (name.Length == 0 || !IsHexSha256(hash) || result.ContainsKey(name))
-                    throw MalformedChecksums();
-
-                result.Add(name, hash.ToLowerInvariant());
+                return Sha256SumsParser.Parse(text);
             }
-
-            if (result.Count == 0)
-                throw MalformedChecksums();
-            return result;
+            catch (FormatException ex)
+            {
+                throw MalformedChecksums(ex);
+            }
         }
 
         private InvalidOperationException Reject(string message, Exception? innerException = null)
@@ -317,11 +296,11 @@ namespace VoltManager.Setup.Engine
                 : new InvalidOperationException(message, innerException);
         }
 
-        private static InvalidOperationException MalformedChecksums()
+        private static InvalidOperationException MalformedChecksums(Exception? innerException = null)
         {
             const string message = "Preview rifiutata: SHA256SUMS non valido.";
             SetupUpdateLog.Error(message);
-            return new InvalidOperationException(message);
+            return new InvalidOperationException(message, innerException);
         }
 
         private static bool TryGetString(
@@ -337,21 +316,6 @@ namespace VoltManager.Setup.Engine
 
             value = "";
             return false;
-        }
-
-        private static bool IsHexSha256(string value)
-        {
-            if (value.Length != 64)
-                return false;
-            foreach (char c in value)
-            {
-                bool digit = c >= '0' && c <= '9';
-                bool lower = c >= 'a' && c <= 'f';
-                bool upper = c >= 'A' && c <= 'F';
-                if (!digit && !lower && !upper)
-                    return false;
-            }
-            return true;
         }
 
         private static async Task<string> DownloadChecksumsAsync(

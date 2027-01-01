@@ -95,7 +95,7 @@ namespace VoltManager.Setup.Tests
             var processOperations = new FakeProcessOperations { StopForInstallResult = false };
             var options = new InstallOptions { InstallDir = NewAbsentInstallTarget() };
             var engine = new InstallEngine(processOperations, new FakePreviewReleaseClient(),
-                () => null, (_, _) => throw new InvalidOperationException("Must not execute legacy."),
+                () => null,
                 () => options.InstallDir, InstallDirectorySecurity.RequireProtectedElevatedUninstallerLocation,
                 () => null, new NoRuntimeChanges());
 
@@ -123,12 +123,10 @@ namespace VoltManager.Setup.Tests
             string trustedZip = Path.Combine(root, "trusted.zip");
             ZipFile.CreateFromDirectory(package, trustedZip);
             var process = new FakeProcessOperations();
-            int legacyRunCalls = 0;
             int legacyFindCalls = 0;
             var preview = new FakePreviewReleaseClient();
             var engine = new InstallEngine(process, preview,
                 () => { legacyFindCalls++; return null; },
-                (_, _) => { legacyRunCalls++; throw new InvalidOperationException("Must not execute legacy."); },
                 () => install, _ => { }, () => trustedZip, new NoRuntimeChanges());
 
             try
@@ -138,7 +136,6 @@ namespace VoltManager.Setup.Tests
                 Assert.Contains("validate-install-ownership", failure.Message);
                 Assert.Equal("validate-install-ownership", engine.LastOperationResult?.FailedStep);
                 Assert.Equal(0, process.StopForInstallCalls);
-                Assert.Equal(0, legacyRunCalls);
                 Assert.Equal(0, legacyFindCalls);
                 Assert.Equal(0, preview.Calls);
                 Assert.Equal("foreign executable bytes", File.ReadAllText(foreign));
@@ -156,10 +153,8 @@ namespace VoltManager.Setup.Tests
             string root = Path.Combine(Path.GetTempPath(), "VoltManagerSetupTests", Guid.NewGuid().ToString("N"));
             string fresh = Path.Combine(root, "not-created-yet");
             var process = new FakeProcessOperations { StopForInstallResult = false };
-            int legacyRunCalls = 0;
             var engine = new InstallEngine(process, new FakePreviewReleaseClient(),
                 () => null,
-                (_, _) => { legacyRunCalls++; throw new InvalidOperationException("Must not execute legacy."); },
                 () => fresh, _ => { }, () => null, new NoRuntimeChanges());
 
             try
@@ -169,7 +164,6 @@ namespace VoltManager.Setup.Tests
                 Assert.Contains("stop-processes", failure.Message);
                 Assert.Equal("stop-processes", engine.LastOperationResult?.FailedStep);
                 Assert.Equal(1, process.StopForInstallCalls);
-                Assert.Equal(0, legacyRunCalls);
                 Assert.False(Directory.Exists(fresh));
             }
             finally
@@ -195,7 +189,7 @@ namespace VoltManager.Setup.Tests
             ZipFile.CreateFromDirectory(package, trustedZip);
             var process = new FakeProcessOperations();
             var engine = new InstallEngine(process, new FakePreviewReleaseClient(),
-                () => null, (_, _) => throw new InvalidOperationException("Must not execute legacy."),
+                () => null,
                 () => install, _ => { }, () => trustedZip, new NoRuntimeChanges());
 
             try
@@ -231,7 +225,7 @@ namespace VoltManager.Setup.Tests
             var process = new FakeProcessOperations { StopForInstallResult = false };
             var preview = new FakePreviewReleaseClient();
             var engine = new InstallEngine(process, preview,
-                () => null, (_, _) => throw new InvalidOperationException("No legacy execution."),
+                () => null,
                 () => install, _ => { }, () => trustedZip, new NoRuntimeChanges());
             try
             {
@@ -262,7 +256,7 @@ namespace VoltManager.Setup.Tests
                 var guarded = new List<string>();
                 // Nessun inventario iniettato: come in produzione, deriva dall'uninstaller di A.
                 var engine = new InstallEngine(process, new FakePreviewReleaseClient(),
-                    () => null, (_, _) => throw new InvalidOperationException("Must not execute legacy."),
+                    () => null,
                     () => install, guarded.Add, () => null, new NoRuntimeChanges());
 
                 engine.ValidateUpdateTargetBeforeSideEffects();
@@ -280,21 +274,12 @@ namespace VoltManager.Setup.Tests
             }
         }
 
-        [Theory]
-        [InlineData(false, 0)]
-        [InlineData(true, 17)]
-        [InlineData(true, 0)]
-        public async Task Unauthenticated_legacy_uninstaller_is_never_run_regardless_of_its_hypothetical_exit_code(
-            bool exited, int exitCode)
+        [Fact]
+        public async Task Unauthenticated_legacy_uninstaller_blocks_install_without_side_effects()
         {
             var preview = new FakePreviewReleaseClient();
             var process = new FakeProcessOperations();
-            int runCalls = 0;
-            var engine = new InstallEngine(process, preview, () => @"C:\SyntheticLegacy\unins000.exe", (_, _) =>
-            {
-                runCalls++;
-                return Task.FromResult<(bool Exited, int ExitCode)?>((exited, exitCode));
-            });
+            var engine = new InstallEngine(process, preview, () => @"C:\SyntheticLegacy\unins000.exe");
             string target = NewAbsentInstallTarget();
 
             InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -303,52 +288,7 @@ namespace VoltManager.Setup.Tests
             Assert.Contains("validate-install-ownership", exception.Message);
             Assert.Contains("Legacy Inno", exception.Message);
             Assert.Equal("validate-install-ownership", engine.LastOperationResult!.FailedStep);
-            Assert.Equal(0, runCalls);
             Assert.Equal(0, process.StopForInstallCalls);
-            Assert.Equal(0, preview.Calls);
-            Assert.False(Directory.Exists(target));
-        }
-
-        [Fact]
-        public async Task Legacy_uninstaller_that_would_not_start_is_not_attempted()
-        {
-            var preview = new FakePreviewReleaseClient();
-            int calls = 0;
-            var engine = CreateEngine(preview, (_, _) =>
-            {
-                calls++;
-                return Task.FromResult<(bool Exited, int ExitCode)?>(null);
-            });
-            string target = NewAbsentInstallTarget();
-
-            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => engine.InstallAsync(PreviewOptions(target), "1.2.3"));
-
-            Assert.Contains("validate-install-ownership", exception.Message);
-            Assert.Equal("validate-install-ownership", engine.LastOperationResult!.FailedStep);
-            Assert.Equal(0, calls);
-            Assert.Equal(0, preview.Calls);
-            Assert.False(Directory.Exists(target));
-        }
-
-        [Fact]
-        public async Task Legacy_uninstaller_that_would_throw_is_not_attempted()
-        {
-            var preview = new FakePreviewReleaseClient();
-            int calls = 0;
-            var engine = CreateEngine(preview, (_, _) =>
-            {
-                calls++;
-                throw new InvalidOperationException("synthetic uninstaller start failure");
-            });
-            string target = NewAbsentInstallTarget();
-
-            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => engine.InstallAsync(PreviewOptions(target), "1.2.3"));
-
-            Assert.Contains("validate-install-ownership", exception.Message);
-            Assert.Equal("validate-install-ownership", engine.LastOperationResult!.FailedStep);
-            Assert.Equal(0, calls);
             Assert.Equal(0, preview.Calls);
             Assert.False(Directory.Exists(target));
         }
@@ -359,50 +299,16 @@ namespace VoltManager.Setup.Tests
             using var cts = new CancellationTokenSource();
             cts.Cancel();
             var preview = new FakePreviewReleaseClient();
-            int calls = 0;
-            var engine = CreateEngine(preview, (_, _) =>
-            {
-                calls++;
-                return Task.FromCanceled<(bool Exited, int ExitCode)?>(cts.Token);
-            });
+            var engine = new InstallEngine(new FakeProcessOperations(), preview, () => @"C:\SyntheticLegacy\unins000.exe");
             string target = NewAbsentInstallTarget();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => engine.InstallAsync(PreviewOptions(target), "1.2.3", cts.Token));
 
             Assert.True(engine.LastOperationResult!.Cancelled);
-            Assert.Equal(0, calls);
             Assert.Equal(0, preview.Calls);
             Assert.False(Directory.Exists(target));
         }
-
-        [Fact]
-        public async Task Would_be_successful_legacy_uninstaller_must_not_advance_to_preview()
-        {
-            var preview = new FakePreviewReleaseClient();
-            int calls = 0;
-            var engine = CreateEngine(preview, (_, _) =>
-            {
-                calls++;
-                return Task.FromResult<(bool Exited, int ExitCode)?>((true, 0));
-            });
-            string target = NewAbsentInstallTarget();
-
-            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => engine.InstallAsync(PreviewOptions(target), "1.2.3"));
-
-            Assert.Contains("validate-install-ownership", exception.Message);
-            Assert.Equal("validate-install-ownership", engine.LastOperationResult!.FailedStep);
-            Assert.Equal(0, preview.Calls);
-            Assert.Equal(0, calls);
-            Assert.False(Directory.Exists(target));
-        }
-
-        private static InstallEngine CreateEngine(
-            FakePreviewReleaseClient preview,
-            Func<string, CancellationToken, Task<(bool Exited, int ExitCode)?>> legacyRun)
-            => new InstallEngine(new FakeProcessOperations(), preview,
-                () => @"C:\SyntheticLegacy\unins000.exe", legacyRun);
 
         // These tests stop at the setup preflight, not a WebView2 integration test.
         // Do not probe/download/install the real prerequisite to reach a fake stop.
