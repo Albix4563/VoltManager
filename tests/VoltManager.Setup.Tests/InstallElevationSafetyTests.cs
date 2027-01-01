@@ -45,8 +45,7 @@ namespace VoltManager.Setup.Tests
             var processes = new HarmlessProcessOperations();
             bool attemptedLegacyLookup = false;
             var engine = new InstallEngine(processes, new NeverPreviewReleaseClient(),
-                () => { attemptedLegacyLookup = true; return "synthetic-only"; },
-                (_, _) => throw new InvalidOperationException("Unexpected legacy uninstall"));
+                () => { attemptedLegacyLookup = true; return "synthetic-only"; });
 
             var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 engine.InstallAsync(new InstallOptions { InstallDir = destination }, "synthetic-version"));

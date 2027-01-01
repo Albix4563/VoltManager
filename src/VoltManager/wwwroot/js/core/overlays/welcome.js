@@ -8,6 +8,7 @@ import { createModalFocus } from './modal-focus.js';
 import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
+import { normalizeAutoUpdates } from '../auto-update-settings.js';
 import { currentSettings } from '../state.js';
 import { isSettingsLoaded, loadSettings, saveSettings, saveSettingsNow } from '../../shared/settings-store.js';
 
@@ -141,16 +142,6 @@ function setTheme(val) {
             })
             .catch(error => console.error('setThemeColor failed', error));
     }
-}
-
-function normalizeAutoUpdates(settings) {
-    if (!settings.autoUpdates) {
-        settings.autoUpdates = { enabled: true, silentInstallEnabled: true, updateChannel: 'stable', intervalMinutes: 30, snoozedUntilUtc: null, skippedVersion: null };
-    }
-    if (typeof settings.autoUpdates.silentInstallEnabled !== 'boolean') {
-        settings.autoUpdates.silentInstallEnabled = true;
-    }
-    return settings.autoUpdates;
 }
 
 function syncControlsFromSettings() {

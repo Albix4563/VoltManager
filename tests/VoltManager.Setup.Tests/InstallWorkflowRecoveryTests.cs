@@ -552,7 +552,6 @@ namespace VoltManager.Setup.Tests
                 string previewZip = CreatePackage("preview");
                 Platform = new FakePlatform(stableZip, previewZip, settingsDir);
                 Engine = new InstallEngine(Processes, new FakePreview(Root), () => null,
-                    (_, _) => throw new InvalidOperationException("Tests must not launch installers"),
                     () => RegistrationLocation ?? Destination, RequireFixturePath, () => _installedTrustedZip, Platform);
             }
 

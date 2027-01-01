@@ -16,4 +16,8 @@
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\NamedObjects.cs" Link="NamedObjects.cs" />
+  </ItemGroup>
+
 </Project>

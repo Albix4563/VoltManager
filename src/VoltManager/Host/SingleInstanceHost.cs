@@ -2,7 +2,7 @@ namespace VoltManager.Host;
 
 internal sealed class SingleInstanceHost
 {
-    private static string MutexName => ValidationEnvironment.NamedObject("VoltManager_SingleInstance_Mutex");
+    internal static string MutexName => ValidationEnvironment.NamedObject("VoltManager_SingleInstance_Mutex");
     private static string ShowEventName => ValidationEnvironment.NamedObject("VoltManager_ShowWindow_Event");
 
     private Mutex? _mutex;

@@ -16,6 +16,8 @@
     <Compile Include="..\Shared\AppThemeColor.cs" Link="Models\AppThemeColor.cs" />
     <Compile Include="..\Shared\AppThemeColorPalette.cs" Link="Models\AppThemeColorPalette.cs" />
     <Compile Include="..\Shared\GitHubReleasePaging.cs" Link="Updates\GitHubReleasePaging.cs" />
+    <Compile Include="..\Shared\Sha256SumsParser.cs" Link="Updates\Sha256SumsParser.cs" />
+    <Compile Include="..\Shared\NamedObjects.cs" Link="Host\NamedObjects.cs" />
     <Compile Include="..\Shared\StartupTaskDefinition.cs" Link="Startup\StartupTaskDefinition.cs" />
     <Compile Include="..\Shared\StartupLocationPolicy.cs" Link="Startup\StartupLocationPolicy.cs" />
     <Compile Include="..\VoltManager\Host\VoltManagerArtifacts.cs" Link="Engine\VoltManagerArtifacts.cs" />

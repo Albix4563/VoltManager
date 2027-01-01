@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using System.Text;
 using System.Threading;
 
 namespace VoltManager.Host
@@ -42,7 +40,7 @@ namespace VoltManager.Host
 
         public static string[] ProcessNames => (string[])OwnedProcessNames.Clone();
         public static string[] TempArtifactFileNames => (string[])OwnedTempArtifactFileNames.Clone();
-        public static string UninstallShutdownEventName => ValidationNamedObject(UninstallShutdownEvent);
+        public static string UninstallShutdownEventName => NamedObjects.ForValidationRoot(UninstallShutdownEvent);
 
         public static string AppDataDirectory => Path.Combine(
             ValidationApplicationDataRoot,
@@ -77,21 +75,6 @@ namespace VoltManager.Host
                     ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
                     : Path.GetFullPath(validationRoot);
             }
-        }
-
-        private static string ValidationNamedObject(string productionName)
-        {
-            var validationRoot = Environment.GetEnvironmentVariable("VOLTMANAGER_VALIDATION_ROOT");
-            if (string.IsNullOrWhiteSpace(validationRoot)) return productionName;
-#if NETFRAMEWORK
-            byte[] digest;
-            using (SHA256 sha = SHA256.Create())
-                digest = sha.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(validationRoot).ToUpperInvariant()));
-#else
-            byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(validationRoot).ToUpperInvariant()));
-#endif
-            string suffix = BitConverter.ToString(digest, 0, 6).Replace("-", string.Empty);
-            return productionName + "_Validation_" + suffix;
         }
 
         public static string StartMenuDirectory => Path.Combine(

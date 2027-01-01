@@ -282,16 +282,18 @@ Altri progetti e progetti di test:
 - `src/VoltManager.Supervisor`: processo esterno che riavvia l'app con backoff e protezione anti crash-loop.
 - `src/VoltManager.Setup`: installer/updater WPF `net48`.
 - `src/VoltManager.PlanSwitch`: helper `net48` della jump list senza UAC aggiuntivo.
-- `src/Shared`: tipi tema condivisi (`AppThemeColor.cs`, `AppThemeColorPalette.cs`) collegati in `VoltManager` e `VoltManager.Setup`.
+- `src/Shared`: sorgenti condivisi, collegati in `VoltManager` e `VoltManager.Setup`; `NamedObjects.cs` anche in `VoltManager.Supervisor`.
 - `tests/VoltManager.Tests`: test xUnit dell'app principale e del supervisor.
 - `tests/VoltManager.Setup.Tests`: test xUnit `net48` dell'installer.
 - `tests/VoltManager.WindowsHarness`: harness eseguibile per `ui-smoke`, `deterministic` e `tray-lifecycle`.
 
-File collegati dall'app tramite `<Compile Include ... Link=...>`:
-- In `src/VoltManager.Setup/VoltManager.Setup.csproj`: `src/VoltManager/Host/VoltManagerArtifacts.cs`, `src/VoltManager/Features/Updates/UpdateSessionProtocol.cs`, `src/Shared/AppThemeColor.cs`, `src/Shared/AppThemeColorPalette.cs`.
+File collegati tra progetti tramite `<Compile Include ... Link=...>`:
+- In `src/VoltManager.Setup/VoltManager.Setup.csproj`: `src/VoltManager/Host/VoltManagerArtifacts.cs`, `src/VoltManager/Features/Updates/UpdateSessionProtocol.cs`, tutti i file di `src/Shared`.
+- In `src/VoltManager/VoltManager.csproj`: tutti i file di `src/Shared`.
+- In `src/VoltManager.Supervisor/VoltManager.Supervisor.csproj`: `src/Shared/NamedObjects.cs`.
 - In `src/VoltManager.PlanSwitch/VoltManager.PlanSwitch.csproj`: `src/VoltManager/Host/RemoteCommandProtocol.cs`.
 
-Spostare o rinominare questi file richiede di aggiornare i relativi `.csproj`.
+Aggiungere, spostare o rinominare questi file richiede di aggiornare i relativi `.csproj`; per quelli collegati all'installer anche l'elenco dei percorsi in `.github/workflows/ci.yml`.
 
 I namespace seguono le cartelle (`Features/Power` → `VoltManager.Features.Power`), con una sola eccezione: `App` e i suoi file partial in `Host/` restano in `VoltManager`. La logica delle funzioni sta in classi con dipendenze passate dal costruttore, non in partial di `MainWindow` o `App`, e `Features/Gaming` non dipende da `Features/Power`. Namespace e dipendenza sono verificati da `tests/VoltManager.Tests/FeatureDependencyBoundaryTests.cs`.
 

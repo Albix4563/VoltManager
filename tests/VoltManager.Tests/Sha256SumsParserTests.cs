@@ -1,5 +1,5 @@
 
-using VoltManager.Features.Updates;
+using VoltManager.Updates;
 
 namespace VoltManager.Tests;
 

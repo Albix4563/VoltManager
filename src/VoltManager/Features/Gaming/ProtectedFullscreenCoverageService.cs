@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using VoltManager.Features.Gaming.GameDetection;
-using VoltManager.Features.SystemTools;
 using VoltManager.Host;
 using VoltManager.Interop;
 
@@ -408,3 +407,5 @@ public sealed partial class ProtectedFullscreenCoverageService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool UnhookWinEvent(IntPtr hook);
 }
+
+public readonly record struct PixelRect(double X, double Y, double Width, double Height);

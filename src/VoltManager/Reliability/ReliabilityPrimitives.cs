@@ -17,9 +17,8 @@ public static class AppExitCodes
 public static class SupervisorBootstrap
 {
     private const string SupervisedArgument = "--supervised";
-    private static string AppMutexName => ValidationEnvironment.NamedObject("VoltManager_SingleInstance_Mutex");
-    private static string SupervisorMutexName => ValidationEnvironment.NamedObject("VoltManager_Supervisor_Mutex");
-    private static string SupervisorWakeEventName => ValidationEnvironment.NamedObject("VoltManager_Supervisor_Wake_Event");
+    private static string SupervisorMutexName => ValidationEnvironment.NamedObject(NamedObjects.SupervisorMutex);
+    private static string SupervisorWakeEventName => ValidationEnvironment.NamedObject(NamedObjects.SupervisorWakeEvent);
 
     public static bool TryDelegate(string[] arguments)
     {
@@ -34,7 +33,7 @@ public static class SupervisorBootstrap
         if (NamedMutexExists(SupervisorMutexName))
         {
             // Let the existing application instance handle show/remote-command forwarding.
-            if (NamedMutexExists(AppMutexName))
+            if (NamedMutexExists(SingleInstanceHost.MutexName))
                 return false;
 
             // The supervisor is between attempts. Wake it instead of starting an unsupervised child.
