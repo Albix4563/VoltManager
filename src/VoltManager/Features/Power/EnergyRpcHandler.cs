@@ -1,11 +1,10 @@
-﻿using System.Text.Json;
-using VoltManager.Localization;
+﻿using VoltManager.Localization;
 using VoltManager.Features.Settings;
 using VoltManager.WebView.Rpc;
 
 namespace VoltManager.Features.Power;
 
-public sealed class EnergyRpcHandler : IBridgeRpcHandler
+internal static class EnergyRpcHandler
 {
     private static readonly string[] MethodsByGroup =
     [
@@ -16,22 +15,7 @@ public sealed class EnergyRpcHandler : IBridgeRpcHandler
         .. PowerPlanParameterRpcHandler.RegisteredMethods,
     ];
 
-    private readonly Dictionary<string, IBridgeRpcHandler> _handlers;
-
-    public EnergyRpcHandler(SettingsService settings, LocalizationService loc, EnergyRpcActions actions, IBridgeFileDialogService dialogs)
-    {
-        _handlers = CreateHandlers(settings, loc, actions, dialogs)
-            .SelectMany(handler => handler.Methods.Select(method => (method, handler)))
-            .ToDictionary(item => item.method, item => item.handler, StringComparer.Ordinal);
-    }
-
     public static IReadOnlyCollection<string> MethodNames => MethodsByGroup;
-    public IReadOnlyCollection<string> Methods => MethodNames;
-
-    public Task<object?> HandleAsync(string method, JsonElement payload, CancellationToken cancellationToken)
-        => _handlers.TryGetValue(method, out var handler)
-            ? handler.HandleAsync(method, payload, cancellationToken)
-            : Task.FromException<object?>(new ArgumentException($"Handler cannot process RPC method '{method}'."));
 
     internal static IReadOnlyCollection<IBridgeRpcHandler> CreateHandlers(
         SettingsService settings, LocalizationService loc, EnergyRpcActions actions, IBridgeFileDialogService dialogs) =>

@@ -18,8 +18,31 @@ public class EnergyRpcHandlerTests
             => Task.FromResult<string?>(null);
     }
 
-    private static JsonElement Payload(object value)
-        => JsonSerializer.SerializeToElement(value, BridgeRpc.JsonOpts);
+    private const string RequestId = "energy-test";
+
+    private static string Request(string method, object? payload = null) =>
+        payload == null
+            ? JsonSerializer.Serialize(new { id = RequestId, method }, BridgeRpc.JsonOpts)
+            : JsonSerializer.Serialize(new { id = RequestId, method, payload }, BridgeRpc.JsonOpts);
+
+    private static async Task<JsonElement> Reply(BridgeRpcDispatcher dispatcher, string method, object? payload = null,
+        string? expectedError = null)
+    {
+        var response = await dispatcher.DispatchAsync(Request(method, payload), CancellationToken.None);
+        Assert.Equal(RequestId, response.Id);
+        Assert.True(response.ShouldReply);
+        using var doc = JsonDocument.Parse(response.ReplyJson!);
+        var reply = doc.RootElement;
+        Assert.Equal(RequestId, reply.GetProperty("id").GetString());
+        Assert.Equal(expectedError == null, reply.GetProperty("ok").GetBoolean());
+        if (expectedError == null) return reply.GetProperty("result").Clone();
+
+        Assert.Equal(expectedError, reply.GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(reply.GetProperty("error").GetString()));
+        Assert.False(reply.TryGetProperty("result", out _));
+        Assert.Contains(nameof(ArgumentException), response.LogMessage);
+        return reply.Clone();
+    }
 
     [Fact]
     public void Methods_match_energy_contract()
@@ -46,18 +69,18 @@ public class EnergyRpcHandlerTests
         DateTime now = new(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
         long inside = new DateTimeOffset(now.AddHours(-47), TimeSpan.Zero).ToUnixTimeSeconds();
         long outside = new DateTimeOffset(now.AddHours(-49), TimeSpan.Zero).ToUnixTimeSeconds();
-        var handler = Create(
-            now: () => now,
-            getHistory: () =>
+        var handler = Create(actions => actions with
+        {
+            UtcNow = () => now,
+            GetBatteryHistory = () =>
             [
                 new BatteryHistorySample { T = outside, Pct = 20 },
                 new BatteryHistorySample { T = inside, Pct = 30, Temp = 41.5, W = -12.0, Ac = false },
-            ]);
+            ],
+        });
 
-        object? result = await handler.HandleAsync("getBatteryHistory", default, CancellationToken.None);
-
-        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
-        JsonElement samples = doc.RootElement.GetProperty("samples");
+        JsonElement result = await Reply(handler, "getBatteryHistory");
+        JsonElement samples = result.GetProperty("samples");
         Assert.Single(samples.EnumerateArray());
         Assert.Equal(30, samples[0].GetProperty("pct").GetInt32());
         Assert.Equal(-12.0, samples[0].GetProperty("w").GetDouble());
@@ -75,13 +98,16 @@ public class EnergyRpcHandlerTests
             s.KeepAwake.MaxMinutes = 90;
         });
         (bool battery, int minutes)? received = null;
-        var handler = Create(settings: settings, setKeepAwakeSafety: (battery, minutes) =>
+        var handler = Create(actions => actions with
         {
-            received = (battery, minutes);
-            return new KeepAwakeState { AutoDisableOnBattery = battery, MaxMinutes = minutes };
-        });
+            SetKeepAwakeSafety = (battery, minutes) =>
+            {
+                received = (battery, minutes);
+                return new KeepAwakeState { AutoDisableOnBattery = battery, MaxMinutes = minutes };
+            },
+        }, settings);
 
-        await handler.HandleAsync("setKeepAwakeSafety", Payload(new { maxMinutes = 30 }), CancellationToken.None);
+        await Reply(handler, "setKeepAwakeSafety", new { maxMinutes = 30 });
 
         Assert.Equal((true, 30), received);
     }
@@ -90,15 +116,16 @@ public class EnergyRpcHandlerTests
     public async Task SchedulePowerAction_relative_passes_delay_and_action()
     {
         (TimeSpan delay, ScheduledPowerActionType action)? received = null;
-        var handler = Create(scheduleAfter: (delay, action) =>
+        var handler = Create(actions => actions with
         {
-            received = (delay, action);
-            return new ScheduledPowerActionState { Enabled = true, Action = action };
+            ScheduleAfter = (delay, action) =>
+            {
+                received = (delay, action);
+                return new ScheduledPowerActionState { Enabled = true, Action = action };
+            },
         });
 
-        await handler.HandleAsync("schedulePowerAction",
-            Payload(new { mode = "relative", action = "shutdown", delayMinutes = 45 }),
-            CancellationToken.None);
+        await Reply(handler, "schedulePowerAction", new { mode = "relative", action = "shutdown", delayMinutes = 45 });
 
         Assert.Equal(TimeSpan.FromMinutes(45), received?.delay);
         Assert.Equal(ScheduledPowerActionType.Shutdown, received?.action);
@@ -108,14 +135,16 @@ public class EnergyRpcHandlerTests
     public async Task SetManualOverride_rejects_unknown_plan_before_callback()
     {
         int calls = 0;
-        var handler = Create(setManualOverride: (_, _) =>
+        var handler = Create(actions => actions with
         {
-            calls++;
-            return true;
+            SetManualOverride = (_, _) =>
+            {
+                calls++;
+                return true;
+            },
         });
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            handler.HandleAsync("setManualOverride", Payload(new { plan = "not-a-plan" }), CancellationToken.None));
+        await Reply(handler, "setManualOverride", new { plan = "not-a-plan" }, expectedError: "operationFailed");
         Assert.Equal(0, calls);
     }
 
@@ -124,15 +153,18 @@ public class EnergyRpcHandlerTests
     {
         int calls = 0;
         var expected = new { supported = true, percent = 42 };
-        var handler = Create(getDisplayBrightness: () =>
+        var handler = Create(actions => actions with
         {
-            calls++;
-            return expected;
+            GetDisplayBrightness = () =>
+            {
+                calls++;
+                return expected;
+            },
         });
 
-        object? result = await handler.HandleAsync("getDisplayBrightness", default, CancellationToken.None);
-
-        Assert.Same(expected, result);
+        var result = await Reply(handler, "getDisplayBrightness");
+        Assert.True(result.GetProperty("supported").GetBoolean());
+        Assert.Equal(42, result.GetProperty("percent").GetInt32());
         Assert.Equal(1, calls);
     }
 
@@ -142,16 +174,16 @@ public class EnergyRpcHandlerTests
     public async Task SetDisplayBrightness_clamps_percent_before_action(int input, int expected)
     {
         int? received = null;
-        var handler = Create(setDisplayBrightness: percent =>
+        var handler = Create(actions => actions with
         {
-            received = percent;
-            return new { supported = true, percent };
+            SetDisplayBrightness = percent =>
+            {
+                received = percent;
+                return new { supported = true, percent };
+            },
         });
 
-        await handler.HandleAsync(
-            "setDisplayBrightness",
-            Payload(new { percent = input }),
-            CancellationToken.None);
+        await Reply(handler, "setDisplayBrightness", new { percent = input });
 
         Assert.Equal(expected, received);
     }
@@ -160,16 +192,17 @@ public class EnergyRpcHandlerTests
     public async Task SetDisplayBrightness_rejects_missing_or_invalid_percent()
     {
         int calls = 0;
-        var handler = Create(setDisplayBrightness: percent =>
+        var handler = Create(actions => actions with
         {
-            calls++;
-            return new { supported = true, percent };
+            SetDisplayBrightness = percent =>
+            {
+                calls++;
+                return new { supported = true, percent };
+            },
         });
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            handler.HandleAsync("setDisplayBrightness", default, CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            handler.HandleAsync("setDisplayBrightness", Payload(new { percent = "50" }), CancellationToken.None));
+        await Reply(handler, "setDisplayBrightness", expectedError: "operationFailed");
+        await Reply(handler, "setDisplayBrightness", new { percent = "50" }, expectedError: "operationFailed");
         Assert.Equal(0, calls);
     }
 
@@ -182,99 +215,112 @@ public class EnergyRpcHandlerTests
         string[]? deleted = null;
         string[]? dismissed = null;
         var report = new ExtraPlansReport { HasExtras = true, ShouldPrompt = true };
-        var handler = Create(
-            findExtraPlans: () => report,
-            deleteExtraPlans: guids =>
+        var handler = Create(actions => actions with
+        {
+            FindExtraPlans = () => report,
+            DeleteExtraPlans = guids =>
             {
                 deleted = guids.ToArray();
                 return new DeleteExtraPlansResult { Success = true, Deleted = guids.ToList() };
             },
-            dismissExtraPlans: guids => dismissed = guids.ToArray());
+            DismissExtraPlans = guids => dismissed = guids.ToArray(),
+        });
 
-        object? found = await handler.HandleAsync("findExtraPlans", default, CancellationToken.None);
-        object? deleteResult = await handler.HandleAsync(
-            "deleteExtraPlans",
-            Payload(new { guids = DeletedExtraPlanGuids }),
-            CancellationToken.None);
-        await handler.HandleAsync(
-            "dismissExtraPlans",
-            Payload(new { guids = DismissedExtraPlanGuids }),
-            CancellationToken.None);
+        var found = await Reply(handler, "findExtraPlans");
+        var deleteResult = await Reply(handler, "deleteExtraPlans", new { guids = DeletedExtraPlanGuids });
+        var dismissResult = await Reply(handler, "dismissExtraPlans", new { guids = DismissedExtraPlanGuids });
 
-        Assert.Same(report, found);
-        Assert.Equal(["guid-a", "guid-b"], deleted);
-        Assert.Equal(["guid-c"], dismissed);
-        Assert.IsType<DeleteExtraPlansResult>(deleteResult);
+        Assert.True(found.GetProperty("hasExtras").GetBoolean());
+        Assert.True(found.GetProperty("shouldPrompt").GetBoolean());
+        Assert.True(deleteResult.GetProperty("success").GetBoolean());
+        Assert.Equal(DeletedExtraPlanGuids, deleteResult.GetProperty("deleted").Deserialize<string[]>());
+        Assert.Equal(DeletedExtraPlanGuids, deleted);
+        Assert.Equal(DismissedExtraPlanGuids, dismissed);
+        Assert.True(dismissResult.GetProperty("success").GetBoolean());
     }
 
-    private static EnergyRpcHandler Create(
-        SettingsService? settings = null,
-        Func<DateTime>? now = null,
-        Func<IReadOnlyList<BatteryHistorySample>>? getHistory = null,
-        Func<bool, int, object>? setKeepAwakeSafety = null,
-        Func<TimeSpan, ScheduledPowerActionType, object>? scheduleAfter = null,
-        Func<PlanId, TimeSpan?, bool>? setManualOverride = null,
-        Func<object>? getDisplayBrightness = null,
-        Func<int, object>? setDisplayBrightness = null,
-        Func<ExtraPlansReport>? findExtraPlans = null,
-        Func<IReadOnlyCollection<string>, DeleteExtraPlansResult>? deleteExtraPlans = null,
-        Action<IEnumerable<string>>? dismissExtraPlans = null)
+    [Theory]
+    [InlineData("getPlanTimeouts", "timeouts")]
+    [InlineData("getPlanParameters", "parameters")]
+    public async Task Same_signature_readers_dispatch_to_the_named_plan_operation(string method, string expected)
+    {
+        var dispatcher = Create(actions => actions with
+        {
+            GetPlanTimeouts = guid => new { kind = "timeouts", guid },
+            GetPlanParameters = guid => new { kind = "parameters", guid },
+        });
+        var result = await Reply(dispatcher, method, new { planGuid = "synthetic-plan" });
+        Assert.Equal(expected, result.GetProperty("kind").GetString());
+        Assert.Equal("synthetic-plan", result.GetProperty("guid").GetString());
+    }
+
+    [Fact]
+    public async Task Unknown_method_reports_the_wire_error()
+    {
+        await Reply(Create(), "unregisteredEnergyOperation", expectedError: "unknownRequest");
+    }
+
+    [Fact]
+    public async Task Cancelled_brightness_read_returns_no_reply_and_does_not_run_the_action()
+    {
+        int calls = 0;
+        var dispatcher = Create(actions => actions with { GetDisplayBrightness = () => ++calls });
+        var response = await dispatcher.DispatchAsync(Request("getDisplayBrightness"), new CancellationToken(true));
+        Assert.Equal(RequestId, response.Id);
+        Assert.False(response.ShouldReply);
+        Assert.Null(response.LogMessage);
+        Assert.Equal(0, calls);
+    }
+
+    private static BridgeRpcDispatcher Create(
+        Func<EnergyRpcActions, EnergyRpcActions>? configure = null, SettingsService? settings = null)
     {
         settings ??= TestSettings.Create();
-        var actions = CreateActions(
-            settings, now, getHistory, setKeepAwakeSafety, scheduleAfter, setManualOverride,
-            getDisplayBrightness, setDisplayBrightness, findExtraPlans, deleteExtraPlans, dismissExtraPlans);
-        return new EnergyRpcHandler(settings, new LocalizationService(), actions, new FakeDialogs());
+        var actions = CreateActions(settings);
+        var loc = new LocalizationService();
+        var handlers = EnergyRpcHandler.CreateHandlers(settings, loc, configure?.Invoke(actions) ?? actions, new FakeDialogs());
+        return new BridgeRpcDispatcher(handlers, key => loc.T(key));
     }
 
-    private static EnergyRpcActions CreateActions(
-        SettingsService settings,
-        Func<DateTime>? now,
-        Func<IReadOnlyList<BatteryHistorySample>>? getHistory,
-        Func<bool, int, object>? setKeepAwakeSafety,
-        Func<TimeSpan, ScheduledPowerActionType, object>? scheduleAfter,
-        Func<PlanId, TimeSpan?, bool>? setManualOverride,
-        Func<object>? getDisplayBrightness,
-        Func<int, object>? setDisplayBrightness,
-        Func<ExtraPlansReport>? findExtraPlans,
-        Func<IReadOnlyCollection<string>, DeleteExtraPlansResult>? deleteExtraPlans,
-        Action<IEnumerable<string>>? dismissExtraPlans)
-        => new(
-            GetBatteryHealth: () => new BatteryHealthState { Available = true },
-            GetBatteryPower: () => new BatteryPowerState { Available = true },
-            GetBatteryHistory: getHistory ?? (() => Array.Empty<BatteryHistorySample>()),
-            GetDisplayBrightness: getDisplayBrightness ?? (() => new { supported = false, percent = (int?)null }),
-            SetDisplayBrightness: setDisplayBrightness ?? (percent => new { supported = true, percent }),
-            CheckDefaultPlans: () => new DefaultPlansState { AllPresent = true },
-            AssociateDefaultPlans: _ => true,
-            RestoreDefaultPlans: () => true,
-            FindExtraPlans: findExtraPlans ?? (() => new ExtraPlansReport()),
-            DeleteExtraPlans: deleteExtraPlans ?? (_ => new DeleteExtraPlansResult { Success = true }),
-            DismissExtraPlans: dismissExtraPlans ?? (_ => { }),
-            GetActivePlan: () => new { name = "Balanced" },
-            GetActivePlanReason: () => new { reason = "manual" },
-            GetPlanHistory: () => new { revision = 1L },
-            ClearPlanHistory: () => 2L,
-            ListPowerPlans: () => Array.Empty<object>(),
-            GetKeepAwakeState: () => new KeepAwakeState(),
-            SetKeepAwake: enabled => new KeepAwakeState { Enabled = enabled },
-            SetKeepAwakeSafety: setKeepAwakeSafety ?? ((battery, minutes) =>
-                new KeepAwakeState { AutoDisableOnBattery = battery, MaxMinutes = minutes }),
-            GetCpuAutomationState: () => new { enabled = true },
-            SetManualOverride: setManualOverride ?? ((_, _) => true),
-            ClearManualOverride: () => { },
-            GetManualOverride: () => settings.Current.Override,
-            GetPowerSourcePlanState: () => new { enabled = true },
-            SetPowerSourcePlanSwitch: enabled => new { enabled },
-            GetScheduledPowerAction: () => new ScheduledPowerActionState(),
-            ExecutePowerAction: _ => { },
-            ScheduleAfter: scheduleAfter ?? ((delay, action) =>
-                new ScheduledPowerActionState { Enabled = true, Action = action, DelayMinutes = (int)delay.TotalMinutes }),
-            ScheduleDaily: (time, action) =>
+    private static EnergyRpcActions CreateActions(SettingsService settings)
+        => new()
+        {
+            GetBatteryHealth = () => new BatteryHealthState { Available = true },
+            GetBatteryPower = () => new BatteryPowerState { Available = true },
+            GetBatteryHistory = () => Array.Empty<BatteryHistorySample>(),
+            GetDisplayBrightness = () => new { supported = false, percent = (int?)null },
+            SetDisplayBrightness = percent => new { supported = true, percent },
+            CheckDefaultPlans = () => new DefaultPlansState { AllPresent = true },
+            AssociateDefaultPlans = _ => true,
+            RestoreDefaultPlans = () => true,
+            FindExtraPlans = () => new ExtraPlansReport(),
+            DeleteExtraPlans = _ => new DeleteExtraPlansResult { Success = true },
+            DismissExtraPlans = _ => { },
+            GetActivePlan = () => new { name = "Balanced" },
+            GetActivePlanReason = () => new { reason = "manual" },
+            GetPlanHistory = () => new { revision = 1L },
+            ClearPlanHistory = () => 2L,
+            ListPowerPlans = () => Array.Empty<object>(),
+            GetKeepAwakeState = () => new KeepAwakeState(),
+            SetKeepAwake = enabled => new KeepAwakeState { Enabled = enabled },
+            SetKeepAwakeSafety = (battery, minutes) =>
+                new KeepAwakeState { AutoDisableOnBattery = battery, MaxMinutes = minutes },
+            GetCpuAutomationState = () => new { enabled = true },
+            SetManualOverride = (_, _) => true,
+            ClearManualOverride = () => { },
+            GetManualOverride = () => settings.Current.Override,
+            GetPowerSourcePlanState = () => new { enabled = true },
+            SetPowerSourcePlanSwitch = enabled => new { enabled },
+            GetScheduledPowerAction = () => new ScheduledPowerActionState(),
+            ExecutePowerAction = _ => { },
+            ScheduleAfter = (delay, action) =>
+                new ScheduledPowerActionState { Enabled = true, Action = action, DelayMinutes = (int)delay.TotalMinutes },
+            ScheduleDaily = (time, action) =>
                 new ScheduledPowerActionState { Enabled = true, Action = action, DailyTime = time.ToString("HH:mm") },
-            CancelScheduledPowerAction: () => new ScheduledPowerActionState(),
-            GetPlanTimeouts: _ => new { },
-            GetPlanParameters: _ => new { },
-            SetPlanParameter: (_, _, _, _) => true,
-            UtcNow: now ?? (() => new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc)));
+            CancelScheduledPowerAction = () => new ScheduledPowerActionState(),
+            GetPlanTimeouts = _ => new { },
+            GetPlanParameters = _ => new { },
+            SetPlanParameter = (_, _, _, _) => true,
+            UtcNow = () => new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc),
+        };
 }
