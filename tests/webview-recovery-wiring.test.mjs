@@ -37,6 +37,11 @@ test('retiring the dashboard never needs a live WPF core getter', () => {
   assert.match(method(main, 'internal void StopRuntime'), /_webViewLifecycleBinding\.Dispose\(\)/);
 });
 
+test('every dashboard reveal changes the native bounds, then restores them', () => {
+  assert.match(method(main, 'private WebView2 CreateDashboardControl'),
+    /IsVisibleChanged \+=[\s\S]+if \(!control\.IsVisible\) return;[\s\S]+control\.Margin = new Thickness\(0, 0, 0, 1\);[\s\S]+control\.Margin = default;[\s\S]+RootGrid\.Children\.Insert/);
+});
+
 test('theme replay keeps the cache and retired-core guards', () => {
   const replay = method(theme, 'private async Task ResumeAppNavigationAfterThemeBootstrapAsync');
   assert.match(replay, /ReferenceEquals\(_themeBootstrapCore, core\)/);

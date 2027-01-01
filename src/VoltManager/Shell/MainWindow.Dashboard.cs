@@ -66,6 +66,15 @@ public partial class MainWindow
         _controllerLifetime = CancellationTokenSource.CreateLinkedTokenSource(epoch);
         WebView = control;
         control.CoreWebView2InitializationCompleted += OnThemeBootstrapCoreInitialized;
+        // A controller created hidden can stay unpainted until its bounds change: resize it once per reveal.
+        // ponytail: fixed delay, not a paint confirmation; use a real frame signal if a blank reveal recurs.
+        control.IsVisibleChanged += async (_, _) =>
+        {
+            if (!control.IsVisible) return;
+            control.Margin = new Thickness(0, 0, 0, 1);
+            await Task.Delay(100);
+            control.Margin = default;
+        };
         RootGrid.Children.Insert(0, control);
         if (_trayOpen is { } open) TraceTrayPresentation("attached", open.Target);
         return control;
