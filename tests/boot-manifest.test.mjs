@@ -139,12 +139,12 @@ test('the core shell bootstrap references only shipped native modules', () => {
 });
 
 test('deferred power modules referenced by the shell exist on disk', () => {
-  const source = read('src/VoltManager/wwwroot/js/sections/overview/shell.js');
+  const source = read('src/VoltManager/wwwroot/js/shared/power-editor-loader.js');
   const block = source.match(/deferredPowerModules\s*=\s*\[([\s\S]*?)\];/)?.[1];
   assert.ok(block, 'deferredPowerModules inventory must exist');
   const modules = [...block.matchAll(/import\('([^']+\.js)'\)/g)].map(match => match[1]);
   assert.ok(modules.length > 0);
-  const shellDir = path.join(wwwroot, 'js/sections/overview');
+  const shellDir = path.join(wwwroot, 'js/shared');
   const missing = modules.filter(module => !existsSync(path.resolve(shellDir, module)));
   assert.deepEqual(missing, []);
 });

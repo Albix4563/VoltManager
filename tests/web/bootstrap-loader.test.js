@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
-const shellUrl = pathToFileURL(
-    path.join(__dirname, '../../src/VoltManager/wwwroot/js/sections/overview/shell.js')
+const editorLoaderUrl = pathToFileURL(
+    path.join(__dirname, '../../src/VoltManager/wwwroot/js/shared/power-editor-loader.js')
 ).href;
-const loadShell = () => import(shellUrl);
+const loadEditorLoader = () => import(editorLoaderUrl);
 
 function deferred() {
     let resolve, reject;
@@ -15,7 +15,7 @@ function deferred() {
 }
 
 test('failed deferred power module is not marked done and succeeds on retry', async () => {
-    const { createPowerScriptLoader } = await loadShell();
+    const { createPowerScriptLoader } = await loadEditorLoader();
     const calls = [];
     const inits = [];
     const firstAttempt = deferred();
@@ -48,7 +48,7 @@ test('failed deferred power module is not marked done and succeeds on retry', as
 });
 
 test('concurrent deferred power script loads share a single sequential chain', async () => {
-    const { createPowerScriptLoader } = await loadShell();
+    const { createPowerScriptLoader } = await loadEditorLoader();
     const tick = () => new Promise(resolve => setImmediate(resolve));
     const calls = [];
     const loads = new Map();

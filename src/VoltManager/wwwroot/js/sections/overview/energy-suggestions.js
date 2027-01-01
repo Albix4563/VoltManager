@@ -9,8 +9,8 @@ import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
 import { currentSettings } from '../../core/state.js';
 import { reportActionFailure } from '../../core/action-feedback.js';
-import { isSettingsLoaded } from './settings-store.js';
-import { isGamingModeActive, setGamingMode } from './shell.js';
+import { isSettingsLoaded } from '../../shared/settings-store.js';
+import { isGamingModeActive, setGamingMode } from '../../shared/monitoring-actions.js';
 import { MAX_VISIBLE, translate, percentValue, evaluate as evaluateRules } from './suggestions-rules.js';
 
 let powerState = null;

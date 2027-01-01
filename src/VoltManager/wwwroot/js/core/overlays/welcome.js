@@ -9,7 +9,7 @@ import { Host } from '../bridge.js';
 import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
 import { currentSettings } from '../state.js';
-import { isSettingsLoaded, loadSettings, saveSettings, saveSettingsNow } from '../../sections/overview/settings-store.js';
+import { isSettingsLoaded, loadSettings, saveSettings, saveSettingsNow } from '../../shared/settings-store.js';
 
 let step = 0;
 let wired = false;

@@ -5,7 +5,8 @@ import { installBrowser } from './helpers/browser-env.mjs';
 import { event, FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
-import { initSettingsStore, loadSettings } from '../src/VoltManager/wwwroot/js/sections/overview/settings-store.js';
+import { initSettingsStore } from '../src/VoltManager/wwwroot/js/sections/settings/settings-recovery.js';
+import { loadSettings } from '../src/VoltManager/wwwroot/js/shared/settings-store.js';
 import { initWelcome, isWelcomeOpen } from '../src/VoltManager/wwwroot/js/core/overlays/welcome.js';
 
 const root = new URL('../src/VoltManager/wwwroot/', import.meta.url);

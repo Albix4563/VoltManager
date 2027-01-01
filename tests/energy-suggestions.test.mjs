@@ -6,7 +6,7 @@ import { namespaces } from './i18n-catalogs.mjs';
 import { installBridge, Host } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { ui } from '../src/VoltManager/wwwroot/js/core/ui.js';
-import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
+import { applyGamingModeState } from '../src/VoltManager/wwwroot/js/shared/monitoring-actions.js';
 import {
   initEnergySuggestions,
   evaluate,

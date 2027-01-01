@@ -8,10 +8,10 @@ import { byId } from '../../core/dom.js';
 import { ui } from '../../core/ui.js';
 import { createModalFocus } from '../../core/overlays/modal-focus.js';
 import { reportActionFailure } from '../../core/action-feedback.js';
-import { isSettingsLoaded } from '../overview/settings-store.js';
+import { isSettingsLoaded } from '../../shared/settings-store.js';
 import { currentSettings, getSettingsStore } from '../../core/state.js';
 import { receivePlanSource as receiveBatteryPlanSource, getSourceReceipt } from '../monitoring/battery.js';
-import { isGamingModeActive, setGamingMode } from '../overview/shell.js';
+import { isGamingModeActive, setGamingMode } from '../../shared/monitoring-actions.js';
 
 const PLAN_ORDER = ['powerSaver', 'balanced', 'performance'];
 const PLAN_KEYS = { powerSaver: 'dash_plan_saver', balanced: 'dash_plan_balanced', performance: 'dash_plan_performance' };

@@ -257,7 +257,8 @@ test('extracted power features declare lifecycle ownership and release subscript
   const lifecycle = installLifecycle();
   lifecycle.reset();
 
-  const { initSettingsStore, loadSettings } = await import('../src/VoltManager/wwwroot/js/sections/overview/settings-store.js');
+  const { initSettingsStore } = await import('../src/VoltManager/wwwroot/js/sections/settings/settings-recovery.js');
+  const { loadSettings } = await import('../src/VoltManager/wwwroot/js/shared/settings-store.js');
   initSettingsStore();
   const reading = loadSettings();
   const req = env.sent.find(m => m.method === 'getSettings');

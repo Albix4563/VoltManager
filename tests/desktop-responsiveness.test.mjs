@@ -252,7 +252,7 @@ test('energy-suggestions avoids redundant viewchange and desktop metrics work af
 });
 
 test('shell only pulls deferred power modules for power/system views and marks loaded flag', async () => {
-  const { needsPowerScripts, createPowerScriptLoader } = await import('../src/VoltManager/wwwroot/js/sections/overview/shell.js');
+  const { needsPowerScripts, createPowerScriptLoader } = await import('../src/VoltManager/wwwroot/js/shared/power-editor-loader.js');
   const loads = [];
   const ensure = createPowerScriptLoader([
     ['plan-catalog', async () => { loads.push('plan-catalog'); }],

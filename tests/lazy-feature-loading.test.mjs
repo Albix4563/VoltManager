@@ -6,13 +6,8 @@ import { FakeNode } from './helpers/dom-harness.mjs';
 import { installBridge } from '../src/VoltManager/wwwroot/js/core/bridge.js';
 import { createI18n } from '../src/VoltManager/wwwroot/js/i18n/index.js';
 import { createRouter } from '../src/VoltManager/wwwroot/js/core/router.js';
-import {
-  createPowerScriptLoader,
-  ensurePowerScripts,
-  isPowerScriptsLoaded,
-  initShell,
-  reloadPowerPlans,
-} from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
+import { createPowerScriptLoader, ensurePowerScripts, isPowerScriptsLoaded, reloadPowerPlans } from '../src/VoltManager/wwwroot/js/shared/power-editor-loader.js';
+import { initShell } from '../src/VoltManager/wwwroot/js/sections/overview/shell.js';
 
 function text(path) {
   return readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -118,6 +113,17 @@ test('concurrent lazy loads share completion and a failed module can be retried'
   assert.equal(retryCalls.length, 2);
   retryDeferred[1].resolve({});
   await retry;
+});
+
+test('a throwing editor initializer is not wired twice when a later ensure retries', async () => {
+  const calls = [];
+  const ensure = createPowerScriptLoader([
+    ['editor', async () => ({ init() { calls.push('editor'); throw new Error('partial init'); } }), 'init'],
+    ['next', async () => ({ init() { calls.push('next'); } }), 'init'],
+  ]);
+  await assert.rejects(ensure(), /partial init/);
+  await ensure();
+  assert.deepEqual(calls, ['editor', 'next']);
 });
 
 test('initShell emits navmounted without mounting or translating the schedule panel prematurely', async (t) => {

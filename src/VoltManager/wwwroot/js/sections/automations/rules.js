@@ -7,12 +7,7 @@ import { I18n } from '../../i18n/index.js';
 import { byId, setToggle } from '../../core/dom.js';
 import { installLifecycle } from '../../core/lifecycle.js';
 import { ui } from '../../core/ui.js';
-import {
-    saveSettings,
-    saveSettingsNow as persistSettingsNow,
-    registerLoadHook,
-    registerSaveHook,
-} from '../overview/settings-store.js';
+import { saveSettings, saveSettingsNow as persistSettingsNow, registerLoadHook, registerSaveHook } from '../../shared/settings-store.js';
 import { createKeepAwake } from '../power-plans/keep-awake.js';
 import { createAppProfiles } from './app-profiles.js';
 import { createDetection } from './detection.js';

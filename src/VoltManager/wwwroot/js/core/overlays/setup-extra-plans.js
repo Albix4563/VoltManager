@@ -8,7 +8,7 @@ import { I18n } from '../../i18n/index.js';
 import { byId } from '../dom.js';
 import { ui } from '../ui.js';
 import { getSetupReady } from './setup.js';
-import { reloadPowerPlans } from '../../sections/overview/shell.js';
+import { reloadPowerPlans } from '../../shared/power-editor-loader.js';
 
 let extraPlansChecked = false;
 let openManualFn = null;

@@ -1,8 +1,8 @@
 /**
  * Capability detection (battery) and quick actions for the router.
  */
-import { isSettingsLoaded, setSystemInfo } from '../sections/overview/settings-store.js';
-import { isGamingModeActive, resumeAutomation, setGamingMode } from '../sections/overview/shell.js';
+import { isSettingsLoaded, setSystemInfo } from '../shared/settings-store.js';
+import { isGamingModeActive, resumeAutomation, setGamingMode } from '../shared/monitoring-actions.js';
 import { reportActionFailure } from './action-feedback.js';
 
 export function createRouterActions({
