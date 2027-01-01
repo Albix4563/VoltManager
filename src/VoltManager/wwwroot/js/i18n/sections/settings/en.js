@@ -87,7 +87,16 @@ export default {
     "set_diagnostics_fail": "Could not export diagnostics.",
     "set_logs_ok": "Log folder opened.",
     "set_logs_fail": "Could not open log folder.",
-    "set_backup_import": "Import"
+    "set_backup_import": "Import",
+    "specimen_preview_title": "Font specimen preview",
+    "specimen_preview_text": "Volt Manager · Aa 123",
+    "msg_check_update": "Checking for updates…",
+    "msg_check_err": "Error checking updates.",
+    "msg_dl_prog": "Downloading… ",
+    "msg_no_info": "No information available.",
+    "msg_dl_install": "Download and install v",
+    "startup_use_installer": "Windows startup requires a protected installation folder. Install VoltManager using Setup and try again.",
+    "startup_status_unknown": "Windows startup status could not be verified. Retry to check it without changing anything."
   },
   "settings": {
     "autoUpdates": "Automatic update checks",
@@ -154,5 +163,25 @@ export default {
     "disabled": "Automatic update checks are disabled.",
     "until": "Updates paused until {date}.",
     "failed": "Unable to change the update pause."
+  },
+  "uiReorganization": {
+    "settings_window_group": "Startup and window",
+    "settings_controls_group": "Interface and help",
+    "settings_title": "Settings",
+    "settings_subtitle": "App preferences, appearance, updates, and information.",
+    "tab_general": "General",
+    "tab_appearance": "Appearance and language",
+    "tab_maintenance": "Backup & diagnostics",
+    "tab_updates": "Updates & info",
+    "tab_info": "Information",
+    "detail_updates": "Updates",
+    "detail_backup": "Backup",
+    "detail_automatic": "Automatic updates",
+    "detail_diagnostics": "Diagnostics",
+    "detail_system_info": "System information",
+    "detail_shortcuts": "Shortcuts",
+    "changelog_compact_hint": "Open the full history only when needed.",
+    "settings_appearance_hint": "Theme and language changes are applied immediately.",
+    "changelog_panel": "Changelog"
   }
 };

@@ -325,6 +325,7 @@ Esempio di riferimento: `CloseToTray` (`closeToTray`).
 ### Traduzioni
 
 - UI web: `src/VoltManager/wwwroot/js/i18n/core/{it,en,es,zh}.js` e `src/VoltManager/wwwroot/js/i18n/sections/<sezione>/{it,en,es,zh}.js` (`automations`, `monitoring`, `overview`, `power-plans`, `settings`, `system-tools`).
+- Colloca una chiave nel catalogo della sezione che la usa; per i testi condivisi usa il catalogo comune quando appropriato. Il namespace usato dai chiamanti non dipende dal file: ogni coppia namespace/chiave deve avere un solo proprietario per lingua.
 - Stringhe native (tray, finestre WPF, dialoghi): `src/VoltManager/Localization/NativeStrings.resx` (EN), `.it.resx`, `.es.resx`, `.zh-Hans.resx`.
 - Test di parità chiavi, testi non vuoti e placeholder: `tests/i18n-contract.test.mjs` e `tests/VoltManager.Tests/LocalizationContractTests.cs`.
 

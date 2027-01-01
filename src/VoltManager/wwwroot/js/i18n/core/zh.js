@@ -1,6 +1,4 @@
 export default {
-  "startup_use_installer": "随 Windows 启动需要受保护的安装文件夹。请使用安装程序安装 VoltManager，然后重试。",
-  "startup_status_unknown": "无法确认随 Windows 启动的状态。请重试检查，不会更改任何设置。",
   "rpc_operationFailed": "无法完成操作，请重试。",
   "rpc_operationTimedOut": "操作超时，请重试。",
   "rpc_invalidRequest": "无法处理此请求。",
@@ -35,20 +33,7 @@ export default {
   "action_gaming_failed": "无法更改游戏模式。",
   "action_override_failed": "无法更改电源计划。",
   "action_keep_awake_failed": "无法更新保持唤醒设置。",
-  "action_power_source_failed": "无法更新按电源切换计划的设置。",
   "action_tray_failed": "无法将应用最小化到通知区域。",
-  "plan_value_unavailable": "此计划不支持此设置",
-  "plan_reason_title": "控制来源",
-  "plan_reason_manual": "手动覆盖",
-  "plan_reason_low_battery": "低电量保护",
-  "plan_reason_power_source": "电源自动切换",
-  "plan_reason_app_profile": "应用配置",
-  "plan_reason_heavy_app": "游戏 / 高负载应用",
-  "plan_reason_cpu": "CPU 自动化",
-  "plan_reason_system": "当前无自动化控制",
-  "dash_plan_saver": "节能",
-  "dash_plan_balanced": "平衡",
-  "dash_plan_performance": "高性能",
   "override_title": "此计划应保持启用多长时间？",
   "override_1h": "1 小时",
   "override_10h": "10 小时",
@@ -56,6 +41,5 @@ export default {
   "override_forever": "永久",
   "override_forever_warning": "取消前，应用将不再自动更改电源计划。",
   "override_confirm": "确认",
-  "override_cancel": "取消",
-  "plan_history_link": "历史"
+  "override_cancel": "取消"
 };

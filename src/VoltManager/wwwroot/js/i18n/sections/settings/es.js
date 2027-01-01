@@ -87,7 +87,16 @@ export default {
     "set_diagnostics_fail": "No se pudo exportar el diagnóstico.",
     "set_logs_ok": "Carpeta de logs abierta.",
     "set_logs_fail": "No se pudo abrir la carpeta de logs.",
-    "set_backup_import": "Importar"
+    "set_backup_import": "Importar",
+    "specimen_preview_title": "Vista previa de la fuente",
+    "specimen_preview_text": "Volt Manager · Aa 123",
+    "msg_check_update": "Buscando actualizaciones…",
+    "msg_check_err": "Error al buscar actualizaciones.",
+    "msg_dl_prog": "Descargando… ",
+    "msg_no_info": "No hay información disponible.",
+    "msg_dl_install": "Descargar e instalar v",
+    "startup_use_installer": "El inicio con Windows requiere una carpeta de instalación protegida. Instala VoltManager con el instalador y vuelve a intentarlo.",
+    "startup_status_unknown": "No se pudo verificar el estado del inicio con Windows. Vuelve a comprobarlo sin cambiar nada."
   },
   "settings": {
     "autoUpdates": "Búsqueda automática de actualizaciones",
@@ -154,5 +163,25 @@ export default {
     "disabled": "La búsqueda automática de actualizaciones está desactivada.",
     "until": "Actualizaciones pausadas hasta {date}.",
     "failed": "No se pudo cambiar la pausa de actualizaciones."
+  },
+  "uiReorganization": {
+    "settings_window_group": "Inicio y ventana",
+    "settings_controls_group": "Interfaz y guía",
+    "settings_title": "Ajustes",
+    "settings_subtitle": "Preferencias, apariencia, actualizaciones e información.",
+    "tab_general": "Generales",
+    "tab_appearance": "Apariencia e idioma",
+    "tab_maintenance": "Copia y diagnóstico",
+    "tab_updates": "Actualizaciones e info",
+    "tab_info": "Información",
+    "detail_updates": "Actualizaciones",
+    "detail_backup": "Copia de seguridad",
+    "detail_automatic": "Actualizaciones automáticas",
+    "detail_diagnostics": "Diagnóstico",
+    "detail_system_info": "Información del sistema",
+    "detail_shortcuts": "Atajos",
+    "changelog_compact_hint": "Abre el historial completo solo cuando lo necesites.",
+    "settings_appearance_hint": "Los cambios de tema e idioma se aplican inmediatamente.",
+    "changelog_panel": "Registro de cambios"
   }
 };

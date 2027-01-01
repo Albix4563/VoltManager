@@ -87,7 +87,16 @@ export default {
     "set_diagnostics_fail": "Impossibile esportare la diagnostica.",
     "set_logs_ok": "Cartella log aperta.",
     "set_logs_fail": "Impossibile aprire la cartella log.",
-    "set_backup_import": "Importa"
+    "set_backup_import": "Importa",
+    "specimen_preview_title": "Anteprima carattere",
+    "specimen_preview_text": "Volt Manager · Aa 123",
+    "msg_check_update": "Controllo aggiornamenti in corso…",
+    "msg_check_err": "Errore durante il controllo.",
+    "msg_dl_prog": "Download… ",
+    "msg_no_info": "Nessuna informazione disponibile.",
+    "msg_dl_install": "Scarica e installa v",
+    "startup_use_installer": "Per l’avvio con Windows serve una cartella di installazione protetta. Installa VoltManager con il programma di installazione e riprova.",
+    "startup_status_unknown": "Non è stato possibile verificare lo stato dell’avvio con Windows. Riprova per controllarlo senza modificare nulla."
   },
   "settings": {
     "autoUpdates": "Autoricerca aggiornamenti",
@@ -154,5 +163,25 @@ export default {
     "disabled": "La ricerca automatica degli aggiornamenti è disattivata.",
     "until": "Aggiornamenti sospesi fino al {date}.",
     "failed": "Impossibile modificare la sospensione degli aggiornamenti."
+  },
+  "uiReorganization": {
+    "settings_window_group": "Avvio e finestra",
+    "settings_controls_group": "Interfaccia e guida",
+    "settings_title": "Impostazioni",
+    "settings_subtitle": "Preferenze dell’app, aspetto, aggiornamenti e informazioni.",
+    "tab_general": "Generali",
+    "tab_appearance": "Aspetto e lingua",
+    "tab_maintenance": "Backup e diagnostica",
+    "tab_updates": "Aggiornamenti e info",
+    "tab_info": "Informazioni",
+    "detail_updates": "Aggiornamenti",
+    "detail_backup": "Backup",
+    "detail_automatic": "Aggiornamenti automatici",
+    "detail_diagnostics": "Diagnostica",
+    "detail_system_info": "Informazioni di sistema",
+    "detail_shortcuts": "Scorciatoie",
+    "changelog_compact_hint": "Apri lo storico completo solo quando serve.",
+    "settings_appearance_hint": "Tema e lingua vengono applicati immediatamente.",
+    "changelog_panel": "Changelog"
   }
 };
