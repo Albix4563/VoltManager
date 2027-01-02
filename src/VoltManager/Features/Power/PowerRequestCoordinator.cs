@@ -330,6 +330,14 @@ public sealed partial class PowerRequestCoordinator : IDisposable
     public bool IsProtectedWorkloadActive()
         => (_resourcePressureState?.Invoke()?.ProtectedWorkloadActive ?? false) || HeavyApps.Current.ProtectedWorkloadActive;
 
+    /// <summary>Can be empty while the resource-pressure state still holds a session that has just ended.</summary>
+    public IReadOnlyList<string> GetProtectedAppNames()
+        => HeavyApps.Current.ActiveProcesses
+            .Select(app => app.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     public ActivePlanReasonState GetActivePlanReason()
     {
         var expected = _planGuard.Expectation;

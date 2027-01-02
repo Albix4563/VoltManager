@@ -297,7 +297,9 @@ async function doDownloadAndInstall() {
             setModalActionsDisabled(false);
             if (progWrap) progWrap.classList.add('hidden');
             const heavyAppActive = result.reason === 'heavyAppActive';
-            setModalNotice(() => heavyAppActive ? lt('deferredGame') : I18n.t('upd_status_postponed'), false);
+            const apps = Array.isArray(result.apps) ? result.apps.join(', ') : '';
+            setModalNotice(() => !heavyAppActive ? I18n.t('upd_status_postponed')
+                : apps ? lt('deferredApps').replace('{apps}', () => apps) : lt('deferredApp'), false);
             return;
         }
         if (result?.success !== true) {

@@ -93,22 +93,24 @@ test('installer rejection displays localized copy, not raw diagnostic details, a
   assert.deepEqual(h.windows, []);
 });
 
-test('only the known update deferral reason promises to install after a game', async t => {
+test('only the known update deferral reason names the running apps', async t => {
   const unknown = await scenario(t, { success: false, deferred: true, reason: 'future', message: 'FAKE-PRIVATE' });
   await unknown.i18n.onHostLanguageChanged({ language: 'es' });
   unknown.offer(base + 'VoltManagerSetup-2.0.0.exe', 'inApp');
   await unknown.click();
   const status = unknown.nodes.get('upd-modal-state-msg');
   assert.equal(status.textContent, unknown.i18n.t('upd_status_postponed'));
-  assert.doesNotMatch(status.textContent, /juego|FAKE-PRIVATE/);
+  assert.doesNotMatch(status.textContent, /En ejecución|FAKE-PRIVATE/);
   assert.equal(unknown.nodes.get('upd-modal-btn-install').disabled, false);
   assert.deepEqual(unknown.windows, []);
 
-  const known = await scenario(t, { success: false, deferred: true, reason: 'heavyAppActive', message: 'FAKE-PRIVATE' });
-  await known.i18n.onHostLanguageChanged({ language: 'es' });
-  known.offer(base + 'VoltManagerSetup-2.0.0.exe', 'inApp');
-  await known.click();
-  assert.match(known.nodes.get('upd-modal-state-msg').textContent, /juego/);
-  assert.equal(known.calls.length, 1);
-  assert.deepEqual(known.windows, []);
+  for (const [apps, expected] of [[['Strata', 'A$&B'], /^En ejecución: Strata, A\$&B\./], [[], /^Hay una aplicación exigente/]]) {
+    const known = await scenario(t, { success: false, deferred: true, reason: 'heavyAppActive', apps, message: 'FAKE-PRIVATE' });
+    await known.i18n.onHostLanguageChanged({ language: 'es' });
+    known.offer(base + 'VoltManagerSetup-2.0.0.exe', 'inApp');
+    await known.click();
+    assert.match(known.nodes.get('upd-modal-state-msg').textContent, expected);
+    assert.equal(known.calls.length, 1);
+    assert.deepEqual(known.windows, []);
+  }
 });

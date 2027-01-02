@@ -8,6 +8,7 @@ public sealed record UpdateRpcActions(
     Func<string, bool> IsDownloadUrlAllowed,
     Func<string, CancellationToken, Task<VerifiedUpdateDownload>> DownloadUpdate,
     Func<bool> IsHeavyAppSessionActive,
+    Func<IReadOnlyList<string>> GetHeavyAppNames,
     Action<string> DeferUpdateUntilGameEnds,
     Func<VerifiedUpdateDownload, string, CancellationToken, Task> LaunchInstaller,
     Action RequestExit);

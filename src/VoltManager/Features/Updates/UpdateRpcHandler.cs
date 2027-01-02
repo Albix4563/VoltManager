@@ -191,7 +191,7 @@ public sealed class UpdateRpcHandler : IBridgeRpcHandler
             success = false,
             deferred = true,
             reason = "heavyAppActive",
-            message = _loc.T("Dialog_UpdateDeferredGame"),
+            apps = _actions.GetHeavyAppNames(),
         };
     }
 }

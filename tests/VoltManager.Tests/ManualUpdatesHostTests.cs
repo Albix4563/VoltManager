@@ -25,6 +25,7 @@ public sealed class ManualUpdatesHostTests
                     _ => false,
                     (_, _) => throw new NotSupportedException(),
                     () => false,
+                    () => [],
                     _ => { },
                     (_, _, _) => Task.CompletedTask,
                     () => { }));

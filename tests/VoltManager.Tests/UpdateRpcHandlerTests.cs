@@ -65,6 +65,7 @@ public class UpdateRpcHandlerTests
         Assert.Equal(1, defers);
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(result, BridgeRpc.JsonOpts));
         Assert.True(doc.RootElement.GetProperty("deferred").GetBoolean());
+        Assert.Equal("Strata", Assert.Single(doc.RootElement.GetProperty("apps").EnumerateArray()).GetString());
     }
 
     [Fact]
@@ -446,6 +447,7 @@ public class UpdateRpcHandlerTests
             IsDownloadUrlAllowed: allowed ?? (_ => true),
             DownloadUpdate: download ?? ((_, _) => Task.FromResult(UpdateTestHelpers.CreateVerifiedDownload())),
             IsHeavyAppSessionActive: heavy ?? (() => false),
+            GetHeavyAppNames: () => ["Strata"],
             DeferUpdateUntilGameEnds: defer ?? (_ => { }),
             LaunchInstaller: launch ?? ((_, _, _) => Task.CompletedTask),
             RequestExit: exit ?? (() => { })), shutdown, settings);

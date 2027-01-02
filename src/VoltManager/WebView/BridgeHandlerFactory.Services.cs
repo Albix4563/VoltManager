@@ -101,6 +101,7 @@ internal static partial class BridgeHandlerFactory
             updates.IsInAppUpdateUrl,
             updates.DownloadUpdateAsync,
             app.PowerRequests.IsProtectedWorkloadActive,
+            app.PowerRequests.GetProtectedAppNames,
             app.UpdateCoordinator.DeferInstall,
             (download, arguments, token) => app.UpdateInstallerLauncher.LaunchVerifiedAsync(
                 download, arguments, GetUpdatePalette(app), token),
