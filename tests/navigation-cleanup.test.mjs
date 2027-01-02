@@ -37,18 +37,35 @@ test('horizontal navigation uses its visible underline without a separate indica
   assert.equal(/\bid=["']nav-indicator["']/.test(html), false, 'must not render the retired indicator');
 });
 
-test('route feedback animates the visible heading only, even when supplied stale indicator geometry', () => {
-  const animations = [];
-  const node = (name, style) => ({ style,
-    animate() { animations.push(name); return { cancel() {} }; },
+function slideHarness(dataset, view, tab) {
+  const played = [];
+  const node = (name, left) => ({
+    animate(frames, options) { played.push([name, frames[0].transform, options.pseudoElement]); return { cancel() {} }; },
+    getBoundingClientRect: () => ({ left, top: 0, width: 116 }),
   });
   const heading = node('heading');
-  const removedIndicator = node('old indicator', { top: '9px' });
   const feedback = createRouterFeedback({
-    win: {}, doc: {}, state: { view: 'monitoring' },
+    win: { KeyframeEffect: class { get pseudoElement() { return null; } } },
+    doc: { documentElement: { dataset } }, state: { view, subviews: { [view]: tab } },
   });
+  return { played, feedback, node, target: { ...node('view'), querySelector: () => heading } };
+}
 
-  feedback.animateRoute({ querySelector: () => heading }, removedIndicator, 20);
+test('a route change slides the underline and the view from the side of the chosen item', () => {
+  const { played, feedback, node, target } = slideHarness({ anim: 'medium' }, 'settings', 'general');
+  feedback.animateRoute(target, { left: 0, top: 0, width: 216 }, node('b', 200));
+  feedback.animateRoute(target, { left: 200, top: 0, width: 116 }, node('a', 0));
+  assert.deepEqual(played, [
+    ['b', 'translateX(-200px) scaleX(2)', '::after'], ['view', 'translateX(12px)', undefined],
+    ['a', 'translateX(200px) scaleX(1)', '::after'], ['view', 'translateX(-12px)', undefined],
+  ]);
+});
 
-  assert.deepEqual(animations, ['heading']);
+test('low animations, lite mode and the live process list move the heading only', () => {
+  for (const [dataset, tab] of [[{ anim: 'low' }, 'hardware'], [{ perf: 'lite' }, 'hardware'], [{}, 'processes']]) {
+    const { played, feedback, target } = slideHarness(dataset, 'monitoring', tab);
+    feedback.animateRoute(target);
+    feedback.slideIn(target);
+    assert.deepEqual(played, [['heading', 'translateY(5px)', undefined]]);
+  }
 });

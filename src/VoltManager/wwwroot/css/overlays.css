@@ -24,6 +24,10 @@
   border-radius: var(--vm-radius-panel);
   box-shadow: var(--vm-modal-shadow);
 }
+@keyframes vm-dialog-in { from { transform: translateY(12px); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .vm-overlay-frame > .vm-dialog-shell { animation: vm-dialog-in var(--vm-motion-enter) var(--vm-ease-emphasized); }
+}
 .vm-overlay-frame :is(.vm-dialog-header, .vm-dialog-body, .vm-dialog-footer) {
   min-width: 0;
   padding: var(--vm-space-4) var(--vm-space-5);

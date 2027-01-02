@@ -3,6 +3,11 @@
  */
 import { getResourceProfile } from './state.js';
 
+const SLIDE_MS = 220;
+// Stays within the compact page gutter, so a sliding view never adds a horizontal scrollbar.
+const SLIDE_PX = 12;
+const INDICATOR_INSET_PX = 16; // 8px on each side, as in layout.css
+
 export function createRouterFeedback({
     win, doc, $, state, detailRoutes, scrollableTabGroups, getComputedStyleFn, dispatchView,
 }) {
@@ -22,6 +27,7 @@ export function createRouterFeedback({
 
     function playFeedback(node, frames, duration, pseudoElement) {
         if (!node?.animate) return;
+        if (pseudoElement && !('pseudoElement' in (win.KeyframeEffect?.prototype || {}))) return;
         let animation;
         try {
             animation = node.animate(frames, {
@@ -36,8 +42,45 @@ export function createRouterFeedback({
         animation.onfinish = animation.oncancel = () => runningFeedback.delete(animation);
     }
 
-    function animateRoute(target) {
-        if (state.view === 'settings' && state.subviews.settings === 'updates') return;
+    const showing = (view, tab) => state.view === view && state.subviews[view] === tab;
+
+    function canSlide() {
+        const { anim, perf } = doc.documentElement.dataset;
+        return anim !== 'low' && perf !== 'lite';
+    }
+
+    // The new content arrives from the side of the tab that was chosen. `a` is the previous tab's
+    // rect, read before the switch: an inactive nav item drops its label and shrinks.
+    function slideIn(node, a, to, axis = 'X') {
+        // Live process rows and the long changelog stay still.
+        if (!canSlide() || showing('monitoring', 'processes') || showing('settings', 'updates')) return;
+        const b = to?.getBoundingClientRect();
+        const back = a && b && (b.left - a.left || b.top - a.top) < 0;
+        playFeedback(node, [
+            { transform: `translate${axis}(${back ? -SLIDE_PX : SLIDE_PX}px)`, opacity: 0 },
+            { transform: 'none', opacity: 1 },
+        ], SLIDE_MS);
+    }
+
+    function slideIndicator(a, to, pseudoElement) {
+        if (!a || !to || !canSlide()) return;
+        const b = to.getBoundingClientRect();
+        const width = b.width - INDICATOR_INSET_PX;
+        if (a.top !== b.top || width <= 0) return; // wrapped tabs: no straight path
+        const scale = Math.max(0, a.width - INDICATOR_INSET_PX) / width;
+        playFeedback(to, [
+            { transformOrigin: 'left', transform: `translateX(${a.left - b.left}px) scaleX(${scale})` },
+            { transformOrigin: 'left', transform: 'none' },
+        ], SLIDE_MS, pseudoElement);
+    }
+
+    function animateRoute(target, from, to) {
+        slideIndicator(from, to, '::after');
+        if (showing('settings', 'updates')) return;
+        if (canSlide() && !showing('monitoring', 'processes')) {
+            slideIn(target, from, to);
+            return;
+        }
         playFeedback(target.querySelector('.vm-view-heading > .vm-ui-group'), [
             { transform: 'translateY(5px)', opacity: 0.92 },
             { transform: 'translateY(0)', opacity: 1 },
@@ -82,6 +125,8 @@ export function createRouterFeedback({
         wantsFeedback,
         playFeedback,
         animateRoute,
+        slideIn,
+        slideIndicator,
         revealSelectedTab,
         updateDetailOrientation,
         syncHistoryVisibility,

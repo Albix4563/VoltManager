@@ -194,10 +194,17 @@ export function createRouter({
         }
     };
 
-    api.activateSettingsDetail = api.activateDetail = (group, key, explicit = true) => {
+    api.activateSettingsDetail = api.activateDetail = (group, key, explicit = true, event) => {
+        const previousTab = $('vm-detail-tab-' + group + '-' + state.details[group]);
+        const from = feedback.wantsFeedback(event) ? previousTab?.getBoundingClientRect() : null;
         if (!applyDetailDom(group, key)) return;
         if (state.subviews[state.view] !== group || DETAIL_ROUTES[group][0] !== state.view) return;
         reveal.clearWaitingForBattery();
+        const tab = $('vm-detail-tab-' + group + '-' + key);
+        if (from && tab !== previousTab) {
+            feedback.cancelFeedback();
+            feedback.slideIn($(tab.getAttribute('aria-controls')), from, tab, 'Y');
+        }
         if (group === 'updates') feedback.syncHistoryVisibility();
         syncLifecycle();
         reveal.queueCheckpoint(false, explicit);
@@ -222,6 +229,8 @@ export function createRouter({
             return;
         }
         const userTransition = renderedView !== null && feedback.wantsFeedback(event);
+        const navLink = (view) => doc.querySelector(`#nav-list .nav-item[data-view="${view}"]`);
+        const from = userTransition ? navLink(renderedView)?.getBoundingClientRect() : null;
         state.view = name;
         renderedView = name;
 
@@ -252,7 +261,7 @@ export function createRouter({
             catch (_) { if (win.location) win.location.hash = name; }
         }
         feedback.revealSelectedTab(name);
-        if (userTransition) feedback.animateRoute(target);
+        if (userTransition) feedback.animateRoute(target, from, navLink(name));
         dispatchView(name);
         if (LEGACY_VIEWS[name]) timers.setTimeout(() => dispatchView(LEGACY_VIEWS[name]), 0);
         feedback.updateDetailOrientation(state.subviews[name]);
@@ -267,7 +276,7 @@ export function createRouter({
         }
     };
 
-    api.activateSubview = (group, name, explicit = true) => {
+    api.activateSubview = (group, name, explicit = true, event) => {
         const route = resolveRoute(group, name);
         if (!route || !route[1]) return;
         if (group === state.view) reveal.clearWaitingForBattery();
@@ -275,12 +284,19 @@ export function createRouter({
         const previousGroup = group;
         [group, name] = route;
         applyRouteIntent(route);
+        const from = name !== state.subviews[group] && feedback.wantsFeedback(event)
+            ? $('vm-tab-' + group + '-' + state.subviews[group])?.getBoundingClientRect() : null;
         applySubviewDom(group, name);
         if ((group !== previousGroup || route[3]) && state.view !== group) api.activateView(group, true, undefined, explicit);
         feedback.revealSelectedTab(group);
         if (group === state.view) {
             feedback.updateDetailOrientation(name);
             if (group === 'settings') feedback.syncHistoryVisibility();
+            if (from) {
+                const to = $('vm-tab-' + group + '-' + name);
+                feedback.slideIndicator(from, to, '::before');
+                feedback.slideIn($('vm-panel-' + group + '-' + name), from, to);
+            }
         }
         syncLifecycle();
         dispatchEvent('voltuisubviewchanged', { group, view: name });

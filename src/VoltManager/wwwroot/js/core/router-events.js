@@ -8,7 +8,7 @@ export function wireRouterInteractions({
         const group = list.dataset.vmDetailList;
         list.addEventListener('click', (event) => {
             const tab = event.target.closest?.('[data-vm-detail-tab]');
-            if (tab) api.activateDetail(group, tab.dataset.vmDetailTab);
+            if (tab) api.activateDetail(group, tab.dataset.vmDetailTab, true, event);
         });
         list.addEventListener('keydown', (event) => {
             const current = event.target.closest?.('[data-vm-detail-tab]');
@@ -22,7 +22,7 @@ export function wireRouterInteractions({
             const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
                 : tabs[(index + (event.key === forward ? 1 : -1) + tabs.length) % tabs.length];
             event.preventDefault();
-            api.activateDetail(group, next.dataset.vmDetailTab);
+            api.activateDetail(group, next.dataset.vmDetailTab, true, event);
             next.focus();
         });
     }
@@ -48,7 +48,7 @@ export function wireRouterInteractions({
         const input = event.target;
         if (!input.matches?.('input.toggle-checkbox[data-rule]')) return;
         feedback.cancelFeedback();
-        if (!feedback.wantsFeedback(event) || !('pseudoElement' in (win.KeyframeEffect?.prototype || {}))) return;
+        if (!feedback.wantsFeedback(event)) return;
         const from = input.checked ? 'calc(26px - 3rem)' : 'calc(3rem - 26px)';
         feedback.playFeedback(input.nextElementSibling, [{ translate: from }, { translate: '0px' }], 110, '::after');
     });
@@ -63,7 +63,7 @@ export function wireRouterInteractions({
 
     doc.addEventListener('click', (event) => {
         const sub = event.target.closest?.('[data-vm-subnav-target]');
-        if (sub) { event.preventDefault(); api.activateSubview(sub.dataset.vmSubnavGroup, sub.dataset.vmSubnavTarget); return; }
+        if (sub) { event.preventDefault(); api.activateSubview(sub.dataset.vmSubnavGroup, sub.dataset.vmSubnavTarget, true, event); return; }
         const go = event.target.closest?.('[data-vm-go]');
         if (go) { event.preventDefault(); api.activateView(go.dataset.vmGo, true, event); return; }
         const action = event.target.closest?.('[data-vm-action]');
@@ -95,6 +95,6 @@ export function wireRouterInteractions({
         const next = tabs[nextIndex];
         if (scrollableTabGroups.includes(group)) next.focus({ preventScroll: true });
         else next.focus();
-        api.activateSubview(group, next.dataset.vmSubnavTarget);
+        api.activateSubview(group, next.dataset.vmSubnavTarget, true, event);
     });
 }
