@@ -257,7 +257,6 @@ option {
 #cpu-ring,
 #gpu-ring {
   filter: none !important;
-  transition: none;
 }
 
 #dash-taskmanager svg circle:first-child {

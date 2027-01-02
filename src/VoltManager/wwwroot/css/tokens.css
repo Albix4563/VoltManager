@@ -166,6 +166,7 @@
   --vm-motion-enter: 200ms;
   --vm-motion-exit: 140ms;
   --vm-motion-stagger: 30ms;
+  --vm-motion-meter: 400ms;
   --vm-ease-standard: cubic-bezier(.25,.9,.3,1);
   --vm-ease-emphasized: cubic-bezier(.22,1,.36,1);
   --vm-ease-exit: cubic-bezier(.35,0,.25,1);

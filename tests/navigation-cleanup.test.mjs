@@ -39,33 +39,69 @@ test('horizontal navigation uses its visible underline without a separate indica
 
 function slideHarness(dataset, view, tab) {
   const played = [];
-  const node = (name, left) => ({
+  const node = (name, left, labelWidth) => ({
+    left,
+    label: { offsetWidth: labelWidth, getBoundingClientRect() { return { left: 40, top: 10, width: this.offsetWidth, height: this.offsetWidth > 1 ? 20 : 1 }; }, animate(frames) { played.push([name + ' label', frames, undefined]); return { cancel() {} }; } },
     animate(frames, options) { played.push([name, frames[0].transform, options.pseudoElement]); return { cancel() {} }; },
-    getBoundingClientRect: () => ({ left, top: 0, width: 116 }),
+    getBoundingClientRect() { return { left: this.left, top: 0, width: 100 }; },
+    querySelector() { return this.label; },
   });
+  const nav = { parts: [], current: null };
   const heading = node('heading');
   const feedback = createRouterFeedback({
     win: { KeyframeEffect: class { get pseudoElement() { return null; } } },
-    doc: { documentElement: { dataset } }, state: { view, subviews: { [view]: tab } },
+    doc: {
+      hidden: false, documentElement: { dataset },
+      querySelector: () => nav.current, querySelectorAll: () => nav.parts,
+    },
+    state: { view, subviews: { [view]: tab } },
+    getComputedStyleFn: () => ({ left: '8px', width: '84px' }),
   });
-  return { played, feedback, node, target: { ...node('view'), querySelector: () => heading } };
+  return { played, feedback, node, nav, target: { ...node('view'), querySelector: () => heading } };
 }
 
-test('a route change slides the underline and the view from the side of the chosen item', () => {
-  const { played, feedback, node, target } = slideHarness({ anim: 'medium' }, 'settings', 'general');
-  feedback.animateRoute(target, { left: 0, top: 0, width: 216 }, node('b', 200));
-  feedback.animateRoute(target, { left: 200, top: 0, width: 116 }, node('a', 0));
+test('a route change moves the top bar parts, opens the new label and slides the view', () => {
+  const { played, feedback, node, nav, target } = slideHarness({ anim: 'medium' }, 'settings', 'general');
+  const a = node('a', 0, 60);
+  const b = node('b', 200, 1);
+  Object.assign(nav, { parts: [a, b], current: a });
+
+  const before = feedback.snapshotNav({ isTrusted: true });
+  Object.assign(nav, { current: b });
+  a.label.offsetWidth = 1;
+  b.label.offsetWidth = 60;
+  b.left = 140; // the previous label closed, so b moved left
+  feedback.animateRoute(target, before);
+
   assert.deepEqual(played, [
-    ['b', 'translateX(-200px) scaleX(2)', '::after'], ['view', 'translateX(12px)', undefined],
-    ['a', 'translateX(200px) scaleX(1)', '::after'], ['view', 'translateX(-12px)', undefined],
+    ['view', 'translateX(12px)', undefined],
+    ['a label', [
+      { width: '60px', height: '20px', clip: 'auto', transform: 'translate(29.5px, 9.5px)', clipPath: 'inset(0)', opacity: 1 },
+      { width: '60px', height: '20px', clip: 'auto', transform: 'translate(29.5px, 9.5px)', clipPath: 'inset(0 100% 0 0)', opacity: 0 },
+    ], undefined],
+    ['b', 'translateX(60px)', undefined],
+    ['b label', [{ clipPath: 'inset(0 100% 0 0)', opacity: 0 }, { clipPath: 'inset(0)', opacity: 1 }], undefined],
+    // b itself starts at 200, so the line covers 200px to start under a.
+    ['b', 'translateX(-200px) scaleX(1)', '::after'],
   ]);
 });
 
-test('low animations, lite mode and the live process list move the heading only', () => {
-  for (const [dataset, tab] of [[{ anim: 'low' }, 'hardware'], [{ perf: 'lite' }, 'hardware'], [{}, 'processes']]) {
+test('low animations, real load and the live process list move the heading only', () => {
+  for (const [dataset, tab] of [[{ anim: 'low' }, 'hardware'], [{ motion: 'still' }, 'hardware'], [{}, 'processes']]) {
     const { played, feedback, target } = slideHarness(dataset, 'monitoring', tab);
-    feedback.animateRoute(target);
+    if (tab === 'hardware') assert.equal(feedback.snapshotNav({ isTrusted: true }), null);
+    feedback.animateRoute(target, null);
     feedback.slideIn(target);
     assert.deepEqual(played, [['heading', 'translateY(5px)', undefined]]);
   }
+});
+
+test('live meters glide outside real load and low level, never through layout properties', () => {
+  const css = readFileSync(new URL('../src/VoltManager/wwwroot/css/components.css', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/(html:not\(\[data-motion\], \[data-anim="low"\]\)[^{]*)\{([^}]*)\}/g)];
+  assert.equal(rules.length, 3);
+  for (const id of ['#ram-bar', '#disk-bar', '.vm-meter > span', '#cpu-ring', '#gpu-ring', '#plan-pill']) {
+    assert.ok(rules.some(([, selector]) => selector.includes(id)), id);
+  }
+  for (const [, , body] of rules) assert.doesNotMatch(body, /\b(?:all|width|height|left|top)\b/);
 });

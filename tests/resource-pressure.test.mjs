@@ -127,3 +127,27 @@ test('mounted tray hide parks the dashboard; cold retirement disposes only its o
   assert.match(mainWindowHost, /await core\.TrySuspendAsync\(\)/);
   assert.doesNotMatch(webViewTrayCoordinator, /NavigateBlank|ScheduleTrayTeardown|about:blank/);
 });
+
+test('motion stops under real load, not on a PC that always runs the balanced profile', (t) => {
+  const env = installBrowser({ hasWebView: true });
+  t.after(env.restore);
+  installBridge();
+  initPerfGuard();
+  const { dataset } = env.document.documentElement;
+  const emit = data => env.respond({ event: 'resourceProfileChanged', data });
+
+  emit({ profile: 'balanced', reducedEffects: true, uiActive: true });
+  assert.equal(dataset.perf, 'lite');
+  assert.equal(dataset.motion, undefined);
+  emit({ profile: 'balanced', reducedEffects: true, uiActive: false });
+  assert.equal(dataset.motion, 'idle');
+  for (const profile of ['gaming', 'workload', 'critical']) {
+    emit({ profile, reducedEffects: true, uiActive: true });
+    assert.equal(dataset.motion, 'still');
+  }
+  emit({ profile: 'balanced', reducedEffects: true, uiActive: true });
+  env.respond({ event: 'metrics', data: { ramPct: 90 } });
+  assert.equal(dataset.motion, 'still');
+  env.respond({ event: 'metrics', data: { ramPct: 60 } });
+  assert.equal(dataset.motion, undefined);
+});

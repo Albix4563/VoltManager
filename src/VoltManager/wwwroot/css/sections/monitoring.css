@@ -12,7 +12,7 @@
 
 #power-flow-watts, #vm-top-plan { color: var(--vm-accent-dim); }
 #cpu-pct, #gpu-pct, #ram-pct, #disk-pct { color: var(--vm-text); }
-#ram-bar, #disk-bar, #battery-health-bar { transform-origin: left center; }
+#ram-bar, #disk-bar, #battery-health-bar { transform: scaleX(0); transform-origin: left center; }
 
 #vm-monitoring-hardware #dash-taskmanager,
 #vm-monitoring-processes #processes-section,

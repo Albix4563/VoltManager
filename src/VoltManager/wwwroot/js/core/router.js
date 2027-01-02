@@ -27,7 +27,7 @@ export function createRouter({
         setTimeout: (...args) => (win.setTimeout || setTimeout)(...args),
         requestAnimationFrame: (cb) => win.requestAnimationFrame?.(cb),
     },
-    getComputedStyleFn = (node) => (win.getComputedStyle || getComputedStyle)(node),
+    getComputedStyleFn = (node, pseudo) => (win.getComputedStyle || getComputedStyle)(node, pseudo),
 } = {}) {
     const $ = (id) => doc.getElementById(id);
 
@@ -183,11 +183,13 @@ export function createRouter({
         if (route[2] && $(route[2])) $(route[2]).open = true;
     }
 
-    api.feedbackSidebarToggle = (button, collapsed, event) => {
+    api.snapshotNav = feedback.snapshotNav;
+    api.feedbackSidebarToggle = (button, collapsed, event, before) => {
         feedback.cancelFeedback();
         feedback.revealSelectedTab(state.view);
         feedback.updateDetailOrientation(state.subviews[state.view]);
         if (!feedback.wantsFeedback(event)) return;
+        feedback.moveNav(before);
         for (const glyph of button.querySelectorAll('.side-nav__toggle-glyph')) {
             const visible = glyph.classList.contains('side-nav__toggle-glyph--expand') === collapsed;
             feedback.playFeedback(glyph, [{ opacity: visible ? 0 : 1 }, { opacity: visible ? 1 : 0 }], 115);
@@ -215,6 +217,7 @@ export function createRouter({
         if (!route) return;
         reveal.clearWaitingForBattery();
         name = route[0];
+        const navBefore = renderedView !== null && renderedView !== name ? feedback.snapshotNav(event) : null;
         applyRouteIntent(route);
         if (route[1]) api.activateSubview(name, route[1], explicit);
         const target = doc.querySelector(`.vm-reorg-view[data-vm-view="${name}"]`);
@@ -229,8 +232,6 @@ export function createRouter({
             return;
         }
         const userTransition = renderedView !== null && feedback.wantsFeedback(event);
-        const navLink = (view) => doc.querySelector(`#nav-list .nav-item[data-view="${view}"]`);
-        const from = userTransition ? navLink(renderedView)?.getBoundingClientRect() : null;
         state.view = name;
         renderedView = name;
 
@@ -261,7 +262,7 @@ export function createRouter({
             catch (_) { if (win.location) win.location.hash = name; }
         }
         feedback.revealSelectedTab(name);
-        if (userTransition) feedback.animateRoute(target, from, navLink(name));
+        if (userTransition) feedback.animateRoute(target, navBefore);
         dispatchView(name);
         if (LEGACY_VIEWS[name]) timers.setTimeout(() => dispatchView(LEGACY_VIEWS[name]), 0);
         feedback.updateDetailOrientation(state.subviews[name]);
@@ -285,7 +286,7 @@ export function createRouter({
         [group, name] = route;
         applyRouteIntent(route);
         const from = name !== state.subviews[group] && feedback.wantsFeedback(event)
-            ? $('vm-tab-' + group + '-' + state.subviews[group])?.getBoundingClientRect() : null;
+            ? feedback.indicatorBox($('vm-tab-' + group + '-' + state.subviews[group]), '::before') : null;
         applySubviewDom(group, name);
         if ((group !== previousGroup || route[3]) && state.view !== group) api.activateView(group, true, undefined, explicit);
         feedback.revealSelectedTab(group);
@@ -294,8 +295,8 @@ export function createRouter({
             if (group === 'settings') feedback.syncHistoryVisibility();
             if (from) {
                 const to = $('vm-tab-' + group + '-' + name);
-                feedback.slideIndicator(from, to, '::before');
                 feedback.slideIn($('vm-panel-' + group + '-' + name), from, to);
+                feedback.slideIndicator(to, '::before', from);
             }
         }
         syncLifecycle();

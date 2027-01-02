@@ -6,7 +6,8 @@ import { getResourceProfile } from './state.js';
 const SLIDE_MS = 220;
 // Stays within the compact page gutter, so a sliding view never adds a horizontal scrollbar.
 const SLIDE_PX = 12;
-const INDICATOR_INSET_PX = 16; // 8px on each side, as in layout.css
+const NAV_PARTS = '#side-nav :is(.nav-item, .side-nav__status, .vm-status-item)';
+const NAV_LABEL = '.nav-item__label, #monitoring-label';
 
 export function createRouterFeedback({
     win, doc, $, state, detailRoutes, scrollableTabGroups, getComputedStyleFn, dispatchView,
@@ -45,42 +46,104 @@ export function createRouterFeedback({
     const showing = (view, tab) => state.view === view && state.subviews[view] === tab;
 
     function canSlide() {
-        const { anim, perf } = doc.documentElement.dataset;
-        return anim !== 'low' && perf !== 'lite';
+        const { anim, motion } = doc.documentElement.dataset;
+        return anim !== 'low' && motion !== 'still';
     }
 
-    // The new content arrives from the side of the tab that was chosen. `a` is the previous tab's
-    // rect, read before the switch: an inactive nav item drops its label and shrinks.
-    function slideIn(node, a, to, axis = 'X') {
+    function indicatorBox(tab, pseudoElement) {
+        if (!tab) return null;
+        const box = tab.getBoundingClientRect();
+        const line = getComputedStyleFn(tab, pseudoElement);
+        return { left: box.left + parseFloat(line.left), top: box.top, width: parseFloat(line.width) };
+    }
+
+    // The new content arrives from the side of the tab that was chosen.
+    function slideIn(node, from, to, axis = 'X') {
         // Live process rows and the long changelog stay still.
         if (!canSlide() || showing('monitoring', 'processes') || showing('settings', 'updates')) return;
         const b = to?.getBoundingClientRect();
-        const back = a && b && (b.left - a.left || b.top - a.top) < 0;
+        const back = from && b && (b.left - from.left || b.top - from.top) < 0;
         playFeedback(node, [
             { transform: `translate${axis}(${back ? -SLIDE_PX : SLIDE_PX}px)`, opacity: 0 },
             { transform: 'none', opacity: 1 },
         ], SLIDE_MS);
     }
 
-    function slideIndicator(a, to, pseudoElement) {
-        if (!a || !to || !canSlide()) return;
-        const b = to.getBoundingClientRect();
-        const width = b.width - INDICATOR_INSET_PX;
-        if (a.top !== b.top || width <= 0) return; // wrapped tabs: no straight path
-        const scale = Math.max(0, a.width - INDICATOR_INSET_PX) / width;
-        playFeedback(to, [
-            { transformOrigin: 'left', transform: `translateX(${a.left - b.left}px) scaleX(${scale})` },
+    function slideIndicator(tab, pseudoElement, from, to = indicatorBox(tab, pseudoElement)) {
+        // Wrapped tabs have no straight path.
+        if (!canSlide() || !from || !to || from.top !== to.top || !(from.width > 0 && to.width > 0)) return;
+        playFeedback(tab, [
+            { transformOrigin: 'left', transform: `translateX(${from.left - to.left}px) scaleX(${from.width / to.width})` },
             { transformOrigin: 'left', transform: 'none' },
         ], SLIDE_MS, pseudoElement);
     }
 
-    function animateRoute(target, from, to) {
-        slideIndicator(from, to, '::after');
-        if (showing('settings', 'updates')) return;
-        if (canSlide() && !showing('monitoring', 'processes')) {
-            slideIn(target, from, to);
+    const currentLink = () => doc.querySelector('#nav-list [aria-current="page"]');
+    const openLabel = (node) => {
+        const label = node.querySelector(NAV_LABEL);
+        return label?.offsetWidth > 1 ? label : null;
+    };
+
+    // Top bar geometry before a change. Read it, change the DOM, then call moveNav.
+    function snapshotNav(event) {
+        if (!wantsFeedback(event) || !canSlide()) return null;
+        return {
+            line: indicatorBox(currentLink(), '::after'),
+            parts: new Map(Array.from(doc.querySelectorAll(NAV_PARTS), (node) => {
+                const label = openLabel(node);
+                return [node, { left: node.getBoundingClientRect().left, label, rect: label?.getBoundingClientRect() }];
+            })),
+        };
+    }
+
+    // Labels open and close with the layout settled at once: the parts only travel to
+    // their new place with transforms, so no frame of the animation needs a layout.
+    function moveNav(before) {
+        if (!before) return;
+        const link = currentLink();
+        const line = indicatorBox(link, '::after');
+        const moves = Array.from(before.parts, ([node, old]) => {
+            const dx = old.left - node.getBoundingClientRect().left;
+            const label = openLabel(node);
+            const closed = old.label && !label ? old.label : null;
+            const rect = closed?.getBoundingClientRect();
+            return { node, dx, opened: old.label ? null : label, closed, rect, oldRect: old.rect };
+        });
+        for (const { node, dx, opened, closed, rect, oldRect } of moves) {
+            if (node === link && line) line.left += dx; // the underline travels with its item
+            const status = closed?.id === 'monitoring-label';
+            if (Math.abs(dx) >= 1 || status) {
+                const overflow = status ? { overflow: 'visible' } : {};
+                playFeedback(node, [{ ...overflow, transform: `translateX(${dx}px)` }, { ...overflow, transform: 'none' }], SLIDE_MS);
+            }
+            if (closed) {
+                // Centered flex items shift their static position when their width is restored.
+                const x = oldRect.left - rect.left - dx + (status ? 0 : (oldRect.width - rect.width) / 2);
+                const y = oldRect.top - rect.top + (oldRect.height - rect.height) / 2;
+                const fixed = { width: `${oldRect.width}px`, height: `${oldRect.height}px`, clip: 'auto', transform: `translate(${x}px, ${y}px)` };
+                playFeedback(closed, [
+                    { ...fixed, clipPath: 'inset(0)', opacity: 1 },
+                    { ...fixed, clipPath: 'inset(0 100% 0 0)', opacity: 0 },
+                ], SLIDE_MS);
+            }
+            if (opened) {
+                playFeedback(opened, [
+                    { clipPath: 'inset(0 100% 0 0)', opacity: 0 }, { clipPath: 'inset(0)', opacity: 1 },
+                ], SLIDE_MS);
+            }
+        }
+        slideIndicator(link, '::after', before.line, line);
+    }
+
+    function animateRoute(target, before) {
+        const still = showing('settings', 'updates');
+        if (!still && canSlide() && !showing('monitoring', 'processes')) {
+            slideIn(target, before?.line, currentLink());
+            moveNav(before);
             return;
         }
+        moveNav(before);
+        if (still) return;
         playFeedback(target.querySelector('.vm-view-heading > .vm-ui-group'), [
             { transform: 'translateY(5px)', opacity: 0.92 },
             { transform: 'translateY(0)', opacity: 1 },
@@ -127,6 +190,9 @@ export function createRouterFeedback({
         animateRoute,
         slideIn,
         slideIndicator,
+        indicatorBox,
+        snapshotNav,
+        moveNav,
         revealSelectedTab,
         updateDetailOrientation,
         syncHistoryVisibility,

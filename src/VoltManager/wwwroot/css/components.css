@@ -54,7 +54,6 @@
 .segmented-pill {
   border-radius: var(--vm-radius-control);
   box-shadow: inset 0 0 0 1px rgb(var(--vm-accent-rgb) / .45);
-  transition: none;
 }
 
 /* ---------- Buttons & containment ---------- */
@@ -146,6 +145,27 @@ button .material-symbols-outlined,
 @media (prefers-reduced-motion: no-preference) {
   #app-main .mini-toggle-knob { transition: transform 100ms var(--vm-ease-standard); }
   .startup-switch__knob { transition: transform 100ms var(--vm-ease-standard); }
+
+  /* Hover and selection fade instead of snapping. Explicit properties, no layout. */
+  :is(.vm-subnav__item, .vm-detail-tabs > button, .vm-quick-action, .vm-disclosure > summary,
+      .side-nav__toggle, .side-nav__tray, .side-nav__status) {
+    transition: color var(--vm-motion-fast), background-color var(--vm-motion-fast), border-color var(--vm-motion-fast);
+  }
+  .vm-disclosure:not(#vm-changelog-disclosure)[open] > .vm-disclosure__body {
+    animation: vm-dialog-in var(--vm-motion-enter) var(--vm-ease-emphasized);
+  }
+
+  /* Live readings glide to the new sample and rest before the next one (1 s at the fastest).
+     Under load, in an unfocused window (see syncMotion) and at Low level they paint directly. */
+  html:not([data-motion], [data-anim="low"]) :is(#ram-bar, #disk-bar, #battery-health-bar, .vm-meter > span) {
+    transition: transform var(--vm-motion-meter) ease-in-out;
+  }
+  html:not([data-motion], [data-anim="low"]) :is(#cpu-ring, #gpu-ring) {
+    transition: stroke-dashoffset var(--vm-motion-meter) ease-in-out, stroke var(--vm-motion-meter);
+  }
+  html:not([data-motion], [data-anim="low"]) #plan-pill {
+    transition: transform var(--vm-motion-sidebar) var(--vm-ease-standard);
+  }
 }
 
 /* ---------- Modal Dialog Shell (safe down to 664x420) ---------- */

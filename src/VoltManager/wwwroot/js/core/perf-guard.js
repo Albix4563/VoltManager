@@ -59,10 +59,21 @@ export function initPerfGuard() {
     }));
   }
 
+  // Lite mode is permanent on PCs under 16 GB, so it cannot decide about motion: 'still' means
+  // real load; 'idle' (unfocused window) only stops the live meters, not the reply to a click.
+  function syncMotion() {
+    const profile = getResourceProfile();
+    const loaded = ramLite || ['gaming', 'workload', 'critical'].includes(profile?.profile);
+    const motion = loaded ? 'still' : profile?.uiActive === false ? 'idle' : null;
+    if (motion) document.documentElement.dataset.motion = motion;
+    else delete document.documentElement.dataset.motion;
+  }
+
   function applyRamLite(next) {
     if (next === ramLite) return;
     ramLite = next;
     syncEffectiveLite();
+    syncMotion();
   }
 
   function applyResourceProfile(state) {
@@ -76,6 +87,7 @@ export function initPerfGuard() {
 
     resourceLite = !!state.reducedEffects || profile === 'gaming' || profile === 'workload' || profile === 'critical';
     syncEffectiveLite();
+    syncMotion();
 
     if (!previous || ['profile', 'uiVisible', 'uiActive', 'reducedEffects',
       'allowProcessPolling', 'processPollingIntervalMs', 'metricsIntervalMs']

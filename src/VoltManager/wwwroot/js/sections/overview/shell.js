@@ -63,8 +63,9 @@ export function wireSidebarCollapse() {
 
     toggleBtn.addEventListener('click', event => {
         if (window.matchMedia?.('(max-width: 560px)')?.matches) return;
+        const before = ui.snapshotNav?.(event);
         apply(!collapsed, true);
-        ui.feedbackSidebarToggle?.(toggleBtn, collapsed, event);
+        ui.feedbackSidebarToggle?.(toggleBtn, collapsed, event, before);
     });
 }
 
